@@ -19,11 +19,11 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 3. The owner types a task the endpoint answers slowly, and presses Esc while the answer streams: the turn reads
  *    `interrupted` by `esc` during the answer, and its request carries `cancel: { by: 'harness', cause: 'esc' }` with
  *    the bytes that reached the harness, no endpoint error, and the turn `abandoned`.
- * 4. What leaves: the upload's preview carries the turns' interventions and the request's cancel, and the notice says
- *    both.
+ * 4. What leaves: the upload's preview, read in the main process, carries the turns' interventions and the request's
+ *    cancel. (The notice that said both went with it, 01/12: one share switch.)
  * Red on the base (#675's head, 0346e9a65): no interventions, the owner's words of `unknown` authorship, and the cut
  * request kept as the endpoint's error ("the endpoint closed the stream") with no cancel.
- * The artefact: values.json, the session as exported, the preview, the notice, the stand-in's and the fake CLI's logs,
+ * The artefact: values.json, the session as exported, the preview, the stand-in's and the fake CLI's logs,
  * the app's log, the window.
  */
 
@@ -119,14 +119,13 @@ test('an Esc into a streaming answer and a correction after a done turn are on t
     const session = await evaluate<{ turns: Array<Row & { requests: Row[]; interventions?: Row }> }>(sessionOf, { id: traceId });
     const exported = await evaluate<string[]>(`return [...req(dist + '/services/trace-export.js').traceExportLines(req(dist + '/services/traces-runtime.js').traceStore(), {})];`);
     fs.writeFileSync(test.info().outputPath('trace-export.jsonl'), `${exported.join('\n')}\n`);
-    const preview = await api<{ document: { batches: Array<{ body: { turns: Row[]; requests: Row[] } }> } } | null>('traces', 'preview', traceId);
+    const preview = await evaluate<{ document: { batches: Array<{ body: { turns: Row[]; requests: Row[] } }> } } | null>(`return req(dist + '/services/traces-runtime.js').previewUpload(arg.id);`, { id: traceId });
     fs.writeFileSync(test.info().outputPath('upload-preview.json'), JSON.stringify(preview, null, 2));
-    const notice = await api<{ leaves: string[] }>('traces', 'uploadNotice');
     const turns = session.turns;
     const slow = turns.find(t => t.requests.some(r => r.cancel || r.error)) ?? turns[turns.length - 1];
     const cut = slow.requests.find(r => r.cancel || r.error) ?? {};
     keep({
-      traceId, notice: notice.leaves,
+      traceId,
       turns: turns.map(t => ({ index: t.index, author: t.author, finalStatus: t.finalStatus, interventions: t.interventions ?? null, requests: t.requests.map(r => ({ status: r.status, error: r.error ?? null, cancel: r.cancel ?? null })) })),
       fakeLog: lines(fakeLog).filter(e => e.interrupted || e.key),
     });
@@ -149,8 +148,6 @@ test('an Esc into a streaming answer and a correction after a done turn are on t
     const sent = preview?.document.batches[0]?.body;
     expect.soft(sent?.turns?.[0]?.interventions, 'the preview\'s first turn').toMatchObject({ corrected: true });
     expect.soft(sent?.requests?.some(r => (r.cancel as Row | undefined)?.cause === 'esc'), 'the preview\'s cut request').toBe(true);
-    expect.soft(notice.leaves.some(l => l.startsWith('why each request cut before its end was cut')), 'the notice: the cancel').toBe(true);
-    expect.soft(notice.leaves.some(l => l.startsWith('what was done to each turn')), 'the notice: the interventions').toBe(true);
 
     await page.screenshot({ path: test.info().outputPath('window.png') });
   } finally {
