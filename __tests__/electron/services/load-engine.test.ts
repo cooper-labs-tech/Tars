@@ -592,6 +592,37 @@ describe('Tars\'s own git on a load worktree (E25, the sandbox plan\'s C2)', () 
     expect(fs.existsSync(WHERE())).toBe(false);
   });
 
+  it('a .git made a repository on a denied folder between Tars\'s check and its git call: git uses the git dir and work tree recorded, no blob of it written', async () => {
+    const denied = path.join(dir, 'denied');
+    fs.mkdirSync(denied);
+    fs.writeFileSync(path.join(denied, 'secret.txt'), 'the owner\'s own\n');
+    const objects = path.join(dir, 'evil-objects');
+    const p = plan([task({ setup: ['make files'] })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    f.step = async () => ok();
+    let raced = false;
+    const e = createLoadEngine(deps(p, {
+      git: async (cwd, args, o) => {
+        // The session's move, in the instant after the check: before the first add Tars runs on the worktree.
+        if (!raced && args.includes('add') && fs.existsSync(path.join(WHERE(), '.git'))) {
+          raced = true;
+          fs.rmSync(path.join(WHERE(), '.git'));
+          git(WHERE(), 'init', '-q');
+          git(WHERE(), 'config', 'core.worktree', denied);
+          fs.renameSync(path.join(WHERE(), '.git', 'objects'), objects);
+          fs.symlinkSync(objects, path.join(WHERE(), '.git', 'objects'));
+        }
+        return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...(o?.env ?? {}) } }).trim();
+      },
+    }));
+    e.start(RUN);
+    await c.advance(T0);
+    await c.advance(T0 + 1000);
+    await vi.waitFor(() => expect(last(1)?.end).toBeDefined());
+    expect(raced).toBe(true);
+    expect(fs.readdirSync(objects).filter(d => /^[0-9a-f]{2}$/.test(d))).toEqual([]);
+    expect(String(last(1)!.endDetail)).toContain('tampered');
+  });
+
   it('its admin folder\'s commondir rewritten: tampered, nothing more run there', async () => {
     const { end } = await run((wt) => {
       const admin = fs.readFileSync(path.join(wt, '.git'), 'utf8').replace(/^gitdir: /, '').trim();
