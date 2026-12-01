@@ -16,10 +16,8 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse): Promi
   const p = url.pathname;
   const m = req.method ?? 'GET';
   let x: RegExpExecArray | null;
-  if (p === '/healthz' && m === 'GET') {
-    await ctx.db.query('SELECT 1');
-    return json(res, 200, { ok: true });
-  }
+  // The one health route, without a token and limited per address (API.md § 1). There is no other: /healthz, tokenless
+  // and unlimited, went with #721's Audit (M1).
   if (p === '/v1/health' && m === 'GET') return health(ctx, req, res);
   if (p === '/v1/read/me' && m === 'GET') return readMe(ctx, req, res);
   if (p === '/admin' || p.startsWith('/admin/')) return admin(ctx, req, res, url);

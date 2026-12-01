@@ -536,7 +536,9 @@ test('29. the endpoint class: a provider off the list is other, a host off the l
     assert.deepEqual(sent({ endpointHost: h }), [undefined, kept], h);
   }
   for (const h of ['localhost', '192.0.2.10', 'gpu-box.lan', 'llm.internal.example.com', 'api.openai.com:443', 'api.openai.com/v1',
-    'user@api.openai.com', 'https://api.openai.com', 'evil-api.openai.com', 'api.openai.com.example.com', '']) {
+    'user@api.openai.com', 'https://api.openai.com', 'evil-api.openai.com', 'api.openai.com.example.com', '',
+    // #722's Audit, I-1: a trailing dot (the same host to DNS, another string here), and a look-alike with a Cyrillic o.
+    'api.openai.com.', `api.${String.fromCodePoint(0x43e)}penai.com`]) {
     assert.equal(sent({ endpointHost: h })[1], null, h);
   }
   assert.deepEqual(sent({}), [undefined, undefined], 'neither sent: neither set');
