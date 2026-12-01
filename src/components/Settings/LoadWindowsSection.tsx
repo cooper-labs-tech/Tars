@@ -9,8 +9,11 @@ import { SettingsCard } from './SettingsCard';
 import { SettingsRow } from './SettingsRow';
 import { Toggle } from './Toggle';
 
-/** What a load window may do, said no wider than main enforces (the Audit's note on PR 705). */
-export const LOAD_WINDOWS_LINE = "Load windows run your approved projects on your endpoints. They can't push.";
+/**
+ * What a load window can and cannot do, in the Audit's own words after PR 705's hardening: no wider than main enforces.
+ * It changes again if the windows ever run in a real sandbox.
+ */
+export const LOAD_WINDOWS_LINE = 'Tars hands them none of your logins and blocks git push by default. They run as you, so a session that sets out to can still reach your files, your keys and the network.';
 
 const LIMITS: Array<{ key: keyof LoadLimits; label: string; aria: string }> = [
   { key: 'maxRatePerHour', label: 'Tasks per hour', aria: 'Tasks per hour' },
