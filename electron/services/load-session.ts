@@ -118,18 +118,44 @@ const OPENCODE_NO_INSTRUCTION_FILES = { OPENCODE_DISABLE_PROJECT_CONFIG: '1', OP
 
 /**
  * The instruction files a CLI would still load under the option, which no switch reaches: codex's $CODEX_HOME/AGENTS.md
- * and AGENTS.override.md (the owner's; codex reads them whatever it is told), qwen-code's rules in the worktree's
+ * and AGENTS.override.md (the owner's; codex reads them whatever it is told) and the instruction keys of its config.toml
+ * (codexConfigInstructions; the Audit's C1 on #705), qwen-code's rules in the worktree's
  * .qwen/rules (the only switch, an untrusted folder, also takes its approvals: measured). Named under their root,
  * never by the owner's absolute path, never with their content. None for pi and opencode.
  */
 export function instructionFilesLeft(provider: string, where: { home: string; env: Record<string, string | undefined>; worktree: string }): string[] {
   if (provider === 'codex') {
-    return globalInstructionFiles('codex', where.home, where.env).filter(f => isFile(f.file)).map(f => f.shown);
+    return [
+      ...globalInstructionFiles('codex', where.home, where.env).filter(f => isFile(f.file)).map(f => f.shown),
+      ...codexConfigInstructions(where.home, where.env),
+    ];
   }
   if (provider === 'qwen-code') {
     return markdownUnder(path.join(where.worktree, '.qwen', 'rules')).map(rel => path.join('.qwen', 'rules', rel));
   }
   return [];
+}
+
+/** The keys of codex's config.toml that give it instructions, which no switch clears (the Audit's C1 on #705). */
+const CODEX_INSTRUCTION_KEYS = ['developer_instructions', 'experimental_instructions_file', 'model_instructions_file'] as const;
+
+/**
+ * The instructions codex's config.toml gives it, at its top level or in any profile (a profile is chosen by the config
+ * itself or the command line, so each counts), named `$CODEX_HOME/config.toml: <key>`, never with their value. A
+ * config codex may read and TOML cannot parse is named too: no session starts on what could not be read.
+ */
+function codexConfigInstructions(home: string, env: Record<string, string | undefined>): string[] {
+  const root = rootOf('CODEX_HOME', ['.codex'], home, env);
+  const shown = path.join(root.shown, 'config.toml');
+  let text: string;
+  try { text = fs.readFileSync(path.join(root.dir, 'config.toml'), 'utf-8'); } catch { return []; }
+  let config: Record<string, unknown>;
+  try { config = parseToml(text) as Record<string, unknown>; } catch { return [`${shown}: not readable as TOML`]; }
+  const keysIn = (table: unknown, prefix: string) => (table && typeof table === 'object'
+    ? CODEX_INSTRUCTION_KEYS.filter(k => Object.prototype.hasOwnProperty.call(table, k)).map(k => `${shown}: ${prefix}${k}`)
+    : []);
+  const profiles = config.profiles && typeof config.profiles === 'object' ? config.profiles as Record<string, unknown> : {};
+  return [...keysIn(config, ''), ...Object.entries(profiles).flatMap(([name, p]) => keysIn(p, `profiles.${name}.`))];
 }
 
 function isFile(file: string): boolean {
