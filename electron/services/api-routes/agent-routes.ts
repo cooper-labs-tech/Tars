@@ -488,8 +488,6 @@ async function spawnAgentSessionInSlot(
   if (prompt.trim()) typeLaunchTask(cliProvider, ptyProcess, { prompt: taskPrompt, skills: agent.skills, isSuperAgent: isSuperAgentApi });
 
   agent.ptyId = ptyId;
-  // A folder it was saved with and its line leaves out, said in its terminal before the CLI's first byte arrives.
-  sayFoldersLeftOut(agent, ptyProcess, ptyId);
   // The request this prompt runs is delivered with it, and its first turn is
   // its turn (core/task-requests.ts). A link left from before (an older Tars)
   // is carried onto the new terminal, as it was.
@@ -526,6 +524,9 @@ async function spawnAgentSessionInSlot(
   agent.lastCleanOutput = undefined;  // Clear stale output from previous task
   agent.error = undefined;            // Clear previous error state
   agent.waitingReason = undefined;
+  // A folder it was saved with and its line leaves out, said in its terminal before the CLI's first byte arrives:
+  // after the output is cleared for this start, or the line would be gone from what an orchestrator reads.
+  sayFoldersLeftOut(agent, ptyProcess, ptyId);
   // The old session (if any) died with its PTY. The fresh claude session
   // re-registers itself via the SessionStart hook; clearing now lets the
   // hooks-routes stale-session guard reject in-flight posts from the killed
