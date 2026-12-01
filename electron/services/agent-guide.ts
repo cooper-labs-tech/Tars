@@ -204,6 +204,7 @@ export const TOOL_TOPIC: Readonly<Record<string, string>> = {
   room_post: 'messages',
   room_read: 'messages',
   chat_list: 'messages',
+  inbox_read: 'messages',
   ask_user: 'asking-the-user',
   owner_words: 'asking-the-user',
   relay_owner_words: 'asking-the-user',
