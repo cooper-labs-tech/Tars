@@ -100,9 +100,10 @@ describe('I-2: a Tars card never left on no lane by the window', () => {
   });
 
   it('5. moving a Tars card with no lane into a column the dispatcher reads puts it on the Tars lane', async () => {
-    for (const column of ['todo', 'ready', 'blocked']) {
-      const id = await seed({ tars: true, status: 'scheduled', assignee: null });
-      expect((await ch['kanban:moveCard']({ id, column }) as Reply).ok).toBe(true);
+    // From a state Hermes lets each column be reached from (blocked only from todo, ready or running).
+    for (const [from, column] of [['scheduled', 'todo'], ['scheduled', 'ready'], ['todo', 'blocked']]) {
+      const id = await seed({ tars: true, status: from, assignee: null });
+      expect(await ch['kanban:moveCard']({ id, column }), column).toMatchObject({ ok: true });
       expect([column, fake.tasks.get(id)!.status, fake.tasks.get(id)!.assignee]).toEqual([column, column, TARS_LANE]);
     }
   });
