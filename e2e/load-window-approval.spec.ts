@@ -5,28 +5,31 @@ import { createHash } from 'crypto';
 import { execFileSync } from 'child_process';
 import { launchSandboxed, recordValues } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
+import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
 
 /**
- * A load window proposed from a pool and approved by the owner's click (trace feature C3, 27/11): the real app, two
- * small git projects whose remotes name a public and a private repository on GitHub, a stand-in gh that answers their
- * visibility, nothing leaving the machine. Every call goes through the window's own channel (window.electronAPI.load),
- * the one the card calls.
+ * The owner's standing approval of load windows, and the windows the back office proposes (trace feature C3; part 4,
+ * the owner's decision of 01/12): the real app, two small git projects whose remotes name a public and a private
+ * repository on GitHub, a stand-in gh that answers their visibility, and a stand-in back office on loopback that
+ * proposes as the outside project would (e2e/stand-in-back-office.mjs). Every call of the owner's goes through the
+ * window's own channel (window.electronAPI.load); the proposals reach Tars only as it reads them.
  *
- * 1. The owner turns load windows on for both projects (load:grant, from the window): the public one is allowed; the
- *    private one's switch does not hold and its settings are kept. The Projects view (load:projects) says so for each,
- *    with its repository and visibility, and offers the approved endpoint with its models.
- * 2. A pool is written: Tars proposes it, with its sha256; the private project is refused whole, a line whose
- *    base_commit is not in its project and a line breaking a rule are refused with their line numbers; the load
- *    agents are planned, Load N, one per granted harness.
+ * 1. The owner turns load windows on for both projects (load:grant): the public one is allowed; the private one's
+ *    switch does not hold and its settings are kept. The Projects view says so for each.
+ * 2. A pool is written; the owner reads it (load:pool): the private project refused whole, a line whose base_commit is
+ *    not in its project and a line breaking a rule refused with their line numbers, the load agents planned.
  * 3. Nothing but the window approves or grants: an agent's own token finds no route for either, and a run record
  *    written into ~/.tars/load-runs by hand is no window.
- * 4. The pool changes after the card was shown: approving with the hash shown is refused as stale, with the new
- *    proposal (the Audit's I-1).
- * 5. The owner approves the new proposal with a value changed: the run's snapshot is the bytes approved, its plan the
- *    approved seed's, its approval in the private folder; an edit of the live pool afterwards changes nothing of it.
- * 6. The Stop switch ends it, its reason recorded.
- * Red on the base (feat/traces-window at 69c8f3f08): there is no load window.
- * The artefact: values.json, each state as the window got it, the run record, the stand-in gh's log, the app's log.
+ * 4. The standing approval: refused with the private project, refused with the hash of a pool changed since it was
+ *    read, set with the public project, the bytes read and the limits.
+ * 5. The back office proposes: one past the approval's rate is refused, its code posted back; one within it starts a
+ *    window (the window is told, `taken` posted back), from the bytes approved, its seed from its id; the live pool
+ *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`.
+ * 6. The Stop ends the window, `stopped` with `switch` posted back.
+ * 7. The withdrawal: the approval is withdrawn, and the next proposal refused `approval_withdrawn`.
+ * Red on the base (#697 at 2b1d60d1e): there is no standing approval and no proposal is read.
+ * The artefact: values.json, each view as the window got it, the run record, the back office's log (every request
+ * Tars made), the stand-in gh's log, the app's log.
  */
 
 type Row = Record<string, unknown>;
@@ -34,7 +37,7 @@ type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Pro
 const AGENT = 'dddd4444-0000-4000-8000-0000000000c3';
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
-test('a load window is proposed from a pool, approved by the owner\'s click alone, and run from its snapshot', async () => {
+test('the owner approves load windows once, with limits, and Tars takes the back office\'s proposals within them alone', async () => {
   test.setTimeout(3 * 60_000);
   const home = fs.mkdtempSync('/tmp/dorothy-e2e-load-c3-');
   const dir = path.join(home, '.tars');
@@ -69,6 +72,9 @@ process.stderr.write('stand-in gh: not something Tars asks');
 process.exit(1);
 `, { mode: 0o755 });
 
+  // The back office, and the install a consented share to it left.
+  const bo = await startBackOffice({ log: test.info().outputPath('back-office.jsonl') });
+  const share = seedInstall(home, bo);
   const EP = 'ep-0e2ec3';
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([pub.path, priv.path]));
   fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([{
@@ -79,7 +85,7 @@ process.exit(1);
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({
     autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9',
     inferenceEndpoints: [{ id: EP, name: 'Remote host', baseUrl: 'http://127.0.0.1:9/v1', allowTraces: true, models: ['open-coder-1'], approved: true, approvedBaseUrl: 'http://127.0.0.1:9/v1' }],
-    traces: { projects: [pub.path, priv.path], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: '*', models: '*' }] },
+    traces: { projects: [pub.path, priv.path], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: '*', models: '*' }], ...share },
   }, null, 2));
 
   const task = (over: Row) => JSON.stringify({
@@ -88,6 +94,7 @@ process.exit(1);
   });
   const poolDir = path.join(dir, 'load-pools', 'e2e-pool');
   const tasksFile = path.join(poolDir, 'tasks.jsonl');
+  const LIMITS = { maxRatePerHour: 12, maxConcurrent: 4, maxWindowsPerDay: 3, maxWindowMin: 90 };
   const port = apiPort(31976);
   const dist = path.resolve('electron', 'dist');
   const values: Row = {};
@@ -96,7 +103,8 @@ process.exit(1);
   let app: ElectronApplication | undefined;
   try {
     app = await launchSandboxed(electron, home, {
-      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh },
+      // A minute of the load clocks is a second here: the proposals are read every second.
+      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '1000' },
     });
     const appLog = test.info().outputPath('app.log');
     app.process().stdout?.on('data', (d) => fs.appendFileSync(appLog, d));
@@ -123,27 +131,23 @@ process.exit(1);
     keep({ view: view.projects?.map(x => ({ path: x.path, state: x.state, visibility: x.visibility, allowed: x.allowed })) ?? null });
     expect.soft(inView(pub.path), 'the public project in the Projects view').toMatchObject({ repo: 'e2e-owner/e2e-public-app', visibility: 'public', allowed: true, state: 'allowed' });
     expect.soft(inView(priv.path), 'the private project in the Projects view').toMatchObject({ visibility: 'private', allowed: false, state: 'private', grant: { enabled: false, harnesses: ['codex', 'qwen-code'] } });
-    expect.soft(view.endpoints, 'the endpoints offered').toEqual([{ id: EP, name: 'Remote host', models: ['open-coder-1'] }]);
 
-    // 2. A pool, proposed.
+    // 2. A pool, as the owner reads it.
     fs.mkdirSync(poolDir, { recursive: true });
-    fs.writeFileSync(path.join(poolDir, 'window.json'), JSON.stringify({ rate_per_hour: 12, seed: 4711, window_min: 90, max_concurrent: 4, initial_sessions: 2 }));
     fs.writeFileSync(tasksFile, [
       task({ task_id: 'pub-1' }), task({ task_id: 'pub-2', split: 'eval', train_ok: false }),
       task({ task_id: 'pub-missing', base_commit: 'e'.repeat(40) }), task({ task_id: 'pub-short', time_cap_min: 5 }),
       task({ task_id: 'priv-1', project: priv.path, repo: 'e2e-owner/e2e-private-app', base_commit: priv.head }),
     ].join('\n') + '\n');
-    const first = await load<Row & { proposal?: Row & { projects: Row[]; refused: Row[]; agents: Row[] } }>('state');
-    save('state-1-proposed.json', first);
-    const p1 = first.proposal;
-    keep({ proposal: p1 ? { pool: p1.pool, sha256: p1.sha256, runnable: p1.runnable, projects: p1.projects, refused: p1.refused, agents: p1.agents } : null });
-    expect.soft(p1?.pool, 'the pool proposed').toBe('e2e-pool');
-    expect.soft(p1?.sha256, 'its hash').toBe(sha(fs.readFileSync(tasksFile)));
-    expect.soft(p1?.runnable, 'the tasks that can run').toBe(2);
-    expect.soft(p1?.projects.find(x => x.path === priv.path), 'the private project').toMatchObject({ visibility: 'refused', state: 'private', reason: expect.stringContaining('private') });
-    expect.soft(p1?.projects.find(x => x.path === pub.path), 'the public project').toMatchObject({ visibility: 'public', state: 'allowed', tasks: 2 });
-    expect.soft(p1?.refused.map(r => `${r.file}:${r.line}`), 'the refused lines').toEqual(['tasks.jsonl:3', 'tasks.jsonl:4']);
-    expect.soft(p1?.agents.map(a => `${a.name} ${a.harness}`), 'the load agents planned').toEqual(['Load 1 codex', 'Load 2 qwen-code']);
+    const p1 = await load<Row & { projects: Row[]; refused: Row[]; agents: Row[] }>('pool', 'e2e-pool');
+    save('pool-1.json', p1);
+    keep({ pool: { pool: p1.pool, sha256: p1.sha256, runnable: p1.runnable, projects: p1.projects, refused: p1.refused, agents: p1.agents } });
+    expect.soft(p1.sha256, 'its hash').toBe(sha(fs.readFileSync(tasksFile)));
+    expect.soft(p1.runnable, 'the tasks that can run').toBe(2);
+    expect.soft(p1.projects?.find(x => x.path === priv.path), 'the private project').toMatchObject({ visibility: 'refused', state: 'private', reason: expect.stringContaining('private') });
+    expect.soft(p1.projects?.find(x => x.path === pub.path), 'the public project').toMatchObject({ visibility: 'public', state: 'allowed', tasks: 2 });
+    expect.soft(p1.refused?.map(r => `${r.file}:${r.line}`), 'the refused lines').toEqual(['tasks.jsonl:3', 'tasks.jsonl:4']);
+    expect.soft(p1.agents?.map(a => `${a.name} ${a.harness}`), 'the load agents planned').toEqual(['Load 1 codex', 'Load 2 qwen-code']);
 
     // 3. Nothing but the window: an agent's own token, and a run record written by hand.
     const token = await evaluate<string>(`return req(dist + '/core/agent-tokens.js').mintRunToken(arg.agent).token;`, { agent: AGENT });
@@ -152,63 +156,101 @@ process.exit(1);
       return res.status;
     };
     const byAgent = {
-      approve: await post('/api/load/approve', { pool: 'e2e-pool', sha256: p1?.sha256, proposalId: p1?.id, window: {} }),
+      approve: await post('/api/load/approve', { projects: [pub.path], limits: LIMITS, pool: 'e2e-pool', sha256: p1.sha256 }),
       grant: await post('/api/load/grant', { path: pub.path, allowedByName: true, endpointId: EP, model: 'open-coder-1', harnesses: ['codex'] }),
     };
     const forged = '20261127-120000-beef';
     fs.mkdirSync(path.join(dir, 'load-runs', forged), { recursive: true });
     fs.writeFileSync(path.join(dir, 'load-runs', forged, 'tasks.snapshot.jsonl'), 'x\n');
-    fs.writeFileSync(path.join(dir, 'load-runs', forged, 'run.json'), JSON.stringify({ version: 1, runId: forged, pool: 'e2e-pool', snapshotSha256: sha('x\n'), approvedAt: Date.now(), approvedBy: 'owner', window: {}, endsAt: Date.now() + 3600_000, tasks: [], refused: [], refusedProjects: [], planned: [], arrivals: [], agents: [], worktrees: [] }));
-    const afterForge = await load<Row>('state');
+    fs.writeFileSync(path.join(dir, 'load-runs', forged, 'run.json'), JSON.stringify({ version: 1, runId: forged, pool: 'e2e-pool', snapshotSha256: sha('x\n'), approvedAt: Date.now(), approvedBy: 'standing', proposalId: 'forged', window: {}, endsAt: Date.now() + 3600_000, tasks: [], refused: [], refusedProjects: [], planned: [], arrivals: [], agents: [], worktrees: [] }));
+    const afterForge = await load<Row & { running?: Row[] }>('windows');
     keep({ byAgent, forgedRunning: afterForge.running ?? null });
     expect.soft(byAgent, 'an agent\'s token').toEqual({ approve: 404, grant: 404 });
-    expect.soft(afterForge.running, 'a run record nobody approved').toBeUndefined();
+    expect.soft(afterForge.running, 'a run record nobody approved').toEqual([]);
 
-    // 4. The pool changes after the card was shown: the hash shown is stale.
+    // 4. The standing approval: never with the private project, never on bytes not read; then set.
+    const withPrivate = await load<Row>('approve', { projects: [pub.path, priv.path], limits: LIMITS, pool: 'e2e-pool', sha256: p1.sha256 });
     fs.appendFileSync(tasksFile, `${task({ task_id: 'pub-3' })}\n`);
-    const stale = await load<Row & { state?: { proposal?: Row } }>('approve', { pool: 'e2e-pool', sha256: p1?.sha256, proposalId: p1?.id, window: {} });
-    save('approve-1-stale.json', stale);
-    keep({ stale: { ok: stale.ok, reason: stale.reason, newSha: stale.state?.proposal?.sha256 ?? null } });
-    expect.soft(stale, 'approving what was not shown').toMatchObject({ ok: false, reason: 'stale' });
-    expect.soft(stale.state?.proposal?.sha256, 'the card again, with the new hash').toBe(sha(fs.readFileSync(tasksFile)));
-
-    // 5. Approved, a value changed: the snapshot is the bytes approved.
-    const p2 = (stale.state?.proposal ?? {}) as Row;
+    const stale = await load<Row>('approve', { projects: [pub.path], limits: LIMITS, pool: 'e2e-pool', sha256: p1.sha256 });
     const approvedBytes = fs.readFileSync(tasksFile);
-    const approved = await load<Row>('approve', { pool: 'e2e-pool', sha256: p2.sha256, proposalId: p2.id, window: { seed: 99 } });
-    save('approve-2.json', approved);
-    keep({ approved });
-    expect(approved.ok, `the approval: ${JSON.stringify(approved)}`).toBe(true);
-    const runId = String(approved.runId);
+    const p2 = await load<Row>('pool', 'e2e-pool', LIMITS.maxConcurrent);
+    const set = await load<Row>('approve', { projects: [pub.path], limits: LIMITS, pool: 'e2e-pool', sha256: p2.sha256 });
+    const approval = await load<Row & { approval?: Row }>('approval');
+    save('approval-1.json', approval);
+    keep({ withPrivate, stale, set, approval: approval.approval ?? null });
+    expect.soft(withPrivate, 'with the private project').toMatchObject({ ok: false, error: expect.stringContaining('private') });
+    expect.soft(stale, 'on a pool changed since it was read').toMatchObject({ ok: false });
+    expect(set, 'the approval').toEqual({ ok: true });
+    expect.soft(approval.approval, 'as kept').toMatchObject({ limits: LIMITS, pool: { name: 'e2e-pool', sha256: sha(approvedBytes) }, poolChanged: false });
+
+    // 5. The back office proposes. Past the approval's rate: refused, the code posted back. Within it: a window.
+    await page.evaluate(() => {
+      const w = window as unknown as Api & { started: unknown[] };
+      w.started = [];
+      (w.electronAPI.load.onWindowStarted as unknown as (cb: (s: unknown) => void) => void)((s) => { w.started.push(s); });
+    });
+    const now = Date.now();
+    const fields = { model: 'open-coder-1', endpointId: EP, maxConcurrent: 2, lengthMinutes: 60, poolSha256: sha(approvedBytes), notBefore: now - 60_000, notAfter: now + 3_600_000 };
+    bo.propose('w-over', { ...fields, ratePerHour: 13 });
+    await expect.poll(() => bo.stateOf('w-over')?.state, { timeout: 30_000 }).toBe('refused');
+    bo.propose('w-ok', { ...fields, ratePerHour: 12 });
+    await expect.poll(() => bo.stateOf('w-ok')?.state, { timeout: 30_000 }).toBe('taken');
+    const windows = await load<{ running: Row[]; refused: Row[] }>('windows');
+    save('windows-1-running.json', windows);
+    const runId = String(windows.running[0]?.runId);
+    const started = await page.evaluate(() => (window as unknown as { started: unknown[] }).started);
     fs.writeFileSync(tasksFile, 'edited after the approval\n');
-    const running = await load<Row & { running?: Row }>('state');
-    save('state-2-running.json', running);
     const record = JSON.parse(fs.readFileSync(path.join(dir, 'load-runs', runId, 'run.json'), 'utf8')) as Row & { planned: Row[]; tasks: Row[]; window: Row };
     fs.copyFileSync(path.join(dir, 'load-runs', runId, 'run.json'), test.info().outputPath('run.json'));
     const snapshot = fs.readFileSync(path.join(dir, 'load-runs', runId, 'tasks.snapshot.jsonl'));
+    const seed = await evaluate<number>(`return req(dist + '/services/load-proposals.js').seedOf('w-ok');`);
     const plan = await evaluate<Row[]>(`const p = req(dist + '/services/load-pool.js'); const all = p.parseTasksJsonl(arg.text).tasks.filter(t => arg.ids.includes(t.task_id)); return p.planArrivals(arg.window, all);`,
       { text: snapshot.toString(), ids: record.tasks.map(t => t.taskId), window: record.window });
     const approvals = JSON.parse(fs.readFileSync(path.join(home, '.tars-private', 'load-approved.json'), 'utf8')) as Row[];
-    keep({ runId, runningId: running.running?.runId ?? null, recordSha: record.snapshotSha256, window: record.window, planned: record.planned.length, approvals: approvals.map(a => a.runId) });
-    expect.soft(running.running?.runId, 'the window runs').toBe(runId);
-    expect.soft(running.running?.snapshotSha256, 'its snapshot, whatever the live file').toBe(sha(approvedBytes));
+    bo.propose('w-changed', { ...fields, ratePerHour: 6 });
+    await expect.poll(() => bo.stateOf('w-changed')?.state, { timeout: 30_000 }).toBe('refused');
+    const poolChanged = ((await load<Row & { approval?: Row }>('approval')).approval ?? {}).poolChanged;
+    keep({
+      answers: bo.answers(), runId, started, recordSha: record.snapshotSha256, window: record.window, planned: record.planned.length,
+      approvals: approvals.map(a => ({ runId: a.runId, approvedBy: a.approvedBy, proposalId: a.proposalId })), poolChanged,
+    });
+    expect.soft(bo.stateOf('w-over'), 'past the rate').toMatchObject({ state: 'refused', reason: 'rate_over' });
+    expect.soft(windows.refused?.[0], 'the refusal as the window shows it').toMatchObject({ proposalId: 'w-over', code: 'rate_over' });
+    expect.soft(started, 'the window told it started').toEqual([expect.objectContaining({ runId, proposalId: 'w-ok', tasks: 3, projects: ['public-app'] })]);
+    expect.soft(windows.running[0]?.snapshotSha256, 'its snapshot').toBe(sha(approvedBytes));
     expect.soft(snapshot.equals(approvedBytes), 'the snapshot is the bytes approved').toBe(true);
-    expect.soft(record.window, 'the window as approved').toMatchObject({ seed: 99, rate_per_hour: 12, window_min: 90, max_concurrent: 4, initial_sessions: 2 });
+    expect.soft(record, 'the run as the standing approval took it').toMatchObject({ approvedBy: 'standing', proposalId: 'w-ok', window: { seed, rate_per_hour: 12, window_min: 60, max_concurrent: 2 } });
     expect.soft(record.tasks.map(t => t.taskId), 'its tasks').toEqual(['pub-1', 'pub-2', 'pub-3']);
-    expect.soft(record.planned.map(a => [a.n, a.taskId, a.offsetMs]), 'the plan, the approved seed\'s').toEqual(plan.map(a => [a.n, a.taskId, a.offsetMs]));
-    expect.soft(approvals.map(a => a.runId), 'the approval, in the private folder').toEqual([runId]);
+    expect.soft(record.planned.map(a => [a.n, a.taskId, a.offsetMs]), 'the plan, its seed\'s').toEqual(plan.map(a => [a.n, a.taskId, a.offsetMs]));
+    expect.soft(approvals.map(a => [a.runId, a.approvedBy, a.proposalId]), 'the approval, in the private folder').toEqual([[runId, 'standing', 'w-ok']]);
+    expect.soft(bo.stateOf('w-changed'), 'the pool changed since the approval').toMatchObject({ state: 'refused', reason: 'pool_changed' });
+    expect.soft(poolChanged, 'the approval says so').toBe(true);
 
-    // 6. The Stop switch.
-    const stopped = await load<Row>('stop', runId);
-    const after = await load<Row & { last?: Row & { stop?: Row } }>('state');
-    save('state-3-stopped.json', after);
-    keep({ stopped, lastStop: after.last?.stop ?? null });
-    expect.soft(stopped, 'the switch').toMatchObject({ ok: true });
-    expect.soft(after.running, 'nothing runs').toBeUndefined();
-    expect.soft(after.last?.stop, 'its reason').toMatchObject({ reason: 'switch' });
+    // 6. The Stop.
+    const stopped = await load<Row>('stop');
+    await expect.poll(() => bo.stateOf('w-ok')?.state, { timeout: 30_000 }).toBe('stopped');
+    const after = await load<{ running: Row[]; ended: Array<Row & { stop?: Row }> }>('windows');
+    save('windows-2-stopped.json', after);
+    keep({ stopped, endedStop: after.ended[0]?.stop ?? null, okAfterStop: bo.stateOf('w-ok') });
+    expect.soft(stopped, 'the Stop').toEqual({ ok: true });
+    expect.soft(after.running, 'nothing runs').toEqual([]);
+    expect.soft(after.ended[0]?.stop, 'its reason').toMatchObject({ reason: 'switch' });
+    expect.soft(bo.stateOf('w-ok'), 'posted back').toMatchObject({ state: 'stopped', reason: 'switch' });
+
+    // 7. The withdrawal.
+    fs.writeFileSync(tasksFile, approvedBytes);
+    const withdrawn = await load<Row>('withdraw');
+    bo.propose('w-after', { ...fields, ratePerHour: 6 });
+    await expect.poll(() => bo.stateOf('w-after')?.state, { timeout: 30_000 }).toBe('refused');
+    const last = await load<Row & { approval?: Row }>('approval');
+    keep({ withdrawn, afterWithdrawal: bo.stateOf('w-after'), withdrawnAt: last.approval?.withdrawnAt ?? null, answers: bo.answers() });
+    expect.soft(withdrawn, 'the withdrawal').toEqual({ ok: true });
+    expect.soft(last.approval?.withdrawnAt, 'as kept').toEqual(expect.any(Number));
+    expect.soft(bo.stateOf('w-after'), 'the next proposal').toMatchObject({ state: 'refused', reason: 'approval_withdrawn' });
 
     await page.screenshot({ path: test.info().outputPath('window.png') });
   } finally {
     await app?.close();
+    await bo.close();
   }
 });

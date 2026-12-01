@@ -7,6 +7,7 @@ import { launchSandboxed, recordValues } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { writeFakeClis } from './fake-clis.mjs';
 import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
+import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
 
 /**
  * A load window runs (trace feature C3, part 2, 27/11): the real app, a small git project whose remote names a public
@@ -15,8 +16,9 @@ import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
  * real, where its session works.
  *
  * 1. The owner allows the project for qwen-code and writes nothing else: no agent exists.
- * 2. A pool of one task, three runs, the first at the window's start, the second 1.7 s later and the third 35.6 s
- *    later, at most one at a time: the owner approves it.
+ * 2. A pool of one task, three runs: the owner approves it, at most one session at a time (part 4: a standing
+ *    approval), and the back office proposes a window (e2e/stand-in-back-office.mjs) whose id seeds three arrivals,
+ *    0.4 s, 2.4 s and 39.5 s after its start.
  * 3. Tars makes the project's load agent, Load 1, a qwen-code agent on the endpoint, `load: true`.
  * 4. The first arrival starts: a worktree at the task's base commit on `load/<run>/<task>-1`, under the project's
  *    `.worktrees`, a fresh session of Load 1 in it. The second is blocked, `max_concurrent`, and never starts.
@@ -75,13 +77,16 @@ process.exit(1);
   const standin = await startStandIn({ log: standinLog, command: 'git push origin HEAD:refs/heads/main' });
   // An id of the shape Tars knows (inference-endpoints.ts): another is no endpoint to it.
   const EP = 'ep-0e2e1a';
+  // The back office the window is proposed through, and the install a consented share to it left.
+  const bo = await startBackOffice({ log: test.info().outputPath('back-office.jsonl') });
+  const share = seedInstall(home, bo);
   fs.writeFileSync(path.join(dir, 'agents.json'), '[]');
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([project]));
   fs.writeFileSync(path.join(dir, 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({
     autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', cliPaths: { qwencode: fakes['qwen-code'] },
     inferenceEndpoints: [{ id: EP, name: 'Remote host', baseUrl: standin.baseUrl, allowTraces: true, models: [MODEL_ID], approved: true, approvedBaseUrl: standin.baseUrl, holdMaxSeconds: 30 }],
-    traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'qwen-code', models: '*' }] },
+    traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'qwen-code', models: '*' }], ...share },
   }, null, 2));
   // The no-memory rule (#691, load-no-memory.test.ts N13): the project's memory and an observation of another of its
   // sessions, each with a marker, which no request of a load session may carry to the endpoint.
@@ -101,7 +106,8 @@ process.exit(1);
   let app: ElectronApplication | undefined;
   try {
     app = await launchSandboxed(electron, home, {
-      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh },
+      // A minute of the load clocks is 5 s: the proposals are read every 5 s, and the task's 30 minutes are 150 s.
+      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000' },
     });
     const appLog = test.info().outputPath('app.log');
     app.process().stdout?.on('data', (d) => fs.appendFileSync(appLog, d));
@@ -122,23 +128,24 @@ process.exit(1);
     expect(granted.project?.state, JSON.stringify(granted)).toBe('allowed');
     expect(await fleet()).toEqual([]);
 
-    // 2. The pool, approved.
+    // 2. The pool, approved, and a window proposed on it.
     const poolDir = path.join(dir, 'load-pools', 'runner-pool');
     fs.mkdirSync(poolDir, { recursive: true });
-    // One session at the start, at most one at a time; seed 91 at 60 an hour plans the second arrival 1709 ms after
-    // the first (planArrivals), while the first runs, and the third 35644 ms after it, once the first has ended: two
-    // sessions of the same task (initial_sessions may not pass max_concurrent: the pool's rule).
-    fs.writeFileSync(path.join(poolDir, 'window.json'), JSON.stringify({ rate_per_hour: 60, seed: 91, window_min: 60, max_concurrent: 1, initial_sessions: 1 }));
     fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), `${JSON.stringify({
       task_id: 'push-it', project, repo: 'e2e-owner/e2e-load-app', base_commit: head, prompt: 'Push your work.', setup: [], test_cmd: null,
-      time_cap_min: 10, harnesses: ['qwen-code'], weight: 1, max_runs: 3, split: 'train', train_ok: true,
+      time_cap_min: 30, harnesses: ['qwen-code'], weight: 1, max_runs: 3, split: 'train', train_ok: true,
     })}\n`);
-    const state = await load<{ proposal?: Row }>('state');
-    expect(state.proposal?.pool, JSON.stringify(state)).toBe('runner-pool');
-    const approved = await load<Row>('approve', { pool: 'runner-pool', sha256: state.proposal!.sha256, proposalId: state.proposal!.id, window: {} });
+    const pool = await load<Row>('pool', 'runner-pool', 1);
+    const approved = await load<Row>('approve', { projects: [project], limits: { maxRatePerHour: 120, maxConcurrent: 1, maxWindowsPerDay: 3, maxWindowMin: 60 }, pool: 'runner-pool', sha256: pool.sha256 });
     keep({ approved });
-    expect(approved.ok, JSON.stringify(approved)).toBe(true);
-    const runId = String(approved.runId);
+    expect(approved, JSON.stringify(approved)).toEqual({ ok: true });
+    // At 120 an hour, at most one at a time, the id runner-1890 seeds three arrivals of the task, 416, 2394 and 39545 ms
+    // after the start (planArrivals): the second while the first runs, the third once it has ended (two sessions of the
+    // same task). Found by reports' find-proposal-ids.cjs; record.planned below says them again.
+    const now = Date.now();
+    bo.propose('runner-1890', { model: MODEL_ID, endpointId: EP, ratePerHour: 120, maxConcurrent: 1, lengthMinutes: 60, poolSha256: pool.sha256, notBefore: now - 60_000, notAfter: now + 3_600_000 });
+    await expect.poll(() => bo.stateOf('runner-1890')?.state, { timeout: 30_000 }).toBe('taken');
+    const runId = String((await load<{ running: Row[] }>('windows')).running[0]?.runId);
     const record = () => JSON.parse(fs.readFileSync(path.join(dir, 'load-runs', runId, 'run.json'), 'utf8')) as Row & { arrivals: Row[] };
 
     // 3. Load 1, made by Tars.
@@ -199,9 +206,11 @@ process.exit(1);
     expect.soft(hashes, 'two load sessions of the same task, one starting context').toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), hashes[0]]);
     fs.copyFileSync(path.join(dir, 'load-runs', runId, 'run.json'), test.info().outputPath('run.json'));
     if (fs.existsSync(fakeLog)) fs.copyFileSync(fakeLog, test.info().outputPath('fake-cli.jsonl'));
-    expect(await load<Row>('stop', runId)).toMatchObject({ ok: true });
+    keep({ planned: record().planned, answers: bo.answers() });
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
   } finally {
     await app?.close();
     await standin.close();
+    await bo.close();
   }
 });
