@@ -1256,7 +1256,7 @@ describe('trace back-office, end to end', () => {
     const p1 = await propose('w-1', W);
     assert.equal(p1.status, 201, String(p1.buf));
     const { proposedAt, ...shown } = p1.json;
-    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, startedAt: null, endedAt: null });
+    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, startedAt: null, endedAt: null, report: null });
     assert.equal(typeof proposedAt, 'number');
     const again = await propose('w-1', W);
     assert.deepEqual([again.status, again.json.proposedAt], [200, proposedAt]);
