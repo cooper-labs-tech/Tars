@@ -1094,12 +1094,25 @@ function scheduleDeliveryCheck(agentId: string, ptyId: string): void {
   timer.unref();
 }
 
+/** Why a load window's agent was not started: it starts for its window's tasks alone (the Audit's M2 on #691). */
+export function loadAgentStartRefusal(agent: AgentStatus): string {
+  return `${agent.name || agent.id} is a load window's agent: it starts only for its window's tasks.`;
+}
+
 export async function initAgentPty(
   agent: AgentStatus,
   mainWindow: BrowserWindow | null,
   handleStatusChangeNotificationCallback: (agent: AgentStatus, newStatus: string) => void,
-  saveAgentsCallback: () => void
+  saveAgentsCallback: () => void,
+  /**
+   * The load engine's pass (handlers/load-handlers.ts, through the window's launcher): a load agent's terminal is
+   * opened for it and nothing else. A bot, the Hermes relay or any other caller would type a command of its own into
+   * it, without the load rule.
+   */
+  pass?: { loadRun?: boolean },
 ): Promise<string> {
+  // Before the in-flight open is shared below: no caller without the pass is handed the terminal the engine opens.
+  if (agent.load === true && pass?.loadRun !== true) throw new Error(loadAgentStartRefusal(agent));
   const inFlight = ptyInitLocks.get(agent.id);
   if (inFlight) return inFlight;
 

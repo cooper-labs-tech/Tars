@@ -145,7 +145,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     },
     release: (agentId) => { const a = deps.agents.get(agentId); if (a && a.worktreePath) { delete a.worktreePath; save(); } },
     launch: async (agentId, prompt) => {
-      const r = await launchAgent(agentId, prompt, { resumeSessionId: null });
+      // The engine's pass: a load agent starts no other way (core/agent-launch.ts loadRun, the Audit's M2 on #691).
+      const r = await launchAgent(agentId, prompt, { resumeSessionId: null, loadRun: true });
       return r.success ? { ok: true } : { ok: false, error: r.error };
     },
     stopSession: async (agentId) => {

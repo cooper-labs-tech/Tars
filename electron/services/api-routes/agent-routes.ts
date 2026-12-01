@@ -180,6 +180,10 @@ async function spawnAgentSession(
   ctx: RouteContext,
   sendJson: SendJson
 ): Promise<boolean> {
+  // A load window's agent starts for its window's tasks alone, through its engine (handlers/load-handlers.ts): this
+  // path builds its command without the load rule, so whoever calls it (start_agent, a kanban card, a held delivery,
+  // any later caller) is refused here (the Audit's M2 on #691).
+  if (refusedForLoadAgent(agent, sendJson, 'it starts only for its window\'s tasks')) return false;
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
   if (!(await apiListening())) throw new Error(NOT_LISTENING);
   // Never wider than the agent's own mode, whoever asked (modeRefusal): the one
@@ -1513,6 +1517,9 @@ export async function performDispatch(
   ctx: RouteContext,
   sendJson: SendJson,
 ): Promise<void> {
+  // A load window's agent: nothing typed into its session, and no session started for it (a kanban card claimed for
+  // it, a held delivery; the Audit's M2 on #691).
+  if (refusedForLoadAgent(agent, sendJson, 'nothing is typed into its session, and it starts only for its window\'s tasks')) return;
   // The wait is counted from the request, not from the lock: a sender queued
   // behind another is still answered inside the MCP tools' 30 s.
   const until = Date.now() + SENDER_WAIT_MS;
@@ -2631,6 +2638,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       sendJson({ error: 'Agent not found' }, 404);
       return;
     }
+    if (refusedForLoadAgent(agent, sendJson, 'it starts only for its window\'s tasks')) return;
     if (!assertMayDriveAgent(req, agent, sendJson)) return;
     if (!mayHandWork(req, agent, sendJson)) return;
 

@@ -335,6 +335,12 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
         sendJson({ error: `No agent ${wanted} in Tars.` }, 404);
         return;
       }
+      // A load window's agent takes no card: it starts for its window's tasks alone, and nothing is typed into its
+      // session (the Audit's M2 on #691). Refused before the board is asked anything.
+      if (target.load === true) {
+        sendJson({ error: `${target.name || target.id} is a load window's agent: it takes no card, and starts only for its window's tasks.`, code: 'load_agent' }, 403);
+        return;
+      }
       // Handing a task to another agent is handing it work: the drive routes'
       // rule, from the same place (core/one-task.ts). A worker asks its
       // orchestrator (the Audit's M2 on #449: it typed the task into that

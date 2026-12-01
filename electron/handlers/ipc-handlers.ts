@@ -52,7 +52,7 @@ import { withoutRetiredSettings } from '../services/telegram-retired';
 import { messagesWaiting, oweToFirstMessage, writeHumanInput } from '../core/pty-manager';
 import { killPty } from '../core/pty-kill';
 import { agentStatusOnExit, refuseWhileQuitting } from '../core/quit-state';
-import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal } from '../core/agent-manager';
+import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal, loadAgentStartRefusal } from '../core/agent-manager';
 import { extractStatusLine } from '../utils/ansi';
 import { scheduleTick } from '../utils/agents-tick';
 import { emitAgentStatus } from '../services/agent-events';
@@ -126,7 +126,8 @@ export interface IpcHandlerDependencies {
   /** The settings written, or a throw saying why (main.ts writeAppSettingsFile). */
   writeAppSettings: (settings: AppSettings) => void;
   saveAgents: () => void;
-  initAgentPty: (agent: AgentStatus) => Promise<string>;
+  /** The agent's terminal opened; `pass` is the load engine's, given by the launcher for a load agent alone. */
+  initAgentPty: (agent: AgentStatus, pass?: { loadRun?: boolean }) => Promise<string>;
   handleStatusChangeNotification: (agent: AgentStatus, newStatus: string) => void;
   isSuperAgent: (agent: AgentStatus) => boolean;
   getMcpOrchestratorPath: () => string;
@@ -556,6 +557,11 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
   const launchInTerminal: AgentLauncher = async (id, prompt, options) => {
     const agent = agents.get(id);
     if (!agent) throw new Error('Agent not found');
+    // A load window's agent starts for its window's tasks alone, through its engine (handlers/load-handlers.ts): a
+    // start from the window, a restart, a wake or the recovery would run it outside its window (the Audit's M2 on
+    // #691). Its terminal is opened with the engine's pass, which initAgentPty asks of a load agent.
+    if (agent.load === true && options?.loadRun !== true) return { success: false, error: loadAgentStartRefusal(agent) };
+    const openTerminal = (a: AgentStatus) => initAgentPty(a, a.load === true ? { loadRun: options?.loadRun === true } : undefined);
 
     // The directory has to exist before anything else happens. Without this we
     // spawned a PTY, built the whole CLI command and wrote
@@ -617,7 +623,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     let ptyJustCreated = false;
     if (!agent.ptyId || !ptyProcesses.has(agent.ptyId)) {
       console.log(`Agent ${id} needs PTY initialization`);
-      const ptyId = await initAgentPty(agent);
+      const ptyId = await openTerminal(agent);
       agent.ptyId = ptyId;
       ptyJustCreated = true;
     }
@@ -919,7 +925,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     const needsDelay = ptyJustCreated || provider === 'local';
     let cliProcess: pty.IPty;
     try {
-      cliProcess = await launchIntoTerminal(agent, ptyProcess, start, { ptyProcesses, initAgentPty, delayMs: needsDelay ? 500 : 0 });
+      cliProcess = await launchIntoTerminal(agent, ptyProcess, start, { ptyProcesses, initAgentPty: openTerminal, delayMs: needsDelay ? 500 : 0 });
     } catch (err) {
       // win32 only, where the CLI's terminal is opened here: it never ran, so
       // the agent is what it was before this start said it did, and the
