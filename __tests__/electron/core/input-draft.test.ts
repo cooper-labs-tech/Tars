@@ -3,6 +3,7 @@ import {
   confirmSubmitted,
   emptyDraft,
   feedDraft,
+  feedDraftSubmitting,
   isKeystroke,
 } from '../../../electron/core/input-draft';
 
@@ -175,5 +176,75 @@ describe('the draft model gives up rather than guess', () => {
 describe('an Esc that cut a turn', () => {
   it('E1. a lone Esc gives the field up', () => {
     expect(feedDraft(type('salut'), '\x1b').state).toBe('unknown');
+  });
+});
+
+/**
+ * The lines a person sent from the pane that the model can vouch for (the Audit's M1 on #687, 01/12): a traced
+ * session attributes the turn such a line opens to the user, so a line it is not sure of must never be one.
+ * Written before the code. How it can fail:
+ *  S1. A line typed and sent with Enter is not returned, so the turn it opens has no author.
+ *  S2. A slash command (/clear) is returned as an instruction; it may run a command or open a dialog.
+ *  S3. A line the model lost track of (an arrow at the end, a click inside it, an Esc) is returned anyway.
+ *  S4. A backslash before Enter, which inserts a newline, is taken for a submission.
+ *  S5. An Enter on an empty field returns an empty line.
+ *  S6. A field the CLI may have refilled with Tars's own message returns only what was typed, as if it were all.
+ *  S7. The keys of one chunk (a paste then Enter, two lines sent) lose a line, or the draft after them differs from
+ *      feedDraft's.
+ * Added after the code, found by its own chain test (trace-pane-typing.test.ts, C21), before any push:
+ *  S8. After an Enter the model could not vouch for (a slash command such as /clear, which may open a dialog), the
+ *      field is `pending`: emptied as far as anyone can tell, and every key since followed. A line typed there and sent
+ *      is not returned, which is the owner's most common case, /clear then a new task, missed again. (S3's first
+ *      draft asserted the opposite; it is taken out.)
+ */
+describe('the lines the model vouches were sent', () => {
+  const sent = (draft: ReturnType<typeof emptyDraft>, data: string) => feedDraftSubmitting(draft, data).submitted;
+
+  it('S1. a line typed and sent with Enter', () => {
+    expect(sent(type('Say the word BETA.'), '\r')).toEqual(['Say the word BETA.']);
+    // Two lines of a draft (Option+Enter between them), sent as one.
+    expect(sent(feedDraft(feedDraft(type('first'), '\x1b\r'), 'second'), '\r')).toEqual(['first\nsecond']);
+  });
+
+  it('S2. a slash command is no instruction', () => {
+    expect(sent(type('/clear'), '\r')).toEqual([]);
+  });
+
+  it('S3. a line the model lost track of is not vouched for', () => {
+    expect(sent(feedDraft(type('salut'), '\x1b[C'), '\r')).toEqual([]);
+    expect(sent(feedDraft(type('alpha beta'), '\x1b[<0;4;38M'), '\r')).toEqual([]);
+    expect(sent(feedDraft(type('salut'), '\x1b'), '\r')).toEqual([]);
+  });
+
+  it('S4. a backslash before Enter is a newline, not a submission', () => {
+    expect(sent(type('one\\'), '\r')).toEqual([]);
+  });
+
+  it('S5. an Enter on an empty field sends nothing', () => {
+    expect(sent(emptyDraft(), '\r')).toEqual([]);
+    expect(sent(type('   '), '\r')).toEqual([]);
+  });
+
+  it('S6. a field the CLI may have refilled is not vouched for', () => {
+    const refilled = { ...emptyDraft(), refilled: 40 };
+    expect(sent(feedDraft(refilled, 'more'), '\r')).toEqual([]);
+  });
+
+  it('S7. one chunk: a paste then Enter, two lines sent, and the same draft as feedDraft', () => {
+    expect(sent(emptyDraft(), '\x1b[200~Fix the parser.\x1b[201~\r')).toEqual(['Fix the parser.']);
+    expect(sent(emptyDraft(), 'one\rtwo\r')).toEqual(['one', 'two']);
+    for (const data of ['abc\rde', '/clear\r', 'x\x1b[Cy\r', 'one\\\rtwo']) {
+      expect(feedDraftSubmitting(emptyDraft(), data).draft).toEqual(feedDraft(emptyDraft(), data));
+    }
+  });
+
+  it('S8. after /clear, or an Enter the model could not vouch for, the next line typed is followed and returned', () => {
+    const afterClear = feedDraftSubmitting(type('/clear'), '\r').draft;
+    expect(afterClear.state).toBe('pending');
+    expect(sent(feedDraft(afterClear, 'Say the word BETA.'), '\r')).toEqual(['Say the word BETA.']);
+    const afterLost = feedDraftSubmitting(feedDraft(type('salut'), '\x1b[C'), '\r').draft;
+    expect(sent(feedDraft(afterLost, 'next'), '\r')).toEqual(['next']);
+    // Lost again on the pending field, it is no one's.
+    expect(sent(feedDraft(feedDraft(afterClear, 'abc'), '\x1b[<0;2;38M'), '\r')).toEqual([]);
   });
 });

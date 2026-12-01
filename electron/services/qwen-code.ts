@@ -221,9 +221,9 @@ function administratorSettings(file: string): Record<string, unknown> | null {
 /**
  * The settings file of Tars's one agent runs with, its path for
  * QWEN_CODE_SYSTEM_SETTINGS_PATH: the hooks, Tars's MCP servers, the agent's
- * effort, and qwen's own updater off (Tars updates it once for the fleet,
- * cli-updater.ts). No token and no key: the identity and the key are in the
- * terminal's environment.
+ * effort, qwen's own updater off (Tars updates it once for the fleet,
+ * cli-updater.ts), and its follow-up suggestions off. No token and no key: the
+ * identity and the key are in the terminal's environment.
  *
  * That variable names qwen's system settings slot, which an administrator's
  * file fills (the Audit's M1 on #461): pointed at Tars's file, the
@@ -254,6 +254,10 @@ export function writeQwenAgentSettings(
     mcpServers: qwenMcpServers(dataDir),
     ...(Object.keys(model).length ? { model } : {}),
     general: { enableAutoUpdate: false },
+    // Its follow-up suggestions, on by default in 0.25.2: after each cleanly ended turn, one more request with the
+    // whole history, the main system and the tools, for a line nobody reads in an agent's terminal. A traced session
+    // took it for a turn, and the endpoint billed it (measured, the Audit's M2 on #687).
+    ui: { enableFollowupSuggestions: false },
   };
   writeJson(file, admin ? underAdministrator(tars, admin) : tars);
   return file;

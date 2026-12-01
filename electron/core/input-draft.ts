@@ -319,6 +319,26 @@ export function feedDraft(d: Draft, data: string): Draft {
 }
 
 /**
+ * The same draft, and the lines this chunk sent that the model can vouch for: an Enter on a field whose keys it
+ * followed, `known`, or `pending` (after an Enter it could not vouch for, /clear for one: every key since is
+ * followed on top of the emptied field), holding text, that is neither a slash command (it may run a command or open
+ * a dialog) nor a backslash before Enter (a newline), on a field the CLI cannot have refilled with Tars's own message.
+ * A field it lost track of (`unknown`) sends no one's line (a traced session's turn author, the Audit's M1 on #687).
+ */
+export function feedDraftSubmitting(d: Draft, data: string): { draft: Draft; submitted: string[] } {
+  const submitted: string[] = [];
+  let draft = d;
+  for (const t of tokenize(data)) {
+    if (t.k === 'enter' && draft.state !== 'unknown' && !draft.refilled && draft.text.trim() && !draft.text.startsWith('/')
+      && !(draft.cursor === draft.text.length && draft.text.endsWith('\\'))) {
+      submitted.push(draft.text);
+    }
+    draft = apply(draft, t);
+  }
+  return { draft, submitted };
+}
+
+/**
  * A submission was seen (UserPromptSubmit): the field did empty.
  *
  * `pending` is the ordinary case, an Enter this could not vouch for, and the
