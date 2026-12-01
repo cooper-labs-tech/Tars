@@ -240,7 +240,7 @@ missing blob, then `PUT` the batch, and send any `missingBlobs` it reports.
 | `tokensIn`, `tokensCached`, `tokensOut` | int ≥ 0 | yes | |
 | `mixed` | bool | no | Text written by a model the client does not trace entered the session |
 | `unknownTurns` | int ≥ 0 | no | Turns whose author the client could not attribute |
-| `outcome` | object ≤ 16 KiB | no | Free-form evidence of how the session ended (task status, branch, head, tests, gates) |
+| `outcome` | object ≤ 16 KiB | no | How the session ended: its task, its tests, the gates' verdicts, a load window's result (below) |
 | `environment` | Environment | no | The machine and the system at the session's start, exact values (below). Sent again without it, a session keeps the one it had |
 | `events` | array ≤ 10,000 | no | Power events during the session, `{ "at": ms, "kind": "sleep" \| "wake" \| "battery" \| "ac" }`, no other key. The list as a whole: a session sent with it replaces the list it had, sent without it keeps it |
 | `start` | Start | no | What started the session (below). Sent again without it, a session keeps it |
@@ -258,6 +258,22 @@ missing blob, then `PUT` the batch, and send any `missingBlobs` it reports.
 | `clockOffsetMs` | ms, a number from -10^10 to 10^10 | no | The endpoint's clock against the client's, from the lowest round trip. Kept when absent |
 
 A *task ref* is `t-` and 8 lowercase hex characters. Every kind below is one of a closed list, the client's own: anything else refuses the batch.
+
+**Outcome.** The rule, once for every depth: a key named below is held to its type, and a key not named, at any depth,
+is kept as sent (an older Tars, and fields to come). A named key of the wrong type refuses the batch; a value of the
+right type never does. `null` stands for absent.
+
+| Key | Types |
+|---|---|
+| `task` | object: `id`, `status` strings; its other keys kept |
+| `tasks`, `tasksOmitted` | an array of objects shaped as `task`; an integer |
+| `tests` | object: `status`, **required**, one of `passed`, `failed`, `not_run`, `error`; `passed`, `failed`, `skipped`, `ms`, `at` integers; `cmdHash` 64 lowercase hex, the SHA-256 of the test command (the command itself is not sent) |
+| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent |
+| `load` | object, on a load window's session (`start.trigger: "load"`, § 9): `proposalId`, `taskId`, `tag` (`load:<runId>`), `runId`, `split` strings; `n` integer (the arrival); `trainOk` boolean; `startContext` `{ sha256: string, files: [{ path: string, sha256: string }] }`, each path relative to the session's home (`~/...`) or masked; `diffStat` `{ files, insertions, deletions }` integers; `test`, the window's `test_cmd` result: `result` (`passed`, `failed` or `not_run`), `reason` (with `not_run` only: `none`, `heavy_slot`, `stopped`, `worktree_moved`, `no_home`) strings, `exitCode`, `durationMs`, `slotWaitMs` integers, `atCap` boolean (true with `failed` only) |
+| `branch`, `head` | strings |
+| `pr` | object: `number` integer, `state` string, `at` integer |
+
+The values listed are what Tars sends; the back-office checks the types, not the values (but `tests.status`'s).
 
 **Start.** An object of these keys and no other:
 
@@ -540,6 +556,7 @@ before the clients.
 | 01/12/2026 | the request feed, `GET /v1/read/requests` without `upstreamRequestId` (§ 6.7), migration `011_request_changes` |
 | 01/12/2026 | `GET /v1/health` (§ 1), `GET /v1/read/me` (§ 6.8), the token and health limits in § 2; no migration |
 | 01/12/2026 | `endpointProvider` and `endpointHost` on a session (§ 5), read back on every session, migration `012_endpoint_class` |
+| 01/12/2026 | `outcome` documented (§ 5): its named keys held to their types, every other key kept as sent; nothing Tars already sends is refused; no migration |
 
 ## 9. Load window proposals
 
