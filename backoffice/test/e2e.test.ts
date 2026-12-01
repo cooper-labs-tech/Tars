@@ -69,6 +69,12 @@
 //     back-office's version and schema, and the limits that hold for it.
 // H4. The limits it states are not the ones the routes hold: its page bounds refused, or one past them taken.
 //
+// The endpoint class (01/12, API.md § 5, the Audit's C2): the ways it can fail, written before the code.
+// N1. A session's `endpointProvider` and `endpointHost` are not stored, or not read back on § 6.1 and § 6.2 (`null`
+//     when never sent).
+// N2. A provider off the list, or a host off it (a private one), refuses the batch, or is stored as sent.
+// N3. Sent again without them, a session loses them.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -921,6 +927,33 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual([still.session.outputCapGiven, still.requests[1].toolCallsOmitted], [32000, 3]);
   });
 
+  it('classes a session\'s endpoint across installs, by a closed list, and never stores a private host', async () => {
+    const detail = async () => (await call('GET', `/v1/read/sessions/${installA.id}/sess-1`, { token: reader.token })).json.session;
+    // N1. Never sent: null, never absent.
+    const before = await detail();
+    assert.deepEqual(note('endpointClass.before', [['endpointProvider' in before, before.endpointProvider], ['endpointHost' in before, before.endpointHost]]),
+      [[true, null], [true, null]]);
+    const put = (id: string, s: Record<string, unknown>) => call('PUT', `/v1/batches/${id}`, { token: installA.token, body: { schema: 1, sessions: [session({ finalStatus: 'done', endedAt: T0 + 6000, ...s })] } });
+    assert.equal((await put('batch-class-1', { endpointProvider: 'openai', endpointHost: 'API.OpenAI.com' })).status, 200);
+    const a = await detail();
+    assert.deepEqual(note('endpointClass.sent', [a.endpointProvider, a.endpointHost]), ['openai', 'api.openai.com']);
+    const listed = (await call('GET', '/v1/read/sessions?agent=agent-1', { token: reader.token })).json.sessions;
+    assert.deepEqual(listed.map((s: any) => [s.endpointProvider, s.endpointHost]), [['openai', 'api.openai.com']]);
+    // N3. Sent again without them: kept.
+    assert.equal((await put('batch-class-2', {})).status, 200);
+    assert.deepEqual([(await detail()).endpointProvider, (await detail()).endpointHost], ['openai', 'api.openai.com']);
+    // N2. Off the lists: taken, stored as other and as nothing; a wrong type refuses the batch.
+    const off = await call('PUT', '/v1/batches/batch-class-3', { token: installB.token, body: { schema: 1,
+      sessions: [session({ sessionId: 'b-class', endpointProvider: 'acme-cloud', endpointHost: 'gpu-box.lan' })] } });
+    assert.equal(off.status, 200, String(off.buf));
+    const b = (await call('GET', `/v1/read/sessions/${installB.id}/b-class`, { token: reader.token })).json.session;
+    assert.deepEqual(note('endpointClass.offTheLists', [b.endpointProvider, b.endpointHost]), ['other', null]);
+    const wrong = await call('PUT', '/v1/batches/batch-class-4', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-class', endpointHost: 443 })] } });
+    assert.deepEqual(note('endpointClass.wrongType', [wrong.status, wrong.json?.error]), [422, 'invalid_batch']);
+    // B's session goes again, so the later steps count B's sessions as they did.
+    assert.equal((await call('DELETE', '/v1/sessions/b-class', { token: installB.token })).status, 200);
+  });
+
   it('migrates a database that holds requests: down keeps every row but the marks, up reads them back unknown', async () => {
     // M1, M2. The server stopped, as an operator migrates; what it logged so far is kept for the artefact.
     const earlier = srv.log.slice();
@@ -953,7 +986,7 @@ describe('trace back-office, end to end', () => {
       // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
       const downs = [...MIGRATION_ADDS].reverse();
       const steps = downs.map((_, i) => downs.slice(0, i + 1));
-      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['012', '011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
@@ -992,7 +1025,7 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
+      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
       for (const [i, gone] of steps.entries()) {
         const v = downs[i]!.version;
         note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());

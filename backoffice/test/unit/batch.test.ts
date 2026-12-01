@@ -75,6 +75,10 @@
 // 28. (01/12, load windows) A session a load window ran: `start.trigger: "load"` is refused, or is taken without its
 //     `loadProposalId` and `loadTaskId`; either id is taken with another trigger, outside ^[A-Za-z0-9._:-]{1,128}$,
 //     or of another type; or a valid one is refused, or its ids are not kept as sent.
+// 29. (01/12, the endpoint class, the Audit's C2) A session's `endpointProvider` off its list, or `endpointHost` off
+//     the list of public API hosts, refuses the batch instead of being stored as `other` and as nothing; a private,
+//     LAN or decorated host (a port, a path, a user) is kept; a listed one is not kept (lowercased); or a value of
+//     the wrong type (a number, an object, a boolean) is taken.
 // 27. A session's `compactionsOmitted` (C2 after #687's Audit: the compactions past the newest 200 Tars keeps)
 //     takes something other than an int >= 1, or a valid one is refused.
 // 21. A session's `consent` (27/11, the training consent it was recorded under) takes anything but
@@ -436,6 +440,30 @@ test('26. a request\'s toolCalls', () => {
 test('27. compactionsOmitted: a count', () => {
   for (const n of [1, 200, 1_000_000]) assert.ok(!('errors' in validateBatch(withSession({ compactionsOmitted: n }))), String(n));
   for (const n of [0, -1, 1.5, '3', true]) assert.ok(errs(withSession({ compactionsOmitted: n })).length, String(n));
+});
+
+test('29. the endpoint class: a provider off the list is other, a host off the list is nothing, a wrong type refuses', () => {
+  const sent = (s: Record<string, unknown>) => {
+    const r = validateBatch(withSession(s));
+    assert.ok(!('errors' in r), JSON.stringify(r));
+    const out = r.sessions[0]! as Record<string, unknown>;
+    return [out.endpointProvider, out.endpointHost];
+  };
+  for (const p of ['openai', 'anthropic', 'openrouter', 'google', 'deepseek', 'local', 'other']) assert.deepEqual(sent({ endpointProvider: p }), [p, undefined], p);
+  for (const p of ['acme-cloud', 'OpenAI', '', 'x'.repeat(5000)]) assert.equal(sent({ endpointProvider: p })[0], 'other', p.slice(0, 20));
+  for (const [h, kept] of [['api.openai.com', 'api.openai.com'], ['API.Anthropic.com', 'api.anthropic.com'], ['openrouter.ai', 'openrouter.ai'],
+    ['generativelanguage.googleapis.com', 'generativelanguage.googleapis.com'], ['api.deepseek.com', 'api.deepseek.com']]) {
+    assert.deepEqual(sent({ endpointHost: h }), [undefined, kept], h);
+  }
+  for (const h of ['localhost', '192.0.2.10', 'gpu-box.lan', 'llm.internal.example.com', 'api.openai.com:443', 'api.openai.com/v1',
+    'user@api.openai.com', 'https://api.openai.com', 'evil-api.openai.com', 'api.openai.com.example.com', '']) {
+    assert.equal(sent({ endpointHost: h })[1], null, h);
+  }
+  assert.deepEqual(sent({}), [undefined, undefined], 'neither sent: neither set');
+  for (const bad of [{ endpointProvider: 7 }, { endpointProvider: { name: 'openai' } }, { endpointProvider: true },
+    { endpointHost: 443 }, { endpointHost: ['api.openai.com'] }, { endpointHost: false }]) {
+    assert.ok(errs(withSession(bad)).length, JSON.stringify(bad));
+  }
 });
 
 test('28. start: a load window\'s session, with its proposal and its task', () => {
