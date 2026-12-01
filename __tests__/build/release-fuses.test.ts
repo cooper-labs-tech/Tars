@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { minimatch } from 'minimatch';
 
 /**
  * The release build's Electron fuses and macOS entitlements: Tars's own signed binary runs only Tars's code (the
@@ -27,6 +28,12 @@ import * as path from 'node:path';
  *     again. Found by the PR's measurement (exit 137, "code has no resources but signature indicates they must be
  *     present"), and written here before its fix: the fuses re-sign ad hoc (`resetAdHocDarwinSignature`), which a
  *     release build's own signing then replaces.
+ * 10. A production package that carries prebuilt native code with no install script ships, which case 8 cannot see:
+ *     `files` packs `node_modules/**`, so only electron-builder's pruning and the `files` negations keep one out. Found
+ *     by listing the packed app's binaries (the Audit's re-read of PR 0): next's optional `@next/swc-*` and
+ *     `@img/sharp-*` (a .node each and libvips's .dylib) were inside, the existing `!node_modules/@next/swc*` matching
+ *     the folder's name and nothing in it. Every such package installed here must be excluded by a negation that
+ *     matches the files inside it. `scripts/check-release-fuses.mjs` lists the packed app's own binaries as the proof.
  *
  * The packed app's fuses are read back from the binary itself, and NODE_OPTIONS and --inspect probed on it, by the
  * measurement in the PR (scripts/check-release-fuses.mjs); this file holds the build's own config to them.
@@ -34,7 +41,7 @@ import * as path from 'node:path';
 
 const root = path.resolve(__dirname, '../..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
-  build: { asar?: boolean; electronFuses?: Record<string, boolean>; mac: { entitlements: string; entitlementsInherit?: string } };
+  build: { asar?: boolean; files: string[]; electronFuses?: Record<string, boolean>; mac: { entitlements: string; entitlementsInherit?: string } };
 };
 const fuses = pkg.build.electronFuses ?? {};
 
@@ -82,5 +89,48 @@ describe('the native code Tars ships', () => {
     expect(native).toEqual(['better-sqlite3', 'node-pty']);
     const ffi = shipped.map(([k]) => k.replace(/^.*node_modules\//, '')).filter(n => /(^|[/-])(ffi|koffi|ref-napi)([/-]|$)/i.test(n));
     expect(ffi).toEqual([]);
+  });
+
+  it('10. a production package with prebuilt native code is kept out of the package by a negation of build.files', () => {
+    // What electron-builder packs: the tree of package.json's dependencies, each package's dependencies and optional
+    // dependencies followed as Node resolves them. Not the lock's dev flags: it marks @img/sharp-* dev, and they shipped.
+    const shipped = new Set<string>();
+    const resolveFrom = (dir: string, name: string): string | undefined => {
+      for (let d = dir; ; d = path.dirname(d)) {
+        const p = path.join(d, 'node_modules', name);
+        if (fs.existsSync(path.join(p, 'package.json'))) return p;
+        if (d === root || d === path.dirname(d)) return undefined;
+      }
+    };
+    const walk = (dir: string, deps: Record<string, string> | undefined) => {
+      for (const name of Object.keys(deps ?? {})) {
+        const p = resolveFrom(dir, name);
+        if (!p || shipped.has(p)) continue;
+        shipped.add(p);
+        const m = JSON.parse(fs.readFileSync(path.join(p, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+        walk(p, { ...m.dependencies, ...m.optionalDependencies });
+      }
+    };
+    const top = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+    walk(root, { ...top.dependencies, ...top.optionalDependencies });
+    const nativeFile = /\.(node|dylib|so(\.\d+)*|dll)$/;
+    const hasNative = (dir: string): string | undefined => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isSymbolicLink()) continue;
+        const p = path.join(dir, e.name);
+        if (e.isFile() && nativeFile.test(e.name)) return p;
+        if (e.isDirectory() && e.name !== 'node_modules') { const f = hasNative(p); if (f) return f; }
+      }
+      return undefined;
+    };
+    const negations = pkg.build.files.filter(f => f.startsWith('!')).map(f => f.slice(1));
+    const notExcluded = [...shipped]
+      .map(p => ({ k: path.relative(root, p).split(path.sep).join('/'), file: hasNative(p) }))
+      .filter((x): x is { k: string; file: string } => !!x.file)
+      .filter(({ k }) => !['node_modules/better-sqlite3', 'node_modules/node-pty'].includes(k))
+      .filter(({ file }) => !negations.some(n => minimatch(path.relative(root, file).split(path.sep).join('/'), n)))
+      .map(({ k }) => k)
+      .sort();
+    expect(notExcluded).toEqual([]);
   });
 });
