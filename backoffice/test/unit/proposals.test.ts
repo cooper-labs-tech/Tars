@@ -21,9 +21,15 @@
 // 10. (#700's Audit, I-1) `model`, the proposal's one free text, which an install may show its user, takes a C0
 //     control (a newline, a tab, NUL), DEL, a C1 control (U+0080 to U+009F) or a bidi control (U+061C, U+200E,
 //     U+200F, U+202A to U+202E, U+2066 to U+2069); or a model name with spaces, accents or other scripts is refused.
+// 11. (01/12, the window's start) A taken answer is taken without `startedAt`, or with one that is not a whole
+//     number of ms; `startedAt` is taken with refused or stopped; or a valid one is not kept as sent.
+// 12. The same taken sent again with another `startedAt` passes as a repeat, or with the same one as a conflict;
+//     or a withdrawal or a stop sent again on a proposal that holds a `startedAt` is no longer a repeat.
+// 13. A `startedAt` more than 5 minutes before `notBefore` or after `notAfter` is taken, or one inside, the edges
+//     included, is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkProposal, checkAnswer, nextState, REFUSE_REASONS, STOP_REASONS } from '../../src/proposals.ts';
+import { checkProposal, checkAnswer, nextState, startFits, REFUSE_REASONS, STOP_REASONS } from '../../src/proposals.ts';
 
 const GOOD = {
   install: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', model: 'open-model-a', endpointId: 'ep-0a1b2c',
@@ -94,12 +100,13 @@ test('6. a body that is not an object is refused, never thrown on', () => {
 test('7. an answer is taken, refused with a refusal code, or stopped with a stop code, and nothing else', () => {
   assert.equal(REFUSE_REASONS.length, 16);
   assert.equal(STOP_REASONS.length, 6);
-  assert.deepEqual(checkAnswer({ state: 'taken' }), { state: 'taken', reason: null });
-  for (const r of REFUSE_REASONS) assert.deepEqual(checkAnswer({ state: 'refused', reason: r }), { state: 'refused', reason: r });
-  for (const r of STOP_REASONS) assert.deepEqual(checkAnswer({ state: 'stopped', reason: r }), { state: 'stopped', reason: r });
+  // A taken answer says when the window started (11).
+  assert.deepEqual(checkAnswer({ state: 'taken', startedAt: 1_764_600_030_000 }), { state: 'taken', reason: null, startedAt: 1_764_600_030_000 });
+  for (const r of REFUSE_REASONS) assert.deepEqual(checkAnswer({ state: 'refused', reason: r }), { state: 'refused', reason: r, startedAt: null });
+  for (const r of STOP_REASONS) assert.deepEqual(checkAnswer({ state: 'stopped', reason: r }), { state: 'stopped', reason: r, startedAt: null });
   for (const bad of [
     { state: 'proposed' }, { state: 'withdrawn' }, { state: 'done' }, {},
-    { state: 'taken', reason: 'ended' }, { state: 'taken', reason: null },
+    { state: 'taken', reason: 'ended', startedAt: 1 }, { state: 'taken', reason: null, startedAt: 1 },
     { state: 'refused' }, { state: 'refused', reason: null }, { state: 'refused', reason: 'ended' }, { state: 'refused', reason: 'rate_over_limit' },
     { state: 'stopped' }, { state: 'stopped', reason: 'rate_over' }, { state: 'stopped', reason: 'owner_stop' },
     { state: 'refused', reason: 'too_late', note: 'x' }, null, [], 'taken',
@@ -144,4 +151,36 @@ test('10. the model holds no control or bidi character, and any other text is ta
   for (const ok of ['open model a', 'modèle-ouvert 7b', 'モデル', 'qwen3:32b@q4_K_M', 'a/b.c_d-e']) {
     assert.ok(!refused({ ...GOOD, model: ok }), ok);
   }
+});
+
+test('11. a taken answer carries when the window started, and only a taken one', () => {
+  const S = GOOD.notBefore + 30_000;
+  assert.deepEqual(checkAnswer({ state: 'taken', startedAt: S }), { state: 'taken', reason: null, startedAt: S });
+  assert.deepEqual(checkAnswer({ state: 'taken', startedAt: 0 }), { state: 'taken', reason: null, startedAt: 0 }, 'the form only: the range is 13');
+  for (const bad of [
+    { state: 'taken' }, { state: 'taken', startedAt: null }, { state: 'taken', startedAt: 1.5 }, { state: 'taken', startedAt: String(S) },
+    { state: 'taken', startedAt: -1 }, { state: 'taken', startedAt: true }, { state: 'taken', startedAt: Number.POSITIVE_INFINITY },
+    { state: 'refused', reason: 'too_late', startedAt: S }, { state: 'stopped', reason: 'ended', startedAt: S },
+  ]) {
+    assert.ok('errors' in checkAnswer(bad), JSON.stringify(bad));
+  }
+});
+
+test('12. a taken answer again: the same start is a repeat, another a conflict; a withdrawal or stop again stays a repeat', () => {
+  const S = GOOD.notBefore + 30_000;
+  const taken = { state: 'taken' as const, reason: null, startedAt: S };
+  assert.equal(nextState(taken, { state: 'taken', reason: null, startedAt: S }), 'repeat');
+  assert.equal(nextState(taken, { state: 'taken', reason: null, startedAt: S + 1 }), 'conflict');
+  assert.equal(nextState({ state: 'proposed', reason: null, startedAt: null }, { state: 'taken', reason: null, startedAt: S }), 'move');
+  assert.equal(nextState(taken, { state: 'stopped', reason: 'ended', startedAt: null }), 'move');
+  // The start stays on the row after it is stopped or withdrawn: sending the same stop or withdrawal again is still a repeat.
+  assert.equal(nextState({ state: 'stopped', reason: 'ended', startedAt: S }, { state: 'stopped', reason: 'ended', startedAt: null }), 'repeat');
+  assert.equal(nextState({ state: 'withdrawn', reason: null, startedAt: S }, { state: 'withdrawn', reason: null, startedAt: null }), 'repeat');
+});
+
+test('13. the start falls within five minutes of the window\'s range', () => {
+  const { notBefore: b, notAfter: a } = GOOD;
+  const FIVE = 300_000;
+  for (const s of [b - FIVE, b, b + 1, a, a + FIVE]) assert.equal(startFits(b, a, s), true, String(s - b));
+  for (const s of [b - FIVE - 1, a + FIVE + 1, 0]) assert.equal(startFits(b, a, s), false, String(s - b));
 });

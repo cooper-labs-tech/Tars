@@ -72,6 +72,9 @@
 // 26. A request's `toolCalls` takes more than 64, an item without its four booleans, a `toolCallId` over 128
 //     characters, an `ms` other than an int >= 0 or null, an `exit` other than an int or null, a
 //     `truncatedBytes` under 1, or another key; `toolCallsOmitted` under 1; or valid ones are refused.
+// 28. (01/12, load windows) A session a load window ran: `start.trigger: "load"` is refused, or is taken without its
+//     `loadProposalId` and `loadTaskId`; either id is taken with another trigger, outside ^[A-Za-z0-9._:-]{1,128}$,
+//     or of another type; or a valid one is refused, or its ids are not kept as sent.
 // 27. A session's `compactionsOmitted` (C2 after #687's Audit: the compactions past the newest 200 Tars keeps)
 //     takes something other than an int >= 1, or a valid one is refused.
 // 21. A session's `consent` (27/11, the training consent it was recorded under) takes anything but
@@ -433,6 +436,22 @@ test('26. a request\'s toolCalls', () => {
 test('27. compactionsOmitted: a count', () => {
   for (const n of [1, 200, 1_000_000]) assert.ok(!('errors' in validateBatch(withSession({ compactionsOmitted: n }))), String(n));
   for (const n of [0, -1, 1.5, '3', true]) assert.ok(errs(withSession({ compactionsOmitted: n })).length, String(n));
+});
+
+test('28. start: a load window\'s session, with its proposal and its task', () => {
+  const load = { trigger: 'load', via: 'tars', loadProposalId: 'w-0001', loadTaskId: 'task.fix-parser:3' };
+  const r = validateBatch(withSession({ start: load }));
+  assert.ok(!('errors' in r), JSON.stringify(r));
+  assert.deepEqual(r.sessions[0]!.start, load);
+  assert.ok(!('errors' in validateBatch(withSession({ start: { ...load, loadProposalId: 'p'.repeat(128), loadTaskId: 't'.repeat(128) } }))), 'at the bounds');
+  const bad: unknown[] = [
+    { trigger: 'load' }, { trigger: 'load', loadProposalId: 'w-1' }, { trigger: 'load', loadTaskId: 'k-1' },
+    { ...load, trigger: 'owner' }, { trigger: 'task', loadProposalId: 'w-1' }, { trigger: 'unknown', loadTaskId: 'k-1' },
+    { ...load, loadProposalId: '' }, { ...load, loadProposalId: 'p'.repeat(129) }, { ...load, loadProposalId: 'w 1' }, { ...load, loadProposalId: 'w/1' },
+    { ...load, loadTaskId: '' }, { ...load, loadTaskId: 't'.repeat(129) }, { ...load, loadTaskId: 'fix the parser' }, { ...load, loadTaskId: 7 },
+    { ...load, loadProposalId: null }, { ...load, loadTaskId: null },
+  ];
+  for (const s of bad) assert.ok(errs(withSession({ start: s })).length, JSON.stringify(s).slice(0, 80));
 });
 
 test('16. a turn\'s taskRef', () => {
