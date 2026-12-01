@@ -100,6 +100,7 @@
 //
 // The stats (01/12, API.md § 6.9): the ways they can fail, written before the code.
 // S1. A group of fewer than 5 distinct installs is shown, or is not counted in `suppressed`; a total row is given.
+//     (QA's gate at 97be91168, a case added after the code, which already met it:) a group of exactly 4 is shown.
 // S2. An install whose share switch is off is counted.
 // S3. `groupBy` takes install, project or agent; or a key, a value or anything in the answer names an install, a
 //     session, a project or an agent.
@@ -1085,6 +1086,9 @@ describe('trace back-office, end to end', () => {
     assert.equal(by.status, 200, String(by.buf));
     assert.deepEqual([by.json.suppressed, by.json.minInstalls, typeof by.json.generatedAt], [1, 5, 'number']);
     assert.equal(by.json.groups.length, 1, 'no total row, no small group');
+    // S1, S5. Exactly 4: the first four sharing installs alone, the fifth starting at `to`, which is left out.
+    const four = await call('GET', `/v1/read/stats?from=${TS}&to=${TS + 4 * MIN}&groupBy=harness`, { token: reader.token });
+    assert.deepEqual(note('stats.fourInstalls', [four.status, four.json.groups, four.json.suppressed]), [200, [], 2]);
     const { decode, ...g } = by.json.groups[0];
     assert.deepEqual(note('stats.codex', g), {
       key: { harness: 'codex' }, installs: 5, sessions: 5, requests: 10,
