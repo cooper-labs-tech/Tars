@@ -169,12 +169,12 @@ export function LoadWindowsSection() {
         <p className="px-4 pt-3 pb-1.5 font-mono text-[10px] tracking-wide text-muted-foreground">LIMITS</p>
         {LIMITS.map(({ key, label, aria }) => (
           <SettingsRow key={key} label={label} description={`at most ${approval.bounds[key]}${key === 'maxWindowMin' ? ' min' : ''}`}
-            control={<Input aria-label={aria} mono compact inputMode="numeric" className="w-[110px]" value={limits[key]} error={limits[key] !== '' && badLimit(key)}
+            control={<Input aria-label={aria} mono compact inputMode="numeric" width="control" value={limits[key]} error={limits[key] !== '' && badLimit(key)}
               onChange={e => { const v = e.target.value; setLimits(l => ({ ...l, [key]: v })); }} />} />
         ))}
 
         <SettingsRow label="Pool" description={chosen ? `${chosen.tasks} tasks · ${chosen.sha256.slice(0, 12)}` : 'no pool yet'}
-          control={<Select aria-label="Pool" width="full" className="w-[220px]" value={pool} disabled={busy || approval.pools.length === 0} onChange={e => setPool(e.target.value)}>
+          control={<Select aria-label="Pool" width="control" value={pool} disabled={busy || approval.pools.length === 0} onChange={e => setPool(e.target.value)}>
             {approval.pools.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
           </Select>} />
 
