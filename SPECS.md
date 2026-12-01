@@ -383,16 +383,17 @@ and only once a standing approval is on file, with the install's own token (the 
 while sharing is consented): `GET /v1/installs/me/proposals`, from its cursor. The Mac opens no port. A proposal says
 when (notBefore to notAfter, 24 hours at most), how hard (ratePerHour, maxConcurrent, lengthMinutes), on which endpoint
 and model, and for which pool's sha256; nothing else, and a proposal carrying anything else (a project, a task, a
-command) is refused. Its endpoint and model choose, among the approved projects, those whose grant runs them. Every
-field is checked against the approval and the machine, and a refusal is posted back
-(`PUT /v1/installs/me/proposals/:id`) with its code: `invalid`, `wrong_install`, `too_late`, `no_approval`,
-`approval_withdrawn`, `owner_stopped`, `pool_changed`, `endpoint_not_granted`, `model_not_granted`,
-`project_not_ready`, `rate_over`, `concurrent_over`, `window_too_long`, `windows_per_day`, `window_running`,
-`disk_floor`. One before its notBefore is held, and checked again then. Taken, it is answered `taken` and starts a
-window: the approved pool's runnable tasks of its projects, at its rate and size, for its length, its seed from its
-id (`seedOf`: the same proposal plans the same arrivals). Its end is answered `stopped` with why (`ended`, `switch`,
-`disk_floor`, `error`, `approval_withdrawn`). A proposal the back office withdraws stops the window running it, and is
-not answered. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
+command) is refused, and so is a model holding a control or bidi character. Its endpoint and model choose, among the
+approved projects, those whose grant runs them. Every field is checked against the approval and the machine, and a
+refusal is posted back (`PUT /v1/installs/me/proposals/:id`) with the back office's own code (API.md § 9.5):
+`invalid` (one this install cannot read as its own, another install's included), `no_approval`, `withdrawn` and
+`stopped` (the owner's withdrawal and Stop, for the proposals held then), `pool_changed`, `project_not_ready`,
+`model_not_allowed`, `endpoint_not_allowed`, `rate_over`, `concurrent_over`, `window_too_long`, `windows_per_day`,
+`window_running`, `disk_floor`, `too_late`. One before its notBefore is held, and checked again then. Taken, it is
+answered `taken` and starts a window: the approved pool's runnable tasks of its projects, at its rate and size, for
+its length, its seed from its id (`seedOf`: the same proposal plans the same arrivals). Its end is answered `stopped`
+with why: `ended`, `stopped` (the owner's Stop), `withdrawn` (the owner's withdrawal), `disk_floor`, `restarted`,
+`error`. A proposal the back office withdraws stops the window running it, and is not answered. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
 `~/.tars-private/load-proposal-feed.json`: a restart answers nothing twice. The windows refused are kept, with their
 codes, in `~/.tars-private/load-refused.json` (the last 50) for the window to show.
 
@@ -406,7 +407,8 @@ time). A snapshot changed after the approval, or a run record whose tasks or pla
 stops its run with an error. One window runs at a time. When one starts, the owner is told: the window's banner
 (`load:windowStarted`) and a notification with a Stop button (on macOS; elsewhere a click opens Tars, whose banner has
 the Stop). The Stop (`load:stop`) ends every window at once (`switch`) and refuses every proposal held
-(`owner_stopped`), the approval standing; the withdrawal does the same (`approval_withdrawn`) and withdraws it. The
+(`stopped`), the approval standing; the withdrawal does the same (`approval_withdrawn`, refused `withdrawn`) and
+withdraws it. The
 window's end (`window_end`), the 15 GB disk floor (`disk_floor`) and an error end it too, each kept with the approval.
 The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
 the window, the tasks with their split and train_ok, the planned arrivals, each arrival as it went (blocked and why:
@@ -430,8 +432,8 @@ comes at its time:
   is stopped, so the next task starts fresh, the agent handed back, and its worktree and branch removed, from the
   private state only.
 
-After a quit or a crash, the next start removes the worktrees the private state names and ends a run that was running
-in error, "Tars restarted during the window".
+After a quit or a crash, the next start removes the worktrees the private state names and ends a run that was running,
+`restarted`, "Tars restarted during the window".
 
 **No memory** (`services/load-session.ts`). A load session starts with nothing an earlier session wrote:
 - from Tars: its prompt is the preamble and the task, without the project's memory block or Tars's guide; its load
