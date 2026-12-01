@@ -42,6 +42,12 @@ export type ProposalCheck =
   | { ok: 'later'; id: string; at: number }
   | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
+/** A proposal taken (its window started), held until it may start, or refused with its code (load-window.ts accept). */
+export type AcceptAnswer =
+  | { ok: true; runId: string; id: string }
+  | { ok: 'later'; id: string; at: number }
+  | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
+
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;

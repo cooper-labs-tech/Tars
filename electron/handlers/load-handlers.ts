@@ -1,4 +1,4 @@
-import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, ipcMain, Notification, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { execFile, spawn } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
@@ -18,18 +18,23 @@ import { endpointsOf } from '../services/inference-endpoints';
 import { updateRun } from '../services/load-run-record';
 import { safeGit } from '../utils/safe-git';
 import { buildFullPath } from '../utils/path-builder';
-import { liveTraceOf, traceSettingsOf, traceStore } from '../services/traces-runtime';
+import { liveTraceOf, traceSettingsOf, traceStore, traceUploader } from '../services/traces-runtime';
 import { emptyAgentTmp } from '../services/agent-tmp';
 import { createLoadWindow, type LoadWindow, type LoadWindowDeps } from '../services/load-window';
 import { checkGrant, readGrants, writeGrant, LOAD_GRANTS_FILE } from '../services/load-grants';
+import { readStanding } from '../services/load-standing';
+import { createProposalFeed } from '../services/load-proposal-feed';
 
 /**
- * The load window's IPC (trace feature C3, 27/11), and the only way into its approval and the owner's grants.
+ * The load windows' IPC (trace feature C3; part 4, the owner's decision of 01/12), and the only way into the owner's
+ * standing approval and grants.
  *
- * `load:approve`, `load:grant`, `load:notNow` and `load:stop` are handled here alone, and each is refused unless it
- * comes from Tars's main window: the owner's click. No API route, MCP tool, agent token or message reaches them, and
- * nothing else in the main process holds the window's runtime (load-approval-boundary.test.ts proves both). The
- * window reads the state with `load:state` and is told of a change on `load:changed`.
+ * `load:approve` (the standing approval), `load:withdraw`, `load:stop` and `load:grant` are handled here alone, and each
+ * is refused unless it comes from Tars's main window: the owner's click. No API route, MCP tool, agent token or message
+ * reaches them, and nothing else in the main process holds the window's runtime (load-approval-boundary.test.ts proves
+ * both). The window reads the approval with `load:approval` and the windows with `load:windows`, is told of a change on
+ * `load:changed`, and of a window's start on `load:windowStarted`. The proposals come from the back office, read by
+ * Tars with its install (load-proposal-feed.ts), never sent to it.
  */
 
 export interface LoadHandlerDeps {
@@ -40,8 +45,8 @@ export interface LoadHandlerDeps {
   projects(): string[];
   /** Writes the fleet to disk (agents.json): a load agent's worktree is set and cleared through it. */
   saveAgents?(): void;
-  /** Tests only: where the pools, runs, grants, approvals and the engine's state live, and the clock. */
-  dirs?: { pools: string; runs: string; grants: string; approved: string; setAside: string; state?: string };
+  /** Tests only: where the pools, runs, grants, approvals, the standing approval, the refusals, the feed's and the engine's state live, and the clock. */
+  dirs?: { pools: string; runs: string; grants: string; approved: string; setAside?: string; standing?: string; refused?: string; feed?: string; state?: string };
   now?: () => number;
 }
 
@@ -137,24 +142,31 @@ function loadSlot(): LoadEngineDeps['slot'] {
 let tellWindow: (() => void) | undefined;
 /** The registered engine's recovery, for the watch main.ts starts. */
 let recoverLoad: (() => Promise<void>) | undefined;
+/** The registered feed's pass, for the watch main.ts starts. */
+let readProposals: (() => void) | undefined;
 
 /**
  * Reads the state every 5 s and tells the window when it changed (a pool written, a window's end), after the engine's
- * recovery of what a quit or a crash left (load-engine.ts recover). Started by main.ts with the app's other watches,
- * never by the registration, so a test that registers the handlers runs no timer and recovers nothing.
+ * recovery of what a quit or a crash left (load-engine.ts recover); and reads the back office's proposals once a
+ * minute (load-proposal-feed.ts). Started by main.ts with the app's other watches, never by the registration, so a
+ * test that registers the handlers runs no timer, recovers nothing and asks no back office.
  */
 export function startLoadWatch(): () => void {
   void recoverLoad?.().catch(err => console.error(`[load] the recovery at start failed: ${(err as Error).message}`));
   const timer = setInterval(() => tellWindow?.(), POLL_MS);
   timer.unref?.();
-  return () => clearInterval(timer);
+  readProposals?.();
+  const feedTimer = setInterval(() => readProposals?.(), loadMinuteMs());
+  feedTimer.unref?.();
+  return () => { clearInterval(timer); clearInterval(feedTimer); };
 }
 
 export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindow; dispose(): void } {
   const dirs = deps.dirs ?? {
     pools: path.join(DATA_DIR, 'load-pools'), runs: path.join(DATA_DIR, 'load-runs'), grants: LOAD_GRANTS_FILE, approved: privatePath('load-approved.json'),
-    setAside: privatePath('load-set-aside.json'),
+    standing: privatePath('load-standing.json'), refused: privatePath('load-refused.json'), feed: privatePath('load-proposal-feed.json'),
   };
+  const standingFile = dirs.standing ?? privatePath('load-standing.json');
   let lastSent = '';
   const send = (state: unknown) => {
     const text = JSON.stringify(state);
@@ -163,9 +175,43 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     const win = deps.getMainWindow();
     if (win && !win.isDestroyed()) win.webContents.send('load:changed', state);
   };
-  const tell = () => { void window.refresh().then(send, err => console.error(`[load] the state not read: ${(err as Error).message}`)); };
+  const tell = () => {
+    void Promise.all([window.standing(), window.windows()])
+      .then(([approval, windows]) => send({ approval, windows }), err => console.error(`[load] the state not read: ${(err as Error).message}`));
+  };
+  /** The owner is told a window started: the window's banner (load:windowStarted), and a notification with Stop. */
+  let notice: Notification | undefined;
+  const notify: LoadWindowDeps['notify'] = (w) => {
+    const win = deps.getMainWindow();
+    if (win && !win.isDestroyed()) win.webContents.send('load:windowStarted', w);
+    if (!Notification.isSupported()) return;
+    const until = new Date(w.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const n = new Notification({
+      title: 'A load window started',
+      body: `${w.tasks} task${w.tasks === 1 ? '' : 's'} in ${w.projects.join(', ')}, until ${until}.`,
+      // The Stop button where the system shows one (macOS); elsewhere a click opens Tars, whose banner has the stop.
+      actions: process.platform === 'darwin' ? [{ type: 'button', text: 'Stop' }] : [],
+    });
+    n.on('action', () => { stopEverything(); });
+    n.on('click', () => {
+      const main = deps.getMainWindow();
+      if (!main || main.isDestroyed()) return;
+      if (main.isMinimized()) main.restore();
+      main.focus();
+    });
+    // Kept, or a collected notification's Stop would reach nothing.
+    notice = n;
+    notice.show();
+  };
   const windowDeps: LoadWindowDeps = {
-    poolsDir: dirs.pools, runsDir: dirs.runs, approvedFile: dirs.approved, setAsideFile: dirs.setAside,
+    poolsDir: dirs.pools, runsDir: dirs.runs, approvedFile: dirs.approved, setAsideFile: dirs.setAside ?? privatePath('load-set-aside.json'),
+    standingFile, refusedFile: dirs.refused ?? privatePath('load-refused.json'),
+    // The install the proposals are addressed to, as the trace uploader holds it (read when a proposal is checked).
+    installId: () => traceUploader().proposalInstall()?.installId,
+    freeDiskGb: () => diskFreeGb(os.homedir()),
+    diskFloorGb: () => Number(deps.getAppSettings().heavySlotMinDiskGb ?? 15),
+    notify,
+    ended: (proposalId, reason) => feed.ended(proposalId, reason),
     projects: deps.projects,
     grants: () => readGrants(dirs.grants),
     tracedProjects: () => traceSettingsOf(deps.getAppSettings()).projects,
@@ -187,6 +233,25 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     stopRun: (runId) => { void engine.stop(runId); },
   };
   const window = createLoadWindow(windowDeps);
+  // The back office's proposals, read with this Tars's install (never pushed to it), each checked by the window.
+  const feed = createProposalFeed({
+    install: () => traceUploader().proposalInstall(),
+    stateFile: dirs.feed ?? privatePath('load-proposal-feed.json'),
+    now: deps.now ?? Date.now,
+    accept: p => window.accept(p),
+    withdrawn: id => window.proposalWithdrawn(id),
+  });
+  // Only once the owner has set a standing approval: before it, load windows are off and no back office is asked.
+  readProposals = () => {
+    if (!readStanding(standingFile)) return;
+    feed.runOnce().catch(err => console.error(`[load] the proposals' pass failed: ${(err as Error).message}`));
+  };
+  /** The Stop, from the window or the notification: every window ends, and every proposal held is refused. */
+  function stopEverything(): { ok: true } {
+    window.stopAll();
+    feed.refuseHeld('owner_stopped');
+    return { ok: true };
+  }
 
   const save = () => deps.saveAgents?.();
   const announce = (a: AgentStatus) => {
@@ -277,10 +342,16 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
   };
   const refused = { ok: false as const, error: 'only your click in Tars\'s window does this' };
 
-  ipcMain.handle('load:state', () => window.refresh());
-  ipcMain.handle('load:approve', (e, input: unknown) => (fromWindow(e) ? window.approve((input ?? {}) as Record<string, unknown>) : refused));
-  ipcMain.handle('load:notNow', (e, input: unknown) => (fromWindow(e) ? window.notNow((input ?? {}) as Record<string, unknown>) : refused));
-  ipcMain.handle('load:stop', (e, runId: unknown) => (fromWindow(e) ? window.stop(runId) : refused));
+  ipcMain.handle('load:approval', () => window.standing());
+  ipcMain.handle('load:windows', () => window.windows());
+  ipcMain.handle('load:approve', (e, input: unknown) => (fromWindow(e) ? window.setStanding((input ?? {}) as Record<string, unknown>) : refused));
+  ipcMain.handle('load:withdraw', (e) => {
+    if (!fromWindow(e)) return refused;
+    window.withdraw();
+    feed.refuseHeld('approval_withdrawn');
+    return { ok: true };
+  });
+  ipcMain.handle('load:stop', (e) => (fromWindow(e) ? stopEverything() : refused));
   ipcMain.handle('load:projects', () => window.projects());
   // A project's settings as the Projects view sets them, kept whether its switch is on or off; the switch kept on only
   // when the project can then run. Answered with the project as the view now shows it.
@@ -307,7 +378,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     window,
     dispose: () => {
       if (tellWindow === tell) tellWindow = undefined;
-      for (const channel of ['load:state', 'load:approve', 'load:notNow', 'load:stop', 'load:projects', 'load:grant']) ipcMain.removeHandler(channel);
+      readProposals = undefined;
+      for (const channel of ['load:approval', 'load:windows', 'load:approve', 'load:withdraw', 'load:stop', 'load:projects', 'load:grant']) ipcMain.removeHandler(channel);
     },
   };
 }

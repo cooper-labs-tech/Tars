@@ -56,7 +56,8 @@ describe('a proposed window', () => {
   it('Q1. malformed, or carrying what a proposal never decides: invalid; the feed\'s own fields are not decisions', () => {
     const bad: unknown[] = [null, 'x', [], 7, {}];
     for (const k of Object.keys(proposal())) {
-      const { [k]: _gone, ...rest } = proposal();
+      const rest: Record<string, unknown> = proposal();
+      delete rest[k];
       bad.push(rest);
     }
     for (const k of ['ratePerHour', 'maxConcurrent', 'lengthMinutes', 'notBefore', 'notAfter']) {

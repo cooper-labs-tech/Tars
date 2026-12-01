@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createProposalFeed, type ProposalFeedDeps } from '../../../electron/services/load-proposal-feed';
-import type { AcceptAnswer } from '../../../electron/services/load-window';
+import type { AcceptAnswer } from '../../../electron/services/load-proposals';
 import { hasPosixModes } from '../../setup/platform-limits';
 
 /**

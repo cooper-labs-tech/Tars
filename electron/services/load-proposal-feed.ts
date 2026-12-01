@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { writeSecretFileSync } from '../utils/secret-file';
-import type { AcceptAnswer } from './load-window';
+import type { AcceptAnswer } from './load-proposals';
 import type { LoadStopReason } from './load-run-record';
 
 /**
@@ -60,13 +60,12 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
   const log = deps.log ?? ((line: string) => console.error(`[load] ${line}`));
   const fresh = (installId: string): FeedState => ({ version: 1, installId, held: [], outbox: [], seen: [], final: [] });
 
-  function load(installId: string | undefined): FeedState {
+  function load(): FeedState {
     let raw: unknown;
     try { raw = JSON.parse(fs.readFileSync(deps.stateFile, 'utf8')); } catch { raw = undefined; }
     const s = raw as Partial<FeedState> | undefined;
     const ok = !!s && s.version === 1 && typeof s.installId === 'string' && Array.isArray(s.held) && Array.isArray(s.outbox) && Array.isArray(s.seen) && Array.isArray(s.final);
-    if (!ok || (installId !== undefined && s!.installId !== installId)) return fresh(installId ?? '');
-    return s as FeedState;
+    return ok ? s as FeedState : fresh('');
   }
   function save(): void {
     st.seen = st.seen.slice(-KEEP);
@@ -75,8 +74,13 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
     writeSecretFileSync(deps.stateFile, `${JSON.stringify(st)}\n`);
   }
 
-  let st = load(deps.install()?.installId);
+  // Read as kept; matched to the install when it is asked for (sync), never at creation, which asks nothing.
+  let st = load();
   let running = false;
+  /** Another install than the one this state is of (registered again): its own feed, from its start. */
+  const sync = (inst: { installId: string } | null): void => {
+    if (inst && st.installId !== inst.installId) st = fresh(inst.installId);
+  };
 
   const request = (inst: { url: string; token: string }, pathAndQuery: string, init: { method: string; body?: string }) =>
     http(`${inst.url.replace(/\/+$/, '')}${pathAndQuery}`, {
@@ -201,7 +205,7 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       try {
         const inst = deps.install();
         if (!inst) return { read: 0, posted: 0 };
-        if (st.installId !== inst.installId) st = fresh(inst.installId);
+        sync(inst);
         let posted = await flush(inst);
         const n = await read(inst);
         await due();
@@ -230,7 +234,10 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       st.held = [];
       save();
     },
-    held: (): Array<{ proposalId: string; at: number }> => st.held.map(h => ({ proposalId: String(h.proposal.proposalId), at: h.at })),
+    held: (): Array<{ proposalId: string; at: number }> => {
+      sync(deps.install());
+      return st.held.map(h => ({ proposalId: String(h.proposal.proposalId), at: h.at }));
+    },
   };
 }
 

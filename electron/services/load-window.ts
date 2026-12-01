@@ -9,7 +9,7 @@ import { approvedEndpoint, type LoadGrant } from './load-grants';
 import type { LoadRunPlan } from './load-engine';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { checkLimits, LOAD_BOUNDS, readStanding, writeStanding, type LoadLimits, type StandingApproval } from './load-standing';
-import { checkProposal, type LoadRefusalCode } from './load-proposals';
+import { checkProposal, type AcceptAnswer, type LoadRefusalCode } from './load-proposals';
 import {
   createRun, newRunId, readRun, readSnapshot, updateRun,
   LOAD_BLOCK_REASONS, type LoadArrival, type LoadBlockReason, type LoadRunRecord, type LoadSetupResult, type LoadStopReason, type LoadTestResult,
@@ -180,11 +180,6 @@ export interface LoadWindowState { running?: LoadRunView; proposal?: LoadProposa
 /** Part 4: a proposal of the back office refused, with its code, kept privately for the window. */
 export interface LoadRefusal { proposalId: string; at: number; code: LoadRefusalCode; detail: string }
 
-/** Part 4: a proposal taken (its window started), held until it may start, or refused with its code. */
-export type AcceptAnswer =
-  | { ok: true; runId: string; id: string }
-  | { ok: 'later'; id: string; at: number }
-  | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
 /** Part 4: the standing approval as it stands, each project checked again, and the pools the owner may approve. */
 export interface LoadApprovalView {
