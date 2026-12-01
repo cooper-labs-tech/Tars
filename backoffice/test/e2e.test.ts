@@ -41,6 +41,8 @@
 //     window does not reach the install's feed.
 // P8. A 21st open proposal on one install is taken, or a final one still counts as open.
 // P9. An install's proposals outlive its deletion.
+// P10. (#700's Audit, M1) Proposers are not kept apart: a second proposer token reads another's proposal, finds it in
+//      its feed, withdraws it, or learns from a PUT under its id that the id is taken (409 where an unknown is 404).
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -1009,6 +1011,29 @@ describe('trace back-office, end to end', () => {
     assert.equal((await propose('w-23', { ...W, install: installB.id })).json.error, 'too_many_open');
     assert.equal((await answer(installB, 'w-3', { state: 'refused', reason: 'window_running' })).status, 200);
     assert.equal((await propose('w-23', { ...W, install: installB.id })).status, 201);
+    // P10. A second proposer, made from the shell, sees nothing of the first's and touches nothing of it.
+    const second = /^token (tbp_[A-Za-z0-9_-]{43})$/m.exec(runCli(['proposer', 'create', 'second proposer'], env))?.[1] ?? '';
+    assert.ok(second, 'the CLI shows the new token');
+    const apart = [
+      (await call('GET', '/v1/propose/proposals/w-23', { token: second })).status,
+      (await call('DELETE', '/v1/propose/proposals/w-23', { token: second })).status,
+      (await propose('w-23', { ...W, install: installB.id }, second)).status,
+      (await propose('w-23', { ...W, install: installB.id, ratePerHour: 7 }, second)).status,
+    ];
+    assert.deepEqual(note('proposals.secondProposerOnFirsts', apart), [404, 404, 404, 404]);
+    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: second })).json.proposals, [], 'its feed holds none of the first\'s');
+    assert.equal((await call('GET', '/v1/propose/proposals/w-23', { token: proposer.token })).json.state, 'proposed', 'the first\'s is untouched');
+    // Its own proposal, the other way round.
+    assert.equal((await propose('s-1', { ...W, install: installA.id }, second)).status, 201);
+    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: second })).json.proposals.map((p: any) => p.proposalId), ['s-1']);
+    assert.equal((await call('GET', '/v1/propose/proposals/s-1', { token: proposer.token })).status, 404);
+    assert.equal((await call('DELETE', '/v1/propose/proposals/s-1', { token: proposer.token })).status, 404);
+    const firstFeed = (await call('GET', '/v1/propose/proposals', { token: proposer.token })).json.proposals.map((p: any) => p.proposalId);
+    assert.ok(!firstFeed.includes('s-1'), 'the first\'s feed holds none of the second\'s');
+    // The install sees and answers both proposers' alike.
+    const mine = (await call('GET', '/v1/installs/me/proposals', { token: installA.token })).json.proposals.map((p: any) => p.proposalId);
+    assert.ok(mine.includes('s-1'));
+    assert.equal((await answer(installA, 's-1', { state: 'refused', reason: 'no_approval' })).status, 200);
   });
 
   it('holds each install to its quota and its rate', async () => {
