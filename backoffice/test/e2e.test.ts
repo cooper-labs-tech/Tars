@@ -142,7 +142,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -315,6 +315,9 @@ describe('trace back-office, end to end', () => {
     writeFileSync(join(run, 'reproduce.txt'), `cd backoffice && BACKOFFICE_E2E_RUN_DIR=${run} npm run test:e2e\n`);
     await srv?.stop();
     db?.stop();
+    // The blob store goes with the run, as the Postgres folder does: it held a folder per run in the temporary
+    // directory until 01/12 (15 of them that day), each with the hostile strings the steps send.
+    if (blobDir) rmSync(blobDir, { recursive: true, force: true });
   });
 
   it('answers health once its schema is current', async () => {
