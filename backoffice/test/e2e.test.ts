@@ -92,6 +92,8 @@
 // Q1. A stop with a report does not store it, or the proposer does not read it (`null` before any).
 // Q2. The same stop and report again is not a 200 that changes nothing; another report on the same window is not 409.
 // Q3. A window the proposer withdrew while it ran cannot get its report, or gets two; a window never taken gets one.
+//     (QA's gate at 7abba1ab6, a case added after the code, which already met it:) or the report alone is no change
+//     the proposer's feed shows after its cursor.
 // Q5. (#724's Audit, M1) A window still running takes a report alone: a stop with other, final counts is then refused,
 //     and the window stays taken, holding an open place.
 // Q4. A malformed report, or one on an answer other than a stop, is stored.
@@ -1410,8 +1412,15 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual(note('report.other', [other.status, other.json.error]), [409, 'report_exists']);
     assert.deepEqual((await read('w-4')).report, REPORT, 'the first stays');
     // Q3. A's w-1, taken then withdrawn by the proposer: its report alone, once. A never taken proposal: none.
+    let cur = '';
+    for (let more = true; more;) {
+      const p = await call('GET', `/v1/propose/proposals?limit=500${cur ? `&cursor=${cur}` : ''}`, { token: proposer.token });
+      [cur, more] = [p.json.nextCursor, p.json.more];
+    }
     const late = await alone(installA, 'w-1', REPORT);
     assert.deepEqual([late.status, late.json.state, late.json.report], [200, 'withdrawn', REPORT]);
+    const fed = await call('GET', `/v1/propose/proposals?cursor=${cur}`, { token: proposer.token });
+    assert.deepEqual(note('report.inFeed', fed.json.proposals.map((p: any) => [p.proposalId, p.report?.offered ?? null])), [['w-1', REPORT.offered]]);
     assert.equal((await alone(installA, 'w-1', REPORT)).status, 200, 'the same again');
     assert.deepEqual((await alone(installA, 'w-1', { ...REPORT, started: 1 })).json.error, 'report_exists');
     const never = await alone(installA, 's-1', REPORT);
