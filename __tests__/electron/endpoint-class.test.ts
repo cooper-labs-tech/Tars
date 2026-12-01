@@ -20,7 +20,9 @@ import { transportOf } from '../../electron/services/inference-endpoints';
  * C6. A public address or name off the list is not `other`.
  * C7. A class outside the back-office's closed list is given.
  * C8. No address, or one that does not parse, is given a class: the fields stay absent.
- * C9. `local` drifts from the proxy's own rule of a private address (transportOf), over plain http.
+ * C9. `local` drifts from the proxy's own rule of a private address (transportOf), over plain http. (QA's gate at
+ *     1d7dfe530, after the code, which already met it:) or a name on the network (.lan, .local, .home.arpa) is guessed
+ *     local by its name, in the class and in the proxy's rule alike: no name is resolved or guessed, it is `other`.
  */
 
 describe('an endpoint\'s class, from its approved address', () => {
@@ -89,6 +91,10 @@ describe('an endpoint\'s class, from its approved address', () => {
     for (const host of ['127.0.0.1', 'localhost', '10.9.8.7', '172.20.1.1', '192.168.5.5', '100.100.100.100', '[fd00::5]', '8.8.8.8', '172.32.1.1', 'inference.example.com']) {
       const url = `http://${host}/v1`;
       expect(endpointClassOf(url)!.provider === 'local', url).toBe(transportOf(url) === 'http-private');
+    }
+    for (const name of ['gpu-box.lan', 'printer.local', 'nas.home.arpa']) {
+      const url = `http://${name}/v1`;
+      expect([endpointClassOf(url), transportOf(url)], url).toEqual([{ provider: 'other' }, 'http-public']);
     }
   });
 });
