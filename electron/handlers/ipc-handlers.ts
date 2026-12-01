@@ -71,7 +71,7 @@ import { oneReadingAtATime } from '../core/one-reading-at-a-time';
 import { consumeResumeSessionId, resolveResumeSessionId, spendResume } from '../utils/resume-session';
 import { registerAgentLauncher, launchAgent, launchBegins, launchAbandoned, sessionStarting, type AgentLauncher } from '../core/agent-launch';
 import { registerAgentCreator, type AgentCreateConfig, type AgentCreator } from '../core/agent-create';
-import { loadSessionEnv, startContextOf } from '../services/load-session';
+import { loadTerminalEnv, loadSessionHome, loadStartPlaces, makeLoadHome, startContextOf } from '../services/load-session';
 import { noTerminalAnswer } from '../core/no-terminal';
 import { orchestratorMoved } from '../core/chat-identity';
 import { launchSettings, restartForSettings, noteLaunch, restartAgent, pendingRestarts } from '../core/agent-restart';
@@ -432,13 +432,11 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
         cols: 120,
         rows: 30,
         cwd,
-        env: {
-          ...withPath(cleanEnv, fullPath, process.platform),
-          ...providerEnvVars,
-          // A load agent's terminal blocks every push, through its environment alone, and opencode's gets none of
-          // Tars's servers (services/load-session.ts).
-          ...(config.load === true ? loadSessionEnv(agentProvider.id, { ...cleanEnv, ...providerEnvVars }) : {}),
-        },
+        // A load agent's terminal (services/load-session.ts): Tars's own environment by an allowlist, no login of the
+        // owner's, a HOME of its own (no task runs in this one: its agent's folder), no push.
+        env: config.load === true
+          ? loadTerminalEnv(agentProvider.id, { inherited: withPath(cleanEnv, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome({ id }), { fresh: false }) })
+          : { ...withPath(cleanEnv, fullPath, process.platform), ...providerEnvVars },
       });
       // The keys this shell's environment carries, for the start that reuses it (core/agent-manager.ts).
       notePtyKeys(ptyProcess, { provider: config.provider, model: config.model } as AgentStatus, currentSettings);
@@ -936,7 +934,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     }
     noteLaunch(cliProcess, launched);
     // What a load session started from, with its trace, open now that its terminal is (services/load-session.ts).
-    if (loadSession) noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory));
+    // Its CLI reads them from its own HOME, and codex's and pi's from the folders kept for them.
+    if (loadSession) noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory, loadStartPlaces(cliProvider.id, loadSessionHome(agent), { codexHome: cliProvider.configDir })));
     oweToFirstMessage(cliProcess, promptWithMemory ? '' : preamble);
     // amp takes its task typed in, once it runs (core/typed-task.ts).
     typeLaunchTask(cliProvider, cliProcess, { prompt: promptWithMemory, skills: allAgentSkills, isSuperAgent: isSuperAgentCheck });

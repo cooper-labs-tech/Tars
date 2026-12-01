@@ -4,7 +4,7 @@ import { writeSecretFileSync } from '../utils/secret-file';
 import { resolveWorktreePath } from '../utils/worktree-path';
 import { LOAD_HARNESSES, type LoadHarness, type LoadTask } from './load-pool';
 import type { LoadArrival, LoadBlockReason, LoadRunAgent, LoadTestResult } from './load-run-record';
-import { loadBranchOf } from './load-session';
+import { loadBranchOf, loadHomeOf, makeLoadHome } from './load-session';
 import type { StepResult } from './load-steps';
 
 /**
@@ -92,8 +92,8 @@ export interface LoadEngineDeps {
     takeNow(ask: LoadSlotAsk): Promise<LoadLease | undefined>;
     takeWithin(ask: LoadSlotAsk, ms: number, signal: AbortSignal): Promise<{ lease?: LoadLease; waitedMs: number }>;
   };
-  /** Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment). */
-  runStep(o: { command: string; cwd: string; capMs: number; signal: AbortSignal }): Promise<StepResult>;
+  /** Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment, `home` its HOME). */
+  runStep(o: { command: string; cwd: string; home: string; capMs: number; signal: AbortSignal }): Promise<StepResult>;
   /** The free disk, in GB (health/machine.ts), and the floor under which the run stops (the heavy runs' floor). */
   freeDiskGb(): number | null;
   diskFloorGb(): number;
@@ -121,7 +121,7 @@ interface Session {
 /** What a load task's session is told before its task. */
 export function loadPreamble(projectName: string): string {
   return `[Tars: a load window's task. You work in a worktree of ${projectName} at the task's base commit, and only there. `
-    + 'No push (it is blocked here), no pull request, no deploy, no migration, and no call to any production service. '
+    + 'No push (it is blocked here), no pull request (gh has no login here), no deploy, no migration, and no call to any production service. '
     + 'When the task is done, say so and stop.]';
 }
 
@@ -165,6 +165,19 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     }
   }
 
+  /**
+   * The arrival's home for a step (load-session.ts: its HOME, never the owner's), as a real folder: a link the session
+   * put in its place removed, never followed. Only for a worktree still intact, so the folder above it is Tars's.
+   */
+  function stepHome(m: Made): string | undefined {
+    try {
+      return makeLoadHome(loadHomeOf(m.path), { fresh: false });
+    } catch (err) {
+      console.error(`[load] no home beside ${m.path}: ${(err as Error).message}`);
+      return undefined;
+    }
+  }
+
   /** The worktree's tree as it stands, its ignored files left out (`git add -A`, `git write-tree`). */
   async function treeOf(m: Made): Promise<string | undefined> {
     if (!intact(m)) return undefined;
@@ -194,6 +207,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
   async function runTest(s: Session): Promise<LoadTestResult> {
     if (!s.task.test_cmd) return { result: 'not_run', reason: 'none' };
     if (!intact(s.made)) return { result: 'not_run', reason: 'worktree_moved' };
+    const home = stepHome(s.made);
+    if (!home) return { result: 'not_run', reason: 'no_home' };
     const capMs = s.task.time_cap_min * deps.minuteMs;
     const ac = new AbortController();
     const untrack = track(s.runId, ac);
@@ -202,7 +217,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       if (ac.signal.aborted) { got.lease?.release(); return { result: 'not_run', reason: 'stopped', slotWaitMs: got.waitedMs }; }
       if (!got.lease) return { result: 'not_run', reason: 'heavy_slot', slotWaitMs: got.waitedMs };
       try {
-        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, capMs, signal: ac.signal });
+        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, home, capMs, signal: ac.signal });
         const timed = { slotWaitMs: got.waitedMs, durationMs: r.durationMs };
         if (r.aborted) return { result: 'not_run', reason: 'stopped', ...timed };
         if (r.atCap) return { result: 'failed', atCap: true, ...timed };
@@ -263,6 +278,28 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     return { arrivals, agents };
   }
 
+  /**
+   * The arrival's home beside its worktree (load-session.ts), as the worktree goes: a link or a file in its place
+   * removed as such, never followed, and never through a folder above it that now reaches elsewhere. A home that
+   * cannot be removed is said, and holds nothing back.
+   */
+  function removeHome(m: Made): void {
+    const home = loadHomeOf(m.path);
+    try {
+      let st: fs.Stats | undefined;
+      try { st = fs.lstatSync(home); } catch { return; }
+      if (!st.isDirectory()) {
+        fs.unlinkSync(home);
+        return;
+      }
+      const madeAt = path.join(fs.realpathSync(m.project), path.relative(m.project, home));
+      if (fs.realpathSync(home) === madeAt) fs.rmSync(home, { recursive: true, force: true });
+      else console.error(`[load] ${home} now reaches ${fs.realpathSync(home)} through a link: not removed`);
+    } catch (err) {
+      console.error(`[load] the home ${home} was not removed: ${(err as Error).message}`);
+    }
+  }
+
   async function removeWorktree(m: Made): Promise<void> {
     try {
       // Tars made it, at a path the guard gave and the private state kept: a session's changes go with it. Never
@@ -278,6 +315,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
         if (fs.realpathSync(m.path) === madeAt) await deps.git(m.project, ['worktree', 'remove', '--force', m.path]);
         else console.error(`[load] ${m.path} now reaches ${fs.realpathSync(m.path)} through a link: not removed`);
       }
+      removeHome(m);
       // The registration of a worktree whose folder is gone goes first, so its branch is no longer checked out.
       await deps.git(m.project, ['worktree', 'prune']).catch(() => '');
       await deps.git(m.project, ['branch', '-D', m.branch]).catch(() => '');
@@ -414,9 +452,11 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     console.log(`[load] arrival ${planned.n} of ${runId} starts: ${agent.id} in ${where}`);
     s.arrival = { ...started, ...(lease ? { phase: 'setup' as const } : {}) };
     note(runId, s.arrival);
-    // Its worktree set and its TMPDIR emptied (load-handlers.ts): a session started without either would start on
-    // what an earlier one left, so none starts.
+    // Its home made fresh beside the worktree (load-session.ts: the HOME of its steps and its session), its worktree
+    // set and its TMPDIR emptied (load-handlers.ts): a session started without them would start on what an earlier one
+    // left, or in the owner's home, so none starts.
     try {
+      makeLoadHome(loadHomeOf(where), { fresh: true });
       deps.prepare(agent.id, where);
     } catch (err) {
       lease?.release();
@@ -434,7 +474,13 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       try {
         for (let i = 0; i < lines; i++) {
           s.setupLine = i + 1;
-          const r = await deps.runStep({ command: task.setup[i], cwd: where, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal });
+          const home = stepHome(made);
+          if (!home) {
+            s.arrival = { ...s.arrival, setup: { result: 'failed', lines, line: i + 1, durationMs: deps.now() - startedAt } };
+            await end(s, 'error', `no home for setup line ${i + 1}`);
+            return;
+          }
+          const r = await deps.runStep({ command: task.setup[i], cwd: where, home, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal });
           // A stop of the run ended the task meanwhile (end() records the line it was at).
           if (r.aborted || open.get(agent.id) !== s) return;
           if (r.atCap || r.exitCode !== 0) {

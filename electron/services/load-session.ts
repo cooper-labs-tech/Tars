@@ -5,6 +5,7 @@ import { createHash } from 'crypto';
 import { parse as parseToml } from 'smol-toml';
 import { isUnsafePathSegment } from '../platform/windows-names';
 import { tarsMcpServerNames } from './mcp-roles';
+import { TMP_ROOT, shortIdOf } from './agent-tmp';
 
 /**
  * What a load task's session is given (trace feature C3, part 2): the branch of its worktree, the environment that
@@ -111,8 +112,12 @@ export const PI_LOAD_ARGS: readonly string[] = ['--no-mcp'];
  * (~/.claude/CLAUDE.md, its skills) not read.
  */
 export function loadSessionEnv(provider: string, env: Record<string, string | undefined>): Record<string, string> {
-  const out = pushBlockEnv(env);
-  if (provider !== 'opencode') return out;
+  return { ...pushBlockEnv(env), ...opencodeLoadEnv(provider, env) };
+}
+
+/** opencode's part of it: every Tars server off in its config content, Claude Code's files not read; none for another CLI. */
+function opencodeLoadEnv(provider: string, env: Record<string, string | undefined>): Record<string, string> {
+  if (provider !== 'opencode') return {};
   let content: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}');
@@ -120,7 +125,138 @@ export function loadSessionEnv(provider: string, env: Record<string, string | un
   } catch { /* Tars's own content, always JSON: without it, opencode has no endpoint and stops */ }
   const mcp = content.mcp && typeof content.mcp === 'object' ? content.mcp as Record<string, unknown> : {};
   content.mcp = { ...mcp, ...Object.fromEntries(tarsMcpServerNames().map(name => [name, { enabled: false }])) };
-  return { ...out, OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1' };
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1' };
+}
+
+/*
+ * The environment of a load step or session (the Audit's I-1 on #697, carried into #705 as I-2). Since part 4 a window
+ * is started from the back office's proposal, so the owner's "no push, no pull request, no deploy" is held by the
+ * environment, not only asked in the prompt:
+ * - Tars's own environment passes by an allowlist (what a shell, git, node and the CLIs need to run), never by a
+ *   denylist: a token, a key or a secret Tars inherited (GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, a cloud key), the SSH
+ *   agent's socket, a pointer to the owner's config (XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL, ZDOTDIR) and a proxy carrying
+ *   a password stay behind. A session's provider settings are Tars's own and pass, less any secret-named one (the
+ *   owner's own provider keys): the tokens Tars mints for the terminal are added at its spawn (core/agent-pty.ts).
+ * - HOME is the arrival's own folder, beside its worktree (loadHomeOf), made fresh before its setup (load-engine.ts):
+ *   gh's stored login, ~/.npmrc, ~/.aws, ~/.docker, ~/.netrc, ~/.gitconfig and the login shell's profile are not read.
+ * - gh's config is an empty folder in it (GH_CONFIG_DIR): gh has no login, `gh auth token` fails and `gh pr create`
+ *   stops at "gh auth login" before any request (measured on gh 2.88.1, 01/12; the keychain's token is not looked
+ *   up without a config naming it).
+ * - git reads no system config (GIT_CONFIG_NOSYSTEM: Xcode's names the keychain's helper, osxkeychain, measured on
+ *   01/12), uses no credential helper (an empty `credential.helper` after any other: a `.gitconfig` a session writes
+ *   in its home included), prompts for nothing, and pushes nothing (the push block above).
+ * It is a guard against the use of a login by default, not a sandbox: a process of the owner's user can still read
+ * the account's files, ssh's keys (ssh finds its folder from the account, not from HOME) and its login keychain on
+ * purpose (SECURITY.md).
+ */
+const KEPT = new Set(['PATH', 'LANG', 'LANGUAGE', 'TERM', 'COLORTERM', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']);
+/** Windows' own, which its programs need to run (compared in capitals: Windows' names are in any case). */
+const KEPT_WINDOWS = new Set(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432',
+  'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'OS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'NUMBER_OF_PROCESSORS',
+  'TEMP', 'TMP', 'USERNAME', 'COMPUTERNAME', 'PSMODULEPATH']);
+/** A proxy is kept only without a user and password in it. */
+const PROXIES = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY']);
+/** A name that says it carries a secret: never handed on by its provider either. */
+const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|(^|_)KEYS?(_|$)|API_?KEY/i;
+
+function keptOf(inherited: Record<string, string | undefined>, platform: NodeJS.Platform): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(inherited)) {
+    if (value === undefined) continue;
+    const up = name.toUpperCase();
+    const keep = PROXIES.has(up) ? !value.includes('@')
+      : platform === 'win32' ? KEPT.has(up) || KEPT_WINDOWS.has(up) || up.startsWith('LC_')
+        : KEPT.has(name) || name.startsWith('LC_');
+    if (keep) out[name] = value;
+  }
+  return out;
+}
+
+const joinFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32.join : path.join);
+
+/** What a load step or session is given whatever it inherits: its home, gh with no config, git with no credential and no push. */
+function imposedEnv(home: string, platform: NodeJS.Platform): Record<string, string> {
+  const join = joinFor(platform);
+  return {
+    HOME: home,
+    // Windows' profile folders, in the home too.
+    ...(platform === 'win32' ? { USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') } : {}),
+    GH_CONFIG_DIR: join(home, '.config', 'gh'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: BLOCK_KEY,
+    GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_KEY_1: 'credential.helper',
+    GIT_CONFIG_VALUE_1: '',
+  };
+}
+
+/** A load step's environment from Tars's own (its PATH completed by the caller), in the arrival's home (load-steps.ts). */
+export function loadStepEnv(inherited: Record<string, string | undefined>, home: string, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  return { ...keptOf(inherited, platform), ...imposedEnv(home, platform) };
+}
+
+/**
+ * A load session's terminal environment: Tars's own by the allowlist, its provider's settings less any secret-named
+ * one, the folders its CLI keeps Tars's config in whatever HOME is (pi's agent folder, where Tars writes its endpoint
+ * provider: traces-runtime.ts; codex's CODEX_HOME comes from its provider), opencode's content, and the rules above.
+ */
+export function loadTerminalEnv(provider: string, o: {
+  inherited: Record<string, string | undefined>;
+  providerEnv: Record<string, string>;
+  home: string;
+  platform?: NodeJS.Platform;
+  /** The owner's home, where pi's agent folder is by default. */
+  homeDir?: string;
+}): Record<string, string> {
+  const platform = o.platform ?? process.platform;
+  const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name)));
+  const pinned: Record<string, string> = provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited, o.homeDir ?? os.homedir(), platform) } : {};
+  return { ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform), ...opencodeLoadEnv(provider, fromProvider) };
+}
+
+/** pi's agent folder, where Tars writes its endpoint provider (traces-runtime.ts endpointLaunchForAgent): the same rule. */
+function piAgentDirOf(inherited: Record<string, string | undefined>, homeDir: string, platform: NodeJS.Platform = process.platform): string {
+  return inherited.PI_CODING_AGENT_DIR || joinFor(platform)(homeDir, '.pi', 'agent');
+}
+
+/**
+ * The HOME of a load agent's terminal: its arrival's, beside the worktree it works in; with none (the terminal its
+ * creation opens, where no task runs), one in its own temporary folder (agent-tmp.ts), never the owner's.
+ */
+export function loadSessionHome(agent: { id: string; worktreePath?: string }, tmpRoot: string = TMP_ROOT): string {
+  return agent.worktreePath ? loadHomeOf(agent.worktreePath) : path.join(tmpRoot, shortIdOf(agent.id), 'home');
+}
+
+/**
+ * Where a load session's CLI finds the instruction files it loads at every start (startContextOf, below): its own
+ * HOME, and the folders kept for it whatever HOME is (codex's CODEX_HOME, its provider's; pi's agent folder).
+ */
+export function loadStartPlaces(provider: string, home: string, o: { codexHome: string; inherited?: Record<string, string | undefined>; homeDir?: string }): { home: string; env: NodeJS.ProcessEnv } {
+  const env: NodeJS.ProcessEnv = provider === 'codex' ? { CODEX_HOME: o.codexHome }
+    : provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited ?? process.env, o.homeDir ?? os.homedir()) }
+      : {};
+  return { home, env };
+}
+
+/** The arrival's home: beside its worktree, never in it (git would take its files for the session's change). */
+export function loadHomeOf(worktreePath: string): string {
+  return `${worktreePath}.home`;
+}
+
+/**
+ * The home made, a real folder of the owner alone with an empty gh config folder: fresh (what an earlier arrival or
+ * session left removed), or kept as it is (a test after its session reads what its setup put there). A link or a
+ * file in its place is removed, never followed (rmSync does not follow a link).
+ */
+export function makeLoadHome(home: string, o: { fresh: boolean }): string {
+  let st: fs.Stats | undefined;
+  try { st = fs.lstatSync(home); } catch { /* absent */ }
+  if (st && (o.fresh || !st.isDirectory())) fs.rmSync(home, { recursive: true, force: true });
+  fs.mkdirSync(path.join(home, '.config', 'gh'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(home, 0o700);
+  return home;
 }
 
 /** What a load session started from: the hash of its prompt and of the instruction files its CLI loads at every start. */

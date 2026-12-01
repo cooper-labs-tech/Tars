@@ -309,7 +309,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     minuteMs: loadMinuteMs(),
     slot: loadSlot(),
     // A setup line or a test_cmd: Tars's environment, its PATH completed, without its tokens (services/load-steps.ts).
-    runStep: o => runStep({ ...o, env: stepEnv({ ...process.env, PATH: buildFullPath() }) }),
+    runStep: ({ home, ...o }) => runStep({ ...o, env: stepEnv({ ...process.env, PATH: buildFullPath() }, home) }),
     freeDiskGb: () => diskFreeGb(os.homedir()),
     // The floor every heavy run of the machine waits behind (services/heavy-slot-runtime.ts): 15 GB unless set.
     diskFloorGb: () => Number(deps.getAppSettings().heavySlotMinDiskGb ?? 15),
