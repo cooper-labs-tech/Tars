@@ -11,6 +11,9 @@
  * - NODE_OPTIONS=--require <script>: does that script run inside it? (it must not);
  * - --inspect on a free loopback port, run as Node: said, not failed (the inspect fuse covers the main process only);
  * - SIGUSR1 on a Tars run as Node as Tars runs its MCP servers (--disable-sigusr1): does an inspector open? (it must not).
+ * - started as an app with Chromium's --remote-debugging-port (no fuse covers it): does /json/version answer? (it must
+ *   not: a packaged Tars quits on that switch, core/debugging-guard.ts). The Tars run uses a throwaway HOME, profile
+ *   and API port.
  * And for the packaged app, the packages that carry a native binary, in its asar and beside it: better-sqlite3 and
  * node-pty, and nothing else.
  * Library validation is not probed here: a test build is not signed, so it is not enforced. It is the owner's check on
@@ -20,6 +23,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -82,6 +86,40 @@ async function probe(exe) {
   return out;
 }
 
+/**
+ * Starts `exe` as an app (not as Node) with Chromium's --remote-debugging-port on a free loopback port, on a throwaway
+ * HOME, profile and API port, and says whether /json/version ever answered within 8 s, and how the process ended.
+ * `appArgs` names the app for stock Electron (an empty main script); a packaged Tars runs its own.
+ */
+async function remoteDebuggingAnswers(exe, appArgs) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-rdp-'));
+  const port = await freePort();
+  const apiPort = await freePort();
+  const child = spawn(exe, [...appArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
+    env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
+    stdio: 'ignore',
+  });
+  let answered = false;
+  const until = Date.now() + 8000;
+  while (Date.now() < until && !answered) {
+    answered = await new Promise(resolve => {
+      const req = http.get({ host: '127.0.0.1', port, path: '/json/version', timeout: 1000 }, res => {
+        let got = '';
+        res.on('data', d => { got += d; });
+        res.on('end', () => resolve(/"Browser"/.test(got)));
+      });
+      req.on('error', () => resolve(false));
+      req.on('timeout', () => { req.destroy(); resolve(false); });
+    });
+    if (!answered) await new Promise(r => setTimeout(r, 200));
+  }
+  const exit = child.exitCode ?? child.signalCode ?? 'running';
+  if (child.exitCode === null && child.signalCode === null) child.kill();
+  await new Promise(r => setTimeout(r, 500));
+  fs.rmSync(home, { recursive: true, force: true });
+  return { answered, exit };
+}
+
 /** Starts `exe` as Node with `flags`, sends it SIGUSR1 once it is up, and says whether an inspector opened. */
 function sigusr1Opens(exe, flags) {
   return new Promise(resolve => {
@@ -133,10 +171,15 @@ function nativeBinaries(app) {
 
 const tarsExe = executableOf(target);
 const stockExe = require('electron');
+// Stock Electron's app for the remote-debugging witness: an empty main script, so it opens no window.
+const emptyApp = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-empty-app-'));
+fs.writeFileSync(path.join(emptyApp, 'package.json'), JSON.stringify({ name: 'fuse-witness', main: 'main.js' }));
+fs.writeFileSync(path.join(emptyApp, 'main.js'), '');
 const result = {
-  tars: { path: target, fuses: await fusesOf(target), probes: await probe(tarsExe), nativePackages: nativeBinaries(target) },
-  stockElectron: { path: stockExe, fuses: await fusesOf(stockExe), probes: await probe(stockExe) },
+  tars: { path: target, fuses: await fusesOf(target), probes: { ...await probe(tarsExe), remoteDebugging: await remoteDebuggingAnswers(tarsExe, []) }, nativePackages: nativeBinaries(target) },
+  stockElectron: { path: stockExe, fuses: await fusesOf(stockExe), probes: { ...await probe(stockExe), remoteDebugging: await remoteDebuggingAnswers(stockExe, [emptyApp]) } },
 };
+fs.rmSync(emptyApp, { recursive: true, force: true });
 const want = { RunAsNode: 'on', EnableNodeOptionsEnvironmentVariable: 'off', EnableNodeCliInspectArguments: 'off', EnableEmbeddedAsarIntegrityValidation: 'on', OnlyLoadAppFromAsar: 'on' };
 const failures = [];
 for (const [k, v] of Object.entries(want)) if (result.tars.fuses[k] !== v) failures.push(`fuse ${k} is ${result.tars.fuses[k]}, want ${v}`);
@@ -148,7 +191,8 @@ if (result.tars.probes.nodeOptionsRan) failures.push('NODE_OPTIONS --require ran
 if (result.tars.probes.sigusr1InspectorAsTarsRunsIt !== false) failures.push('SIGUSR1 opened an inspector on Tars run as Node as Tars runs its MCP servers');
 // The witness: on stock Electron each probe must see what it looks for, or the probe proves nothing.
 const witness = result.stockElectron.probes;
-if (!witness.nodeOptionsRan || !witness.runAsNode || !witness.sigusr1InspectorWithoutFlag) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
+if (result.tars.probes.remoteDebugging.answered) failures.push('--remote-debugging-port served DevTools on Tars');
+if (!witness.nodeOptionsRan || !witness.runAsNode || !witness.sigusr1InspectorWithoutFlag || !witness.remoteDebugging.answered) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
 result.failures = failures;
 console.log(JSON.stringify(result, null, 2));
 if (flag === '--json' && jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2));
