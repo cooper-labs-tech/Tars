@@ -141,7 +141,10 @@ describe('a proposed window', () => {
     const r = checkProposal(proposal(), ctx({ freeDiskGb: 14.2 }));
     expect(outcome(r)).toBe('disk_floor');
     expect(r.ok === false ? r.detail : '').toContain('14.2 GB free, under the 15 GB floor');
-    expect(outcome(checkProposal(proposal(), ctx({ freeDiskGb: null })))).toBe('disk_floor');
+    const unknown = checkProposal(proposal(), ctx({ freeDiskGb: null }));
+    expect(outcome(unknown)).toBe('disk_floor');
+    // Said as unknown, never as "null GB free" (a mutant that lived: null < 15 holds in JavaScript).
+    expect(unknown.ok === false ? unknown.detail : '').toBe('the free disk could not be read');
   });
 
   it('Q9. taken: its window, its seed from its id, and the projects of its endpoint and model', () => {
@@ -170,7 +173,7 @@ describe('a proposed window', () => {
   });
 
   it('Q11. a model with a control or bidi character: invalid', () => {
-    for (const c of ['\u0000', '\n', '\u001b', '\u007f', '\u0085', '\u009f', '؜', '‎', '‏', '‪', '‮', '⁦', '⁩']) {
+    for (const c of [0x00, 0x0a, 0x1b, 0x7f, 0x85, 0x9f, 0x61c, 0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069].map(n => String.fromCodePoint(n))) {
       expect(outcome(checkProposal(proposal({ model: `open${c}model-a` }), ctx())), JSON.stringify(c)).toBe('invalid');
     }
     // Other characters a model's name may hold.

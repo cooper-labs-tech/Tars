@@ -60,9 +60,15 @@ const DAY_MS = 86_400_000;
 /**
  * C0 and DEL, C1, and the bidi controls, as the back office refuses them in a model (its proposals.ts CONTROLS, #700's
  * Audit I-1): Tars shows the model to its owner, so it holds no line break, no terminal escape and nothing that
- * reorders the text around it.
+ * reorders the text around it. As code points, so the source holds none of them (source-invisible-characters.test.ts).
  */
-const CONTROLS = /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/;
+const CONTROL_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069],
+];
+const hasControl = (s: string): boolean => [...s].some((ch) => {
+  const c = ch.codePointAt(0) ?? 0;
+  return CONTROL_RANGES.some(([from, to]) => c >= from && c <= to);
+});
 /** What a proposal decides. */
 const DECIDES = ['proposalId', 'install', 'model', 'endpointId', 'ratePerHour', 'maxConcurrent', 'lengthMinutes', 'poolSha256', 'notBefore', 'notAfter'];
 /** What the back office's feed adds to it, which decides nothing. */
@@ -89,7 +95,7 @@ export function checkProposal(raw: unknown, ctx: ProposalContext): ProposalCheck
   if (missing.length) return refuse('invalid', `${missing.join(', ')} missing`);
   if (!id) return refuse('invalid', 'proposalId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
   if (typeof raw.install !== 'string' || !UUID.test(raw.install)) return refuse('invalid', 'install: a lower-case uuid');
-  if (typeof raw.model !== 'string' || raw.model.length < 1 || raw.model.length > 200 || CONTROLS.test(raw.model)) return refuse('invalid', 'model: 1 to 200 characters, no control or bidi character');
+  if (typeof raw.model !== 'string' || raw.model.length < 1 || raw.model.length > 200 || hasControl(raw.model)) return refuse('invalid', 'model: 1 to 200 characters, no control or bidi character');
   if (typeof raw.endpointId !== 'string' || !ID.test(raw.endpointId)) return refuse('invalid', 'endpointId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
   if (typeof raw.poolSha256 !== 'string' || !SHA256.test(raw.poolSha256)) return refuse('invalid', 'poolSha256: 64 lower-case hex digits');
   if (!whole(raw.ratePerHour, 1, 3600)) return refuse('invalid', 'ratePerHour: a whole number from 1 to 3600');
