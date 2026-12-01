@@ -25,7 +25,7 @@
       still works against the signed, hardened app, so anyone with plain
       user-level code execution (a malicious npm postinstall in a project the
       user opens, an agent spawned with the skip-permissions flag) could
-      drop an unsigned dylib and have it loaded into the Tars process — which
+      drop an unsigned dylib and have it loaded into the Tars process, which
       then runs with Tars's bundle identity and whatever TCC grants the user has
       approved for it. Nothing in this app reads or sets any DYLD_* variable
       (grep the tree), so the entitlement bought us nothing and cost us the
@@ -41,7 +41,10 @@
       native code signed by anyone, and Tars's signed binary would no longer run
       only Tars's code (the Audit's F1). The fuses in
       package.json (build.electronFuses) close the other ways in: NODE_OPTIONS
-      and the inspector off, the app only from its checked asar.
+      off, the main process's inspector off, the app only from its checked
+      asar. A Tars run as Node keeps Node's own inspector flags, so Tars starts
+      its MCP servers with SIGUSR1's inspector off (utils/mcp-node.ts,
+      services/mcp-shared.ts).
 
       Under library validation a Tars process loads only code signed with
       Tars's own Team ID. The two native modules Tars ships, better-sqlite3 and

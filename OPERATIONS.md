@@ -636,13 +636,43 @@ app would boot with no hooks and a blank window.
 ```xml
 com.apple.security.cs.allow-jit                      true
 com.apple.security.cs.allow-unsigned-executable-memory true
-com.apple.security.cs.disable-library-validation      true
-com.apple.security.cs.allow-dyld-environment-variables true
 ```
 
-All four are load-bearing: V8 needs JIT and unsigned executable memory, `better-sqlite3` and
-`node-pty` are unsigned native `.node` files (library validation), and `node-pty` spawns login
-shells that inherit `DYLD_*` from the environment.
+V8 needs JIT and unsigned executable memory. `allow-dyld-environment-variables` and
+`disable-library-validation` are left out on purpose, and the plist says why: under library
+validation, Tars's signed binary loads only native code signed with Tars's own Team ID, run as Node
+included. The release build signs `better-sqlite3` and `node-pty` with the
+same Developer ID, so they load under library validation. That is measured on the signed build
+before each release; a test build (`electron:pack`) is unsigned, so library validation is not
+enforced there.
+
+`build.electronFuses` sets the Electron fuses on every build, macOS, Windows and Linux alike:
+
+| fuse | value | what Tars does |
+|---|---|---|
+| `runAsNode` | on | runs its MCP servers, the shared servers, the heavy-run slot and `tars-slot` on its own binary as Node |
+| `enableNodeOptionsEnvironmentVariable` | off | ignores `NODE_OPTIONS` |
+| `enableNodeCliInspectArguments` | off | takes no `--inspect` or SIGUSR1 inspector in its main process |
+| `enableEmbeddedAsarIntegrityValidation` | on | checks its code against the hash in the binary |
+| `onlyLoadAppFromAsar` | on | loads its code from its asar only |
+| `resetAdHocDarwinSignature` | on | re-signs an unsigned test build ad hoc after the fuses change its bytes, or macOS kills it at start; the release signing replaces it |
+
+The inspect fuse covers the main process only, so Tars starts its MCP servers with
+`--disable-sigusr1` (`electron/utils/mcp-node.ts`, `electron/services/mcp-shared.ts`). A process an
+agent starts on Tars's binary itself, as Node, chooses its own flags: these settings are about the
+processes Tars starts.
+
+To check a build, signed or not:
+
+```bash
+node scripts/check-release-fuses.mjs release/mac-arm64/Tars.app --json fuses.json
+```
+
+It reads the fuse wire, then probes the binary: run as Node works, `NODE_OPTIONS --require` runs
+nothing, SIGUSR1 opens no inspector on a server started as Tars starts them. It runs the same probes
+on the stock Electron of `node_modules` as the witness that each can fail, and exits 1 on any
+failure. On the signed build, also start the app and open a vault document and an agent terminal:
+that is `better-sqlite3` and `node-pty` loading under library validation.
 
 `scripts/notarize.js` exports an `afterSign` hook that calls `@electron/notarize`: using the
 keychain profile named `Tars` when `APPLE_ID` is unset, otherwise
