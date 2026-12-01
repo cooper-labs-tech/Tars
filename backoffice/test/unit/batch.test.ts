@@ -75,6 +75,10 @@
 // 28. (01/12, load windows) A session a load window ran: `start.trigger: "load"` is refused, or is taken without its
 //     `loadProposalId` and `loadTaskId`; either id is taken with another trigger, outside ^[A-Za-z0-9._:-]{1,128}$,
 //     or of another type; or a valid one is refused, or its ids are not kept as sent.
+// 32. (#723's Audit, C1 and I-1) A gate's `report` that is an absolute path (/, \ or a drive letter first) or holds
+//     a ".." segment is stored as sent (an owner's home and folders in it) or refuses the batch, instead of being
+//     stored as `<path>/<its last segment>`; a relative report, a ~ one or a sentence is changed; or a startContext
+//     path of an accepted form that holds a ".." segment is kept.
 // 31. (01/12, the orchestrator's decision on Backend-3's paths) A path in `outcome.load.startContext.files` that
 //     does not start with `~`, `$` and a root's variable, or `<path>`, then a separator (/ or \), is stored as sent
 //     (an absolute path names an account and its folders) or refuses the batch, instead of being stored as
@@ -481,6 +485,25 @@ test('30. outcome: what the stack sends is taken whole, a named key is held to i
     { load: { diffStat: { files: '2' } } }, { load: { test: { atCap: 'true' } } }, { pr: { number: '12' } }, { branch: 3 }, { head: ['x'] },
   ];
   for (const o of bad) assert.ok(errs(withSession({ outcome: o })).length, JSON.stringify(o));
+});
+
+test('32. a gate report that is an absolute path or climbs with .. is stored masked, and so is a climbing startContext path', () => {
+  const keptReports = ['reports/audit-723.md', 'reports\\qa\\x.md', '~/reports/a.md', 'MERGE: the four questions hold', ''];
+  const maskedReports: [string, string][] = [
+    ['/Users/someone/Documents/reports/audit-723.md', '<path>/audit-723.md'], ['\\\\server\\share\\r.md', '<path>/r.md'],
+    ['C:\\Users\\someone\\reports\\r.md', '<path>/r.md'], ['d:/reports/r.md', '<path>/r.md'],
+    ['reports/../../someone/secret.md', '<path>/secret.md'], ['..\\outside\\r.md', '<path>/r.md'], ['~/../someone/r.md', '<path>/r.md'],
+  ];
+  const gates = [...keptReports, ...maskedReports.map(([r]) => r)].map((report) => ({ kind: 'audit', verdict: 'merge', report, other: 1 }));
+  const paths: [string, string][] = [['~/.qwen/QWEN.md', '~/.qwen/QWEN.md'], ['~/../someone/.claude/CLAUDE.md', '<path>/CLAUDE.md'],
+    ['$CODEX_HOME/../../x/AGENTS.md', '<path>/AGENTS.md']];
+  const files = paths.map(([path]) => ({ path, sha256: null }));
+  const r = validateBatch(withSession({ outcome: { gates, load: { startContext: { sha256: 'a'.repeat(64), files } } } }));
+  assert.ok(!('errors' in r), JSON.stringify(r));
+  const out = r.sessions[0]!.outcome as { gates: { report: string; other: number }[]; load: { startContext: { files: { path: string }[] } } };
+  assert.deepEqual(out.gates.map((g) => g.report), [...keptReports, ...maskedReports.map(([, m]) => m)]);
+  assert.ok(out.gates.every((g) => g.other === 1), 'nothing else touched');
+  assert.deepEqual(out.load.startContext.files.map((f) => f.path), paths.map(([, m]) => m));
 });
 
 test('31. a startContext path off its forms is stored as <path>/<its file name>, never refused', () => {
