@@ -40,6 +40,11 @@ export interface AgentLaunchOptions {
   message?: boolean;
   /** Who sent that message: a retype of the launch's task types it under them, never as Tars (the Audit's L2 on #569). */
   sender?: MessageSender;
+  /**
+   * The load engine's start of a load agent's session (handlers/load-handlers.ts), and nobody else's: a load agent
+   * (load: true) starts no other way, not from the window, a restart, a wake or the recovery (the Audit's M2 on #691).
+   */
+  loadRun?: boolean;
 }
 
 export type AgentLaunchResult =

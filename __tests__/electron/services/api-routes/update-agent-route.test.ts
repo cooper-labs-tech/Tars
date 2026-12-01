@@ -49,6 +49,21 @@ import { EventEmitter } from 'events';
  * 12c. The same folder is taken by the window's agent:update, which calls
  *     core/agent-update.ts without the route's check (the Audit's L4 on #480).
  *
+ * A load window's agents (load: true; the Audit's M1 and Infos on #691 at 51a8a21f8, written before the code)
+ * L1. A load agent's settings change over the API: its endpoint cleared (its CLI would then run on the owner's own
+ *     account) or moved, its model, provider or permission mode. They follow the owner's grant: refused (load_agent,
+ *     403) for its project's orchestrator and for Tars's pass, nothing written.
+ * L2. Something types into a running load session: a message, a dispatch or a run-task to a load agent. Refused
+ *     (load_agent, 403), nothing typed: it would change the session the trace measures.
+ * L3. A load agent's start reads its team or its project: bootstrap for a load agent (a CLI that reads its session
+ *     start's context would reopen a memory channel). Refused (403).
+ * (The Audit's M2 on #691 at 21bccb635, written before the code.)
+ * L4. start_agent starts a load agent through the API's start path (spawnAgentSession), which builds its command
+ *     without the load rule: the project's memory in its prompt, its CLI's memories and Tars's servers on, no push
+ *     block, the body's model. Refused (load_agent, 403), nothing spawned.
+ * L5. performDispatch, the path a kanban card claimed for an agent and a held delivery take, starts a load agent at
+ *     rest the same way, or types into its running session. Refused (load_agent, 403): nothing spawned, nothing typed.
+ *
  * When it applies (a running turn is never cut)
  * 13. A change of provider or CLI path while a CLI runs, or starts, in the
  *     agent's terminal ends that terminal and whatever it was doing: it must be
@@ -100,6 +115,8 @@ vi.mock('../../../../electron/core/pty-manager', () => ({
   writeProgrammaticInput: vi.fn(),
   rememberTerminalOwner: vi.fn(),
   endTerminalTree: vi.fn(async (t: { kill?: () => void }) => { t.kill?.(); }),
+  // The start path's prompt as given (L4, L5: reached only by a start the code lets through).
+  launchPrompt: vi.fn((_sender: unknown, data: string) => data),
 }));
 
 vi.mock('../../../../electron/utils/path-builder', () => ({ buildFullPath: vi.fn(() => '/usr/bin') }));
@@ -199,6 +216,22 @@ async function update(id: string, body: Record<string, unknown>, caller: Caller 
   await route!.handler(req, sendJson, ctx);
   expect(sendJson).toHaveBeenCalledTimes(1);
   const [answer, status] = sendJson.mock.calls[0] as [Record<string, unknown>, number | undefined];
+  return { answer, status: status ?? 200 };
+}
+
+/** Any of the agent's routes (`/api/agents/:id/<what>`), as `caller` (the lead by default), and its answer. */
+async function agentRoute(method: 'GET' | 'POST', id: string, what: string, body: Record<string, unknown> = {}, caller: Caller = { callerAgentId: 'lead' }) {
+  const app = makeRouteApp();
+  registerAgentRoutes(app, ctx);
+  const route = app.routes.find(r => r.method === method && String(r.pattern).includes(`\\/${what}$`));
+  expect(route, `${method} /api/agents/:id/${what} is registered`).toBeDefined();
+  const sendJson = vi.fn();
+  const req = {
+    method, pathname: `/api/agents/${id}/${what}`, url: new URL(`http://localhost/api/agents/${id}/${what}`),
+    body, raw: { headers: {} } as never, res: {} as never, params: { id }, ...caller,
+  } as RouteRequest;
+  await route!.handler(req, sendJson, ctx);
+  const [answer, status] = (sendJson.mock.calls[0] ?? [undefined, undefined]) as [Record<string, unknown>, number | undefined];
   return { answer, status: status ?? 200 };
 }
 
@@ -313,6 +346,84 @@ describe('who may change an agent', () => {
       expect(answer.code).toBe('orchestrator_settings');
     }
     expect(agents.get('runner')!.model).toBeUndefined();
+  });
+});
+
+describe('a load window\'s agent', () => {
+  const load = () => {
+    agents.set('load1', agent({ id: 'load1', name: 'Load 1', role: 'worker', provider: 'codex', model: 'open-coder-1', endpointId: 'ep-0a0b0c', load: true } as Partial<AgentStatus>));
+    return recordOf('load1');
+  };
+
+  it('L1. refuses its endpoint cleared or moved, its model, provider or permission mode, for its orchestrator and Tars\'s pass; nothing written', async () => {
+    const before = load();
+    for (const [body, caller] of [
+      [{ endpointId: null }, { callerAgentId: 'lead' }],
+      [{ endpointId: 'ep-ffffff' }, { callerAgentId: 'lead' }],
+      [{ model: 'gpt-5' }, { callerAgentId: 'lead' }],
+      [{ provider: 'claude' }, { internal: true }],
+      [{ permissionMode: 'normal' }, { internal: true }],
+    ] as Array<[Record<string, unknown>, Caller]>) {
+      const r = await update('load1', body, caller);
+      expect(r.status, JSON.stringify(body)).toBe(403);
+      expect(r.answer.code, JSON.stringify(body)).toBe('load_agent');
+    }
+    expect(recordOf('load1')).toEqual(before);
+    expect(saveAgents).not.toHaveBeenCalled();
+    // Another worker of the project still changes as before.
+    expect((await update('w2', { model: 'opus' })).status).toBe(200);
+  });
+
+  it('L2. refuses a message, a dispatch or a run-task to it; nothing typed', async () => {
+    load();
+    for (const [what, body] of [['message', { message: 'look at this' }], ['dispatch', { message: 'look at this' }], ['run-task', { task: 'do this too' }]] as const) {
+      const r = await agentRoute('POST', 'load1', what, body);
+      expect(r.status, what).toBe(403);
+      expect(r.answer.code, what).toBe('load_agent');
+    }
+    // Nothing started in its terminal, nothing held for it.
+    expect(agents.get('load1')!.status).toBe('idle');
+    expect(agents.get('load1')!.currentTask).toBeUndefined();
+  });
+
+  it('L3. refuses its bootstrap: neither its team nor its project reaches a load session', async () => {
+    load();
+    const r = await agentRoute('GET', 'load1', 'bootstrap', {}, { callerAgentId: 'load1' });
+    expect(r.status).toBe(403);
+    expect(r.answer.code).toBe('load_agent');
+    // A worker's bootstrap as before.
+    expect((await agentRoute('GET', 'w1', 'bootstrap', {}, { callerAgentId: 'w1' })).status).toBe(200);
+  });
+
+  it('L4. refuses start_agent: nothing spawned, whoever asks', async () => {
+    load();
+    vi.mocked(pty.spawn).mockClear();
+    for (const caller of [{ callerAgentId: 'lead' }, { internal: true }] as Caller[]) {
+      const r = await agentRoute('POST', 'load1', 'start', { prompt: 'Fix the build.', model: 'gpt-5' }, caller);
+      expect(r.status, JSON.stringify(caller)).toBe(403);
+      expect(r.answer.code, JSON.stringify(caller)).toBe('load_agent');
+    }
+    expect(pty.spawn).not.toHaveBeenCalled();
+    expect(agents.get('load1')!.status).toBe('idle');
+  });
+
+  it('L5. performDispatch (a kanban card, a held delivery) neither starts it at rest nor types into its session', async () => {
+    load();
+    vi.mocked(pty.spawn).mockClear();
+    const { performDispatch } = await import('../../../../electron/services/api-routes/agent-routes');
+    const answered = vi.fn();
+    await performDispatch(agents.get('load1')!, { message: 'kanban task t-1, claimed for it: fix the build', task: true, from: 'Lead' }, ctx, answered);
+    expect(answered).toHaveBeenCalledWith(expect.objectContaining({ code: 'load_agent' }), 403);
+    expect(pty.spawn).not.toHaveBeenCalled();
+    // Its CLI up in its terminal: nothing typed.
+    const terminal = liveCli('pty-load1', 'codex');
+    agents.get('load1')!.ptyId = 'pty-load1';
+    vi.mocked(pty.spawn).mockClear();
+    const again = vi.fn();
+    await performDispatch(agents.get('load1')!, { message: 'and this too', from: 'Lead' }, ctx, again);
+    expect(again).toHaveBeenCalledWith(expect.objectContaining({ code: 'load_agent' }), 403);
+    expect(terminal.write).not.toHaveBeenCalled();
+    expect(pty.spawn).not.toHaveBeenCalled();
   });
 });
 

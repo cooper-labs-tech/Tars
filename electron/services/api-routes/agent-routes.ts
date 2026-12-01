@@ -180,6 +180,10 @@ async function spawnAgentSession(
   ctx: RouteContext,
   sendJson: SendJson
 ): Promise<boolean> {
+  // A load window's agent starts for its window's tasks alone, through its engine (handlers/load-handlers.ts): this
+  // path builds its command without the load rule, so whoever calls it (start_agent, a kanban card, a held delivery,
+  // any later caller) is refused here (the Audit's M2 on #691).
+  if (refusedForLoadAgent(agent, sendJson, 'it starts only for its window\'s tasks')) return false;
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
   if (!(await apiListening())) throw new Error(NOT_LISTENING);
   // Never wider than the agent's own mode, whoever asked (modeRefusal): the one
@@ -635,6 +639,17 @@ function visibleAgent(req: RouteRequest): AgentStatus | undefined {
   const agent = agents.get(req.params.id);
   const caller = callerProject(req);
   return agent && (!caller || agent.projectPath === caller) ? agent : undefined;
+}
+
+/**
+ * A load window's agent (load: true) is the owner's grant's, not the fleet's (the Audit's M1 and Infos on #691): its
+ * settings follow the grant, nothing types into its session (the trace measures it), and its start reads neither its
+ * team nor its project. Refused with 403 `load_agent`; true when it was.
+ */
+function refusedForLoadAgent(agent: AgentStatus, sendJson: SendJson, what: string): boolean {
+  if (agent.load !== true) return false;
+  sendJson({ error: `${agent.name || agent.id} is a load window's agent: ${what}`, code: 'load_agent' }, 403);
+  return true;
 }
 
 // callerId and callerProject live in ./utils: the bus routes ask the same two
@@ -1502,6 +1517,9 @@ export async function performDispatch(
   ctx: RouteContext,
   sendJson: SendJson,
 ): Promise<void> {
+  // A load window's agent: nothing typed into its session, and no session started for it (a kanban card claimed for
+  // it, a held delivery; the Audit's M2 on #691).
+  if (refusedForLoadAgent(agent, sendJson, 'nothing is typed into its session, and it starts only for its window\'s tasks')) return;
   // The wait is counted from the request, not from the lock: a sender queued
   // behind another is still answered inside the MCP tools' 30 s.
   const until = Date.now() + SENDER_WAIT_MS;
@@ -2297,6 +2315,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       sendJson({ error: 'Agent not found' }, 404);
       return;
     }
+    if (refusedForLoadAgent(agent, sendJson, 'its session starts from its task alone')) return;
 
     // The orchestration rules go with the orchestrator's powers (core/agent-role.ts).
     const isOrchestrator = hasOrchestratorPowers(agent);
@@ -2557,6 +2576,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       sendJson({ error: 'Agent not found' }, 404);
       return;
     }
+    if (refusedForLoadAgent(agent, sendJson, 'its endpoint, model, harness and mode follow the owner\'s grant')) return;
     if (!mayUpdate(req, agent, sendJson)) return;
     // After a start this agent is already in, or before the next: never in the middle of one.
     await withAgentLock(agent.id, async () => {
@@ -2618,6 +2638,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       sendJson({ error: 'Agent not found' }, 404);
       return;
     }
+    if (refusedForLoadAgent(agent, sendJson, 'it starts only for its window\'s tasks')) return;
     if (!assertMayDriveAgent(req, agent, sendJson)) return;
     if (!mayHandWork(req, agent, sendJson)) return;
 
@@ -2675,6 +2696,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     const target = messageTarget(req, sendJsonToCaller);
     if (!target) return;
     const { agent, reply: sendJson } = target;
+    if (refusedForLoadAgent(agent, sendJson, 'nothing is typed into its session')) return;
     if (!assertMayDriveAgent(req, agent, sendJson)) return;
 
     const { message: asSent, model, permissionMode, mode: asked, reason, intent } = req.body as {
@@ -2788,6 +2810,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       sendJson({ error: 'Agent not found' }, 404);
       return;
     }
+    if (refusedForLoadAgent(agent, sendJson, 'nothing is typed into its session')) return;
     if (!assertMayDriveAgent(req, agent, sendJson)) return;
     if (!mayHandWork(req, agent, sendJson)) return;
 
@@ -2993,6 +3016,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     const target = messageTarget(req, sendJsonToCaller);
     if (!target) return;
     const { agent, reply: sendJson } = target;
+    if (refusedForLoadAgent(agent, sendJson, 'nothing is typed into its session')) return;
     if (!assertMayDriveAgent(req, agent, sendJson)) return;
 
     const { message: asSent, mode } = req.body as { message: string; mode?: unknown };

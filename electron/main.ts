@@ -389,11 +389,13 @@ function createIpcDependencies(): IpcHandlerDependencies {
     saveAppSettings: saveAppSettingsToFile,
     writeAppSettings: writeAppSettingsFile,
     saveAgents,
-    initAgentPty: (agent: AgentStatus) => initAgentPty(
+    // The window's launcher alone passes the load engine's pass through (handlers/ipc-handlers.ts).
+    initAgentPty: (agent: AgentStatus, pass?: { loadRun?: boolean }) => initAgentPty(
       agent,
       getMainWindow(),
       handleStatusChangeNotificationWrapper,
-      saveAgents
+      saveAgents,
+      pass,
     ),
     handleStatusChangeNotification: handleStatusChangeNotificationWrapper,
     isSuperAgent,
