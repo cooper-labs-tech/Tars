@@ -80,6 +80,11 @@ describe('describeHermesFailure', () => {
  *    The same for apikey:sk-SECRET, hermes-token:abc123 and any scheme Tars
  *    does not call (ftp://x). Only http: and https: are quoted, as #660's own
  *    sentence does since 0a86e47ce (the Audit's L1 on #663). Added after 5.
+ * 7. A saved value that does not parse at all (a bare key pasted into the URL
+ *    field, sk-ant-abc123; a host and port with no scheme, 127.0.0.1:9119) is
+ *    quoted as typed when the parser throws. Nothing tested that branch: with
+ *    it quoting the value, every other case stayed green (QA on #663). Added
+ *    after 6, after the code.
  *
  * The sentences themselves are the Frontend's: these only ask that each class
  * has its own, apart from a refusal's.
@@ -160,6 +165,19 @@ describe('describeHermesFailure, for an answer Hermes began and never ended', ()
 
     it.each([['http://127.0.0.1:9119'], ['https://gw.example/base']])('%s is still quoted', (saved) => {
       for (const [, raw] of RAWS) expect(describeHermesFailure(`${IPC}${raw}`, saved).message).toContain(` at ${saved}`);
+    });
+  });
+
+  describe('a saved value that does not parse as a URL (7)', () => {
+    // A bare key pasted into the URL field, and a host and port with no scheme: Node's URL parser throws on both.
+    const UNPARSABLE = ['sk-ant-abc123', '127.0.0.1:9119'];
+    const CASES = UNPARSABLE.flatMap(saved => RAWS.map(([what, raw]) => [saved, what, raw] as const));
+
+    it.each(CASES)('%s, %s: quotes nothing of it', (saved, _what, raw) => {
+      const { message } = describeHermesFailure(`${IPC}${raw}`, saved);
+
+      expect(message).not.toContain(saved);
+      expect(message).not.toContain(' at ');
     });
   });
 });
