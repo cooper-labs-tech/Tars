@@ -60,6 +60,15 @@
 // R5. An install's token, or no token, reads it.
 // R6. With `upstreamRequestId` it is no longer § 6.5's join.
 //
+// A reader's own record and the health route (01/12, API.md § 2, § 6.8 and § 1): the ways they can fail, written
+// before the code.
+// H1. `GET /v1/health` asks for a token, or answers more than `{ok: true}` (a version tells a scanner which flaws
+//     apply; a count or a host tells more).
+// H2. It is not limited per address, though it reaches the database without a token.
+// H3. `GET /v1/read/me` opens to an install's token or to none, or does not give the reader its name, its dates, the
+//     back-office's version and schema, and the limits that hold for it.
+// H4. The limits it states are not the ones the routes hold: its page bounds refused, or one past them taken.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -548,6 +557,39 @@ describe('trace back-office, end to end', () => {
     const j = await feed('?upstreamRequestId=up-111');
     assert.deepEqual(j.json.requests.map((r: any) => r.requestId), ['req-1']);
     assert.ok(!('nextCursor' in j.json), 'the join has no cursor');
+  });
+
+  it('tells a reader its own record and limits, and anyone that the server is up, nothing more', async () => {
+    // H1. No token, and only {ok: true}.
+    const health = await call('GET', '/v1/health');
+    assert.deepEqual(note('health.answer', [health.status, health.json]), [200, { ok: true }]);
+    // H3. A reader's own record; nothing for an install's token or for none.
+    assert.deepEqual(note('readMe.wrongTokens', [(await call('GET', '/v1/read/me', { token: installA.token })).status,
+      (await call('GET', '/v1/read/me')).status]), [401, 401]);
+    const me = await call('GET', '/v1/read/me', { token: reader.token });
+    assert.equal(me.status, 200, String(me.buf));
+    const { createdAt, lastUsedAt, version, ...rest } = me.json;
+    assert.deepEqual(note('readMe.answer', rest), { name: 'lab reader', schema: 1,
+      limits: { ratePerMinute: 600, burst: 200, maxPage: 500, maxRequestsPage: 1000 } });
+    assert.ok(typeof createdAt === 'number' && typeof lastUsedAt === 'number', 'its dates, in ms');
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    // H4. The page bounds it states are the ones the routes hold.
+    const at = async (path: string) => (await call('GET', path, { token: reader.token })).status;
+    assert.deepEqual(note('readMe.boundsHeld', [
+      await at(`/v1/read/sessions?limit=${me.json.limits.maxPage}`), await at(`/v1/read/sessions?limit=${me.json.limits.maxPage + 1}`),
+      await at(`/v1/read/requests?limit=${me.json.limits.maxRequestsPage}`), await at(`/v1/read/requests?limit=${me.json.limits.maxRequestsPage + 1}`),
+    ]), [200, 400, 200, 400]);
+    // H2. Per address: a burst of 20, then 429 with Retry-After.
+    const codes: number[] = [];
+    let retryAfter: string | null = null;
+    for (let i = 0; i < 25; i++) {
+      const r = await call('GET', '/v1/health');
+      codes.push(r.status);
+      if (r.status === 429) retryAfter ??= r.headers.get('retry-after');
+    }
+    note('health.burst', codes);
+    assert.ok(codes.slice(0, 19).every((c) => c === 200), 'the burst, the first call above included');
+    assert.ok(codes.includes(429) && Number(retryAfter) > 0, 'then refused, with when to come back');
   });
 
   it('takes a session\'s environment and power events and a request\'s live count, reads them back, and refuses them malformed', async () => {
