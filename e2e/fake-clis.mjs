@@ -480,17 +480,47 @@ export async function run() {
     if (kind !== 'claude') hook('Notification', { notification_type: 'idle_prompt', message: 'waiting for your input' });
   }
 
+  // `tars-fake-files <base64url JSON>`, a command only a spec's endpoint asks for (trace-turn-workspace.spec.ts): the
+  // edits a coding agent's tools make, for real, in the folder it runs in: `write` (path to text), `delete` (paths),
+  // then `commit` (a message: git add -A and a commit, identity on the command line). A path is relative and stays
+  // inside the folder. Said back as the tool's result; logged.
+  function fakeFiles(encoded) {
+    const job = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    const cwd = process.cwd();
+    const inside = (p) => {
+      const full = path.resolve(cwd, p);
+      if (path.isAbsolute(p) || !full.startsWith(cwd + path.sep)) throw new Error(`refused path ${p}`);
+      return full;
+    };
+    for (const [p, text] of Object.entries(job.write ?? {})) { const full = inside(p); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); }
+    for (const p of job.delete ?? []) fs.rmSync(inside(p), { force: true });
+    let committed = '';
+    if (job.commit) {
+      const id = ['-c', 'user.name=fake agent', '-c', 'user.email=fake@example.com', '-c', 'commit.gpgSign=false'];
+      spawnSync('git', [...id, 'add', '-A'], { cwd });
+      const r = spawnSync('git', [...id, 'commit', '-q', '-m', job.commit], { cwd, encoding: 'utf8' });
+      committed = r.status === 0 ? ` and committed "${job.commit}"` : ` (commit failed: ${(r.stderr || '').trim()})`;
+    }
+    log({ files: Object.keys(job.write ?? {}), deleted: job.delete ?? [], commit: job.commit ?? null, committed });
+    return `wrote ${Object.keys(job.write ?? {}).length} file(s)${committed}\n`;
+  }
+
   // On an inference endpoint (Tars's endpoint proxy, OPENAI_BASE_URL and OPENAI_API_KEY in its environment, as
   // Qwen Code 0.25.2 reads them with --auth-type openai, measured 19/11): a turn is a model's, through chat
   // completions, streamed, with a shell tool. The command asked for is run as its words say (an `echo` prints its
   // argument), on every system alike, and its output is sent back as the tool's result. Logged: each request's
   // status, the time its first chunk came and the time it ended, and what the key looked like (its first four
   // characters), never the key.
+  // One conversation per process, as Qwen Code keeps it (its GeminiChat, read in 0.25.2's source on 01/12): the system
+  // prompt, then each turn's words, pushed before the turn is sent, then the model's calls, the tools' results and its
+  // answer as they come. Every request of a later turn carries the turns before it.
+  const conversation = [{ role: 'system', content: 'You are a stand-in coding agent.' }];
   async function modelTurn(text) {
     const base = process.env.OPENAI_BASE_URL.replace(/\/+$/, '');
     const key = process.env.OPENAI_API_KEY ?? '';
     const tools = [{ type: 'function', function: { name: 'run_shell_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } }];
-    const messages = [{ role: 'system', content: 'You are a stand-in coding agent.' }, { role: 'user', content: text }];
+    const messages = conversation;
+    messages.push({ role: 'user', content: text });
     // A task that asks for a title gets a side request first, as opencode's title call is (no tools, a system prompt of
     // its own, not streamed): what a trace marks `side`.
     if (/\btitle\b/i.test(text)) {
@@ -530,14 +560,18 @@ export async function run() {
           }
         }
       }
-      if (!calls.size) return content || 'no answer';
+      if (!calls.size) {
+        if (content) messages.push({ role: 'assistant', content });
+        return content || 'no answer';
+      }
       const list = [...calls.values()];
       messages.push({ role: 'assistant', content: null, tool_calls: list.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) });
       for (const c of list) {
         let command = '';
         try { command = JSON.parse(c.arguments).command ?? ''; } catch { /* nothing */ }
         const echoed = /^echo (.+)$/.exec(String(command).trim());
-        messages.push({ role: 'tool', tool_call_id: c.id, content: echoed ? `${echoed[1]}\n` : `ran ${command}` });
+        const files = /^tars-fake-files (\S+)$/.exec(String(command).trim());
+        messages.push({ role: 'tool', tool_call_id: c.id, content: files ? fakeFiles(files[1]) : echoed ? `${echoed[1]}\n` : `ran ${command}` });
       }
     }
     return 'too many steps';
