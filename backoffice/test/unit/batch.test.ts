@@ -75,6 +75,9 @@
 // 28. (01/12, load windows) A session a load window ran: `start.trigger: "load"` is refused, or is taken without its
 //     `loadProposalId` and `loadTaskId`; either id is taken with another trigger, outside ^[A-Za-z0-9._:-]{1,128}$,
 //     or of another type; or a valid one is refused, or its ids are not kept as sent.
+// 28 again (01/12, the outside project's ask, the orchestrator's go) A load session's `start.firstInstructionSha256`
+//     (64 lowercase hex, #705) is taken with another trigger, or in another form; or a valid one is refused, is not
+//     kept as sent, or is required; or `start` takes a `startContext`, which Tars sends in `outcome.load` only.
 // 27. A session's `compactionsOmitted` (C2 after #687's Audit: the compactions past the newest 200 Tars keeps)
 //     takes something other than an int >= 1, or a valid one is refused.
 // 21. A session's `consent` (27/11, the training consent it was recorded under) takes anything but
@@ -450,6 +453,24 @@ test('28. start: a load window\'s session, with its proposal and its task', () =
     { ...load, loadProposalId: '' }, { ...load, loadProposalId: 'p'.repeat(129) }, { ...load, loadProposalId: 'w 1' }, { ...load, loadProposalId: 'w/1' },
     { ...load, loadTaskId: '' }, { ...load, loadTaskId: 't'.repeat(129) }, { ...load, loadTaskId: 'fix the parser' }, { ...load, loadTaskId: 7 },
     { ...load, loadProposalId: null }, { ...load, loadTaskId: null },
+  ];
+  for (const s of bad) assert.ok(errs(withSession({ start: s })).length, JSON.stringify(s).slice(0, 80));
+});
+
+test('28 again. start: a load session\'s first instruction, with trigger load only, optional; no start context', () => {
+  const H = 'b'.repeat(64);
+  const load = { trigger: 'load', loadProposalId: 'w-1', loadTaskId: 'k-1' };
+  const full = { ...load, firstInstructionSha256: H };
+  const r = validateBatch(withSession({ start: full }));
+  assert.ok(!('errors' in r), JSON.stringify(r));
+  assert.deepEqual(r.sessions[0]!.start, full, 'kept as sent');
+  assert.ok(!('errors' in validateBatch(withSession({ start: load }))), 'optional: a launch Tars did not see');
+  const bad: unknown[] = [
+    { trigger: 'owner', firstInstructionSha256: H }, { trigger: 'task', firstInstructionSha256: H },
+    { ...load, firstInstructionSha256: 'B'.repeat(64) }, { ...load, firstInstructionSha256: H.slice(1) }, { ...load, firstInstructionSha256: `${H}0` },
+    { ...load, firstInstructionSha256: 7 }, { ...load, firstInstructionSha256: '' },
+    // The start context goes in outcome.load (#705), never in start.
+    { ...full, startContext: { sha256: H, files: [] } },
   ];
   for (const s of bad) assert.ok(errs(withSession({ start: s })).length, JSON.stringify(s).slice(0, 80));
 });
