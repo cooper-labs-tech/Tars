@@ -52,6 +52,13 @@ node src/server.ts        # http://127.0.0.1:8787, pages at /admin
 
 ## Tests
 
-`npm test` runs the units and the E2E. The E2E starts a throwaway Postgres (`initdb` into a
+`npm test` runs the units, the E2E and the browser test. The E2E starts a throwaway Postgres (`initdb` into a
 temporary folder, a unix socket only, set `PG_BIN` if `initdb` is not found) and the real server,
 drives them over HTTP, and leaves `.runs/<time>/asserted.json`, `server.log` and `reproduce.txt`.
+
+The browser test (`npm run test:browser`, `test/browser.test.ts`) signs the owner in to the pages with Chromium,
+through the repository's Playwright (its root `node_modules`), and submits one form of each kind: a setting, a token
+created, a token revoked, and a form from another origin, which must be refused. It needs Playwright's Chromium
+installed (`npx playwright install chromium-headless-shell` at the repository's root), or `BACKOFFICE_CHROMIUM` set
+to a Chromium or headless shell already on the machine. The E2E's fetch calls set a form's Origin by hand, so they
+cannot see what a browser sends: this test is the one that does.
