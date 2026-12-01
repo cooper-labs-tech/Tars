@@ -332,6 +332,8 @@ reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
 - task_id (1 to 128 letters, digits, `.`, `_`, `:` or `-`, the back office's id form: a load session's upload names
   its task by it; a standing approval of a pool with another one is refused, its line named), project, repo
   (`owner/name`, or null), base_commit (40 hex characters) and prompt;
+- preamble, optional: the task's own, sent verbatim before its prompt in place of Tars's (an empty one: none at all), at
+  most 4,096 characters, no control or bidi character but a line feed or a tab. It is in the bytes the approval hashes;
 - language, setup (a list of commands), test_cmd (or null) and time_cap_min (10 to 120);
 - expected_tools, harnesses (null for any), weight and max_runs;
 - split (train, heldout or eval), train_ok, source and licence.
@@ -447,6 +449,9 @@ comes at its time:
 - an admitted one gets a worktree at the task's base_commit, on `load/<run>/<task>-<n>` under the project's
   `.worktrees`, named in `~/.tars-private/load-run-state.json` before git makes it, and a fresh session of its load
   agent there, on a preamble (no push, no pull request, no deploy, no migration, no production) and the task's prompt.
+  A task with its own preamble is sent that instead, verbatim, a blank line and its prompt, or its prompt alone for an
+  empty one. The session's trace records the SHA-256 of that exact first instruction (`firstInstructionSha256`, in its
+  upload's `start`), so a reader can check byte for byte which text began it;
   A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an
   allowlist, its provider's settings less any secret-named one; its `HOME` is the arrival's own folder beside the
   worktree (`<worktree>.home`, made fresh before the setup, removed with the worktree), gh's config an empty folder

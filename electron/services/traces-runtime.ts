@@ -621,11 +621,22 @@ function gitOutcome(folder: string | undefined): Promise<{ branch?: string; head
 
 /**
  * What a load session started from (load-session.ts startContextOf), kept with its trace and written into the trace's
- * outcome when its terminal exits. Only a load agent's, only a traced session's.
+ * outcome when its terminal exits; and the SHA-256 of the exact first instruction it was sent, written at once, so the
+ * session's first upload carries it in its start (trace-upload.ts). Only a load agent's, only a traced session's.
  */
-export function noteLoadStartContext(agentId: string, startContext: LoadStartContext): void {
+export function noteLoadStartContext(agentId: string, startContext: LoadStartContext, firstInstructionSha256?: string): void {
   if (agentOf(agentId)?.load !== true) return;
-  for (const s of sessions.values()) if (s.agentId === agentId && s.traced) s.load = { startContext };
+  for (const s of sessions.values()) {
+    if (s.agentId !== agentId || !s.traced) continue;
+    s.load = { startContext };
+    if (!firstInstructionSha256) continue;
+    try {
+      traceStore().mergeLoadOutcome(s.traceId, { firstInstructionSha256 });
+      changed();
+    } catch (err) {
+      console.error(`[traces] the first instruction's hash not kept: ${(err as Error).message}`);
+    }
+  }
 }
 
 /** The trace an agent's current terminal records, if any. */

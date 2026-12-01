@@ -71,7 +71,7 @@ import { oneReadingAtATime } from '../core/one-reading-at-a-time';
 import { consumeResumeSessionId, resolveResumeSessionId, spendResume } from '../utils/resume-session';
 import { registerAgentLauncher, launchAgent, launchBegins, launchAbandoned, sessionStarting, type AgentLauncher } from '../core/agent-launch';
 import { registerAgentCreator, type AgentCreateConfig, type AgentCreator } from '../core/agent-create';
-import { loadTerminalEnv, loadSessionHome, loadStartPlaces, makeLoadHome, startContextOf } from '../services/load-session';
+import { firstInstructionSha256, loadTerminalEnv, loadSessionHome, loadStartPlaces, makeLoadHome, startContextOf } from '../services/load-session';
 import { noTerminalAnswer } from '../core/no-terminal';
 import { orchestratorMoved } from '../core/chat-identity';
 import { launchSettings, restartForSettings, noteLaunch, restartAgent, pendingRestarts } from '../core/agent-restart';
@@ -935,7 +935,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     noteLaunch(cliProcess, launched);
     // What a load session started from, with its trace, open now that its terminal is (services/load-session.ts).
     // Its CLI reads them from its own HOME, and codex's and pi's from the folders kept for them.
-    if (loadSession) noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory, loadStartPlaces(cliProvider.id, loadSessionHome(agent), { codexHome: cliProvider.configDir })));
+    // And the hash of the exact first instruction it was sent (load-engine.ts firstInstructionOf), for its upload's start.
+    if (loadSession) noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory, loadStartPlaces(cliProvider.id, loadSessionHome(agent), { codexHome: cliProvider.configDir })), firstInstructionSha256(promptWithMemory));
     oweToFirstMessage(cliProcess, promptWithMemory ? '' : preamble);
     // amp takes its task typed in, once it runs (core/typed-task.ts).
     typeLaunchTask(cliProvider, cliProcess, { prompt: promptWithMemory, skills: allAgentSkills, isSuperAgent: isSuperAgentCheck });

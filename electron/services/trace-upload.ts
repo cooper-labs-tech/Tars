@@ -106,13 +106,16 @@ const LOAD_ID = /^[A-Za-z0-9._:-]{1,128}$/;
  * reader keeps it out of its owner's own traffic (API.md § 5). Only with both ids of the contract's form, else none,
  * since the back office would refuse the whole batch; and none for any other session.
  */
-function loadStartOf(outcome: unknown): { trigger: 'load'; loadProposalId: string; loadTaskId: string } | undefined {
-  const load = outcome && typeof outcome === 'object' ? (outcome as { load?: { proposalId?: unknown; taskId?: unknown } }).load : undefined;
+function loadStartOf(outcome: unknown): { trigger: 'load'; loadProposalId: string; loadTaskId: string; firstInstructionSha256?: string } | undefined {
+  const load = outcome && typeof outcome === 'object' ? (outcome as { load?: { proposalId?: unknown; taskId?: unknown; firstInstructionSha256?: unknown } }).load : undefined;
   const proposalId = load?.proposalId;
   const taskId = load?.taskId;
   if (typeof proposalId !== 'string' || typeof taskId !== 'string' || !LOAD_ID.test(proposalId) || !LOAD_ID.test(taskId)) return undefined;
-  return { trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId };
+  // The SHA-256 of the exact first instruction it was sent, when Tars recorded one of the right form.
+  const first = load?.firstInstructionSha256;
+  return { trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId, ...(typeof first === 'string' && SHA256_HEX.test(first) ? { firstInstructionSha256: first } : {}) };
 }
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** A starting context's path as load-session.ts records it: relative to `~` or to a root's variable. */
 const RELATIVE_START_PATH = /^(~|\$[A-Z_]+)([\\/]|$)/;

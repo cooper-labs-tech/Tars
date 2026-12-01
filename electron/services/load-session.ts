@@ -297,6 +297,9 @@ function globalInstructionFiles(provider: string, home: string, env: Record<stri
 
 const sha256 = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 
+/** The SHA-256 of a session's first instruction as sent, its UTF-8 bytes: what a reader checks it by, byte for byte. */
+export const firstInstructionSha256 = (text: string): string => sha256(Buffer.from(text, 'utf8'));
+
 /**
  * A load session's starting context: the prompt typed into it, as Tars composed it, and the instruction files its CLI
  * loads at every start. Two sessions of the same task share it; a memory block in the prompt, or a line an earlier

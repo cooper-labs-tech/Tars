@@ -136,6 +136,17 @@ export function loadPreamble(projectName: string): string {
     + 'When the task is done, say so and stop.]';
 }
 
+/**
+ * What a load task's session is sent first: the task's own preamble, verbatim, a blank line and its prompt; its prompt
+ * alone when its preamble is empty; Tars's own preamble (above) when it has none. The task's text is the pool's, so
+ * the outside project can keep text it did not write out of what it trains on (its request of 01/12); the session's
+ * trace records this text's SHA-256 (traces-runtime.ts noteLoadStartContext).
+ */
+export function firstInstructionOf(task: Pick<LoadTask, 'project' | 'prompt' | 'preamble'>): string {
+  if (task.preamble === undefined) return `${loadPreamble(path.basename(task.project))}\n\n${task.prompt}`;
+  return task.preamble === '' ? task.prompt : `${task.preamble}\n\n${task.prompt}`;
+}
+
 const RESTING = new Set(['waiting', 'idle', 'completed', 'stopped', 'error']);
 
 /** An arrival without what it was doing: the step it was at is over. */
@@ -518,7 +529,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       await end(s, 'error');
       return;
     }
-    const launched = await deps.launch(agent.id, `${loadPreamble(path.basename(task.project))}\n\n${task.prompt}`, null)
+    const launched = await deps.launch(agent.id, firstInstructionOf(task), null)
       .catch(err => ({ ok: false, error: (err as Error).message }));
     if (!launched.ok) {
       console.error(`[load] arrival ${planned.n} of ${runId}: the session did not start: ${launched.error ?? 'unknown'}`);
