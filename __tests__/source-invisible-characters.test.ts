@@ -84,7 +84,7 @@ const NOT_SOURCE = new Map<string, { why: string; holds: 'links' | 'no-text' }>(
   ['.opencode', { why: 'links to .agents/skills, read there', holds: 'links' }],
   ['screenshots', { why: 'pictures of the app, no text', holds: 'no-text' }],
 ]);
-const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql|plist)$/;
+const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql|plist|ps1|svg|bat|cmd)$/;
 
 function walk(dir: string, base = ROOT): string[] {
   if (!fs.existsSync(dir)) return [];
