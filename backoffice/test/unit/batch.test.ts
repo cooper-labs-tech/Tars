@@ -75,6 +75,10 @@
 // 28. (01/12, load windows) A session a load window ran: `start.trigger: "load"` is refused, or is taken without its
 //     `loadProposalId` and `loadTaskId`; either id is taken with another trigger, outside ^[A-Za-z0-9._:-]{1,128}$,
 //     or of another type; or a valid one is refused, or its ids are not kept as sent.
+// 31. (01/12, the orchestrator's decision on Backend-3's paths) A path in `outcome.load.startContext.files` that
+//     does not start with `~`, `$` and a root's variable, or `<path>`, then a separator (/ or \), is stored as sent
+//     (an absolute path names an account and its folders) or refuses the batch, instead of being stored as
+//     `<path>/<its file name>`; or a path of those forms, Windows' included, is changed.
 // 30. (01/12, the outcome documented, the Audit's C1) A session's `outcome` as the trace stack writes it today (its
 //     task and tasks, #689's gates with the raw testCommand, #705's load with its startContext and its test) is
 //     refused; a key the contract does not name, at any depth, is dropped or refused; or a named key of the wrong type
@@ -477,6 +481,22 @@ test('30. outcome: what the stack sends is taken whole, a named key is held to i
     { load: { diffStat: { files: '2' } } }, { load: { test: { atCap: 'true' } } }, { pr: { number: '12' } }, { branch: 3 }, { head: ['x'] },
   ];
   for (const o of bad) assert.ok(errs(withSession({ outcome: o })).length, JSON.stringify(o));
+});
+
+test('31. a startContext path off its forms is stored as <path>/<its file name>, never refused', () => {
+  const kept = ['~/.qwen/QWEN.md', '$CODEX_HOME/AGENTS.md', '$XDG_CONFIG_HOME/opencode/AGENTS.md', '$PI_CODING_AGENT_DIR/AGENTS.md',
+    '<path>/CLAUDE.md', '~\\.qwen\\QWEN.md', '$CODEX_HOME\\AGENTS.md'];
+  const masked: [string, string][] = [
+    ['/Users/someone/.claude/CLAUDE.md', '<path>/CLAUDE.md'], ['C:\\Users\\someone\\AGENTS.md', '<path>/AGENTS.md'],
+    ['CLAUDE.md', '<path>/CLAUDE.md'], ['$codex_home/AGENTS.md', '<path>/AGENTS.md'], ['~someone/x.md', '<path>/x.md'],
+    ['home/someone/notes/', '<path>/'], ['', '<path>/'],
+  ];
+  const files = [...kept, ...masked.map(([p]) => p)].map((path) => ({ path, sha256: null }));
+  const r = validateBatch(withSession({ outcome: { load: { startContext: { sha256: 'a'.repeat(64), files }, taskId: 'k-1' }, other: 1 } }));
+  assert.ok(!('errors' in r), JSON.stringify(r));
+  const out = r.sessions[0]!.outcome as { load: { startContext: { files: { path: string }[] }; taskId: string }; other: number };
+  assert.deepEqual(out.load.startContext.files.map((f) => f.path), [...kept, ...masked.map(([, m]) => m)]);
+  assert.deepEqual([out.load.taskId, out.other], ['k-1', 1], 'nothing else touched');
 });
 
 test('29. the endpoint class: a provider off the list is other, a host off the list is nothing, a wrong type refuses', () => {

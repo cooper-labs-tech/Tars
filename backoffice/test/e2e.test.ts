@@ -79,6 +79,8 @@
 // O1. An outcome as the trace stack writes it today (task, tasks, #689's gates, #705's load) is refused, or does not
 //     read back exactly as sent, every key the contract does not name included.
 // O2. A named key of the wrong type is stored instead of refusing the batch with `invalid_batch`.
+// O3. An absolute path in `outcome.load.startContext.files` is stored as sent, or refuses the batch, instead of
+//     being stored as `<path>/<its file name>`.
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -974,6 +976,11 @@ describe('trace back-office, end to end', () => {
     assert.equal(put.status, 200, String(put.buf));
     const back = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome;
     assert.deepEqual(note('outcome.readBack', back), outcome);
+    // O3. An absolute path, an account's folders in it: taken, stored as <path>/<its file name>.
+    const abs = { ...outcome, load: { ...outcome.load, startContext: { sha256: H, files: [{ path: '/Users/someone/.claude/CLAUDE.md', sha256: null }, { path: '~/CLAUDE.md', sha256: null }] } } };
+    assert.equal((await call('PUT', '/v1/batches/batch-outcome-abs', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: abs })] } })).status, 200);
+    const masked = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome.load.startContext.files;
+    assert.deepEqual(note('outcome.pathsMasked', masked.map((f: any) => f.path)), ['<path>/CLAUDE.md', '~/CLAUDE.md']);
     // O2. A named key of the wrong type refuses the batch.
     const wrong = [];
     for (const o of [{ tests: { passed: 1 } }, { gates: [{ turns: [[0, 'x']] }] }, { load: { n: 'one' } }]) {
