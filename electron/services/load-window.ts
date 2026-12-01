@@ -779,10 +779,10 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   }
 
   /**
-   * The stop button, or the owner's withdrawal of the approval, or the back office's withdrawal of the proposal a
-   * window runs: every window not stopped ends at once.
+   * The owner's acts, the stop button or the withdrawal of the approval: every window not stopped ends at once, its
+   * stop answered. Never the back office's withdrawal of a proposal (proposalWithdrawn), whose stop goes unanswered.
    */
-  function stopAll(reason: 'switch' | 'approval_withdrawn' | 'withdrawn' = 'switch'): { ok: true } {
+  function stopAll(reason: 'switch' | 'approval_withdrawn' = 'switch'): { ok: true } {
     ownerActs.stopped++;
     current();
     const at = deps.now();
