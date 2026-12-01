@@ -1078,6 +1078,9 @@ opted in send it their agent traces, and readers its operator trusts read them. 
   before it has one. It is **closed on a fresh deploy** until the operator opens it, then
   limited per source address and in all. An install that uploads nothing within 7 days is
   removed. Registration gets an install nothing but its own empty space.
+- **One read without a token:** `GET /v1/health`, which says `{"ok": true}` or `{"ok": false}` and
+  nothing else (no version: that would tell a scanner which flaws apply), limited per source
+  address. The version and the schema are a reader's, behind its token (`GET /v1/read/me`).
 - **The disk is bounded:** each install has a quota, and every write (blob, batch, registration)
   is refused with `507 disk_full` while the blob disk has less free than the operator's floor
   (default 5 GiB). Postgres shares that disk in the documented deploy, so a filler cannot take

@@ -22,6 +22,11 @@ records (an upstream request id, the session and agent ids) is a generic, option
 | A reader | `Authorization: Bearer tbr_...`, issued by the operator in the back-office pages, shown once | `/v1/read/*`, read only |
 | A proposer | `Authorization: Bearer tbp_...`, issued by the operator in the back-office pages, shown once | `/v1/propose/*` only: load window proposals (§ 9) |
 | The operator | the back-office login (and Cloudflare Access in front, when configured) | `/admin/*` |
+| Anyone | no token | `POST /v1/installs` (registration, § 3) and `GET /v1/health` |
+
+`GET /v1/health` answers `200 {"ok": true}`, or `503 {"ok": false}` when the database does not answer, and nothing
+else: no version, no count, no install, no host. It is limited per source address (below), since it reaches the
+database without a token. A reader learns the back-office's version and schema from `GET /v1/read/me` (§ 6.8).
 
 - A token opens only its own prefix. An install token on `/v1/read/*`, a reader token on any
   write, and a proposer token anywhere but `/v1/propose/*` (or any other token there) get `401`.
@@ -57,6 +62,14 @@ Default limits, each set by the operator (`GET /v1/installs/me` returns the ones
 | Stored bytes per install | 2 GiB (its blobs as stored, plus the batch bodies kept 30 days for replays) |
 | Registrations | closed by default; once opened, 10 per hour per source address, 500 per hour in all |
 | Free disk | writes stop under 5 GiB free on the blob disk (`507`) |
+
+Limits the operator does not set, held in the code:
+
+| Limit | Value |
+|---|---|
+| Requests per reader token, and per proposer token | 600 per minute, bursts of 200 (`GET /v1/read/me` tells a reader its own) |
+| A page of § 6's feeds | 500 rows at most (`limit`), 1,000 for the request feed (§ 6.7) |
+| `GET /v1/health`, per source address | 60 per minute, bursts of 20 |
 
 A client retries `429`, `503` and `507` after `Retry-After`, and retries network errors and other `5xx`
 with backoff. Every write below is idempotent, so a retry never duplicates anything.
@@ -467,6 +480,18 @@ sessions, by cursor, so a reader need not fetch each session to see its requests
 - Every Request field reads back as § 6.2 reads it, the fields of the waves `null` when the install did not send them.
 - A deleted request leaves the feed with its session; § 6.4 says which.
 
+### 6.8 `GET /v1/read/me`
+
+The reader's own record, the back-office's version and schema, and the limits that hold for its token:
+
+```json
+{ "name": "lab reader", "createdAt": 1764500000000, "lastUsedAt": 1764590000000, "version": "0.1.0", "schema": 1,
+  "limits": { "ratePerMinute": 600, "burst": 200, "maxPage": 500, "maxRequestsPage": 1000 } }
+```
+
+- `lastUsedAt` is updated at most once a minute; `null` before the token's first use.
+- It counts against the reader's rate like any read. A reader that gets `429` waits for `Retry-After`.
+
 ## 7. What a client sends, and does not
 
 The server stores what it is given, so privacy is decided on the client:
@@ -515,6 +540,7 @@ before the clients.
 | 01/12/2026 | a load window's sessions: `trigger: "load"`, `loadProposalId` and `loadTaskId` in a session's `start` (§ 5, no migration: `start` is stored whole since 004); the window's start: `startedAt` on a taken answer, read back on every proposal (§ 9), migration `010_proposal_started_at` |
 | 01/12/2026 | a load session's `start.firstInstructionSha256` (§ 5), with `trigger: "load"` only; no migration |
 | 01/12/2026 | the request feed, `GET /v1/read/requests` without `upstreamRequestId` (§ 6.7), migration `011_request_changes` |
+| 01/12/2026 | `GET /v1/health` (§ 1), `GET /v1/read/me` (§ 6.8), the token and health limits in § 2; no migration |
 
 ## 9. Load window proposals
 
