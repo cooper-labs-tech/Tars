@@ -77,6 +77,8 @@ export interface LoadWindowDeps {
   /** Part 4: the free disk and the floor (the heavy runs'), as a proposal is checked. */
   freeDiskGb?(): number | null;
   diskFloorGb?(): number;
+  /** Part 4: this Tars's install at the back office (trace-upload.ts), whose proposals it reads; none when it registered nowhere. */
+  installId?(): string | undefined;
   /** Part 4: the owner is told a window started, with a way to stop it (load-handlers.ts: a notification, load:windowStarted). */
   notify?(w: { runId: string; proposalId: string; tasks: number; projects: string[]; endsAt: number }): void;
 }
@@ -175,6 +177,12 @@ export interface LoadWindowState { running?: LoadRunView; proposal?: LoadProposa
 
 /** Part 4: a proposal of the back office refused, with its code, kept privately for the window. */
 export interface LoadRefusal { proposalId: string; at: number; code: LoadRefusalCode; detail: string }
+
+/** Part 4: a proposal taken (its window started), held until it may start, or refused with its code. */
+export type AcceptAnswer =
+  | { ok: true; runId: string; id: string }
+  | { ok: 'later'; id: string; at: number }
+  | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
 /** Part 4: the standing approval as it stands, each project checked again, and the pools the owner may approve. */
 export interface LoadApprovalView {
@@ -711,14 +719,20 @@ export function createLoadWindow(deps: LoadWindowDeps) {
    * field, then a window started on the approved pool's tasks of its projects, and the owner told; or refused, its
    * code kept for the window and the back office.
    */
-  async function accept(raw: unknown): Promise<{ ok: true; runId: string; id: string } | { ok: false; code: LoadRefusalCode; detail: string; id?: string }> {
+  async function accept(raw: unknown): Promise<AcceptAnswer> {
     // Each repository's visibility asked again, never the 10 minutes' cache: a repository made private since is
-    // never run (a few gh calls a proposal, at most 48 proposals a day).
+    // never run (a few gh calls a proposal, at most 20 open at once at the back office).
     ghSeen.clear();
     const a = standingNow();
     const live = a ? readPool(a.pool.name) : undefined;
     const busy = agentsInWindow();
-    const projectsNow = a ? await Promise.all(a.projects.map(p => standingCheck(p, busy))) : [];
+    // Each approved project as it is now, with the endpoint and model its grant runs (the private grants file).
+    const grants = deps.grants();
+    const projectsNow = a ? await Promise.all(a.projects.map(async p => {
+      const c = await standingCheck(p, busy);
+      const g = grants.find(x => x.path === p);
+      return { path: p, allowed: c.allowed, ...(c.reason ? { reason: c.reason } : {}), endpointId: g?.endpointId ?? null, model: g?.model ?? null };
+    })) : [];
     const now = deps.now();
     const refuse = (code: LoadRefusalCode, detail: string, id?: string) => {
       noteRefused({ proposalId: id ?? '', at: now, code, detail });
@@ -726,10 +740,13 @@ export function createLoadWindow(deps: LoadWindowDeps) {
       return { ok: false as const, code, detail, ...(id ? { id } : {}) };
     };
     const checked = checkProposal(raw, {
+      installId: deps.installId?.(), now,
       standing: a, poolSha256Now: live?.sha256, projects: projectsNow, windowRunning: !!current(), windowsInLastDay: windowsInLastDay(now),
       freeDiskGb: deps.freeDiskGb ? deps.freeDiskGb() : null, diskFloorGb: deps.diskFloorGb ? deps.diskFloorGb() : 15,
     });
-    if (!checked.ok) return refuse(checked.code, checked.detail, checked.id);
+    // Held until it may start: not refused, and nothing kept.
+    if (checked.ok === 'later') return checked;
+    if (checked.ok === false) return refuse(checked.code, checked.detail, checked.id);
     const proposal = await buildProposal(live!);
     const tasks = runnableOf(live!, proposal).filter(t => checked.projects.includes(t.project));
     if (tasks.length === 0) return refuse('project_not_ready', 'no task of the approved pool can run in these projects', checked.id);
@@ -740,8 +757,11 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return { ok: true, runId: record.runId, id: checked.id };
   }
 
-  /** The stop button, or the withdrawal: every window not stopped ends at once. */
-  function stopAll(reason: 'switch' | 'withdrawn' = 'switch'): { ok: true } {
+  /**
+   * The stop button, or the owner's withdrawal of the approval, or the back office's withdrawal of the proposal a
+   * window runs: every window not stopped ends at once.
+   */
+  function stopAll(reason: 'switch' | 'approval_withdrawn' | 'withdrawn' = 'switch'): { ok: true } {
     current();
     const at = deps.now();
     for (const x of approvals().filter(y => !y.stop)) {
@@ -754,7 +774,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
 
   /** The owner withdraws the standing approval: every window ends, and nothing runs until a new approval. */
   function withdraw(): { ok: true } {
-    stopAll('withdrawn');
+    stopAll('approval_withdrawn');
     const a = standingNow();
     if (a && deps.standingFile && a.withdrawnAt === undefined) writeStanding(deps.standingFile, { ...a, withdrawnAt: deps.now() });
     deps.emit();

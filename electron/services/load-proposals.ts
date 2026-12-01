@@ -1,27 +1,34 @@
-import { checkWindow, type LoadWindowParams } from './load-pool';
+import { createHash } from 'crypto';
+import { DEFAULT_WINDOW, type LoadWindowParams } from './load-pool';
 import type { StandingApproval } from './load-standing';
 
 /**
- * A window proposed by the back office (trace feature C3, part 4; the owner's decision of 01/12), checked here, every
- * field, against the owner's standing approval and the machine: never trusted. A proposal only says when and how hard
- * (its window) and, if it wants, which of the approved repositories; what runs (the tasks, their commands, the
- * projects' folders, the endpoints and harnesses) is the approval's and the pool's, never the proposal's. A refusal
- * carries a code from a closed list, posted back to the back office, and a line saying why.
+ * A window proposed through the back office (trace feature C3, part 4; the owner's decision of 01/12; the back
+ * office's proposal resource, backoffice API.md § 9), checked here, every field, against the owner's standing approval
+ * and the machine: never trusted. A proposal says when (notBefore to notAfter), how hard (its rate, its sessions at
+ * once, its length) and on which endpoint and model; what runs (the tasks, their commands, the projects) is the
+ * approval's and the pool's, never the proposal's: its endpoint and model choose, among the approved projects, those
+ * whose grant runs them ("endpoint agents only"). A refusal carries a code from a closed list, posted back to the back
+ * office, and a line saying why.
  */
 
 export const LOAD_REFUSAL_CODES = [
-  'invalid', 'no_approval', 'withdrawn', 'stopped', 'pool_changed', 'project_not_allowed', 'project_not_ready',
-  'rate_over', 'concurrent_over', 'window_too_long', 'windows_per_day', 'window_running', 'disk_floor',
+  'invalid', 'wrong_install', 'too_late', 'no_approval', 'approval_withdrawn', 'owner_stopped', 'pool_changed',
+  'endpoint_not_granted', 'model_not_granted', 'project_not_ready', 'rate_over', 'concurrent_over', 'window_too_long',
+  'windows_per_day', 'window_running', 'disk_floor',
 ] as const;
 export type LoadRefusalCode = typeof LOAD_REFUSAL_CODES[number];
 
-/** What a refusal or a take is checked against, as it stands now. */
+/** What a proposal is checked against, as it stands now. */
 export interface ProposalContext {
+  /** This Tars's install at the back office, or none when it has registered nowhere. */
+  installId: string | undefined;
+  now: number;
   standing?: StandingApproval;
   /** The sha256 of the approved pool's tasks.jsonl now, or none when it is gone. */
   poolSha256Now?: string;
-  /** Each approved project now: its repository (owner/name) and whether it is still allowed, or why not. */
-  projects: Array<{ path: string; repo: string | null; allowed: boolean; reason?: string }>;
+  /** Tars's projects now: whether each is still allowed, or why not, and the endpoint and model its grant runs. */
+  projects: Array<{ path: string; allowed: boolean; reason?: string; endpointId: string | null; model: string | null }>;
   windowRunning: boolean;
   /** Windows started in the last 24 hours. */
   windowsInLastDay: number;
@@ -31,66 +38,82 @@ export interface ProposalContext {
 
 export type ProposalCheck =
   | { ok: true; id: string; window: LoadWindowParams; projects: string[] }
+  /** Nothing refuses it, and it may not start before `at`: held, and checked again then. */
+  | { ok: 'later'; id: string; at: number }
   | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
-const PROPOSAL_KEYS = new Set(['id', 'pool_sha256', 'window', 'repos']);
-const WINDOW_KEYS = new Set(['rate_per_hour', 'max_concurrent', 'window_min', 'initial_sessions', 'seed', 'distribution', 'pick']);
-const WINDOW_NEEDS = ['rate_per_hour', 'max_concurrent', 'window_min', 'initial_sessions', 'seed'];
+const DAY_MS = 86_400_000;
+/** What a proposal decides. */
+const DECIDES = ['proposalId', 'install', 'model', 'endpointId', 'ratePerHour', 'maxConcurrent', 'lengthMinutes', 'poolSha256', 'notBefore', 'notAfter'];
+/** What the back office's feed adds to it, which decides nothing. */
+const FEED = new Set(['state', 'reason', 'proposedAt', 'decidedAt', 'endedAt']);
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const whole = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
-/** Checks a proposal against the approval and the machine: taken, with its window and projects, or refused with why. */
+/** A window's seed from its proposal's id: the same proposal plans the same arrivals, so a window can be run again. */
+export function seedOf(proposalId: string): number {
+  return createHash('sha256').update(proposalId).digest().readUInt32BE(0);
+}
+
+/** Checks a proposal against the approval and the machine: taken, held until it may start, or refused with why. */
 export function checkProposal(raw: unknown, ctx: ProposalContext): ProposalCheck {
   if (!isObject(raw)) return { ok: false, code: 'invalid', detail: 'not a JSON object' };
-  const id = typeof raw.id === 'string' && ID.test(raw.id) ? raw.id : undefined;
+  const id = typeof raw.proposalId === 'string' && ID.test(raw.proposalId) ? raw.proposalId : undefined;
   const refuse = (code: LoadRefusalCode, detail: string): ProposalCheck => ({ ok: false, code, detail, ...(id ? { id } : {}) });
-  const extra = Object.keys(raw).filter(k => !PROPOSAL_KEYS.has(k));
-  if (extra.length) return refuse('invalid', `a proposal does not decide ${extra.join(', ')}: only its window and which approved repositories`);
-  if (!id) return refuse('invalid', 'id: 1 to 128 letters, digits, dots, colons, dashes or underscores');
-  if (typeof raw.pool_sha256 !== 'string' || !SHA256.test(raw.pool_sha256)) return refuse('invalid', 'pool_sha256: 64 lower-case hex digits');
-  if (!isObject(raw.window)) return refuse('invalid', 'window: an object');
-  const wextra = Object.keys(raw.window).filter(k => !WINDOW_KEYS.has(k));
-  if (wextra.length) return refuse('invalid', `window: a proposal does not decide ${wextra.join(', ')}`);
-  const missing = WINDOW_NEEDS.filter(k => raw.window && (raw.window as Record<string, unknown>)[k] === undefined);
-  if (missing.length) return refuse('invalid', `window: ${missing.join(', ')} missing`);
-  const checked = checkWindow(raw.window);
-  if (checked.refused.length) return refuse('invalid', `window: ${checked.refused.map(r => r.reason).join('; ')}`);
-  let repos: string[] | undefined;
-  if (raw.repos !== undefined) {
-    if (!Array.isArray(raw.repos) || raw.repos.length === 0 || raw.repos.length > 100 || !raw.repos.every(r => typeof r === 'string' && REPO.test(r))) {
-      return refuse('invalid', 'repos: a list of owner/name repositories');
-    }
-    repos = (raw.repos as string[]).map(r => r.toLowerCase());
-  }
+
+  // Its shape: what the back office checks too (API.md § 9.2), checked again here.
+  const extra = Object.keys(raw).filter(k => !DECIDES.includes(k) && !FEED.has(k));
+  if (extra.length) return refuse('invalid', `a proposal does not decide ${extra.join(', ')}: only when, how hard, and on which endpoint and model`);
+  const missing = DECIDES.filter(k => raw[k] === undefined);
+  if (missing.length) return refuse('invalid', `${missing.join(', ')} missing`);
+  if (!id) return refuse('invalid', 'proposalId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
+  if (typeof raw.install !== 'string' || !UUID.test(raw.install)) return refuse('invalid', 'install: a lower-case uuid');
+  if (typeof raw.model !== 'string' || raw.model.length < 1 || raw.model.length > 200) return refuse('invalid', 'model: 1 to 200 characters');
+  if (typeof raw.endpointId !== 'string' || !ID.test(raw.endpointId)) return refuse('invalid', 'endpointId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
+  if (typeof raw.poolSha256 !== 'string' || !SHA256.test(raw.poolSha256)) return refuse('invalid', 'poolSha256: 64 lower-case hex digits');
+  if (!whole(raw.ratePerHour, 1, 3600)) return refuse('invalid', 'ratePerHour: a whole number from 1 to 3600');
+  if (!whole(raw.maxConcurrent, 1, 16)) return refuse('invalid', 'maxConcurrent: a whole number from 1 to 16');
+  if (!whole(raw.lengthMinutes, 1, 1440)) return refuse('invalid', 'lengthMinutes: whole minutes from 1 to 1440');
+  if (!whole(raw.notBefore, 0, Number.MAX_SAFE_INTEGER) || !whole(raw.notAfter, 0, Number.MAX_SAFE_INTEGER)) return refuse('invalid', 'notBefore, notAfter: whole milliseconds since 1970');
+  if (raw.notAfter <= raw.notBefore || raw.notAfter - raw.notBefore > DAY_MS) return refuse('invalid', 'notAfter: after notBefore, by 24 hours at most');
+
+  if (!ctx.installId || raw.install !== ctx.installId) return refuse('wrong_install', 'it is addressed to another install');
+  if (ctx.now >= raw.notAfter) return refuse('too_late', `it could start until ${new Date(raw.notAfter).toISOString()}`);
 
   const a = ctx.standing;
   if (!a) return refuse('no_approval', 'the owner has approved no load window');
-  if (a.withdrawnAt !== undefined) return refuse('withdrawn', 'the owner withdrew the approval');
-  if (raw.pool_sha256 !== a.pool.sha256) return refuse('pool_changed', `the approved pool is ${a.pool.name} at ${a.pool.sha256.slice(0, 12)}, not ${raw.pool_sha256.slice(0, 12)}`);
+  if (a.withdrawnAt !== undefined) return refuse('approval_withdrawn', 'the owner withdrew the approval');
+  if (raw.poolSha256 !== a.pool.sha256) return refuse('pool_changed', `the approved pool is ${a.pool.name} at ${a.pool.sha256.slice(0, 12)}, not ${raw.poolSha256.slice(0, 12)}`);
   if (ctx.poolSha256Now !== a.pool.sha256) return refuse('pool_changed', `the pool ${a.pool.name} ${ctx.poolSha256Now ? 'changed' : 'is gone'} since the owner approved it: a new approval is needed`);
 
+  // The approved projects whose grant runs the proposal's endpoint, then its model.
   const approved = ctx.projects.filter(p => a.projects.includes(p.path));
-  let chosen = approved;
-  if (repos) {
-    const unknown = repos.filter(r => !approved.some(p => p.repo?.toLowerCase() === r));
-    if (unknown.length) return refuse('project_not_allowed', `not approved: ${unknown.join(', ')}`);
-    chosen = approved.filter(p => p.repo && repos!.includes(p.repo.toLowerCase()));
-  }
+  const onEndpoint = approved.filter(p => p.endpointId === raw.endpointId);
+  if (onEndpoint.length === 0) return refuse('endpoint_not_granted', `no approved project runs on the endpoint ${raw.endpointId}`);
+  const chosen = onEndpoint.filter(p => p.model === raw.model);
+  if (chosen.length === 0) return refuse('model_not_granted', `no approved project runs ${raw.model} on ${raw.endpointId}`);
   const notReady = chosen.find(p => !p.allowed);
-  if (notReady) return refuse('project_not_ready', `${notReady.repo ?? notReady.path} is no longer allowed: ${notReady.reason ?? 'its check failed'}`);
-  if (chosen.length === 0) return refuse('project_not_ready', 'no approved project to run');
+  if (notReady) return refuse('project_not_ready', `${notReady.path.split(/[\\/]/).pop()} is no longer allowed: ${notReady.reason ?? 'its check failed'}`);
 
-  const w = checked.window;
   const l = a.limits;
-  if (w.rate_per_hour > l.maxRatePerHour) return refuse('rate_over', `rate_per_hour ${w.rate_per_hour}, the approval allows ${l.maxRatePerHour}`);
-  if (w.max_concurrent > l.maxConcurrent) return refuse('concurrent_over', `max_concurrent ${w.max_concurrent}, the approval allows ${l.maxConcurrent}`);
-  if (w.window_min > l.maxWindowMin) return refuse('window_too_long', `window_min ${w.window_min}, the approval allows ${l.maxWindowMin}`);
+  if (raw.ratePerHour > l.maxRatePerHour) return refuse('rate_over', `ratePerHour ${raw.ratePerHour}, the approval allows ${l.maxRatePerHour}`);
+  if (raw.maxConcurrent > l.maxConcurrent) return refuse('concurrent_over', `maxConcurrent ${raw.maxConcurrent}, the approval allows ${l.maxConcurrent}`);
+  if (raw.lengthMinutes > l.maxWindowMin) return refuse('window_too_long', `lengthMinutes ${raw.lengthMinutes}, the approval allows ${l.maxWindowMin}`);
+
+  // Nothing above changes by its start: what follows is the machine's now, read again when it may start.
+  if (ctx.now < raw.notBefore) return { ok: 'later', id, at: raw.notBefore };
   if (ctx.windowsInLastDay >= l.maxWindowsPerDay) return refuse('windows_per_day', `${ctx.windowsInLastDay} windows in the last 24 hours, the approval allows ${l.maxWindowsPerDay}`);
   if (ctx.windowRunning) return refuse('window_running', 'a window runs: one at a time');
   if (ctx.freeDiskGb === null) return refuse('disk_floor', 'the free disk could not be read');
   if (ctx.freeDiskGb < ctx.diskFloorGb) return refuse('disk_floor', `${ctx.freeDiskGb} GB free, under the ${ctx.diskFloorGb} GB floor`);
-  return { ok: true, id, window: w, projects: chosen.map(p => p.path) };
+
+  const window: LoadWindowParams = {
+    ...DEFAULT_WINDOW, rate_per_hour: raw.ratePerHour, max_concurrent: raw.maxConcurrent, window_min: raw.lengthMinutes, seed: seedOf(id),
+    initial_sessions: Math.min(DEFAULT_WINDOW.initial_sessions, raw.maxConcurrent),
+  };
+  return { ok: true, id, window, projects: chosen.map(p => p.path) };
 }

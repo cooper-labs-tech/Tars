@@ -11,7 +11,11 @@ import type { LoadHarness, LoadSplit, LoadWindowParams, PlannedArrival, RefusedL
  * worktrees it used (cleanup works from them, never from a name pattern), and the reason it stopped.
  */
 
-export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'withdrawn'] as const;
+/**
+ * Why a run stopped: its window's end, the owner's Stop, the disk floor, an error, the owner's withdrawal of the
+ * standing approval, or the back office's withdrawal of the proposal it ran (part 4).
+ */
+export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'approval_withdrawn', 'withdrawn'] as const;
 export type LoadStopReason = typeof LOAD_STOP_REASONS[number];
 /** Why an arrival could not start: recorded and dropped, never queued. */
 export const LOAD_BLOCK_REASONS = ['max_concurrent', 'busy_cap', 'heavy_slot', 'no_harness'] as const;
