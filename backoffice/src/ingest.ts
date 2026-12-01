@@ -296,7 +296,9 @@ export async function putBatch(ctx: Ctx, req: IncomingMessage, res: ServerRespon
                       ON CONFLICT (install_id, hash) DO NOTHING`, [inst.id, JSON.stringify(b.messages)]);
     }
     await tx.query('UPDATE installs SET stored_bytes = stored_bytes + $2, first_upload_at = coalesce(first_upload_at, now()) WHERE id = $1', [inst.id, bytes.length]);
-    // Last, and briefly: the sessions' and the requests' places in the readers' order (db.ts, nextChange).
+    // Last, and briefly: the sessions' and the requests' places in the readers' order (db.ts, nextChange). Any other
+    // code that ever writes sessions.changed_seq or requests.changed_seq must take this same lock first, in its own
+    // transaction, and hold it to the commit: without it, a reader's cursor can pass a place that commits later.
     if (touched.length) {
       await tx.query('SELECT pg_advisory_xact_lock(7243001)');
       await tx.query(`UPDATE sessions SET changed_seq = nextval('change_seq') WHERE install_id = $1 AND session_id = ANY($2::text[])`, [inst.id, touched]);
