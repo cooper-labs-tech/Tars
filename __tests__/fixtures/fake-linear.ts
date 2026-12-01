@@ -69,7 +69,7 @@ export class FakeLinear {
     const issue = (id: unknown) => { const i = this.issues.get(String(id)); if (!i || i.archived) throw new Error('Entity not found: Issue'); return i; };
     switch (op) {
       case 'TarsTeams': return { teams: { nodes: this.teams } };
-      case 'TarsStates': return { team: { states: { nodes: this.states.filter(s => s.teamId === v.teamId).map(({ teamId: _t, ...s }) => s) } } };
+      case 'TarsStates': return { team: { states: { nodes: this.states.filter(s => s.teamId === v.teamId).map(s => ({ id: s.id, name: s.name, type: s.type, position: s.position })) } } };
       case 'TarsIssues': {
         const all = [...this.issues.values()].filter(i => !i.archived && i.teamId === v.teamId && (!v.since || i.updatedAt > String(v.since)));
         return { issues: { nodes: all.map(i => this.issueOut(i)), pageInfo: { hasNextPage: false, endCursor: null } } };
@@ -134,11 +134,14 @@ export class FakeLinear {
         }
         const body = JSON.parse(raw) as { operationName: string; variables?: Record<string, unknown> };
         this.calls.push({ op: body.operationName, variables: body.variables ?? {} });
+        // The answer is made before anything is written, so an operation that fails is answered once.
+        let payload: string;
         try {
-          res.writeHead(200).end(JSON.stringify({ data: this.answer(body.operationName, body.variables ?? {}) }));
+          payload = JSON.stringify({ data: this.answer(body.operationName, body.variables ?? {}) });
         } catch (err) {
-          res.writeHead(200).end(JSON.stringify({ data: null, errors: [{ message: (err as Error).message }] }));
+          payload = JSON.stringify({ data: null, errors: [{ message: (err as Error).message }] });
         }
+        res.writeHead(200).end(payload);
       });
     });
     await new Promise<void>(r => this.server!.listen(0, '127.0.0.1', () => r()));
@@ -147,6 +150,11 @@ export class FakeLinear {
   }
 
   stop(): Promise<void> {
-    return new Promise(r => (this.server ? this.server.close(() => r()) : r()));
+    // Kept-alive connections would hold close() open: they are ended with it.
+    return new Promise(r => {
+      if (!this.server) { r(); return; }
+      this.server.close(() => r());
+      this.server.closeAllConnections();
+    });
   }
 }

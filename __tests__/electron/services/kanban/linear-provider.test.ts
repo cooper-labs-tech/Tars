@@ -25,14 +25,17 @@ import type { KanbanProvider } from '../../../../electron/services/kanban/provid
 let fake: FakeLinear;
 let p: KanbanProvider;
 let claims: ReturnType<typeof memoryClaimBook>;
+/** The token Tars holds, apart from the one the stand-in accepts, so a test can make them differ. */
+let held: string;
 const links: Record<string, string> = { 'team-1': '/work/alpha' };
 
 beforeEach(async () => {
   fake = new FakeLinear();
   await fake.start();
   claims = memoryClaimBook();
+  held = fake.token;
   p = linearProvider({
-    token: () => fake.token, url: fake.url, claims,
+    token: () => held, url: fake.url, claims,
     projectOfTeam: team => links[team] ?? null,
     teamOfProject: project => Object.keys(links).find(t => links[t] === project) ?? null,
   });
@@ -112,10 +115,10 @@ describe('6 and 8. writes', () => {
 
 describe('7. Linear refusing', () => {
   it('a token Linear refuses asks for a sign-in again; a rate limit says when; an error is said', async () => {
-    fake.token = 'something-else';
+    fake.token = 'revoked-on-linear';
     const out = await p.board.listBoards();
     expect(!out.ok && [out.status, out.needsSignIn]).toEqual([503, true]);
-    fake.token = 'lin_oauth_TEST';
+    fake.token = held;
     fake.rateLimited = true;
     const slow = await p.board.listBoards();
     expect(!slow.ok && [slow.status, /30 s/.test(slow.error)]).toEqual([429, true]);
