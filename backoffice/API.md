@@ -248,7 +248,10 @@ A *task ref* is `t-` and 8 lowercase hex characters. Every kind below is one of 
 
 | Key | Type |
 |---|---|
-| `trigger` | required: `owner`, `task`, `channel`, `restart`, `start`, `wake`, `redelegation` or `unknown` |
+| `trigger` | required: `owner`, `task`, `channel`, `restart`, `start`, `wake`, `redelegation`, `load` or `unknown` |
+| `loadProposalId` | with `trigger: "load"` only, and then required: the id of the proposal (§ 9) whose window ran this session, `^[A-Za-z0-9._:-]{1,128}$` |
+| `loadTaskId` | with `trigger: "load"` only, and then required: the id of the pool's task this session ran, `^[A-Za-z0-9._:-]{1,128}$` |
+| `firstInstructionSha256` | with `trigger: "load"` only, and optional there: the SHA-256, 64 lowercase hex, of the UTF-8 bytes of the exact text the session was sent first (the pool task's `preamble`, then two newlines, then its `prompt`; the `prompt` alone when the `preamble` is empty; Tars's own preamble when the task has none), so a reader that knows the pool line can rebuild it byte for byte; absent when Tars did not see the launch. The session's start context is not here: Tars sends it in `outcome.load` |
 | `via` | how it came, by kind, never who: `window`, `chat`, `api`, `telegram`, `slack`, `discord`, `hermes`, `relay`, `settings`, `asked` or `tars` |
 | `taskRef` | task ref |
 | `taskId`, `requesterAgentId` | string ≤ 200 |
@@ -256,6 +259,12 @@ A *task ref* is `t-` and 8 lowercase hex characters. Every kind below is one of 
 | `queuedAt`, `handedAt`, `firstRequestAt` | ms |
 | `commit` | 40 or 64 lowercase hex |
 | `branch` | string ≤ 4,096 characters. The server keeps at most its first 255 bytes, cut at a character's edge: a longer name is cut, never refused (Tars does not bound it, and git hosts refuse refs over 255 bytes) |
+
+A session a load window ran (§ 9) has `trigger: "load"`, with the proposal's id and the pool task's id; no other session
+has either id. A reader that keeps its user's own traffic apart leaves out every session whose `start.trigger` is
+`load`, and joins the rest of a window's sessions to their proposal by `loadProposalId`. The back-office checks the
+two ids' form, not that the proposal exists: the install says which window it ran, and a batch is never refused for a
+proposal the reader cannot see.
 
 **Environment.** An object of these keys and no other; a key may be left out. Any other key (a serial number,
 a host name, a user name) refuses the batch.
@@ -473,6 +482,8 @@ before the clients.
 | 27/11/2026 | the training consent: `consent` on registration and on a session, `PUT /v1/installs/me/consent`, `installConsent` on session reads, the feed `GET /v1/read/install-consent` (§ 6.6), migration `007_training_consent` |
 | 28/11/2026 | what the harness was given and its compactions on a session (`contextWindowGiven`, `outputCapGiven`, `autoCompaction`, `compactions`, `compactionsOmitted`); `contextReset`, `gap`, `toolCalls` and `toolCallsOmitted` on a request, migration `008_context_and_tool_calls` |
 | 01/12/2026 | load window proposals: the proposer token, `/v1/propose/*`, `GET` and `PUT /v1/installs/me/proposals` (§ 9), migration `009_load_proposals` |
+| 01/12/2026 | a load window's sessions: `trigger: "load"`, `loadProposalId` and `loadTaskId` in a session's `start` (§ 5, no migration: `start` is stored whole since 004); the window's start: `startedAt` on a taken answer, read back on every proposal (§ 9), migration `010_proposal_started_at` |
+| 01/12/2026 | a load session's `start.firstInstructionSha256` (§ 5), with `trigger: "load"` only; no migration |
 
 ## 9. Load window proposals
 
@@ -526,6 +537,7 @@ What the back-office adds, read back on every route:
 | `reason` | `null`, or the install's code for `refused` and `stopped` (§ 9.5) |
 | `proposedAt` | ms, when the back-office stored it |
 | `decidedAt` | ms when it was taken or refused, else `null` |
+| `startedAt` | ms, by the install's clock: when the window started, as its taken answer said (§ 9.5); `null` until it is taken, and for a proposal never taken |
 | `endedAt` | ms when it was stopped or withdrawn, else `null` |
 
 ### 9.3 States
@@ -538,10 +550,13 @@ proposed --install--> taken --install--> stopped
     +--proposer--> withdrawn
 ```
 
+- `taken` means the window is running: the install takes a proposal when its window starts, never before, and
+  says when (`startedAt`, § 9.5). A proposal the install means to run at `notBefore` stays `proposed` until then.
+  There is no separate running state: it would follow `taken` at once and say nothing more.
 - `refused`, `stopped` and `withdrawn` are final. A change from a final state, or one the table does not allow,
   is `409 proposal_state` with the proposal as it stands.
-- The same change sent again (same state, same reason) is `200` and changes nothing: every route here is
-  idempotent, so a retry is safe.
+- The same change sent again (same state, same reason, same `startedAt`) is `200` and changes nothing: every route
+  here is idempotent, so a retry is safe.
 
 ### 9.4 Proposer routes
 
@@ -564,7 +579,8 @@ cursor, oldest change first, each once per change, with the same cursor rules as
 { "proposals": [ { "proposalId": "w-0001", "install": "...", "model": "...", "endpointId": "...",
                    "ratePerHour": 6, "maxConcurrent": 3, "lengthMinutes": 60, "poolSha256": "...",
                    "notBefore": 1764600000000, "notAfter": 1764643200000, "state": "taken", "reason": null,
-                   "proposedAt": 1764590000000, "decidedAt": 1764590030000, "endedAt": null } ],
+                   "proposedAt": 1764590000000, "decidedAt": 1764600031000, "startedAt": 1764600030000,
+                   "endedAt": null } ],
   "nextCursor": "...", "more": false }
 ```
 
@@ -577,15 +593,48 @@ It never holds a proposer token, and the proposer never holds its token.
 since the cursor, the same shape and cursor rules as above. An install polls it; without a cursor it gets every
 proposal addressed to it still on the instance.
 
+**How often an install reads, and what that means for `notAfter`.**
+
+- An install whose user's standing approval stands reads this feed at least once a minute: Tars reads it every
+  60 seconds while the approval stands. An install with no approval, or whose user withdrew it, does not read it.
+- So a proposal is picked up within about a minute of being made, while the install runs and is online. A machine
+  asleep, offline or quit picks it up at its first read after it comes back, and not before.
+- Set `notAfter` at least 5 minutes after `notBefore`, so a missed read or two and a retry still start the window,
+  and no later than the last start the proposer can use. A proposal the install reads after `notAfter` is refused
+  `too_late`.
+- A proposal to an install that never reads again stays `proposed`, and counts among its 20 open ones: withdraw it.
+
+**When a window ends.** The back-office stores what the install says; this is what the install does, for a proposer
+to plan by. The caps are the pool's, the one `poolSha256` names: each task of its `tasks.jsonl` has a `time_cap_min`
+(whole minutes, 10 to 120), and its `setup` lines, when it has any, run within 10 minutes in all.
+
+- At `startedAt` + `lengthMinutes`, no new task starts. A task already started runs on within its own caps, which the
+  install enforces and kills it at: its setup within 10 minutes, then its session within its `time_cap_min`, then its
+  test (`test_cmd`, when it has one), which may wait for the machine's heavy-run slot up to its `time_cap_min` and then
+  runs within its `time_cap_min` again.
+- The install posts its stop, `ended`, within a minute of the window's last task ending, and never while a task of
+  the window still runs.
+- The bound a proposer can rely on: `startedAt` + `lengthMinutes` + 12 minutes + 3 times the longest `time_cap_min`
+  among the pool's tasks. Past it, nothing of the window runs on the install, whatever it has posted. With the pool's
+  largest cap of 120 minutes, that is `lengthMinutes` + 372 minutes at most. The 2 minutes beyond the setup's 10 are
+  what the caps' clocks do not count: the task's worktree and its home made before the setup's clock starts (about a
+  minute), and its session started and stopped around its own cap.
+- An install that sleeps, goes offline or quits during a window posts nothing meanwhile. When it comes back, it ends
+  whatever is past its caps and posts its stop at its first read (`restarted` when it quit or restarted). A proposer
+  need not wait for that post: it may close its side of the window at the bound.
+
 `PUT /v1/installs/me/proposals/{proposalId}`: what the install did, one of:
 
 ```json
-{ "state": "taken" }
+{ "state": "taken", "startedAt": 1764600030000 }
 { "state": "refused", "reason": "rate_over" }
 { "state": "stopped", "reason": "ended" }
 ```
 
 - `taken` and `refused` from `proposed` only; `stopped` from `taken` only. Anything else is `409 proposal_state`.
+- `startedAt` is required with `taken` and refused with any other state: when the window started, whole ms by the
+  install's clock, from 5 minutes before `notBefore` to 5 minutes after `notAfter` (the clocks may differ), else
+  `422 invalid_answer`. The same `taken` with another `startedAt` is `409 proposal_state`.
 - A proposal addressed to another install is `404 not_found`, as an unknown one is.
 - `reason` is required with `refused` and `stopped`, refused with `taken`, and one of the codes below. The
   back-office checks only that the code is in the list for that state; what it means is the install's. Any other

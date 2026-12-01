@@ -44,6 +44,13 @@
 // P9. An install's proposals outlive its deletion.
 // P10. (#700's Audit, M1) Proposers are not kept apart: a second proposer token reads another's proposal, finds it in
 //      its feed, withdraws it, or learns from a PUT under its id that the id is taken (409 where an unknown is 404).
+// P11. (01/12, load windows) A session a load window ran is refused, or its `trigger: "load"`, `loadProposalId` and
+//      `loadTaskId` do not read back on the reader's routes; or a load session without its ids is stored.
+// P13. (01/12, the outside project's ask) A load session's `firstInstructionSha256` does not read back, or is taken
+//      with another trigger.
+// P12. The window's start: a taken answer without `startedAt`, or one outside the window's range by more than 5
+//      minutes, is applied; the proposer does not read it back; or the same taken with another start is a repeat;
+//      or a window taken, then withdrawn, no longer says when it started (API.md § 9: `null` only for one never taken).
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -844,7 +851,7 @@ describe('trace back-office, end to end', () => {
       // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
       const downs = [...MIGRATION_ADDS].reverse();
       const steps = downs.map((_, i) => downs.slice(0, i + 1));
-      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['009', '008', '007', '006', '005', '004', '003', '002']);
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['010', '009', '008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
@@ -883,7 +890,7 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 009, 008, 007, 006, 005, 004, 003, then 002.
+      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 010, 009, 008, 007, 006, 005, 004, 003, then 002.
       for (const [i, gone] of steps.entries()) {
         const v = downs[i]!.version;
         note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());
@@ -955,7 +962,7 @@ describe('trace back-office, end to end', () => {
     const p1 = await propose('w-1', W);
     assert.equal(p1.status, 201, String(p1.buf));
     const { proposedAt, ...shown } = p1.json;
-    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, endedAt: null });
+    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, startedAt: null, endedAt: null });
     assert.equal(typeof proposedAt, 'number');
     const again = await propose('w-1', W);
     assert.deepEqual([again.status, again.json.proposedAt], [200, proposedAt]);
@@ -968,21 +975,53 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual(note('proposals.feeds', [feedA.json.proposals.map((p: any) => p.proposalId), feedB.json.proposals.map((p: any) => p.proposalId)]), [['w-1'], ['w-2']]);
     let cursorA = feedA.json.nextCursor;
     assert.deepEqual((await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token })).json.proposals, []);
-    assert.equal((await answer(installA, 'w-2', { state: 'taken' })).status, 404);
-    assert.equal((await answer(installA, 'w-none', { state: 'taken' })).status, 404);
+    // P12. A taken answer says when the window started: within the window's range, five minutes either side.
+    const TAKE = { state: 'taken', startedAt: W.notBefore + 30_000 };
+    assert.equal((await answer(installA, 'w-2', TAKE)).status, 404);
+    assert.equal((await answer(installA, 'w-none', TAKE)).status, 404);
     // P6. Only the allowed moves; a malformed answer is 422; a repeat is 200 and changes nothing.
     const early = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
     assert.deepEqual(note('proposals.stopFromProposed', [early.status, early.json.error, early.json.proposal?.state]), [409, 'proposal_state', 'proposed']);
     const malformed = [];
-    for (const b of [{ state: 'taken', reason: 'ended' }, { state: 'refused' }, { state: 'refused', reason: 'ended' }, { state: 'withdrawn' }]) {
+    for (const b of [{ ...TAKE, reason: 'ended' }, { state: 'refused' }, { state: 'refused', reason: 'ended' }, { state: 'withdrawn' },
+      { state: 'taken' }, { ...TAKE, startedAt: W.notAfter + 300_001 }, { ...TAKE, startedAt: W.notBefore - 300_001 }, { state: 'stopped', reason: 'ended', startedAt: TAKE.startedAt }]) {
       const r = await answer(installA, 'w-1', b);
       malformed.push([r.status, r.json?.error]);
     }
-    assert.deepEqual(note('proposals.malformedAnswers', malformed), Array(4).fill([422, 'invalid_answer']));
-    const taken = await answer(installA, 'w-1', { state: 'taken' });
-    assert.deepEqual([taken.status, taken.json.state, typeof taken.json.decidedAt, taken.json.endedAt], [200, 'taken', 'number', null]);
-    const takenAgain = await answer(installA, 'w-1', { state: 'taken' });
+    assert.deepEqual(note('proposals.malformedAnswers', malformed), Array(8).fill([422, 'invalid_answer']));
+    assert.equal((await call('GET', '/v1/propose/proposals/w-1', { token: proposer.token })).json.state, 'proposed', 'none of them applied');
+    const taken = await answer(installA, 'w-1', TAKE);
+    assert.deepEqual([taken.status, taken.json.state, typeof taken.json.decidedAt, taken.json.startedAt, taken.json.endedAt], [200, 'taken', 'number', TAKE.startedAt, null]);
+    const takenAgain = await answer(installA, 'w-1', TAKE);
     assert.deepEqual([takenAgain.status, takenAgain.json.decidedAt], [200, taken.json.decidedAt]);
+    const otherStart = await answer(installA, 'w-1', { ...TAKE, startedAt: TAKE.startedAt + 1 });
+    assert.deepEqual(note('proposals.takenAgainOtherStart', [otherStart.status, otherStart.json.error, otherStart.json.proposal?.startedAt]), [409, 'proposal_state', TAKE.startedAt]);
+    assert.equal(note('proposals.proposerSeesStart', (await call('GET', '/v1/propose/proposals/w-1', { token: proposer.token })).json.startedAt), TAKE.startedAt);
+    // P11. A session the window ran, from a third install: marked as load, with its proposal and its task, for the reader.
+    const c = await call('POST', '/v1/installs', { body: { client: { name: 'tars', version: '2.0.7', platform: 'darwin' } } });
+    assert.equal(c.status, 201);
+    const LOAD = { trigger: 'load', via: 'tars', loadProposalId: 'w-1', loadTaskId: 'task.fix-parser' };
+    const up = await call('PUT', '/v1/batches/load-1', { token: c.json.token, body: { schema: 1, sessions: [session({ sessionId: 'load-1', start: LOAD })] } });
+    assert.equal(up.status, 200, String(up.buf));
+    const loadRead = await call('GET', `/v1/read/sessions/${c.json.installId}/load-1`, { token: reader.token });
+    assert.deepEqual(note('proposals.loadSessionStart', loadRead.json.session.start), LOAD);
+    const loadListed = await call('GET', `/v1/read/sessions?install=${c.json.installId}`, { token: reader.token });
+    assert.deepEqual(loadListed.json.sessions.map((s: any) => s.start?.trigger), ['load']);
+    const loadBad = [];
+    for (const start of [{ trigger: 'load' }, { ...LOAD, trigger: 'task' }, { ...LOAD, loadTaskId: 'fix the parser' }]) {
+      const r = await call('PUT', '/v1/batches/load-bad', { token: c.json.token, body: { schema: 1, sessions: [session({ sessionId: 'load-2', start })] } });
+      loadBad.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('proposals.loadSessionMalformed', loadBad), Array(3).fill([422, 'invalid_batch']));
+    // P13. Its first instruction's hash reads back; with another trigger, 422.
+    const H = 'e'.repeat(64);
+    assert.equal((await call('PUT', '/v1/batches/load-first', { token: c.json.token, body: { schema: 1, sessions: [session({ sessionId: 'load-1', start: { ...LOAD, firstInstructionSha256: H } })] } })).status, 200);
+    const firstRead = (await call('GET', `/v1/read/sessions/${c.json.installId}/load-1`, { token: reader.token })).json.session.start;
+    assert.deepEqual(note('proposals.loadFirstInstruction', firstRead), { ...LOAD, firstInstructionSha256: H });
+    const firstBad = await call('PUT', '/v1/batches/load-first-bad', { token: c.json.token, body: { schema: 1, sessions: [session({ sessionId: 'load-2', start: { trigger: 'task', firstInstructionSha256: H } })] } });
+    assert.deepEqual(note('proposals.firstInstructionWrongTrigger', [firstBad.status, firstBad.json?.error]), [422, 'invalid_batch']);
+    // C goes with its sessions, so the later steps count A's and B's alone.
+    assert.equal((await call('DELETE', '/v1/installs/me', { token: c.json.token })).status, 200);
     const late = await answer(installA, 'w-1', { state: 'refused', reason: 'rate_over' });
     assert.deepEqual([late.status, late.json.error, late.json.proposal?.state], [409, 'proposal_state', 'taken']);
     const seenA = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
@@ -992,7 +1031,7 @@ describe('trace back-office, end to end', () => {
     const refusedB = await answer(installB, 'w-2', { state: 'refused', reason: 'too_late' });
     assert.deepEqual([refusedB.status, refusedB.json.state, refusedB.json.reason], [200, 'refused', 'too_late']);
     const pulled = await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token });
-    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt], [200, 'withdrawn', 'number']);
+    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt, pulled.json.startedAt], [200, 'withdrawn', 'number', TAKE.startedAt]);
     assert.equal((await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token })).status, 200, 'a repeat');
     const pulledB = await call('DELETE', '/v1/propose/proposals/w-2', { token: proposer.token });
     assert.deepEqual([pulledB.status, pulledB.json.proposal?.state], [409, 'refused']);
@@ -1014,7 +1053,7 @@ describe('trace back-office, end to end', () => {
     assert.equal((await answer(installB, 'w-3', { state: 'refused', reason: 'window_running' })).status, 200);
     assert.equal((await propose('w-23', { ...W, install: installB.id })).status, 201);
     // A taken window is still open: it keeps its place among the twenty.
-    assert.equal((await answer(installB, 'w-4', { state: 'taken' })).status, 200);
+    assert.equal((await answer(installB, 'w-4', TAKE)).status, 200);
     assert.equal((await propose('w-24', { ...W, install: installB.id })).status, 429, 'a taken window still counts');
     // P10. A second proposer, made from the shell, sees nothing of the first's and touches nothing of it.
     const second = /^token (tbp_[A-Za-z0-9_-]{43})$/m.exec(runCli(['proposer', 'create', 'second proposer'], env))?.[1] ?? '';
