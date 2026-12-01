@@ -12,20 +12,22 @@ import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
- * The training consent (trace feature A5, 27/11): the owner's switch "May be used to train models", beside sharing.
- * Each session carries `consent: { training }` as the switch stood while it ran (off at any moment: false), and the
- * install's current value goes to the back-office on every change (`PUT /v1/installs/me/consent`, #678's contract),
- * which covers the sessions already sent. Q is a qwen-code agent (the stand-in of e2e/fake-clis.mjs) on an endpoint
- * stand-in, traced; the back-office is a stand-in here that logs every call and may refuse the next consent PUT.
- * 1. Nothing chosen: the switch is on, and the upload notice says so in a line of its own.
- * 2. Sharing given, Q's turn, a pass: the registration carries `consent: { training: true }`, and Q's session goes with
+ * The training consent (trace feature A5, 27/11), since the one switch (the owner's decision of 01/12): training
+ * follows the share switch, on with it, off with it; the window has no training switch. Each session carries
+ * `consent: { training }` as the switch stood while it ran (off at any moment: false), and the install's current value
+ * goes to the back-office on every change (`PUT /v1/installs/me/consent`, #678's contract), which covers the sessions
+ * already sent. Q is a qwen-code agent (the stand-in of e2e/fake-clis.mjs) on an endpoint stand-in, traced; the
+ * back-office is a stand-in here that logs every call and may refuse the next consent PUT.
+ * 1. Nothing chosen: training is on.
+ * 2. Sharing on, Q's turn, a pass: the registration carries `consent: { training: true }`, and Q's session goes with
  *    `consent: { training: true }`.
- * 3. The switch turned off while Q's terminal runs: the back-office gets `PUT /v1/installs/me/consent {training:false}`
- *    with the install token, and Q's session goes again with `{ training: false }` (its next turn too).
- * 4. Turned on, the PUT refused (503): the change stays owed in the private folder; Tars restarted; the first pass
- *    after the start sends `{ training: true }`.
- * 5. After the restart, Q's new session is true; the session turned off before stays false.
- * 6. The preview of Q's new session shows the consent it would carry.
+ * 3. Sharing turned off (`traces:stopSharing`) while Q's terminal runs: the back-office gets
+ *    `PUT /v1/installs/me/consent {training:false}` with the install token, sharing off as it is, and Q's session is
+ *    false for good here.
+ * 4. Sharing on again, the PUT refused (503): the change stays owed in the private folder; Tars restarted; the first
+ *    pass after the start sends `{ training: true }`.
+ * 5. After the restart, Q's new session is true; the session turned off before goes false.
+ * 6. The upload's preview of Q's new session, read in the main process, carries the consent it would send.
  * The artefact: values.json, the back-office's log (bodies, the token present or not, never its value), the endpoint's
  * log, the app's log of each run.
  */
@@ -120,6 +122,10 @@ test('the training switch: on by default, stamped on each session as it stood, s
     const api = <T>(group: string, name: string, ...args: unknown[]) =>
       page.evaluate(({ group, name, args }) => ((window as unknown as Api).electronAPI[group][name] as (...a: unknown[]) => Promise<unknown>)(...args), { group, name, args }) as Promise<T>;
     const pass = () => app!.evaluate((_e, d) => process.mainModule!.require(`${d}/services/traces-runtime.js`).traceUploader().runOnce(), dist) as Promise<{ sent: number; failed: number; skipped?: string }>;
+    // Training as main holds it (the window has no training switch since 01/12), and a session's own consent.
+    const training = () => app!.evaluate((_e, d) => process.mainModule!.require(`${d}/services/traces-runtime.js`).readTraining(), dist) as Promise<{ value: boolean; owed: boolean }>;
+    const localConsent = (id: string) => app!.evaluate((_e, { d, id }) => process.mainModule!.require(`${d}/services/traces-runtime.js`).traceStore().session(id)?.session.consent, { d: dist, id }) as Promise<unknown>;
+    const preview = (id: string) => app!.evaluate((_e, { d, id }) => process.mainModule!.require(`${d}/services/traces-runtime.js`).previewUpload(id), { d: dist, id }) as Promise<{ consent?: unknown } | null>;
     const turn = async (what: string) => {
       const answers = () => lines(fakeLog).filter(e => e.answer && e.agent === Q).length;
       const typed = () => lines(fakeLog).filter(e => e.typed && e.agent === Q).length;
@@ -139,20 +145,17 @@ test('the training switch: on by default, stamped on each session as it stood, s
       await page.evaluate((id) => ((window as unknown as Api).electronAPI.agent.start as (p: unknown) => Promise<unknown>)({ id, prompt: '' }), Q);
       await expect.poll(launches, { timeout: 30_000 }).toBeGreaterThan(before);
     };
-    return { page, api, pass, turn, startQ };
+    return { page, api, pass, turn, startQ, training, localConsent, preview };
   };
 
   try {
     let a = await launch();
     expect((await a.api<{ ok: boolean }>('endpoints', 'setKey', EP, key)).ok, 'the key set').toBe(true);
 
-    // 1. Nothing chosen: on, and the notice says it.
-    const first = await a.api<{ training: boolean; owed: boolean }>('traces', 'training');
-    const notice = await a.api<{ training?: boolean; leaves: string[] }>('traces', 'uploadNotice');
-    keep({ first, notice });
-    expect.soft(first, 'step 1: on with nothing chosen').toMatchObject({ training: true, owed: false });
-    expect.soft(notice.training, 'step 1: the notice says where it stands').toBe(true);
-    expect.soft(notice.leaves.join('\n'), 'step 1: a line of its own').toMatch(/train/i);
+    // 1. Nothing chosen: on.
+    const first = await a.training();
+    keep({ first });
+    expect.soft(first, 'step 1: on with nothing chosen').toEqual({ value: true, owed: false });
 
     // 2. Shared, a turn, a pass.
     expect.soft((await a.api<{ ok: boolean }>('traces', 'giveUploadConsent')).ok, 'consent').toBe(true);
@@ -165,35 +168,35 @@ test('the training switch: on by default, stamped on each session as it stood, s
     expect.soft(registration && JSON.parse(String(registration.body)).consent, 'step 2: the registration carries the value').toEqual({ training: true });
     expect.soft(sessionConsents().map(s => s.consent), 'step 2: the session carries it').toEqual([{ training: true }]);
 
-    // 3. Off while Q runs.
-    const off = await a.api<{ ok: boolean; unsaved?: string }>('traces', 'setTraining', false);
+    // 3. Sharing off while Q runs: training with it.
+    const off = await a.api<{ ok: boolean }>('traces', 'stopSharing');
     await expect.poll(() => consentPuts().filter(p => p.status === 200).length, { timeout: 30_000, message: 'step 3: the PUT went by itself' }).toBeGreaterThan(0);
     await a.turn('step 3');
     const pass3 = await a.pass();
     const put3 = consentPuts()[0];
-    keep({ off, pass3, put3, consentsAfter3: sessionConsents() });
+    const local3 = firstSessionId ? await a.localConsent(firstSessionId) : undefined;
+    keep({ off, pass3, put3, local3, consentsAfter3: sessionConsents() });
     expect.soft(off.ok, 'step 3: turned off').toBe(true);
     expect.soft(put3 && JSON.parse(String(put3.body)), 'step 3: the install value, alone').toEqual({ training: false });
     expect.soft(put3?.auth, 'step 3: with the install token').toBe('install token');
-    const latest3 = sessionConsents().filter(s => s.sessionId === firstSessionId).at(-1);
-    expect.soft(latest3?.consent, 'step 3: the running session goes again, false').toEqual({ training: false });
+    expect.soft(local3, 'step 3: the running session, false for good').toEqual({ training: false });
 
-    // 4. On, refused once; owed across a restart.
+    // 4. Sharing on again, the PUT refused once; owed across a restart.
     refuseConsent = 1;
-    const on = await a.api<{ ok: boolean }>('traces', 'setTraining', true);
+    const on = await a.api<{ ok: boolean }>('traces', 'giveUploadConsent');
     await expect.poll(() => consentPuts().filter(p => p.status === 503).length, { timeout: 30_000, message: 'step 4: the refused PUT' }).toBe(1);
-    const owedBefore = await a.api<{ training: boolean; owed: boolean }>('traces', 'training');
+    const owedBefore = await a.training();
     const fileBefore = JSON.parse(fs.readFileSync(path.join(home, '.tars-private', 'traces-training.json'), 'utf8'));
     keep({ on, owedBefore, fileBefore });
-    expect.soft(owedBefore, 'step 4: still owed after a 503').toMatchObject({ training: true, owed: true });
+    expect.soft(owedBefore, 'step 4: still owed after a 503').toEqual({ value: true, owed: true });
     expect.soft(fileBefore, 'step 4: owed where a restart finds it').toMatchObject({ training: true, owed: true });
     await app!.close();
     app = undefined;
     a = await launch();
     await expect.poll(() => consentPuts().filter(p => p.status === 200).map(p => JSON.parse(String(p.body)).training).at(-1), { timeout: 60_000, message: 'step 4: sent after the restart' }).toBe(true);
-    const owedAfter = await a.api<{ training: boolean; owed: boolean }>('traces', 'training');
+    const owedAfter = await a.training();
     keep({ owedAfter, putsAfter4: consentPuts().map(p => ({ status: p.status, body: p.body })) });
-    expect.soft(owedAfter, 'step 4: nothing owed once sent').toMatchObject({ training: true, owed: false });
+    expect.soft(owedAfter, 'step 4: nothing owed once sent').toEqual({ value: true, owed: false });
 
     // 5. A new session after the restart is true; the old one stays false. Tars may restore Q's terminal by itself at
     // the start (a new endpoint session), or not: that launch is waited for 15 s, and Q started when it did not come.
@@ -207,12 +210,12 @@ test('the training switch: on by default, stamped on each session as it stood, s
     const newSession = consents5.filter(s => s.sessionId !== firstSessionId).at(-1);
     keep({ pass5, consents5 });
     expect.soft(newSession?.consent, 'step 5: the new session').toEqual({ training: true });
-    expect.soft(consents5.filter(s => s.sessionId === firstSessionId).at(-1)?.consent, 'step 5: the old one stays false').toEqual({ training: false });
+    expect.soft(consents5.filter(s => s.sessionId === firstSessionId).at(-1)?.consent, 'step 5: the old one goes false').toEqual({ training: false });
 
-    // 6. The preview shows it.
-    const preview = newSession ? await a.api<{ consent?: unknown }>('traces', 'preview', newSession.sessionId) : undefined;
+    // 6. The upload's preview carries it.
+    const preview = newSession ? await a.preview(newSession.sessionId) : undefined;
     keep({ previewConsent: preview?.consent });
-    expect.soft(preview?.consent, 'step 6: the preview shows the consent').toEqual({ training: true });
+    expect.soft(preview?.consent, 'step 6: the preview carries the consent').toEqual({ training: true });
     keep({ backOffice: backOfficeCalls().map(c => ({ method: c.method, url: c.url, status: c.status, auth: c.auth })) });
   } finally {
     await app?.close().catch(() => {});
