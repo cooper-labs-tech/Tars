@@ -82,6 +82,8 @@
 // O2. A named key of the wrong type is stored instead of refusing the batch with `invalid_batch`.
 // O3. An absolute path in `outcome.load.startContext.files` is stored as sent, or refuses the batch, instead of
 //     being stored as `<path>/<its file name>`.
+// O4. (#723's Audit) A gate's report that is an absolute path is stored as sent, or a startContext path that climbs
+//     with ".." is kept.
 //
 // A load window's report (01/12, API.md § 9.6): the ways it can fail, written before the code.
 // Q1. A stop with a report does not store it, or the proposer does not read it (`null` before any).
@@ -990,6 +992,12 @@ describe('trace back-office, end to end', () => {
     assert.equal((await call('PUT', '/v1/batches/batch-outcome-abs', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: abs })] } })).status, 200);
     const masked = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome.load.startContext.files;
     assert.deepEqual(note('outcome.pathsMasked', masked.map((f: any) => f.path)), ['<path>/CLAUDE.md', '~/CLAUDE.md']);
+    // O4. A gate's report as an absolute path, and a startContext path climbing out of its home: both masked.
+    const climb = { ...outcome, gates: [{ ...outcome.gates[0], report: '/Users/someone/Documents/reports/audit-723.md' }],
+      load: { ...outcome.load, startContext: { sha256: H, files: [{ path: '~/../someone/CLAUDE.md', sha256: null }] } } };
+    assert.equal((await call('PUT', '/v1/batches/batch-outcome-climb', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: climb })] } })).status, 200);
+    const climbed = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome;
+    assert.deepEqual(note('outcome.reportAndClimbMasked', [climbed.gates[0].report, climbed.load.startContext.files[0].path]), ['<path>/audit-723.md', '<path>/CLAUDE.md']);
     // O2. A named key of the wrong type refuses the batch.
     const wrong = [];
     for (const o of [{ tests: { passed: 1 } }, { gates: [{ turns: [[0, 'x']] }] }, { load: { n: 'one' } }]) {
