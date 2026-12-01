@@ -10,7 +10,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
 import Database from 'better-sqlite3';
 
 /**
- * Trace feature A5 (27/11): the owner's switch "May be used to train models", in the window, and what it stamps.
+ * Trace feature A5 (27/11): the owner's switch "May be used to train models", and what it stamps. Since the one
+ * switch (the owner's decision of 01/12) the window has no training switch: training follows the share switch, on
+ * with `traces:giveUploadConsent`, off with `traces:stopSharing`, and its note rides in the upload state. The ways it
+ * fails below hold through that switch (W2 now: nothing but the share switch changes it; W7 now: the preview alone).
  *
  * How it fails, written before the code:
  * W1. With nothing chosen, the switch reads off (the owner's ruling of 11/11 is on).
@@ -64,6 +67,11 @@ const call = (channel: string, ...args: unknown[]) => {
   if (!fn) throw new Error(`no handler for ${channel}`);
   return fn({}, ...args) as Record<string, unknown>;
 };
+/** The share switch, which training follows: on, and off. */
+const on = () => call('traces:giveUploadConsent');
+const off = () => call('traces:stopSharing');
+/** What the window is told of training: its note, in the upload state. */
+const noteOf = (r: Record<string, unknown> = call('traces:uploadState')) => String((r.state as Record<string, unknown> | undefined ?? r).trainingNote ?? '');
 
 const AT = '2026-11-27T10:00:00.000Z';
 const P1 = path.join(DATA_DIR, '..', 'projects', 'one');
@@ -127,40 +135,36 @@ afterEach(() => {
 describe('the training switch', () => {
   it('W1. on with nothing chosen', () => {
     expect(fs.existsSync(TRAINING_FILE)).toBe(false);
-    expect(call('traces:training')).toMatchObject({ training: true, owed: false });
+    expect(runtime.readTraining()).toEqual({ value: true, owed: false });
   });
 
-  it('W2. only the window\'s own channel changes it', () => {
+  it('W2. nothing but the share switch changes it', () => {
     call('traces:setSettings', { uploadTraining: false, training: false });
     memory = { ...memory, traces: { ...memory.traces, uploadTraining: false, training: false } } as unknown as AppSettings;
-    expect(call('traces:training')).toMatchObject({ training: true });
-    for (const bad of ['false', 0, null, undefined, { training: false }]) {
-      expect(call('traces:setTraining', bad), JSON.stringify(bad)).toMatchObject({ ok: false });
-    }
-    expect(call('traces:training')).toMatchObject({ training: true });
-    expect(call('traces:setTraining', false)).toMatchObject({ ok: true });
-    expect(call('traces:training')).toMatchObject({ training: false });
+    expect(runtime.readTraining().value).toBe(true);
+    expect(off()).toMatchObject({ ok: true });
+    expect(runtime.readTraining().value).toBe(false);
   });
 
   it('W3. kept in the private folder, 0600', () => {
-    call('traces:setTraining', false);
+    off();
     expect(fs.existsSync(TRAINING_FILE)).toBe(true);
     if (hasPosixModes()) expect(fs.statSync(TRAINING_FILE).mode & 0o077).toBe(0);
     expect(path.dirname(TRAINING_FILE)).toBe(PRIVATE_DIR);
   });
 
   it('W4. a session opened while off is false; turned off while it runs, false for good; a new one after on, true', () => {
-    call('traces:setTraining', false);
-    const off = runtime.openEndpointSession(AGENT);
-    expect(consentOf(traceOf(off.token)!)).toEqual({ training: false });
-    runtime.closeEndpointSession(off.token);
-    call('traces:setTraining', true);
+    off();
+    const closed = runtime.openEndpointSession(AGENT);
+    expect(consentOf(traceOf(closed.token)!)).toEqual({ training: false });
+    runtime.closeEndpointSession(closed.token);
+    on();
     const running = runtime.openEndpointSession(AGENT);
     const id = traceOf(running.token)!;
     expect(consentOf(id)).toEqual({ training: true });
-    call('traces:setTraining', false);
+    off();
     expect(consentOf(id), 'turned off while it runs').toEqual({ training: false });
-    call('traces:setTraining', true);
+    on();
     expect(consentOf(id), 'on again').toEqual({ training: false });
     runtime.closeEndpointSession(running.token);
     const after = runtime.openEndpointSession(AGENT);
@@ -169,40 +173,35 @@ describe('the training switch', () => {
   });
 
   it('W5. a change is owed where a restart finds it; the same value again owes nothing', () => {
-    call('traces:setTraining', true);
+    on();
     expect(fs.existsSync(TRAINING_FILE) ? JSON.parse(fs.readFileSync(TRAINING_FILE, 'utf8')).owed : false, 'on, then on').toBe(false);
-    call('traces:setTraining', false);
+    off();
     const kept = JSON.parse(fs.readFileSync(TRAINING_FILE, 'utf8'));
     expect(kept).toMatchObject({ training: false, owed: true });
     expect(runtime.readTraining()).toMatchObject({ value: false, owed: true });
   });
 
-  it('W6. a change starts a pass soon, with sharing off too', () => {
+  it('W6. a change starts a pass soon: the off, though sharing is off by then, and the on', () => {
     vi.useFakeTimers();
     const runs = vi.spyOn(runtime.traceUploader(), 'runOnce').mockResolvedValue({ sent: 0, failed: 0 });
-    call('traces:setTraining', false);
-    vi.advanceTimersByTime(5_000);
-    expect(runs).toHaveBeenCalled();
-    runs.mockClear();
-    memory = { ...memory, traces: { ...memory.traces!, uploadConsentAt: undefined } } as unknown as AppSettings;
-    call('traces:setTraining', true);
+    off();
     vi.advanceTimersByTime(5_000);
     expect(runs, 'with sharing off').toHaveBeenCalled();
+    runs.mockClear();
+    on();
+    vi.advanceTimersByTime(5_000);
+    expect(runs, 'on again').toHaveBeenCalled();
   });
 
-  it('W7. the notice says it and where it stands; the preview shows the consent a session carries', async () => {
-    const notice = call('traces:uploadNotice') as { training?: boolean; leaves: string[] };
-    expect(notice.training).toBe(true);
-    expect(notice.leaves.join('\n')).toMatch(/train/i);
-    call('traces:setTraining', false);
-    expect((call('traces:uploadNotice') as { training?: boolean }).training).toBe(false);
+  it('W7. the preview shows the consent a session carries', async () => {
+    off();
     const s = runtime.openEndpointSession(AGENT);
     const id = traceOf(s.token)!;
     const req = Buffer.from(JSON.stringify({ model: 'open-coder-1', messages: [{ role: 'user', content: 'hello' }] }));
     const resp = Buffer.from(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     runtime.traceStore().ingest({ traceId: id, agentId: AGENT, surface: 'openai_chat', startedAt: Date.now(), endedAt: Date.now() + 5, status: 200, contentType: 'application/json', requestBody: req, responseBody: resp, attempts: 1, heldMs: 0 });
     const preview = (await runtime.previewUpload(id)) as { consent?: unknown; document: { batches: Array<{ body: { sessions?: Array<{ consent?: unknown }> } }> } };
-    expect(preview.consent, 'what the window shows').toEqual({ training: false });
+    expect(preview.consent, 'the session\'s own').toEqual({ training: false });
     expect(preview.document.batches[0].body.sessions?.[0].consent, 'what would be sent').toEqual({ training: false });
     runtime.closeEndpointSession(s.token);
   });
@@ -210,15 +209,15 @@ describe('the training switch', () => {
   it('W9. the back-office taking the owed change tells the window once; nothing taken, nothing told', () => {
     // What a PUT answered 2xx calls: the runtime's own dependency of its uploader.
     const sent = (value: boolean) => (runtime.traceUploader() as unknown as { deps: { trainingSent(v: boolean): void } }).deps.trainingSent(value);
-    call('traces:setTraining', false);
-    expect(call('traces:training')).toMatchObject({ training: false, owed: true });
+    off();
+    expect(runtime.readTraining()).toEqual({ value: false, owed: true });
     emitted = [];
     sent(true);
     expect(emitted, 'not the owed value').toEqual([]);
-    expect(call('traces:training')).toMatchObject({ owed: true });
+    expect(runtime.readTraining()).toMatchObject({ owed: true });
     sent(false);
     expect(emitted, 'the owed change taken').toEqual(['traces:changed']);
-    expect(call('traces:training')).toMatchObject({ training: false, owed: false });
+    expect(runtime.readTraining()).toEqual({ value: false, owed: false });
     emitted = [];
     sent(false);
     expect(emitted, 'nothing owed any more').toEqual([]);
@@ -231,10 +230,10 @@ describe('the training switch', () => {
     try {
       const s = runtime.openEndpointSession(AGENT);
       const id = traceOf(s.token)!;
-      const off = call('traces:setTraining', false) as { ok: boolean; unsaved?: string };
-      expect(off.ok).toBe(true);
-      expect(off.unsaved).toMatch(/not (be )?saved|could not/i);
-      expect(call('traces:training')).toMatchObject({ training: false });
+      const r = off();
+      expect(r.ok).toBe(true);
+      expect(noteOf(r)).toMatch(/not (be )?saved|could not/i);
+      expect(runtime.readTraining().value).toBe(false);
       expect(consentOf(id)).toEqual({ training: false });
       runtime.closeEndpointSession(s.token);
     } finally {
@@ -244,9 +243,10 @@ describe('the training switch', () => {
     fs.writeFileSync(TRAINING_FILE, JSON.stringify({ training: false, owed: false }), { mode: 0o400 });
     fs.chmodSync(PRIVATE_DIR, 0o500);
     try {
-      const on = call('traces:setTraining', true) as { ok: boolean };
-      expect(on.ok).toBe(false);
-      expect(call('traces:training')).toMatchObject({ training: false });
+      // Sharing goes on (its own file can be written in place), training does not, and the answer says so.
+      const r = on() as { ok: boolean; trainingNote?: string };
+      expect(r.trainingNote ?? '').toMatch(/could not save/i);
+      expect(runtime.readTraining().value).toBe(false);
     } finally {
       fs.chmodSync(PRIVATE_DIR, 0o700);
       fs.chmodSync(TRAINING_FILE, 0o600);
@@ -284,17 +284,17 @@ describe('trainable is a private, positive fact: a session Tars opened while tra
   const yes = { document: { training: true }, changes: { training: true }, exported: { training: true }, preview: { training: true }, sent: { training: true } };
 
   it('W10. opened while off, or running when turned off: false everywhere, though an agent sets the stamp back to 1', async () => {
-    call('traces:setTraining', false);
-    const off = runtime.openEndpointSession(AGENT);
-    const openedOff = traceOf(off.token)!;
+    off();
+    const closed = runtime.openEndpointSession(AGENT);
+    const openedOff = traceOf(closed.token)!;
     ingest(openedOff);
-    runtime.closeEndpointSession(off.token);
-    call('traces:setTraining', true);
+    runtime.closeEndpointSession(closed.token);
+    on();
     const run = runtime.openEndpointSession(AGENT);
     const running = traceOf(run.token)!;
     ingest(running);
     expect(await everywhere(running), 'opened while on, not turned off yet').toEqual(yes);
-    call('traces:setTraining', false);
+    off();
     runtime.closeEndpointSession(run.token);
     for (const id of [openedOff, running]) {
       forge(id);
@@ -330,7 +330,7 @@ describe('trainable is a private, positive fact: a session Tars opened while tra
     runtime.stopTracesRuntime();
     fs.writeFileSync(ALLOWED_FILE, 'not json {', { mode: 0o600 });
     expect(await everywhere(before), 'a session from before').toEqual(no);
-    expect((call('traces:training') as { unsaved?: string }).unsaved ?? '', 'the window told').toMatch(/could not be read/i);
+    expect(noteOf(), 'the window told').toMatch(/could not be read/i);
     expect(asideOf(), 'moved aside').toHaveLength(1);
     expect(fs.readFileSync(path.join(PRIVATE_DIR, asideOf()[0]), 'utf8')).toBe('not json {');
     const after = runtime.openEndpointSession(AGENT);
@@ -359,7 +359,7 @@ describe('trainable is a private, positive fact: a session Tars opened while tra
     const runs = vi.spyOn(runtime.traceUploader(), 'runOnce')
       .mockResolvedValueOnce({ sent: 0, failed: 0, skipped: 'busy' })
       .mockResolvedValue({ sent: 0, failed: 0 });
-    call('traces:setTraining', false);
+    off();
     await vi.advanceTimersByTimeAsync(2_100);
     expect(runs).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -371,10 +371,10 @@ describe('trainable is a private, positive fact: a session Tars opened while tra
     fs.writeFileSync(TRAINING_FILE, JSON.stringify({ training: true, owed: false }), { mode: 0o400 });
     fs.chmodSync(PRIVATE_DIR, 0o500);
     try {
-      call('traces:setTraining', false);
+      off();
       emitted = [];
       (runtime.traceUploader() as unknown as { deps: { trainingSent(v: boolean): void } }).deps.trainingSent(false);
-      expect(call('traces:training')).toMatchObject({ training: false, owed: false });
+      expect(runtime.readTraining()).toEqual({ value: false, owed: false });
       expect(emitted).toEqual(['traces:changed']);
     } finally {
       fs.chmodSync(PRIVATE_DIR, 0o700);
@@ -386,10 +386,10 @@ describe('trainable is a private, positive fact: a session Tars opened while tra
     const s = runtime.openEndpointSession(AGENT);
     traceOf(s.token);
     vi.spyOn(runtime.traceStore(), 'denyTraining').mockImplementation(() => { throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' }); });
-    const off = call('traces:setTraining', false) as { ok: boolean; unsaved?: string };
-    expect(off.ok).toBe(true);
-    expect(off.unsaved ?? '').toMatch(/SQLITE_BUSY|database is locked/);
-    expect((call('traces:training') as { unsaved?: string }).unsaved ?? '').toMatch(/SQLITE_BUSY|database is locked/);
+    const r = off();
+    expect(r.ok).toBe(true);
+    expect(noteOf(r)).toMatch(/SQLITE_BUSY|database is locked/);
+    expect(noteOf()).toMatch(/SQLITE_BUSY|database is locked/);
     runtime.closeEndpointSession(s.token);
   });
 });

@@ -138,10 +138,9 @@ describe('saving endpoints', () => {
     expect(r.endpoint).toMatchObject({ approved: true, approvedBaseUrl: 'http://192.168.50.10:9000/v1', allowTraces: true });
     const target = endpointTarget(r.settings, r.endpoint.id);
     expect(target).toMatchObject({ baseUrl: 'http://192.168.50.10:9000/v1', holdMaxSeconds: 120, sendSessionHeaders: false });
-    const withHeaders = saveEndpoint(r.settings, { id: r.endpoint.id, sendSessionHeaders: true, shown: seenOf(r.settings, r.endpoint.id) }, OWNER, NOW);
-    if (!withHeaders.ok) throw new Error(withHeaders.error);
-    expect(endpointTarget(withHeaders.settings, r.endpoint.id)).toMatchObject({ sendSessionHeaders: true });
-    expect(endpointViews(withHeaders.settings, [])[0]).toMatchObject({ sendSessionHeaders: true, holdMaxSeconds: 120 });
+    // The session headers follow the one share switch, for an endpoint with traces allowed (the owner's decision of 01/12).
+    expect(endpointTarget(r.settings, r.endpoint.id, null, true)).toMatchObject({ sendSessionHeaders: true });
+    expect(endpointViews(r.settings, [])[0]).toMatchObject({ holdMaxSeconds: 120 });
   });
 
   it('17: an extra header that is the credential, the hop, a session header or malformed is refused, and nothing saved', () => {
@@ -570,48 +569,16 @@ describe('models and health', () => {
 
 describe('the install header (trace feature A4)', () => {
   const ID = '3b9f6a52-1c0e-4d8a-9f1e-7a2b4c6d8e01';
-  const save = (settings: AppSettings, id: string, over: Record<string, unknown>, actor: EndpointActor = OWNER) =>
-    saveEndpoint(settings, { id, ...over, ...(actor === OWNER ? { shown: seenOf(settings, id) } : {}) }, actor, NOW);
+  // Since the one switch (01/12) an endpoint has no header switch of its own: tests 28, 29 and 31, which checked those
+  // switches' save rules and view, went with them. The headers follow sharing and the endpoint's traces
+  // (traces-one-switch.test.ts, S7 and S8).
 
-  it('28: off by default, only with the session headers, and off again with them', () => {
-    const r = added(base(), OWNER);
-    expect(r.endpoint.sendInstallHeader ?? false).toBe(false);
-    const alone = save(r.settings, r.endpoint.id, { sendInstallHeader: true });
-    expect(alone.ok).toBe(false);
-    if (alone.ok) return;
-    expect(alone.error).toMatch(/session headers/i);
-    const both = save(r.settings, r.endpoint.id, { sendSessionHeaders: true, sendInstallHeader: true });
-    if (!both.ok) throw new Error(both.error);
-    expect(both.endpoint).toMatchObject({ sendSessionHeaders: true, sendInstallHeader: true });
-    const sessionOff = save(both.settings, r.endpoint.id, { sendSessionHeaders: false });
-    if (!sessionOff.ok) throw new Error(sessionOff.error);
-    expect(sessionOff.endpoint).toMatchObject({ sendSessionHeaders: false, sendInstallHeader: false });
-  });
-
-  it('29: an agent does not turn it on', () => {
-    const r = added(base(), OWNER, { sendSessionHeaders: true });
-    const byAgent = save(r.settings, r.endpoint.id, { sendInstallHeader: true }, AGENT);
-    expect(byAgent.ok).toBe(false);
-  });
-
-  it('30: the target carries the id only with both switches on and an id given', () => {
-    const r = added(base(), OWNER, { sendSessionHeaders: true });
-    const on = save(r.settings, r.endpoint.id, { sendInstallHeader: true });
-    if (!on.ok) throw new Error(on.error);
-    expect(endpointTarget(on.settings, r.endpoint.id, ID)).toMatchObject({ installId: ID });
-    expect((endpointTarget(on.settings, r.endpoint.id, null) as { installId?: string }).installId).toBeUndefined();
-    expect((endpointTarget(on.settings, r.endpoint.id) as { installId?: string }).installId).toBeUndefined();
-    expect((endpointTarget(r.settings, r.endpoint.id, ID) as { installId?: string }).installId, 'switch off').toBeUndefined();
-    const sessionOff = save(on.settings, r.endpoint.id, { sendSessionHeaders: false });
-    if (!sessionOff.ok) throw new Error(sessionOff.error);
-    expect((endpointTarget(sessionOff.settings, r.endpoint.id, ID) as { installId?: string }).installId, 'session headers off').toBeUndefined();
-  });
-
-  it('31: the view says whether it is on', () => {
-    const r = added(base(), OWNER, { sendSessionHeaders: true });
-    expect(endpointViews(r.settings, [])[0]).toMatchObject({ sendInstallHeader: false });
-    const on = save(r.settings, r.endpoint.id, { sendInstallHeader: true });
-    if (!on.ok) throw new Error(on.error);
-    expect(endpointViews(on.settings, [])[0]).toMatchObject({ sendInstallHeader: true });
+  it('30: the target carries the id only while sharing, to an endpoint with traces allowed, and an id given', () => {
+    const r = added(base(), OWNER, { allowTraces: true });
+    expect(endpointTarget(r.settings, r.endpoint.id, ID, true)).toMatchObject({ sendSessionHeaders: true, installId: ID });
+    expect((endpointTarget(r.settings, r.endpoint.id, null, true) as { installId?: string }).installId).toBeUndefined();
+    expect((endpointTarget(r.settings, r.endpoint.id, ID) as { installId?: string }).installId, 'sharing off').toBeUndefined();
+    const tracesOff = added(base(), OWNER, { allowTraces: false });
+    expect((endpointTarget(tracesOff.settings, tracesOff.endpoint.id, ID, true) as { installId?: string }).installId, 'traces off').toBeUndefined();
   });
 });
