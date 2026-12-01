@@ -66,6 +66,8 @@
 // H1. `GET /v1/health` asks for a token, or answers more than `{ok: true}` (a version tells a scanner which flaws
 //     apply; a count or a host tells more).
 // H2. It is not limited per address, though it reaches the database without a token.
+// H5. (#721's Audit, M1) Another route answers health without a token and without the limit (`/healthz`, public
+//     through the proxy's catch-all), so H1 and H2 hold for one path only.
 // H3. `GET /v1/read/me` opens to an install's token or to none, or does not give the reader its name, its dates, the
 //     back-office's version and schema, and the limits that hold for it.
 // H4. The limits it states are not the ones the routes hold: its page bounds refused, or one past them taken.
@@ -340,9 +342,11 @@ describe('trace back-office, end to end', () => {
     if (blobDir) rmSync(blobDir, { recursive: true, force: true });
   });
 
-  it('answers health once its schema is current', async () => {
-    const r = await call('GET', '/healthz');
-    assert.equal(note('health.status', r.status), 200);
+  it('answers health once its schema is current, on its one route', async () => {
+    const r = await call('GET', '/v1/health');
+    assert.deepEqual(note('health.status', [r.status, r.json]), [200, { ok: true }]);
+    // H5. No second way in: the old /healthz answers nothing.
+    assert.equal(note('health.oldRoute', (await call('GET', '/healthz')).status), 404);
   });
 
   it('keeps registration closed until the owner, signed in, opens it', async () => {
