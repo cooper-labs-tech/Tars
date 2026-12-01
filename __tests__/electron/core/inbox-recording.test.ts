@@ -129,6 +129,20 @@ describe('R5. only messages with a sender', () => {
     vi.advanceTimersByTime(30_000);
     expect(inbox.list('w')).toEqual([]);
   });
+
+  it('the recorder is handed only messages with a sender: what it is handed, it may record', () => {
+    const t = makeTerminal();
+    resetTerminalInput(t.pty);
+    const handed: string[] = [];
+    setMessageRecorder((_origin, data) => {
+      handed.push(data);
+      return { written: () => undefined, held: () => undefined, dropped: () => undefined, withdrawn: () => undefined, refused: () => undefined };
+    });
+    writeProgrammaticInput(t.pty, 'a paste', true, { agentId: 'w', from: 'Tars' });
+    writeProgrammaticInput(t.pty, 'from lead', true, { agentId: 'w', from: 'Lead', sender: fromLead });
+    vi.advanceTimersByTime(30_000);
+    expect(handed).toEqual(['from lead']);
+  });
 });
 
 describe('R7. the caller is not changed', () => {
