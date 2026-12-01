@@ -772,15 +772,19 @@ export class TraceStore {
     };
     const newestFirst = [...all].sort((a, b) => b.at - a.at);
     const keptOf = (n: number) => { const set = new Set(newestFirst.slice(0, n)); return all.filter(g => set.has(g)); };
-    let total = Buffer.byteLength(JSON.stringify(build([]))) + '"gates":[],'.length;
+    // Each gate counted in the larger of its two shapes, kept here and sent (gateAsSent: a test command shorter than
+    // its hash grows on the way up), so the stored outcome and the uploaded one both fit.
+    const bytes = (x: unknown) => Buffer.byteLength(JSON.stringify(x));
+    const sent = (o: TraceOutcome) => (o.gates ? { ...o, gates: o.gates.map(gateAsSent) } : o);
+    let total = bytes(build([])) + '"gates":[],'.length;
     let count = 0;
     for (const g of newestFirst) {
-      const size = Buffer.byteLength(JSON.stringify(g)) + 1;
+      const size = Math.max(bytes(g), bytes(gateAsSent(g))) + 1;
       if (total + size > GATES_BUDGET_BYTES) break;
       total += size;
       count++;
     }
-    while (count > 0 && Buffer.byteLength(JSON.stringify(build(keptOf(count)))) > GATES_BUDGET_BYTES) count--;
+    while (count > 0 && Math.max(bytes(build(keptOf(count))), bytes(sent(build(keptOf(count))))) > GATES_BUDGET_BYTES) count--;
     const next = build(keptOf(count));
     if (JSON.stringify(next) === JSON.stringify(outcome)) return false;
     this.db.prepare('UPDATE traces SET outcome_json = ?, updated_seq = ? WHERE trace_id = ?').run(JSON.stringify(next), this.nextSeq(), traceId);
