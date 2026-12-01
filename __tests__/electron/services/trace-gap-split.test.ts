@@ -237,7 +237,9 @@ describe('the input wait', () => {
     traceStore().noteTypedInput({ agentId: 'q', at: t0 + 3010, author: 'orchestrator', authorDetail: 'Lead (claude)', text: 'now the second', closed: true });
     request(traceId, t0 + 3100, [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'done' }, { role: 'user', content: 'now the second' }]);
     expect(lastRequest(traceId).gap).toMatchObject({ ms: 3090, toolMs: 0, inputWaitMs: 3000, inputBy: 'orchestrator', heldMs: 0, harnessMs: 90 });
-    request(traceId, t0 + 5000, [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'done' }, { role: 'user', content: 'words nobody typed through Tars' }]);
+    // The third turn carries the two before it, words and answers, as a harness sends them: with the second one left
+    // out, it would read as a rewrite of the session's history (trace feature C2), which opens no turn.
+    request(traceId, t0 + 5000, [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'done' }, { role: 'user', content: 'now the second' }, { role: 'assistant', content: 'done' }, { role: 'user', content: 'words nobody typed through Tars' }]);
     const blind = lastRequest(traceId).gap!;
     expect(blind).toMatchObject({ ms: 1890, inputWaitMs: null, harnessMs: null });
     expect(blind.inputBy).toBeUndefined();
