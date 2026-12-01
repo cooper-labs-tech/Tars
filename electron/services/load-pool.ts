@@ -5,7 +5,8 @@
  * window's arrivals planned from its seed, so the same seed and pool give the same schedule.
  *
  * The format, one task a line:
- * - task_id (string, unique in the pool); project (an absolute path); repo (`owner/name`, or null for a project the
+ * - task_id (1 to 128 of letters, digits, `.`, `_`, `:` and `-`, the contract's id form; unique in the pool); project (an
+ *   absolute path); repo (`owner/name`, or null for a project the
  *   owner allowed by name); base_commit (40 hex, which must already exist in the project: load-window.ts checks it);
  * - prompt (string, the first instruction); language (string or null); setup (strings, none by default); test_cmd
  *   (string or null); time_cap_min (whole, 10 to 120); expected_tools (strings, informational, none by default);
@@ -30,6 +31,17 @@ export interface LoadTask {
   repo: string | null;
   base_commit: string;
   prompt: string;
+  /**
+   * The task's own preamble, sent verbatim before its prompt in place of Tars's (load-engine.ts firstInstructionOf);
+   * empty: none at all. Absent: Tars's own (the outside project's request of 01/12).
+   */
+  preamble?: string;
+  /**
+   * false: its session's CLI starts with no instruction file at all, neither the CLI's own folders' nor the
+   * repository's (load-session.ts: each CLI's switches, and a session refused while a file no switch reaches is
+   * there). True when absent.
+   */
+  instruction_files: boolean;
   language: string | null;
   setup: string[];
   test_cmd: string | null;
@@ -68,14 +80,34 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const strOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+/** A task's id, as the back office holds it (`loadTaskId`, `^[A-Za-z0-9._:-]{1,128}$`). */
+export const TASK_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+/** A task's preamble, at most this many characters. */
+const PREAMBLE_MAX = 4096;
+/**
+ * The characters a preamble may not hold, by code point (so the source holds none of them): C0 but the line feed and
+ * the tab, DEL and C1, and the bidi controls and the line and paragraph separators, as a proposal's model.
+ */
+const PREAMBLE_CONTROLS: ReadonlyArray<readonly [number, number]> = [
+  [0x00, 0x08], [0x0b, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2066, 0x2069],
+];
+const hasControl = (s: string): boolean => [...s].some((ch) => {
+  const c = ch.codePointAt(0) ?? 0;
+  return PREAMBLE_CONTROLS.some(([from, to]) => c >= from && c <= to);
+});
 
 /** A task from one parsed line, or the reason it is refused, naming the field. */
 function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
-  if (typeof o.task_id !== 'string' || !o.task_id.trim()) return 'task_id: a string that is not empty';
+  // The contract's id form (API.md § 5): a load session's upload names its task by it (`loadTaskId`). Never echoed.
+  if (typeof o.task_id !== 'string' || !TASK_ID.test(o.task_id)) return 'task_id: 1 to 128 letters, digits, ".", "_", ":" or "-"';
   if (typeof o.project !== 'string' || !(o.project.startsWith('/') || /^[A-Za-z]:[\\/]/.test(o.project))) return 'project: an absolute path';
   if (!(o.repo === null || (typeof o.repo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(o.repo)))) return 'repo: owner/name, or null';
   if (typeof o.base_commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.base_commit)) return 'base_commit: 40 hex characters';
   if (typeof o.prompt !== 'string' || !o.prompt.trim()) return 'prompt: a string that is not empty';
+  if (o.preamble !== undefined && (typeof o.preamble !== 'string' || [...o.preamble].length > PREAMBLE_MAX || hasControl(o.preamble))) {
+    return `preamble: text of ${PREAMBLE_MAX} characters at most, with no control or bidi character but a line feed or a tab`;
+  }
+  if (o.instruction_files !== undefined && typeof o.instruction_files !== 'boolean') return 'instruction_files: true or false';
   if (o.language !== undefined && !strOrNull(o.language)) return 'language: a string, or null';
   if (o.setup !== undefined && !strings(o.setup)) return 'setup: a list of strings';
   if (o.test_cmd !== undefined && !strOrNull(o.test_cmd)) return 'test_cmd: a string, or null';
@@ -93,6 +125,8 @@ function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
   if (o.licence !== undefined && !strOrNull(o.licence)) return 'licence: a string, or null';
   return {
     line, task_id: o.task_id, project: o.project, repo: o.repo as string | null, base_commit: o.base_commit, prompt: o.prompt,
+    ...(typeof o.preamble === 'string' ? { preamble: o.preamble } : {}),
+    instruction_files: o.instruction_files !== false,
     language: (o.language ?? null) as string | null, setup: (o.setup ?? []) as string[], test_cmd: (o.test_cmd ?? null) as string | null,
     time_cap_min: o.time_cap_min, expected_tools: (o.expected_tools ?? []) as string[], harnesses: o.harnesses as LoadHarness[] | null,
     weight: o.weight, max_runs: o.max_runs, split: o.split as LoadSplit, train_ok: o.train_ok,

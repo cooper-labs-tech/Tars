@@ -5,6 +5,7 @@ import { createHash } from 'crypto';
 import { parse as parseToml } from 'smol-toml';
 import { isUnsafePathSegment } from '../platform/windows-names';
 import { tarsMcpServerNames } from './mcp-roles';
+import { TMP_ROOT, shortIdOf } from './agent-tmp';
 
 /**
  * What a load task's session is given (trace feature C3, part 2): the branch of its worktree, the environment that
@@ -59,7 +60,7 @@ const CODEX_MEMORY_OFF = ['features.memories=false', 'memories.generate_memories
  * Tars server switched off, so codex refuses to start rather than start one of them.
  * With #657: keep #657's reading of the file (its definedInText) in place of this one.
  */
-export function codexLoadArgs(configFile: string): string[] {
+export function codexLoadArgs(configFile: string, o: { instructionFiles?: boolean } = {}): string[] {
   let defined: (name: string) => boolean = () => false;
   let text: string | undefined;
   try { text = fs.readFileSync(configFile, 'utf-8'); } catch { /* no file: no server defined */ }
@@ -73,7 +74,108 @@ export function codexLoadArgs(configFile: string): string[] {
     }
   }
   const servers = tarsMcpServerNames().filter(defined).map(name => `mcp_servers.${name}.enabled=false`);
-  return [...CODEX_MEMORY_OFF, ...servers].flatMap(value => ['-c', value]);
+  return [...CODEX_MEMORY_OFF, ...servers, ...(o.instructionFiles === false ? CODEX_NO_INSTRUCTION_FILES : [])].flatMap(value => ['-c', value]);
+}
+
+/*
+ * A task's `instruction_files: false` (load-pool.ts; the outside project's request of 01/12: what it trains on holds no
+ * text it did not choose, and a CLI's instruction files may have been written by Claude). What each CLI loads at
+ * start, measured on the real codex 0.163.0, qwen-code 0.25.2, pi 1.7.0 and opencode 1.19.6, fenced, a marker in each
+ * candidate file (reports/load-c3/instr): the repository's AGENTS.md, every one of them; its .agents/skills, all but
+ * pi; codex, its CODEX_HOME's AGENTS.md and skills (the owner's); qwen-code, the repository's QWEN.md and .qwen/rules
+ * and the home's QWEN.md; pi, its folder's AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md and skills (the owner's) and an
+ * AGENTS.md or CLAUDE.md in every folder from the worktree up to /, the owner's .worktrees folder and the folders above
+ * the project included; opencode, its home's AGENTS.md. Never Tars's own (~/.tars/CLAUDE.md, the bootstrap, the
+ * memory context: no request held a word of them). Under the option, each switch below; what none reaches stops the
+ * session from starting (instructionFilesLeft).
+ */
+
+/** codex: no project document (AGENTS.md from the repository's root to its folder) and no skill listed. */
+const CODEX_NO_INSTRUCTION_FILES = ['project_doc_max_bytes=0', 'skills.include_instructions=false'];
+
+/**
+ * pi: no AGENTS.md or CLAUDE.md anywhere, no skill, prompt template or extension, the project's .pi folder ignored, and
+ * an empty system prompt and appendix, on which it reads neither SYSTEM.md nor APPEND_SYSTEM.md and keeps its own
+ * prompt (measured: no marker reached the model, its turn answered).
+ */
+export const PI_NO_INSTRUCTION_ARGS: readonly string[] = [
+  '--no-context-files', '--no-skills', '--no-prompt-templates', '--no-extensions', '--no-approve', '--system-prompt', '', '--append-system-prompt', '',
+];
+
+/**
+ * qwen-code: it has no switch for its context files but the name it reads them by, so it is given a name no file has,
+ * and the skills of a folder (the project's, the user's, an extension's) are skipped; its hooks, its status lifecycle,
+ * stay. `--bare` would cut them too: measured, its Stop hook never ran. Its rules are read whatever the name: a
+ * repository's stop the session (instructionFilesLeft), and its home's (~/.qwen/rules) are the pool's setup's own.
+ */
+export const QWEN_NO_INSTRUCTION_FILES = {
+  context: { fileName: 'TARS-LOAD-NO-CONTEXT-FILE' },
+  skills: { disabledLevels: ['project', 'user', 'extension'] },
+} as const;
+
+/** opencode: no project config (its AGENTS.md, CLAUDE.md, CONTEXT.md, opencode.json, .opencode) and no external skill. */
+const OPENCODE_NO_INSTRUCTION_FILES = { OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1' };
+
+/**
+ * The instruction files a CLI would still load under the option, which no switch reaches: codex's $CODEX_HOME/AGENTS.md
+ * and AGENTS.override.md (the owner's; codex reads them whatever it is told) and the instruction keys of its config.toml
+ * (codexConfigInstructions; the Audit's C1 on #705), qwen-code's rules in the worktree's
+ * .qwen/rules (the only switch, an untrusted folder, also takes its approvals: measured). Named under their root,
+ * never by the owner's absolute path, never with their content. None for pi and opencode.
+ */
+export function instructionFilesLeft(provider: string, where: { home: string; env: Record<string, string | undefined>; worktree: string }): string[] {
+  if (provider === 'codex') {
+    return [
+      ...globalInstructionFiles('codex', where.home, where.env).filter(f => isFile(f.file)).map(f => f.shown),
+      ...codexConfigInstructions(where.home, where.env),
+    ];
+  }
+  if (provider === 'qwen-code') {
+    return markdownUnder(path.join(where.worktree, '.qwen', 'rules')).map(rel => path.join('.qwen', 'rules', rel));
+  }
+  return [];
+}
+
+/** The keys of codex's config.toml that give it instructions, which no switch clears (the Audit's C1 on #705). */
+const CODEX_INSTRUCTION_KEYS = ['developer_instructions', 'experimental_instructions_file', 'model_instructions_file'] as const;
+
+/**
+ * The instructions codex's config.toml gives it, at its top level or in any profile (a profile is chosen by the config
+ * itself or the command line, so each counts), named `$CODEX_HOME/config.toml: <key>`, never with their value. A
+ * config codex may read and TOML cannot parse is named too: no session starts on what could not be read.
+ */
+function codexConfigInstructions(home: string, env: Record<string, string | undefined>): string[] {
+  const root = rootOf('CODEX_HOME', ['.codex'], home, env);
+  const shown = path.join(root.shown, 'config.toml');
+  let text: string;
+  try { text = fs.readFileSync(path.join(root.dir, 'config.toml'), 'utf-8'); } catch { return []; }
+  let config: Record<string, unknown>;
+  try { config = parseToml(text) as Record<string, unknown>; } catch { return [`${shown}: not readable as TOML`]; }
+  const keysIn = (table: unknown, prefix: string) => (table && typeof table === 'object'
+    ? CODEX_INSTRUCTION_KEYS.filter(k => Object.prototype.hasOwnProperty.call(table, k)).map(k => `${shown}: ${prefix}${k}`)
+    : []);
+  const profiles = config.profiles && typeof config.profiles === 'object' ? config.profiles as Record<string, unknown> : {};
+  return [...keysIn(config, ''), ...Object.entries(profiles).flatMap(([name, p]) => keysIn(p, `profiles.${name}.`))];
+}
+
+function isFile(file: string): boolean {
+  try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+/** Every .md file under a folder, nested ones too, relative to it, sorted; none when it is not there. */
+function markdownUnder(root: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string) => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const child = rel ? path.join(rel, e.name) : e.name;
+      if (e.isDirectory()) walk(child);
+      else if (e.isFile() && e.name.endsWith('.md')) out.push(child);
+    }
+  };
+  walk('');
+  return out.sort();
 }
 
 /** qwen-code 0.25.2: its three memory tools, excluded from a load session. */
@@ -110,9 +212,16 @@ export const PI_LOAD_ARGS: readonly string[] = ['--no-mcp'];
  * does not define is accepted, measured on 1.19.6), its endpoint's provider kept, and Claude Code's files
  * (~/.claude/CLAUDE.md, its skills) not read.
  */
-export function loadSessionEnv(provider: string, env: Record<string, string | undefined>): Record<string, string> {
-  const out = pushBlockEnv(env);
-  if (provider !== 'opencode') return out;
+export function loadSessionEnv(provider: string, env: Record<string, string | undefined>, o: { instructionFiles?: boolean } = {}): Record<string, string> {
+  return { ...pushBlockEnv(env), ...opencodeLoadEnv(provider, env, o) };
+}
+
+/**
+ * opencode's part of it: every Tars server off in its config content, Claude Code's files not read, and under
+ * `instruction_files: false` no project config and no external skill; none for another CLI.
+ */
+function opencodeLoadEnv(provider: string, env: Record<string, string | undefined>, o: { instructionFiles?: boolean } = {}): Record<string, string> {
+  if (provider !== 'opencode') return {};
   let content: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}');
@@ -120,33 +229,201 @@ export function loadSessionEnv(provider: string, env: Record<string, string | un
   } catch { /* Tars's own content, always JSON: without it, opencode has no endpoint and stops */ }
   const mcp = content.mcp && typeof content.mcp === 'object' ? content.mcp as Record<string, unknown> : {};
   content.mcp = { ...mcp, ...Object.fromEntries(tarsMcpServerNames().map(name => [name, { enabled: false }])) };
-  return { ...out, OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1' };
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1', ...(o.instructionFiles === false ? OPENCODE_NO_INSTRUCTION_FILES : {}) };
+}
+
+/*
+ * The environment of a load step or session (the Audit's I-1 on #697, carried into #705 as I-2). Since part 4 a window
+ * is started from the back office's proposal, so the owner's "no push, no pull request, no deploy" is held by the
+ * environment, not only asked in the prompt:
+ * - Tars's own environment passes by an allowlist (what a shell, git, node and the CLIs need to run), never by a
+ *   denylist: a token, a key or a secret Tars inherited (GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, a cloud key), the SSH
+ *   agent's socket, a pointer to the owner's config (XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL, ZDOTDIR) and a proxy carrying
+ *   a password stay behind. A session's provider settings are Tars's own and pass, less any secret-named one (the
+ *   owner's own provider keys): the tokens Tars mints for the terminal are added at its spawn (core/agent-pty.ts).
+ * - HOME is the arrival's own folder, beside its worktree (loadHomeOf), made fresh before its setup (load-engine.ts):
+ *   gh's stored login, ~/.npmrc, ~/.aws, ~/.docker, ~/.netrc, ~/.gitconfig and the login shell's profile are not read.
+ * - gh's config is an empty folder in it (GH_CONFIG_DIR): gh has no login, `gh auth token` fails and `gh pr create`
+ *   stops at "gh auth login" before any request (measured on gh 2.88.1, 01/12; the keychain's token is not looked
+ *   up without a config naming it).
+ * - git reads no system config (GIT_CONFIG_NOSYSTEM: Xcode's names the keychain's helper, osxkeychain, measured on
+ *   01/12), uses no credential helper (an empty `credential.helper` after any other: a `.gitconfig` a session writes
+ *   in its home included), prompts for nothing, and pushes nothing (the push block above).
+ * It is a guard against the use of a login by default, not a sandbox: a process of the owner's user can still read
+ * the account's files, ssh's keys (ssh finds its folder from the account, not from HOME) and its login keychain on
+ * purpose (SECURITY.md).
+ */
+const KEPT = new Set(['PATH', 'LANG', 'LANGUAGE', 'TERM', 'COLORTERM', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']);
+/** Windows' own, which its programs need to run (compared in capitals: Windows' names are in any case). */
+const KEPT_WINDOWS = new Set(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432',
+  'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'OS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'NUMBER_OF_PROCESSORS',
+  'TEMP', 'TMP', 'USERNAME', 'COMPUTERNAME', 'PSMODULEPATH']);
+/** A proxy is kept only without a user and password in it. */
+const PROXIES = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY']);
+/** A name that says it carries a secret: never handed on by its provider either. */
+const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|(^|_)KEYS?(_|$)|API_?KEY/i;
+
+function keptOf(inherited: Record<string, string | undefined>, platform: NodeJS.Platform): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(inherited)) {
+    if (value === undefined) continue;
+    const up = name.toUpperCase();
+    const keep = PROXIES.has(up) ? !value.includes('@')
+      : platform === 'win32' ? KEPT.has(up) || KEPT_WINDOWS.has(up) || up.startsWith('LC_')
+        : KEPT.has(name) || name.startsWith('LC_');
+    if (keep) out[name] = value;
+  }
+  return out;
+}
+
+const joinFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32.join : path.join);
+
+/** What a load step or session is given whatever it inherits: its home, gh with no config, git with no credential and no push. */
+function imposedEnv(home: string, platform: NodeJS.Platform): Record<string, string> {
+  const join = joinFor(platform);
+  return {
+    HOME: home,
+    // Windows' profile folders, in the home too.
+    ...(platform === 'win32' ? { USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') } : {}),
+    GH_CONFIG_DIR: join(home, '.config', 'gh'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: BLOCK_KEY,
+    GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_KEY_1: 'credential.helper',
+    GIT_CONFIG_VALUE_1: '',
+  };
+}
+
+/** A load step's environment from Tars's own (its PATH completed by the caller), in the arrival's home (load-steps.ts). */
+export function loadStepEnv(inherited: Record<string, string | undefined>, home: string, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  return { ...keptOf(inherited, platform), ...imposedEnv(home, platform) };
+}
+
+/**
+ * A load session's terminal environment: Tars's own by the allowlist, its provider's settings less any secret-named
+ * one, the folders its CLI keeps Tars's config in whatever HOME is (pi's agent folder, where Tars writes its endpoint
+ * provider: traces-runtime.ts; codex's CODEX_HOME comes from its provider), opencode's content, and the rules above.
+ */
+export function loadTerminalEnv(provider: string, o: {
+  inherited: Record<string, string | undefined>;
+  providerEnv: Record<string, string>;
+  home: string;
+  platform?: NodeJS.Platform;
+  /** The owner's home, where pi's agent folder is by default. */
+  homeDir?: string;
+  /** The task's `instruction_files` (load-pool.ts): false, opencode's switches (the other CLIs' are on their line). */
+  instructionFiles?: boolean;
+}): Record<string, string> {
+  const platform = o.platform ?? process.platform;
+  const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name)));
+  const pinned: Record<string, string> = provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited, o.homeDir ?? os.homedir(), platform) } : {};
+  return {
+    ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform),
+    ...opencodeLoadEnv(provider, fromProvider, { instructionFiles: o.instructionFiles }),
+  };
+}
+
+/** pi's agent folder, where Tars writes its endpoint provider (traces-runtime.ts endpointLaunchForAgent): the same rule. */
+function piAgentDirOf(inherited: Record<string, string | undefined>, homeDir: string, platform: NodeJS.Platform = process.platform): string {
+  return inherited.PI_CODING_AGENT_DIR || joinFor(platform)(homeDir, '.pi', 'agent');
+}
+
+/**
+ * The HOME of a load agent's terminal: its arrival's, beside the worktree it works in; with none (the terminal its
+ * creation opens, where no task runs), one in its own temporary folder (agent-tmp.ts), never the owner's.
+ */
+export function loadSessionHome(agent: { id: string; worktreePath?: string }, tmpRoot: string = TMP_ROOT): string {
+  return agent.worktreePath ? loadHomeOf(agent.worktreePath) : path.join(tmpRoot, shortIdOf(agent.id), 'home');
+}
+
+/**
+ * Where a load session's CLI finds the instruction files it loads at every start (startContextOf, below): its own
+ * HOME, and the folders kept for it whatever HOME is (codex's CODEX_HOME, its provider's; pi's agent folder).
+ */
+export function loadStartPlaces(provider: string, home: string, o: { codexHome: string; inherited?: Record<string, string | undefined>; homeDir?: string }): { home: string; env: Record<string, string> } {
+  const env: Record<string, string> = provider === 'codex' ? { CODEX_HOME: o.codexHome }
+    : provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited ?? process.env, o.homeDir ?? os.homedir()) }
+      : {};
+  return { home, env };
+}
+
+/** The arrival's home: beside its worktree, never in it (git would take its files for the session's change). */
+export function loadHomeOf(worktreePath: string): string {
+  return `${worktreePath}.home`;
+}
+
+/**
+ * The home made, a real folder of the owner alone with an empty gh config folder: fresh (what an earlier arrival or
+ * session left removed), or kept as it is (a test after its session reads what its setup put there). A link or a
+ * file in its place is removed, never followed (rmSync does not follow a link).
+ */
+export function makeLoadHome(home: string, o: { fresh: boolean }): string {
+  let st: fs.Stats | undefined;
+  try { st = fs.lstatSync(home); } catch { /* absent */ }
+  if (st && (o.fresh || !st.isDirectory())) fs.rmSync(home, { recursive: true, force: true });
+  fs.mkdirSync(path.join(home, '.config', 'gh'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(home, 0o700);
+  return home;
 }
 
 /** What a load session started from: the hash of its prompt and of the instruction files its CLI loads at every start. */
 export interface LoadStartContext {
   sha256: string;
-  /** Each file, `~` for the home folder, and the hash of its content, or null when there is none. */
+  /**
+   * Each file, relative to its root (`~` for the session's home, `$CODEX_HOME` and the like for a CLI's own folder),
+   * never absolute, and the hash of its content, or null when there is none.
+   */
   files: Array<{ path: string; sha256: string | null }>;
 }
 
 /** The instruction files each CLI loads at every start, outside the project, from its own folder. */
-function globalInstructionFiles(provider: string, home: string, env: NodeJS.ProcessEnv): string[] {
+/**
+ * Each file, and the name it is shown by: relative to the root its CLI reads it from, that root named by its variable
+ * (`$CODEX_HOME`) or, under the session's own home, `~`. Never an absolute path: one outside the session's home
+ * would carry the owner's account and folder names into the trace and its upload (the Audit's I-2 on the read API).
+ */
+/** A CLI's folder: its variable's value, named by it, or its place under the session's home, named under `~`. */
+function rootOf(variable: string, fallback: string[], home: string, env: Record<string, string | undefined>): { dir: string; shown: string } {
+  return env[variable]
+    ? { dir: env[variable] as string, shown: `$${variable}` }
+    : { dir: path.join(home, ...fallback), shown: path.join('~', ...fallback) };
+}
+
+/**
+ * What a CLI still reads under `instruction_files: false`: codex its CODEX_HOME's two (absent, or no session starts:
+ * instructionFilesLeft), qwen-code its home's rules, opencode its home's AGENTS.md (both in the arrival's home: the
+ * pool's setup's own), pi nothing.
+ */
+function filesUnderOption(provider: string, home: string, env: Record<string, string | undefined>): Array<{ file: string; shown: string }> {
   switch (provider) {
-    case 'codex': {
-      const dir = env.CODEX_HOME || path.join(home, '.codex');
-      return ['AGENTS.override.md', 'AGENTS.md'].map(f => path.join(dir, f));
-    }
-    case 'qwen-code': {
-      const dir = env.QWEN_HOME || path.join(home, '.qwen');
-      return ['QWEN.md', 'AGENTS.md'].map(f => path.join(dir, f));
-    }
-    case 'pi': {
-      const dir = env.PI_CODING_AGENT_DIR || path.join(home, '.pi', 'agent');
-      return ['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => path.join(dir, f));
-    }
+    case 'codex':
     case 'opencode':
-      return [path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'AGENTS.md')];
+      return globalInstructionFiles(provider, home, env);
+    case 'qwen-code': {
+      const r = rootOf('QWEN_HOME', ['.qwen'], home, env);
+      const rules = path.join(r.dir, 'rules');
+      return markdownUnder(rules).map(rel => ({ file: path.join(rules, rel), shown: path.join(r.shown, 'rules', rel) }));
+    }
+    default:
+      return [];
+  }
+}
+
+function globalInstructionFiles(provider: string, home: string, env: Record<string, string | undefined>): Array<{ file: string; shown: string }> {
+  const root = (variable: string, fallback: string[]) => rootOf(variable, fallback, home, env);
+  const under = (r: { dir: string; shown: string }, names: string[], sub: string[] = []) =>
+    names.map(f => ({ file: path.join(r.dir, ...sub, f), shown: path.join(r.shown, ...sub, f) }));
+  switch (provider) {
+    case 'codex':
+      return under(root('CODEX_HOME', ['.codex']), ['AGENTS.override.md', 'AGENTS.md']);
+    case 'qwen-code':
+      return under(root('QWEN_HOME', ['.qwen']), ['QWEN.md', 'AGENTS.md']);
+    case 'pi':
+      return under(root('PI_CODING_AGENT_DIR', ['.pi', 'agent']), ['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md']);
+    case 'opencode':
+      return under(root('XDG_CONFIG_HOME', ['.config']), ['AGENTS.md'], ['opencode']);
     default:
       return [];
   }
@@ -154,16 +431,22 @@ function globalInstructionFiles(provider: string, home: string, env: NodeJS.Proc
 
 const sha256 = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 
+/** The SHA-256 of a session's first instruction as sent, its UTF-8 bytes: what a reader checks it by, byte for byte. */
+export const firstInstructionSha256 = (text: string): string => sha256(Buffer.from(text, 'utf8'));
+
 /**
  * A load session's starting context: the prompt typed into it, as Tars composed it, and the instruction files its CLI
  * loads at every start. Two sessions of the same task share it; a memory block in the prompt, or a line an earlier
  * session wrote into one of those files, changes it. Recorded with the session's trace (traces-runtime.ts).
  */
-export function startContextOf(provider: string, prompt: string, where: { home: string; env: NodeJS.ProcessEnv } = { home: os.homedir(), env: process.env }): LoadStartContext {
-  const files = globalInstructionFiles(provider, where.home, where.env).map((file) => {
+export function startContextOf(
+  provider: string, prompt: string, where: { home: string; env: Record<string, string | undefined> } = { home: os.homedir(), env: process.env },
+  o: { instructionFiles?: boolean } = {},
+): LoadStartContext {
+  const named = o.instructionFiles === false ? filesUnderOption(provider, where.home, where.env) : globalInstructionFiles(provider, where.home, where.env);
+  const files = named.map(({ file, shown }) => {
     let content: Buffer | undefined;
     try { content = fs.readFileSync(file); } catch { /* none */ }
-    const shown = file === where.home || file.startsWith(`${where.home}${path.sep}`) ? `~${file.slice(where.home.length)}` : file;
     return { path: shown, sha256: content === undefined ? null : sha256(content) };
   });
   return { sha256: sha256(JSON.stringify({ provider, prompt, files })), files };

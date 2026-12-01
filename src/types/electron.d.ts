@@ -2913,18 +2913,29 @@ export interface ElectronAPI {
   };
 
   /**
-   * The load window (trace feature C3, electron/services/load-window.ts, the frames of PR 672). Approve, grant, notNow and
-   * stop are the owner's alone: main takes them from this window only.
+   * The load windows (trace feature C3; part 4, the owner's decision of 01/12, electron/services/load-window.ts). One
+   * standing approval says which projects, within which limits, on which pool; the back office proposes windows, and
+   * Tars takes each within it or refuses it with a code. Approve, withdraw, stop and grant are the owner's alone: main
+   * takes them from this window only.
    */
   load?: {
-    /** What the card shows: the window running, else the proposal; and the last window that ended. */
-    state: () => Promise<LoadWindowState>;
-    /** Carries what the card showed: a changed pool or proposal answers `stale` with the state to show again. */
-    approve: (input: { pool: string; sha256: string; proposalId: string; window: Partial<LoadWindowParams> }) => Promise<LoadApproveAnswer>;
-    /** Sets the proposed pool aside until its file changes. */
-    notNow: (input: { pool: string; sha256: string }) => Promise<{ ok: boolean; error?: string }>;
-    /** The Stop switch. */
-    stop: (runId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+    /** The standing approval as it stands (each project checked again, `poolChanged` once its pool is not the bytes
+     *  approved), the pools the owner may approve, and the limits' hard bounds. */
+    approval: () => Promise<LoadApprovalView>;
+    /** A pool as the owner reads it before approving it: each project decided now (refused whole, with why), the
+     *  tasks that would run with their setup and test lines, the lines refused, and the load agents a window of
+     *  `maxConcurrent` sessions (the approval's limit; 3 when not given) would run. Undefined when there is no such
+     *  pool (a link, a name out of the pools folder). */
+    pool: (name: string, maxConcurrent?: number) => Promise<LoadPoolView | undefined>;
+    /** Sets the standing approval: every project allowed now (a public repository, traces on, its grant's endpoint
+     *  approved), the pool's sha256 as shown, the limits within `bounds`; else ok:false with why. */
+    approve: (input: { projects: string[]; limits: LoadLimits; pool: string; sha256: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
+    /** Withdraws it: every window ends, every proposal waiting is refused, and nothing runs until a new approval. */
+    withdraw: () => Promise<{ ok: true } | { ok: false; error: string }>;
+    /** The window running, the last ended, the proposals refused with their codes, and the day's count. */
+    windows: () => Promise<LoadWindowsView>;
+    /** The Stop: every window ends at once and every proposal waiting is refused; the approval stays. */
+    stop: () => Promise<{ ok: true } | { ok: false; error: string }>;
     /** The Projects view: every project with its state, and the endpoints a grant may name. */
     projects: () => Promise<LoadProjectsView>;
     /**
@@ -2932,7 +2943,9 @@ export interface ElectronAPI {
      * removed. Answered with the project as the view now shows it.
      */
     grant: (input: LoadGrant | { path: string; remove: true }) => Promise<{ ok: true; project: LoadProjectView } | { ok: false; error: string }>;
-    onChanged: (cb: (state: LoadWindowState) => void) => () => void;
+    onChanged: (cb: (state: { approval: LoadApprovalView; windows: LoadWindowsView }) => void) => () => void;
+    /** A window started: the banner with its Stop (a notification with Stop is shown by main too). */
+    onWindowStarted: (cb: (started: LoadWindowStarted) => void) => () => void;
   };
 
   /** Native traces (services/trace-store.ts), the back-office page. */
@@ -3088,7 +3101,9 @@ export interface TraceSettingsView {
 export type LoadHarness = 'codex' | 'pi' | 'qwen-code' | 'opencode';
 export type LoadSplit = 'train' | 'heldout' | 'eval';
 export type LoadBlockReason = 'max_concurrent' | 'busy_cap' | 'heavy_slot' | 'no_harness';
-export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error';
+/** Its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the owner's withdrawal of
+ *  the approval, or the back office's withdrawal of the proposal it ran. */
+export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'restarted' | 'approval_withdrawn' | 'withdrawn';
 
 /** A project's load window settings (~/.tars-private/load-grants.json): the switch, and what it runs on. */
 export interface LoadGrant {
@@ -3147,38 +3162,40 @@ export interface LoadWindowParams {
   pick: 'weighted_without_replacement';
 }
 
-/** A line or value of the pool refused: `tasks.jsonl:<line>` (line 0: the file whole) or `window.json` and its key. */
-export interface LoadRefusedLine { file: 'tasks.jsonl' | 'window.json'; line: number; key?: string; reason: string }
+/** A line of the pool's tasks.jsonl refused (line 0: the file whole), and why. */
+export interface LoadRefusedLine { file: 'tasks.jsonl'; line: number; reason: string }
 
-export interface LoadProposal {
-  /** Carried back by approve. */
-  id: string;
+export interface LoadPoolView {
   pool: string;
-  /** The pool's folder and when its tasks.jsonl was written: "Proposed by Tars from the pool <dir>, written at <time>". */
+  /** Its folder, and when its tasks.jsonl was written. */
   dir: string;
   writtenAt: number;
-  /** The snapshot's sha256 (the card shows its first 7). */
+  /** The sha256 of its tasks.jsonl: what approve carries back. */
   sha256: string;
+  /** Lines with a task in the file, valid or not. */
   total: number;
   runnable: number;
   counts: { train: number; heldout: number; eval: number; tasks: number };
-  /** Each project of the pool, decided as the Projects view decides it; a refused one with its reason, its tasks left out. */
+  /** Each project of the pool, decided as the Projects view decides it: a refused one with its reason, its tasks left out. */
   projects: Array<{ path: string; name: string; repo: string | null; visibility: 'public' | 'allowed_by_name' | 'refused'; state: LoadProjectState; reason?: string; tasks: number }>;
+  /** The tasks that would run, in file order, with every setup line and test command as they would run. */
   tasks: Array<{ n: number; line: number; taskId: string; project: string; split: LoadSplit; capMin: number; setup: string[]; testCmd: string | null; harnesses: LoadHarness[] | null }>;
   refused: LoadRefusedLine[];
   endpoints: Array<{ id: string; name: string; baseUrl: string }>;
   harnesses: LoadHarness[];
   agents: Array<{ name: string; project: string; harness: LoadHarness; existing: boolean; agentId?: string }>;
-  /** window.json's values, the defaults for what it lacks: the owner's to change until Approve. */
-  window: LoadWindowParams;
-  plannedArrivals: number;
-  expectedArrivals: number;
 }
 
-export interface LoadTestResult { result: 'passed' | 'failed' | 'not_run'; reason?: string; exitCode?: number; passed?: number; failed?: number; slotWaitMs?: number }
+/** A task's test: passed, failed (its exit code, or at its cap), or not run and why; the slot's wait apart. */
+export interface LoadTestResult { result: 'passed' | 'failed' | 'not_run'; reason?: string; exitCode?: number; atCap?: boolean; passed?: number; failed?: number; slotWaitMs?: number; durationMs?: number }
+
+/** A task's setup: its lines passed, or the line that failed (its exit code) or reached its cap, or a stop. */
+export interface LoadSetupResult { result: 'passed' | 'failed' | 'at_cap' | 'stopped'; lines: number; line?: number; exitCode?: number; durationMs: number }
 
 export interface LoadRunView {
   runId: string;
+  /** The back office's proposal it runs. */
+  proposalId?: string;
   pool: string;
   snapshotSha256: string;
   approvedAt: number;
@@ -3191,17 +3208,65 @@ export interface LoadRunView {
   finishedCount: number;
   blocked: Record<LoadBlockReason, number>;
   blockedArrivals: Array<{ n: number; at: number; taskId: string; project: string; reason: LoadBlockReason; detail?: string }>;
-  agents: Array<{ agentId: string; name: string; project: string; harness: LoadHarness; taskId?: string; split?: LoadSplit; capMin?: number; startedAt?: number }>;
-  finished: Array<{ n: number; taskId: string; project: string; split: LoadSplit; end?: 'done' | 'at_cap' | 'stopped' | 'error'; startedAt?: number; endedAt?: number; test?: LoadTestResult }>;
+  /** The load agents, each with the task it runs now and what it does: its setup, its session, its test. */
+  agents: Array<{ agentId: string; name: string; project: string; harness: LoadHarness; taskId?: string; split?: LoadSplit; capMin?: number; startedAt?: number; phase?: 'setup' | 'session' | 'test' }>;
+  /** Each finished task: how it ended and why, its setup, its session's own time, its diff stat and its test. */
+  finished: Array<{
+    n: number; taskId: string; project: string; split: LoadSplit; end?: 'done' | 'at_cap' | 'stopped' | 'error'; startedAt?: number; endedAt?: number;
+    endDetail?: string; setup?: LoadSetupResult; sessionMs?: number; diffStat?: { files: number; insertions: number; deletions: number }; test?: LoadTestResult;
+  }>;
   stop?: { reason: LoadStopReason; at: number; detail?: string };
 }
 
-export interface LoadWindowState { running?: LoadRunView; proposal?: LoadProposal; last?: LoadRunView }
+/** The standing approval's limits, each within its hard bound (LoadApprovalView.bounds). */
+export interface LoadLimits {
+  /** Arrivals an hour, at most. */
+  maxRatePerHour: number;
+  /** Sessions at once in a window, at most. */
+  maxConcurrent: number;
+  /** Windows started in any 24 hours, at most. */
+  maxWindowsPerDay: number;
+  /** A window's length in minutes, at most. */
+  maxWindowMin: number;
+}
 
-export type LoadApproveAnswer =
-  | { ok: true; runId: string }
-  | { ok: false; reason: 'stale'; state: LoadWindowState }
-  | { ok: false; error: string };
+export interface LoadApprovalView {
+  approval?: {
+    /** Each approved project as it is now: `state` as the Projects view says it, `reason` when it is no longer allowed. */
+    projects: Array<{ path: string; name: string; state: string; reason?: string }>;
+    limits: LoadLimits;
+    pool: { name: string; sha256: string };
+    approvedAt: number;
+    /** Withdrawn: nothing runs until a new approval. */
+    withdrawnAt?: number;
+    /** The pool's bytes are no longer the ones approved: every proposal is refused until a new approval. */
+    poolChanged: boolean;
+  };
+  /** The pools the owner may approve, with the sha256 approve carries back. */
+  pools: Array<{ name: string; sha256: string; tasks: number; writtenAt: number }>;
+  /** The limits' hard bounds. */
+  bounds: LoadLimits;
+}
+
+/** Why a proposal was refused, as Tars posts it back to the back office. */
+export type LoadRefusalCode =
+  | 'invalid' | 'no_approval' | 'withdrawn' | 'stopped' | 'pool_changed' | 'project_not_allowed' | 'project_not_ready'
+  | 'model_not_allowed' | 'endpoint_not_allowed' | 'rate_over' | 'concurrent_over' | 'window_too_long' | 'windows_per_day'
+  | 'window_running' | 'disk_floor' | 'too_late';
+
+export interface LoadWindowsView {
+  /** The window running (one at a time). */
+  running: LoadRunView[];
+  /** The last ten ended, newest first. */
+  ended: LoadRunView[];
+  /** The last twenty proposals refused, newest first: `detail` says why in a line. */
+  refused: Array<{ proposalId: string; at: number; code: LoadRefusalCode; detail: string }>;
+  /** Windows started in the last 24 hours, and the approval's limit. */
+  today: { windows: number; max: number };
+}
+
+/** A window started, for the banner: its proposal, its tasks, its projects' names and its end. */
+export interface LoadWindowStarted { runId: string; proposalId: string; tasks: number; projects: string[]; endsAt: number }
 
 export interface UploadNotice {
   /** After a deletion: only sessions started after this moment are sent; say it with the consent. */

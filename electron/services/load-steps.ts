@@ -1,6 +1,6 @@
 import { spawn } from 'child_process';
 import { killTree } from '../platform/kill-tree';
-import { pushBlockEnv } from './load-session';
+import { loadStepEnv } from './load-session';
 
 /**
  * A load task's steps (trace feature C3, part 3): its setup lines before its session and its test_cmd after it, from
@@ -11,8 +11,9 @@ import { pushBlockEnv } from './load-session';
  *   can hold anything, and nothing reads it).
  * - In its worktree, in a process group of its own on macOS and Linux, so the whole tree goes at its cap or at a stop
  *   (`kill(-pid)`); on Windows, `taskkill /PID <pid> /T /F` by its absolute path (platform/kill-tree.ts).
- * - In an environment without Tars's tokens and identities, with the push block (load-session.ts), CI=1 and no git
- *   prompt for credentials.
+ * - In the environment load-session.ts gives a step (the Audit's I-1 on #697): Tars's own by an allowlist, none of its
+ *   tokens and identities nor any login of the owner's, HOME the arrival's own, gh with no config, git with no system
+ *   config, no credential helper, no prompt and the push block; and CI=1.
  */
 
 export interface StepResult {
@@ -25,18 +26,9 @@ export interface StepResult {
   durationMs: number;
 }
 
-/** What never reaches a step: Tars's tokens, its identities for an agent, and the providers' keys it hands a CLI. */
-const DROPPED_PREFIXES = ['CLAUDE_MGR_', 'TARS_', 'DOROTHY_'];
-const DROPPED = new Set(['CLAUDE_AGENT_ID', 'CLAUDE_AGENT_NAME', 'CLAUDE_PROJECT_PATH', 'CLAUDE_SKILLS', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']);
-
-/** A step's environment, from the one given (Tars's own, its PATH completed by the caller). */
-export function stepEnv(base: Record<string, string | undefined>): Record<string, string> {
-  const kept: Record<string, string> = {};
-  for (const [name, value] of Object.entries(base)) {
-    if (value === undefined || DROPPED.has(name) || DROPPED_PREFIXES.some(p => name.startsWith(p))) continue;
-    kept[name] = value;
-  }
-  return { ...kept, ...pushBlockEnv(kept), CI: '1', GIT_TERMINAL_PROMPT: '0' };
+/** A step's environment, from the one given (Tars's own, its PATH completed by the caller), in the arrival's home. */
+export function stepEnv(base: Record<string, string | undefined>, home: string): Record<string, string> {
+  return { ...loadStepEnv(base, home), CI: '1' };
 }
 
 /** Ends the step and everything under it. */

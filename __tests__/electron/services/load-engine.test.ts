@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createLoadEngine, type LoadEngineDeps, type LoadRunPlan } from '../../../electron/services/load-engine';
+import { createLoadEngine, loadPreamble, type LoadEngineDeps, type LoadRunPlan } from '../../../electron/services/load-engine';
 import type { LoadTask } from '../../../electron/services/load-pool';
 import type { StepResult } from '../../../electron/services/load-steps';
 
@@ -27,7 +27,7 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *  E5. A run that is no longer running (stopped, ended) still starts arrivals.
  *  E6. After a crash or a quit: worktrees the private state names are not removed, or one the run's log names (any
  *      agent can write it) is; a run without a stop runs on, when Tars cannot know what its sessions did ("Tars
- *      restarted during the window", an error).
+ *      restarted during the window", its reason `restarted`: the back office's own code for it, part 4).
  *  E7. A worktree path the guard refuses still reaches git.
  *  E8. (Found by the E2E's first runs, written before its fix.) Two arrivals due at once (the agents' creation took
  *      longer than their gap) are both admitted past max_concurrent, or take one agent, the second's admission running
@@ -66,6 +66,32 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *  E17. The disk floor: under it the window goes on, or stops without its reason, or leaves a session, a setup or a
  *      test running, or a worktree behind.
  *  E18. The window's end by time stops a running session (it keeps its cap) or its test, or starts an arrival after it.
+ *  E19. (The Audit's I-1 on #697, carried into #705, written before the code.) The arrival's home, which its steps and
+ *      session take as HOME instead of the owner's (load-session.ts): not made before its setup, or made inside its
+ *      worktree (its files would count as the session's), or not fresh (an earlier arrival's left in it); not handed
+ *      to each step; a link the session puts in its place followed by the test after it, or by the cleanup; left
+ *      behind when its worktree goes, after a restart too.
+ * A window's end (the orchestrator's decision of 01/12, API.md § 9.5 "When a window ends" and the Audit's #715 I-3,
+ * written before the code):
+ *  E21. The window cannot tell whether its run still has anything under way (a setup, a session, a test), so it posts
+ *      its end while one runs, or never.
+ *  E22. Something of a window runs past its bound, `endsAt` + 12 minutes + 3 times the longest `time_cap_min` of its
+ *      tasks (the setup's 10 minutes and the work before its clock, then the session, the test's wait for the slot and
+ *      the test, each within that cap): a step that outlives its own cap (a sleep, a step that ignores its kill) must
+ *      be stopped there, and nothing before it.
+ *  E24. (The outside project's request of 01/12, written before the code.) A task with `instruction_files: false` has
+ *      its agent prepared with its instruction files on, or a session starts while a file the option cannot switch off
+ *      is there (load-session.ts instructionFilesLeft: the owner's codex AGENTS.md, a repository's .qwen/rules): found
+ *      before the setup, a step still runs; written during the setup, the session still starts; or the arrival's end
+ *      does not name the file. A task without the option is checked at all, or prepared with them off. (QA's gate at
+ *      b854cada5, after the code, which already met it:) or a lookup that fails lets the session start (fails open).
+ *  E23. (The outside project's request of 01/12, written before the code: no text written by Claude in what it trains
+ *      on.) A task's own `preamble` is not what its session is sent first: Tars's own is, or the two are joined, or an
+ *      empty one still sends Tars's. With a preamble: it, a blank line, the prompt, byte for byte; with an empty one:
+ *      the prompt alone; with none: Tars's own, as before.
+ *  E20. (#715's contract, API.md § 5, and the Audit's L1 on #705, written before the code.) A load window's session goes
+ *      up as the owner's own traffic: its trace is not marked, when its session starts, with the proposal's id and the
+ *      task's (`trigger: "load"`, `loadProposalId`, `loadTaskId` in its upload's `start`).
  */
 
 let dir: string;
@@ -105,7 +131,7 @@ function clock(start: number) {
 
 const RUN = '20261127-140000-a1b2';
 const T0 = Date.parse('2026-11-27T14:00:00Z');
-const task = (over: Partial<LoadTask>): LoadTask => ({
+const task = (over: Partial<LoadTask> = {}): LoadTask => ({
   line: 1, task_id: 'fix-retry', project, repo: null, base_commit: head, prompt: 'Fix the retry header.', language: null, setup: [],
   test_cmd: null, time_cap_min: 10, expected_tools: [], harnesses: null, weight: 1, max_runs: 3, split: 'train', train_ok: true, source: null, licence: null,
   ...over,
@@ -119,6 +145,10 @@ interface Fakes {
   slot: { free: boolean; waitMs?: number };
   leases: { taken: number; released: number };
   steps: Array<{ command: string; cwd: string; capMs: number }>;
+  /** The home each step was given (E19). */
+  stepHomes: string[];
+  /** Each session's trace as marked at its start (E20). */
+  starts: Array<{ traceId: string; proposalId: string; taskId: string }>;
   /** How each step ends (a setup line or a test_cmd), and what it does in its folder. */
   step: (o: { command: string; cwd: string; capMs: number; signal: AbortSignal }) => Promise<StepResult>;
   disk: number | null;
@@ -135,7 +165,7 @@ let c: ReturnType<typeof clock>;
 
 function plan(tasks: LoadTask[], planned: Array<{ n: number; taskId: string; offsetMs: number }>, maxConcurrent = 2): LoadRunPlan {
   return {
-    runId: RUN, endsAt: T0 + 60 * 60_000, window: { max_concurrent: maxConcurrent }, tasks,
+    runId: RUN, proposalId: 'prop-1', endsAt: T0 + 60 * 60_000, window: { max_concurrent: maxConcurrent }, tasks,
     planned: planned.map(p => ({ n: p.n, taskId: p.taskId, plannedAt: T0 + p.offsetMs })),
   };
 }
@@ -170,11 +200,12 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
         return f.slot.free ? { lease: lease(), waitedMs: f.slot.waitMs ?? 0 } : { waitedMs: ms };
       },
     },
-    runStep: async (o) => { f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); return f.step(o); },
+    runStep: async (o) => { f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); f.stepHomes.push((o as { home?: string }).home ?? 'none'); return f.step(o); },
     freeDiskGb: () => f.disk,
     diskFloorGb: () => 15,
     traceOf: (agentId) => `tr-${agentId}`,
     tagTrace: (traceId, load) => { f.tags.push({ traceId, load }); },
+    markLoadStart: (traceId: string, mark: { proposalId: string; taskId: string }) => { f.starts.push({ traceId, ...mark }); },
     ...over,
   };
 }
@@ -203,7 +234,7 @@ beforeEach(() => {
       { id: 'a2', name: 'Load 2', projectPath: project, provider: 'qwen-code', status: 'idle', endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
     ],
     grant: { endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
-    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], step: async () => ok(), disk: 200, tags: [],
+    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], starts: [], step: async () => ok(), disk: 200, tags: [],
     launches: [], stops: [], log: [], running: true, cap: { ok: true }, listeners: [],
   };
 });
@@ -435,7 +466,7 @@ describe('after a crash or a quit', () => {
     await after.recover([RUN]);
     expect(worktrees().map(w => fs.realpathSync(w))).toEqual([fs.realpathSync(other)]);
     expect(branches()).toEqual([]);
-    expect(f.log.find(x => x.stop)).toMatchObject({ stop: { reason: 'error', detail: 'Tars restarted during the window' } });
+    expect(f.log.find(x => x.stop)).toMatchObject({ stop: { reason: 'restarted', detail: 'Tars restarted during the window' } });
     // The progress, kept privately: the session the restart cut reads stopped.
     expect(after.progress(RUN)?.arrivals).toMatchObject([{ n: 1, agentId: 'a1', end: 'stopped' }]);
   });
@@ -638,6 +669,92 @@ describe('the test (part 3)', () => {
 });
 
 describe('the trace and the stops (part 3)', () => {
+  it('E24: under instruction_files false, its agent prepared with them off, and no session while a file the option cannot switch off is there', async () => {
+    const left: string[][] = [];
+    const prepared: Array<{ instructionFiles: boolean }> = [];
+    let files: string[] = [];
+    let unreadable = false;
+    const run = async (over: Partial<LoadTask>) => {
+      f.launches = []; f.steps = []; f.log = []; left.length = 0; prepared.length = 0;
+      const p = plan([task({ setup: ['echo one'], ...over })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+      const e = createLoadEngine(deps(p, {
+        prepare: (agentId, worktreePath, o) => { prepared.push(o); f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; },
+        instructionFilesLeft: (agentId, worktreePath) => {
+          left.push([agentId, worktreePath]);
+          if (unreadable) throw new Error('EACCES: a folder it cannot read');
+          return files;
+        },
+      }));
+      e.start(RUN);
+      await c.advance(T0 + 1000);
+      await e.stop(RUN);
+      return f.log.filter(l => l.end !== undefined).at(-1) as Record<string, unknown> | undefined;
+    };
+    // None left: prepared with them off, checked before the setup and at launch, the session started.
+    files = [];
+    await run({ instruction_files: false });
+    expect(prepared).toEqual([{ instructionFiles: false }]);
+    expect(left.length).toBe(2);
+    expect(f.steps.map(s => s.command)).toEqual(['echo one']);
+    expect(f.launches).toHaveLength(1);
+    // The owner's codex AGENTS.md there: no step, no session, the file named.
+    files = ['$CODEX_HOME/AGENTS.md'];
+    const refused = await run({ instruction_files: false });
+    expect(f.steps).toEqual([]);
+    expect(f.launches).toEqual([]);
+    expect(refused?.end).toBe('error');
+    expect(String(refused?.endDetail)).toContain('$CODEX_HOME/AGENTS.md');
+    // Written during the setup: found at launch, no session.
+    files = [];
+    f.step = async () => { files = ['.qwen/rules/style.md']; return ok(); };
+    const late = await run({ instruction_files: false });
+    expect(f.steps.map(s => s.command)).toEqual(['echo one']);
+    expect(f.launches).toEqual([]);
+    expect(String(late?.endDetail)).toContain('.qwen/rules/style.md');
+    // Not looked for (a folder it cannot read): it fails closed, no step and no session, and the end says why.
+    files = [];
+    f.step = async () => ok();
+    unreadable = true;
+    const blind = await run({ instruction_files: false });
+    unreadable = false;
+    expect([f.steps, f.launches]).toEqual([[], []]);
+    expect(blind?.end).toBe('error');
+    expect(String(blind?.endDetail)).toContain('not looked for');
+    // Without the option: never checked, prepared with them on, whatever is there.
+    files = ['$CODEX_HOME/AGENTS.md'];
+    f.step = async () => ok();
+    await run({});
+    expect(left).toEqual([]);
+    expect(prepared).toEqual([{ instructionFiles: true }]);
+    expect(f.launches).toHaveLength(1);
+  });
+
+  it('E23: the first instruction is the task\'s own preamble and its prompt, verbatim; the prompt alone when it is empty; Tars\'s own when it has none', async () => {
+    const own = '  Work in this repository only.\n\tKeep it short.  ';
+    for (const [over, want] of [
+      [{ preamble: own }, `${own}\n\nFix the retry header.`],
+      [{ preamble: '' }, 'Fix the retry header.'],
+      [{}, `${loadPreamble('atlas')}\n\nFix the retry header.`],
+    ] as Array<[Partial<LoadTask>, string]>) {
+      f.launches = [];
+      const p = plan([task(over)], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+      const e = createLoadEngine(deps(p));
+      e.start(RUN);
+      await c.advance(T0);
+      expect(f.launches.map(l => l.prompt), JSON.stringify(over)).toEqual([want]);
+      await e.stop(RUN);
+    }
+  });
+
+  it('E20: once its session runs, its trace is marked with the proposal\'s id and the task\'s', async () => {
+    const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.launches).toHaveLength(1);
+    expect(f.starts).toEqual([{ traceId: 'tr-a1', proposalId: 'prop-1', taskId: 'fix-retry' }]);
+  });
+
   it('E16: the session\'s trace is tagged load:<run>, task, arrival, split, train_ok, diff stat and test, once the test ended', async () => {
     const p = plan([task({ test_cmd: 'npm test', split: 'heldout', train_ok: false })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
     let tagsWhenTested = -1;
@@ -682,6 +799,46 @@ describe('the trace and the stops (part 3)', () => {
     expect(f.leases.taken).toBe(f.leases.released);
   });
 
+  it('E21: the run has something under way while a session runs and while its test runs; nothing once it is cleaned', async () => {
+    const p = plan([task({ test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    let release!: () => void;
+    let inTest = false;
+    f.step = (o) => { inTest = true; return new Promise((resolve) => { release = () => resolve(ok(0)); o.signal.addEventListener('abort', () => resolve({ exitCode: null, atCap: false, aborted: true, durationMs: 0 })); }); };
+    const e = createLoadEngine(deps(p));
+    expect(e.busy(RUN)).toBe(false);
+    e.start(RUN);
+    await c.advance(T0);
+    expect(e.busy(RUN)).toBe(true);
+    await sessionEnds('a1', T0 + 1000);
+    await vi.waitFor(() => expect(inTest).toBe(true));
+    expect(e.busy(RUN)).toBe(true);
+    release();
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'passed' } }));
+    await vi.waitFor(() => expect(e.busy(RUN)).toBe(false));
+  });
+
+  it('E22: past its bound, endsAt + 12 minutes + 3 times its longest cap, what still runs is stopped; not a moment before', async () => {
+    // Caps of 10 and 25 minutes: the bound is endsAt + (12 + 75) minutes.
+    const p = plan([task({ test_cmd: 'npm test' }), task({ task_id: 'longer', line: 2, time_cap_min: 25 })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const bound = p.endsAt + (12 + 3 * 25) * 60_000;
+    // A test that ends only when it is killed: it outlived its own cap (a sleep, a step that ignores its kill).
+    f.step = (o) => new Promise((resolve) => { o.signal.addEventListener('abort', () => resolve({ exitCode: null, atCap: false, aborted: true, durationMs: 0 })); });
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    await sessionEnds('a1', T0 + 1000);
+    // The window's time is over; its last test still runs, past its caps.
+    f.running = false;
+    await c.advance(bound - 1);
+    expect(last(1)).toMatchObject({ end: 'done', phase: 'test' });
+    expect(last(1)?.test).toBeUndefined();
+    expect(e.busy(RUN)).toBe(true);
+    await c.advance(bound);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'not_run', reason: 'stopped' } }));
+    await vi.waitFor(() => expect(e.busy(RUN)).toBe(false));
+    expect(worktrees()).toEqual([]);
+  });
+
   it('E18: at the window\'s end by time a running session keeps its cap and its test; nothing arrives after', async () => {
     const p = plan([task({ test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }, { n: 2, taskId: 'fix-retry', offsetMs: 2 * 60_000 }], 2);
     const e = createLoadEngine(deps(p));
@@ -694,5 +851,76 @@ describe('the trace and the stops (part 3)', () => {
     expect(f.stops).toEqual([]);
     await sessionEnds('a1', T0 + 3 * 60_000);
     await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'passed' } }));
+  });
+});
+
+describe('the arrival\'s home (the Audit\'s I-1 on #697)', () => {
+  const HOME_OF = () => `${WHERE()}.home`;
+  const inHome = (h: string) => fs.readdirSync(h, { recursive: true }).map(String).sort();
+
+  it('E19: made fresh beside its worktree before its setup, the HOME of each step; a link put in its place is never followed; it goes with the worktree', async () => {
+    const p = plan([task({ setup: ['npm ci'], test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    // Left by an earlier arrival of the same name: never handed on.
+    fs.mkdirSync(HOME_OF(), { recursive: true });
+    fs.writeFileSync(path.join(HOME_OF(), '.npmrc'), '//registry.example.invalid/:_authToken=left-behind\n');
+    const atStep: Record<string, { files: string[]; link: boolean }> = {};
+    f.step = async (o) => {
+      const h = (o as { home?: string }).home;
+      if (h) atStep[o.command] = { files: inHome(h), link: fs.lstatSync(h).isSymbolicLink() };
+      if (h && o.command === 'npm ci') fs.writeFileSync(path.join(h, 'from-setup.txt'), 'x\n');
+      return ok();
+    };
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.stepHomes).toEqual([HOME_OF()]);
+    expect(atStep['npm ci']).toEqual({ files: ['.config', path.join('.config', 'gh')], link: false });
+    // Nothing of the home is in the worktree, nor counted as the session's.
+    expect(fs.existsSync(path.join(WHERE(), '.config'))).toBe(false);
+    // The session puts a link to the owner's folder in its place.
+    const owners = path.join(dir, 'owners-home');
+    fs.mkdirSync(owners);
+    fs.writeFileSync(path.join(owners, 'keep.txt'), 'the owner\'s\n');
+    fs.rmSync(HOME_OF(), { recursive: true });
+    fs.symlinkSync(owners, HOME_OF(), 'dir');
+    await sessionEnds('a1', T0 + 1000, { 'fix.txt': 'a\n' });
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'passed' }, diffStat: { files: 1, insertions: 1, deletions: 0 } }));
+    // The test got a real folder of its own, never the link's target; the cleanup removed the link, not the folder.
+    expect(f.stepHomes).toEqual([HOME_OF(), HOME_OF()]);
+    expect(atStep['npm test']).toMatchObject({ link: false });
+    expect(fs.readdirSync(owners)).toEqual(['keep.txt']);
+    expect(() => fs.lstatSync(HOME_OF())).toThrow();
+    expect(worktrees()).toEqual([]);
+  });
+
+  // Added for a mutant that lived (01/12): with a test step, the home is made again before the cleanup, which then never
+  // meets the link. Without one, the cleanup does.
+  it('E19: a link put in the home\'s place is removed as a link at the cleanup, the folder it points at untouched', async () => {
+    const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    const owners = path.join(dir, 'owners-home');
+    fs.mkdirSync(owners);
+    fs.writeFileSync(path.join(owners, 'keep.txt'), 'the owner\'s\n');
+    fs.rmSync(HOME_OF(), { recursive: true });
+    fs.symlinkSync(owners, HOME_OF(), 'dir');
+    await sessionEnds('a1', T0 + 1000);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done' }));
+    await vi.waitFor(() => expect(worktrees()).toEqual([]));
+    expect(() => fs.lstatSync(HOME_OF())).toThrow();
+    expect(fs.readdirSync(owners)).toEqual(['keep.txt']);
+  });
+
+  it('E19: after a restart, the homes of the worktrees the private state names go with them', async () => {
+    const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(fs.statSync(HOME_OF()).isDirectory()).toBe(true);
+    const after = createLoadEngine(deps(p));
+    await after.recover([RUN]);
+    expect(worktrees()).toEqual([]);
+    expect(() => fs.lstatSync(HOME_OF())).toThrow();
   });
 });

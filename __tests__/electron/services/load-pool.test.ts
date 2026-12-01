@@ -28,6 +28,17 @@ import {
  *     planned at or past the window's end; the pick not weighted (a task of weight 3 not about three times as often
  *     as one of weight 1); the plan going on once every run is used.
  *  8. A huge file or line is read whole into memory (the file is 4 MiB at most, a line 64 KiB).
+ *  9. (#715's contract and the orchestrator's note of 01/12, written before the code.) A task_id that is not of the
+ *     contract's id form (`^[A-Za-z0-9._:-]{1,128}$`: a space, a slash, a control or bidi character, over 128) is taken:
+ *     a load session's upload names its task by it (`loadTaskId`), and the back office refuses the batch.
+ * 10. (The outside project's request of 01/12, written before the code: no text written by Claude in what it trains
+ *     on.) A task's `preamble`, used verbatim in place of Tars's own before its prompt, is dropped as an unknown field,
+ *     or changed (trimmed, joined), or taken when it is not a string, past 4,096 characters, or holding a control
+ *     character but a line feed or a tab (C0, DEL, C1) or a bidi one; or its refusal echoes it. An empty one is kept
+ *     (no preamble at all). A task without one keeps Tars's own.
+ * 11. (The outside project's request of 01/12, written before the code.) A task's `instruction_files` (false: its
+ *     session's CLI starts with no instruction file at all, load-session.ts) is taken when it is not true or false,
+ *     or a task without it is read as false.
  */
 
 const BASE = 'a'.repeat(40);
@@ -63,6 +74,36 @@ describe('tasks.jsonl', () => {
       const r = parseTasksJsonl(task(over));
       expect(r.tasks, JSON.stringify(over)).toEqual([]);
       expect(r.refused[0]?.reason, JSON.stringify(over)).toContain(field);
+    }
+    // 9: a task_id outside the id form, refused with its line, never shown raw.
+    for (const id of ['fix retry', 'a/b', `fix${String.fromCodePoint(0x202e)}1`, `t${String.fromCodePoint(0x0a)}1`, 'k'.repeat(129)]) {
+      const r = parseTasksJsonl(task({ task_id: id }));
+      expect(r.tasks, JSON.stringify(id)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(id)).toContain('task_id');
+      expect(r.refused[0]?.reason, JSON.stringify(id)).not.toContain(id);
+    }
+    for (const id of ['fix-retry', 'repo:issue.42', 'A_b-c.d:e', 'k'.repeat(128)]) expect(parseTasksJsonl(task({ task_id: id })).tasks.map(t => t.task_id), id).toEqual([id]);
+    // 10: a preamble, verbatim, empty allowed; refused when it is not text, too long, or holds a control or bidi
+    // character but a line feed or a tab, never echoed.
+    const verbatim = '  You work on this repository alone.\n\tBe brief.  ';
+    expect(parseTasksJsonl(task({ preamble: verbatim })).tasks[0]?.preamble).toBe(verbatim);
+    expect(parseTasksJsonl(task({ preamble: '' })).tasks[0]?.preamble).toBe('');
+    expect(parseTasksJsonl(task()).tasks[0]?.preamble).toBeUndefined();
+    expect(parseTasksJsonl(task({ preamble: 'k'.repeat(4096) })).tasks).toHaveLength(1);
+    for (const bad of [3, null, ['x'], 'k'.repeat(4097), ...[0x00, 0x0d, 0x1b, 0x7f, 0x85, 0x9f, 0x61c, 0x200e, 0x2028, 0x202e, 0x2066].map(c => `be${String.fromCodePoint(c)}brief`)]) {
+      const r = parseTasksJsonl(task({ preamble: bad }));
+      expect(r.tasks, JSON.stringify(bad)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(bad)).toContain('preamble');
+      if (typeof bad === 'string') expect(r.refused[0]?.reason).not.toContain(bad);
+    }
+    // 11: instruction_files, true or false; absent, the CLI's own files as before.
+    expect(parseTasksJsonl(task({ instruction_files: false })).tasks[0]?.instruction_files).toBe(false);
+    expect(parseTasksJsonl(task({ instruction_files: true })).tasks[0]?.instruction_files).toBe(true);
+    expect(parseTasksJsonl(task()).tasks[0]?.instruction_files).toBe(true);
+    for (const bad of [0, 'false', null, []]) {
+      const r = parseTasksJsonl(task({ instruction_files: bad }));
+      expect(r.tasks, JSON.stringify(bad)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(bad)).toContain('instruction_files');
     }
     // A task_id seen on an earlier line: the later one is refused, naming the earlier.
     const dup = parseTasksJsonl(`${task()}\n${task()}\n`);

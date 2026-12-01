@@ -11,8 +11,26 @@ import type { LoadHarness, LoadSplit, LoadWindowParams, PlannedArrival, RefusedL
  * worktrees it used (cleanup works from them, never from a name pattern), and the reason it stopped.
  */
 
-export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error'] as const;
+/**
+ * Why a run stopped: its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the
+ * owner's withdrawal of the standing approval, or the back office's withdrawal of the proposal it ran (part 4).
+ */
+export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'restarted', 'approval_withdrawn', 'withdrawn'] as const;
 export type LoadStopReason = typeof LOAD_STOP_REASONS[number];
+
+/**
+ * The bound of a window (API.md § 9.5 "When a window ends", with the Audit's #715 I-3): past `endsAt`, nothing new
+ * starts, and what started runs within its own caps: its setup within 10 minutes, with up to 2 more for the work
+ * before that clock (the worktree, its home) and its session's start and stop, then its session, its test's wait for
+ * the heavy-run slot and its test, each within its `time_cap_min`. So nothing of the window runs past `endsAt` + 12
+ * minutes + 3 times its tasks' longest `time_cap_min`: whatever still does there (a step that outlived its own cap, a
+ * sleep through the bound) is stopped, by the engine's timer while awake and by the window's read of the wall clock
+ * after a sleep, and the window ends.
+ */
+export const WINDOW_BOUND_EXTRA_MIN = 12;
+export function windowBoundAt(endsAt: number, capsMin: number[], minuteMs = 60_000): number {
+  return endsAt + (WINDOW_BOUND_EXTRA_MIN + 3 * Math.max(0, ...capsMin)) * minuteMs;
+}
 /** Why an arrival could not start: recorded and dropped, never queued. */
 export const LOAD_BLOCK_REASONS = ['max_concurrent', 'busy_cap', 'heavy_slot', 'no_harness'] as const;
 export type LoadBlockReason = typeof LOAD_BLOCK_REASONS[number];
@@ -76,7 +94,10 @@ export interface LoadRunRecord {
   writtenAt: number;
   snapshotSha256: string;
   approvedAt: number;
-  approvedBy: 'owner';
+  /** The owner's click (the card, until part 4), or the owner's standing approval of a back office's proposal. */
+  approvedBy: 'owner' | 'standing';
+  /** The back office's proposal the standing approval took (part 4). */
+  proposalId?: string;
   window: LoadWindowParams;
   endsAt: number;
   tasks: LoadRunTask[];

@@ -323,28 +323,32 @@ start.
 ### The load window (`services/load-window.ts`, `load-pool.ts`, `load-grants.ts`, `load-run-record.ts`)
 
 A load window runs a pool of tasks against a project's endpoint agents for a set time, so that their sessions are
-traced under a known load. Agents write the pool; only the owner starts it, with a click.
+traced under a known load. Agents write the pool; the owner approves it once, with limits (the standing approval);
+the back office proposes the windows, and Tars takes each one within the approval or refuses it with a code.
 
-**The pool.** `~/.tars/load-pools/<pool>/tasks.jsonl`, one task a line, and optionally `window.json`. Agents write
-them; Tars only reads them, never through a link. Every line is checked, and a line that breaks a rule is listed as
-`tasks.jsonl:<line>` with its reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
-- task_id, project, repo (`owner/name`, or null), base_commit (40 hex characters) and prompt;
+**The pool.** `~/.tars/load-pools/<pool>/tasks.jsonl`, one task a line. Agents write it; Tars only reads it, never
+through a link. Every line is checked, and a line that breaks a rule is listed as `tasks.jsonl:<line>` with its
+reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
+- task_id (1 to 128 letters, digits, `.`, `_`, `:` or `-`, the back office's id form: a load session's upload names
+  its task by it; a standing approval of a pool with another one is refused, its line named), project, repo
+  (`owner/name`, or null), base_commit (40 hex characters) and prompt;
+- preamble, optional: the task's own, sent verbatim before its prompt in place of Tars's (an empty one: none at all), at
+  most 4,096 characters, no control or bidi character but a line feed or a tab. It is in the bytes the approval hashes;
+- instruction_files, optional, true or false (true when absent): false starts the task's session's CLI with no
+  instruction file at all (below). Per task, as the preamble: only tasks.jsonl is in the bytes the approval hashes;
 - language, setup (a list of commands), test_cmd (or null) and time_cap_min (10 to 120);
 - expected_tools, harnesses (null for any), weight and max_runs;
 - split (train, heldout or eval), train_ok, source and licence.
 
-`window.json` gives the window's values, each with its default: rate_per_hour 6, a Poisson distribution, seed 1,
-window_min 60, max_concurrent 3, initial_sessions 0, and a weighted pick without replacement. A bad value is listed as
-`window.json` with its key, and its default is kept.
+A pool's `window.json`, read until part 4, decides nothing now: a window's values are its proposal's.
 
-**The proposal.** Tars shows the newest pool that has not run and was not set aside. It shows:
+**The pool as the owner reads it** (`load:pool`). Before approving a pool, the owner reads it as a window would run it:
 - its folder, its time and its sha256;
 - the tasks that can run, by split;
 - every project with its verdict;
 - every task with its setup and test command, as they will run;
 - the refused lines;
-- the endpoint, the harnesses and the load agents;
-- the window.
+- the endpoint, the harnesses and the load agents.
 
 A project runs only when every one of these holds, checked in this order:
 - it is one of Tars's projects;
@@ -354,10 +358,10 @@ A project runs only when every one of these holds, checked in this order:
 - its repository is public, as gh says, unless the owner allowed it by name;
 - the owner turned load windows on for it.
 
-The owner sets these in the card's Projects view (`load:projects`, `load:grant`), kept in
+The owner sets these in the Projects view (`load:projects`, `load:grant`), kept in
 `~/.tars-private/load-grants.json`. A project's endpoint, model and harnesses are kept whether its switch is on or off;
 the switch holds only when the project can then run. The view shows each project's repository, its visibility, its
-state and the reason, and its load agents. The proposal decides each project with the same check, so the two never
+state and the reason, and its load agents. The pool's view decides each project with the same check, so the two never
 disagree.
 
 A private repository, or one gh cannot tell, refuses the project whole. A task runs only when:
@@ -365,26 +369,77 @@ A private repository, or one gh cannot tell, refuses the project whole. A task r
 - its base_commit is already in the project (nothing is fetched);
 - one of its harnesses is granted.
 
-The load agents are the project's own (`load: true`), then one per granted harness, named Load N, at most
-max_concurrent a project. They run codex, pi, qwen-code or opencode on the grant's endpoint, never Claude.
+The load agents are the project's own (`load: true`), then one per granted harness, named Load N, at most the
+window's max_concurrent a project. They run codex, pi, qwen-code or opencode on the grant's endpoint, never Claude.
 
-**The approval.** Approve carries the sha256 and the proposal's id the card showed. When the pool changed since, or
-the checks now give another proposal, it is refused as stale, and the card shows the new one. The owner may change
-the window's values before approving. The approved bytes are written as the run's snapshot,
-`~/.tars/load-runs/<run>/tasks.snapshot.jsonl`, and the arrivals are planned from them and the approved seed. Nothing
-reads the live pool after that. The approval itself is kept in `~/.tars-private/load-approved.json`, with everything
-a decision about the run reads: its pool, the snapshot's sha256, the approved task lines, the window, when, and its
-stop. A run counts only when it is there: a run record under `~/.tars` that no approval names is no window. The
-run's tasks and planned arrivals are derived from the verified snapshot, the approved lines and the approved window
-(the seed makes them the same each time). A snapshot changed after the approval, or a run record whose tasks or
-planned arrivals are no longer those, stops its run with an error. One window runs at a time. "Not now" sets a pool
-aside until its file changes, kept in `~/.tars-private/load-set-aside.json`. The Stop switch ends the window
-(`switch`), and so do the window's end (`window_end`), the 15 GB disk floor (`disk_floor`) and an error, each kept with
-the approval. The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
+**The standing approval** (`load:approve`, `load:withdraw`; `services/load-standing.ts`). One approval, set by the
+owner's click alone and kept in `~/.tars-private/load-standing.json` (0600):
+- the projects, each allowed when approved, its repository public (a project allowed by name is never taken: a
+  standing approval takes public repositories only);
+- the limits: arrivals an hour (at most 3600), sessions at once (1 to 16), windows in any 24 hours (1 to 48), and a
+  window's length in minutes (1 to 1440);
+- the pool, by its name and the sha256 the owner read (`load:pool`): a pool changed since is never approved unseen, and
+  a pool that changes afterwards makes every proposal refused (`pool_changed`) until a new approval.
+
+Withdrawn, it stays on file with the moment, and nothing runs until a new one.
+
+**The proposals** (`services/load-proposal-feed.ts`, `load-proposals.ts`). The back office of the traces (backoffice
+API.md § 9) holds the windows the outside project proposes. Tars reads those addressed to its install every 60
+seconds while a standing approval stands, and never without one, with the install's own token (the one the trace
+upload registered, only while sharing is consented): `GET /v1/installs/me/proposals`, from its cursor. Once the
+approval is withdrawn, the answers it made still go, and the feed is no longer read. The Mac opens no port. A proposal says
+when (notBefore to notAfter, 24 hours at most), how hard (ratePerHour, maxConcurrent, lengthMinutes), on which endpoint
+and model, and for which pool's sha256; nothing else, and a proposal carrying anything else (a project, a task, a
+command) is refused, and so is a model holding a control or bidi character, or a line or paragraph separator. Its endpoint and model choose, among the
+approved projects, those whose grant runs them. Every field is checked against the approval and the machine, and a
+refusal is posted back (`PUT /v1/installs/me/proposals/:id`) with the back office's own code (API.md § 9.5):
+`invalid` (one this install cannot read as its own, another install's included), `no_approval`, `withdrawn` and
+`stopped` (the owner's withdrawal and Stop, for the proposals held then), `pool_changed`, `project_not_ready`,
+`model_not_allowed`, `endpoint_not_allowed`, `rate_over`, `concurrent_over`, `window_too_long`, `windows_per_day`,
+`window_running`, `disk_floor`, `too_late`. One before its notBefore is held, and checked again then. Taken, it
+starts a window and is answered `taken` with `startedAt`, the window's start by Tars's clock: the approved pool's
+runnable tasks of its projects, at its rate and size, for its length, its seed from its id (`seedOf`: the same
+proposal plans the same arrivals). Each session of the window has its trace marked, when it starts, with the
+proposal's id and its task's: its upload's `start` is `{ trigger: "load", loadProposalId, loadTaskId }`, so a reader
+keeps it out of the owner's own traffic. A taken answer the back office refuses (a 422: a start more than 5 minutes
+out of the proposal's span, a clock off) stops the window at once, its sessions ended, and the window shows the
+refusal in Tars's words; nothing more of it is posted. Its end is answered `stopped`
+with why: `ended`, `stopped` (the owner's Stop), `withdrawn` (the owner's withdrawal), `disk_floor`, `restarted`,
+`error`. A proposal the back office withdraws stops the window running it, and is not answered. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
+`~/.tars-private/load-proposal-feed.json`: a restart answers nothing twice. It stays bounded: at most 20 proposals
+held, the 20 an install may have open (one more is refused `invalid`), and the ids seen and finished with kept to the
+last 1,000. The windows refused are kept, with their
+codes, in `~/.tars-private/load-refused.json` (the last 50) for the window to show.
+
+**The window.** The approved bytes are written as the run's snapshot, `~/.tars/load-runs/<run>/tasks.snapshot.jsonl`,
+and the arrivals are planned from them and the window's seed. Nothing reads the live pool after that. The window's
+approval is kept in `~/.tars-private/load-approved.json`, with everything a decision about the run reads: its pool,
+the snapshot's sha256, the approved task lines, the window, when, the proposal it ran, and its stop. A run counts only
+when it is there: a run record under `~/.tars` that no approval names is no window. The run's tasks and planned
+arrivals are derived from the verified snapshot, the approved lines and the window (the seed makes them the same each
+time). A snapshot changed after the approval, or a run record whose tasks or planned arrivals are no longer those,
+stops its run with an error. One window runs at a time. When one starts, the owner is told: the window's banner
+(`load:windowStarted`) and a notification with a Stop button (on macOS; elsewhere a click opens Tars, whose banner has
+the Stop). The Stop (`load:stop`) ends every window at once (`switch`) and refuses every proposal held
+(`stopped`), the approval standing; the withdrawal does the same (`approval_withdrawn`, refused `withdrawn`) and
+withdraws it. A proposal still being checked then (its checks ask gh and git) neither starts its window nor is held
+after it: it is refused `stopped`, or `withdrawn` after a withdrawal or a new approval. The
+window's end (`window_end`), the 15 GB disk floor (`disk_floor`) and an error end it too, each kept with the approval.
+At its time (`startedAt` + its length) nothing new starts, and what started finishes within its own caps; it is still
+the window meanwhile (another proposal is refused `window_running`), and its end is kept, and posted `ended` at the
+next pass of the feed, once its last setup, session and test have ended, never while one runs. Its bound is its time
+plus 12 minutes plus 3 times its tasks' longest `time_cap_min` (`windowBoundAt`, `services/load-run-record.ts`: the
+setup's 10 minutes and the work before them, then the session, the test's wait for the heavy-run slot and the test):
+whatever still runs there (a step that outlived its cap, a sleep through the bound) is stopped, and the window ends.
+While the machine is awake, the engine's own timer does it. After a sleep its timers fire late by the sleep's length
+(their clock stops with the machine), so the window's read of the wall clock does it, every 5 seconds and at once on
+waking (powerMonitor's `resume`), and the feed posts the stop then. A Tars that quit or restarted ends the run
+`restarted` at its next start.
+The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
 the window, the tasks with their split and train_ok, the planned arrivals, each arrival as it went (blocked and why:
 `max_concurrent`, `busy_cap`, `heavy_slot` or `no_harness`), the agents, the worktrees and a copy of the stop.
 
-**The run** (`services/load-engine.ts`). At approval, the proposal's missing load agents are made through the one
+**The run** (`services/load-engine.ts`). When a window starts, its missing load agents are made through the one
 creation of an agent (`core/agent-create.ts`, which the window's form calls too and through which it can never make a
 load agent): Load N, on the grant's endpoint and model, `load: true`, traced, unattended. Then each planned arrival
 comes at its time:
@@ -396,14 +451,37 @@ comes at its time:
 - an admitted one gets a worktree at the task's base_commit, on `load/<run>/<task>-<n>` under the project's
   `.worktrees`, named in `~/.tars-private/load-run-state.json` before git makes it, and a fresh session of its load
   agent there, on a preamble (no push, no pull request, no deploy, no migration, no production) and the task's prompt.
-  A load agent's terminal blocks every push through its environment (`url.<helper>.pushInsteadOf` given as
-  `GIT_CONFIG_*` variables): no git config is written, no hook installed;
+  A task with its own preamble is sent that instead, verbatim, a blank line and its prompt, or its prompt alone for an
+  empty one. The session's trace records the SHA-256 of that exact first instruction (`firstInstructionSha256`, in its
+  upload's `start`), so a reader can check byte for byte which text began it;
+  the CLI also loads instruction files at start, measured on codex 0.163.0, qwen-code 0.25.2, pi 1.7.0 and opencode
+  1.19.6: the repository's AGENTS.md (all four) and .agents/skills (all but pi); codex its CODEX_HOME's AGENTS.md and
+  skills, the owner's; qwen-code the repository's QWEN.md and .qwen/rules; pi its folder's AGENTS.md, SYSTEM.md,
+  APPEND_SYSTEM.md and skills, the owner's, and an AGENTS.md or CLAUDE.md in every folder from the worktree up to `/`
+  (the owner's checkout's when the worktree has none of that name, the folders above the project); none of Tars's
+  own. A task with `instruction_files: false` switches every one of them off (codex `project_doc_max_bytes=0` and
+  `skills.include_instructions=false`; pi `--no-context-files`, `--no-skills`, `--no-prompt-templates`,
+  `--no-extensions`, `--no-approve` and an empty system prompt and appendix; qwen-code a context file name no file has
+  and no skill of a folder, its hooks kept, unless an administrator's settings say otherwise; opencode
+  `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_DISABLE_EXTERNAL_SKILLS`). What no switch reaches, codex's
+  `$CODEX_HOME/AGENTS.md` or `AGENTS.override.md`, an instruction key of its `config.toml` (`developer_instructions`,
+  `experimental_instructions_file`, `model_instructions_file`, at its top level or in a profile; a config TOML cannot
+  parse counts too) and a repository's `.qwen/rules`, ends the arrival before its setup
+  (and at its launch), the file named. What the CLI still reads is in the arrival's home, the pool's setup's own. The
+  starting context names those files and their hashes, in the trace's outcome (`outcome.load.startContext`), never in
+  its `start`, which carries the trigger, both ids and `firstInstructionSha256` alone;
+  A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an
+  allowlist, its provider's settings less any secret-named one; its `HOME` is the arrival's own folder beside the
+  worktree (`<worktree>.home`, made fresh before the setup, removed with the worktree), gh's config an empty folder
+  there (no login), git reads no system config and uses no credential helper, and every push goes nowhere
+  (`url.<helper>.pushInsteadOf` given as `GIT_CONFIG_*` variables): no git config is written, no hook installed.
+  codex's `CODEX_HOME` and pi's agent folder stay where Tars writes their config;
 - it ends when its turn does (`done`, `error`), at its cap (stopped, `at_cap`) or with the run (`stopped`). Its session
   is stopped, so the next task starts fresh, the agent handed back, and its worktree and branch removed, from the
   private state only.
 
-After a quit or a crash, the next start removes the worktrees the private state names and ends a run that was running
-in error, "Tars restarted during the window".
+After a quit or a crash, the next start removes the worktrees the private state names and ends a run that was running,
+`restarted`, "Tars restarted during the window".
 
 **No memory** (`services/load-session.ts`). A load session starts with nothing an earlier session wrote:
 - from Tars: its prompt is the preamble and the task, without the project's memory block or Tars's guide; its load
@@ -418,12 +496,15 @@ in error, "Tars restarted during the window".
 
 The trace of a load session records the hash of its starting context (`outcome.load.startContext`): the prompt and the
 instruction files its CLI loads at every start (codex's `AGENTS.md`, qwen-code's `QWEN.md`, pi's, opencode's). Two
-sessions of the same task share it. A load agent in bypass can still read or write any file on purpose (SECURITY.md).
+sessions of the same task share it. Each file is named relative to the root its CLI reads it from (`~/.qwen/QWEN.md`
+under the session's home, `$CODEX_HOME/AGENTS.md`), never by an absolute path; the upload masks any other to its
+file name (`<path>/AGENTS.md`). A load agent in bypass can still read or write any file on purpose (SECURITY.md).
 
 **Setup, test, tags and stops** (`services/load-engine.ts`, `services/load-steps.ts`). A task's setup lines and its
 test_cmd come from the approved snapshot only, and run unattended in its worktree (standard input closed, through the
 system's shell, in a process tree killed whole at the cap: a process group, or `taskkill /PID <pid> /T /F` on
-Windows), with Tars's environment less its tokens and identities, the push block, `CI=1` and no git prompt:
+Windows), in the arrival's home with the session's environment less its CLI's settings and Tars's tokens (no login of
+the owner's, no credential from git, no push) and `CI=1`:
 - **The setup** takes the heavy-run slot when the task arrives and never waits for it: not free, the arrival is
   blocked `heavy_slot` and dropped, before any worktree. Its lines run one after the other within 10 minutes in all; one
   that fails or reaches the cap ends the task there (`error`, `setup: { result, line, exitCode }`, a line saying why),

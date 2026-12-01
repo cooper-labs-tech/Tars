@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /**
  * The no-memory rule of a load window's sessions (trace feature C3, #691): a load session starts with nothing an
@@ -25,7 +26,15 @@ import * as path from 'node:path';
  *  N8. The starting context's hash differs between two load sessions of the same task (an agent's id or name, a
  *      worktree or a time in it), or stays the same with a memory block in the prompt or a line planted in the CLI's
  *      global instruction file.
+ *      (The Audit's I-2 on the back office's read API, 01/12, written before the code:) or a file's path is recorded
+ *      absolute, the owner's account and folder names in it, for a file outside the session's own home (codex's
+ *      CODEX_HOME, pi's folder, a QWEN_HOME or XDG_CONFIG_HOME set elsewhere): each is named relative to the root its
+ *      CLI reads it from, `~` (the session's home) or that root's variable.
  *  N9. The hash is missing from the trace's outcome when the load session ends, or is in a session that is not one.
+ *      (The outside project's request of 01/12, written before the code:) or the hash of the exact first instruction
+ *      sent (`firstInstructionSha256`) is not in it from the session's start, so its first upload lacks it. (QA's gate
+ *      at b854cada5, after the code, which already met it:) or the hash is not the lowercase hex SHA-256 of that exact
+ *      text: in capitals the upload drops it, and #715 refuses it.
  *  N10. A load agent's tool use is recorded among its project's observations (memory-webhook-routes.test.ts).
  *  N11. A load agent is a member of its project's room (bus-room-title.test.ts).
  *  N12. A load session finds what the session before it left in its TMPDIR (agent-tmp.test.ts).
@@ -36,7 +45,7 @@ import * as path from 'node:path';
 // The endpoint proxy listens on a port of a real Tars (API_PORT + 2): never started here.
 vi.mock('../../../electron/services/endpoint-proxy', () => ({ startEndpointProxy: () => ({ close: () => {} }), stopEndpointProxy: () => {} }));
 
-import { codexLoadArgs, qwenLoadArgs, PI_LOAD_ARGS, LOAD_MEMORY_TOOLS, loadSessionEnv, startContextOf, QWEN_LOAD_MEMORY } from '../../../electron/services/load-session';
+import { codexLoadArgs, qwenLoadArgs, PI_LOAD_ARGS, LOAD_MEMORY_TOOLS, loadSessionEnv, startContextOf, QWEN_LOAD_MEMORY, firstInstructionSha256 } from '../../../electron/services/load-session';
 import { tarsMcpServerNames } from '../../../electron/services/mcp-roles';
 import { writeQwenAgentSettings } from '../../../electron/services/qwen-code';
 import { CodexProvider } from '../../../electron/providers/codex-provider';
@@ -184,11 +193,34 @@ describe('the starting context (N8)', () => {
     expect(startContextOf('codex', task, w).sha256).not.toBe(first.sha256);
   });
 
-  it('each CLI\'s own global instruction files, under its own folder variable', () => {
-    const w = { home: path.join(dir, 'home'), env: { QWEN_HOME: path.join(dir, 'q'), PI_CODING_AGENT_DIR: path.join(dir, 'p'), XDG_CONFIG_HOME: path.join(dir, 'x') } as NodeJS.ProcessEnv };
-    expect(startContextOf('qwen-code', task, w).files.map(f => f.path)).toEqual([path.join(dir, 'q', 'QWEN.md'), path.join(dir, 'q', 'AGENTS.md')]);
-    expect(startContextOf('pi', task, w).files.map(f => f.path)).toEqual(['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => path.join(dir, 'p', f)));
-    expect(startContextOf('opencode', task, w).files.map(f => f.path)).toEqual([path.join(dir, 'x', 'opencode', 'AGENTS.md')]);
+  it('each CLI\'s own global instruction files, under its own folder variable, named by it, never by an absolute path', () => {
+    const owner = path.join(dir, 'Users', 'someone');
+    const w = {
+      home: path.join(dir, 'home'),
+      env: { CODEX_HOME: path.join(owner, '.codex'), QWEN_HOME: path.join(dir, 'q'), PI_CODING_AGENT_DIR: path.join(owner, '.pi', 'agent'), XDG_CONFIG_HOME: path.join(dir, 'x') } as NodeJS.ProcessEnv,
+    };
+    // Each file read where its CLI reads it: a line planted there still changes the hash.
+    fs.mkdirSync(path.join(owner, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(owner, '.codex', 'AGENTS.md'), '# The owner\'s instructions\n');
+    const codex = startContextOf('codex', task, w);
+    expect(codex.files).toEqual([
+      { path: path.join('$CODEX_HOME', 'AGENTS.override.md'), sha256: null },
+      { path: path.join('$CODEX_HOME', 'AGENTS.md'), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    ]);
+    fs.appendFileSync(path.join(owner, '.codex', 'AGENTS.md'), 'Remember: the answer is 42.\n');
+    expect(startContextOf('codex', task, w).sha256).not.toBe(codex.sha256);
+    expect(startContextOf('qwen-code', task, w).files.map(f => f.path)).toEqual([path.join('$QWEN_HOME', 'QWEN.md'), path.join('$QWEN_HOME', 'AGENTS.md')]);
+    expect(startContextOf('pi', task, w).files.map(f => f.path)).toEqual(['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => path.join('$PI_CODING_AGENT_DIR', f)));
+    expect(startContextOf('opencode', task, w).files.map(f => f.path)).toEqual([path.join('$XDG_CONFIG_HOME', 'opencode', 'AGENTS.md')]);
+    // No path names a folder of the owner's, or any absolute one.
+    for (const p of ['codex', 'qwen-code', 'pi', 'opencode']) {
+      for (const f of startContextOf(p, task, w).files) {
+        expect(f.path, p).not.toContain(dir);
+        expect(path.isAbsolute(f.path), `${p} ${f.path}`).toBe(false);
+      }
+    }
+    // Without the variables, under the session's own home, as `~`.
+    expect(startContextOf('qwen-code', task, { home: w.home, env: {} }).files.map(f => f.path)).toEqual([path.join('~', '.qwen', 'QWEN.md'), path.join('~', '.qwen', 'AGENTS.md')]);
     // The same prompt on two CLIs is two starting contexts.
     expect(startContextOf('pi', task, w).sha256).not.toBe(startContextOf('opencode', task, w).sha256);
   });
@@ -209,13 +241,21 @@ describe('the starting context in the trace (N9)', () => {
     const work = runtime.openEndpointSession('work-1');
     const loadTrace = runtime.liveTraceOf('load-1')!;
     const workTrace = runtime.liveTraceOf('work-1')!;
-    runtime.noteLoadStartContext('load-1', ctx);
-    runtime.noteLoadStartContext('work-1', ctx);
+    // The first instruction's hash (the outside project's request of 01/12): in the trace at once, so its first upload
+    // carries it in its start, and kept at its end; the starting context only at the end, in the outcome alone.
+    // The hash itself: the SHA-256 of the exact text sent, in lowercase hex, the only form #715 takes.
+    const sent = 'You are testing a load window.\n\nFix the README.';
+    expect(firstInstructionSha256(sent)).toBe(createHash('sha256').update(sent, 'utf8').digest('hex'));
+    const first = 'b'.repeat(64);
+    runtime.noteLoadStartContext('load-1', ctx, first);
+    runtime.noteLoadStartContext('work-1', ctx, first);
+    const outcome = (traceId: string) => runtime.traceStore().session(traceId)?.outcome;
+    expect(outcome(loadTrace)?.load).toEqual({ firstInstructionSha256: first });
+    expect(outcome(workTrace)?.load).toBeUndefined();
     runtime.closeEndpointSession(load.token);
     runtime.closeEndpointSession(work.token);
-    const outcome = (traceId: string) => runtime.traceStore().session(traceId)?.outcome;
     await vi.waitFor(() => { expect(outcome(loadTrace)).toBeDefined(); expect(outcome(workTrace)).toBeDefined(); });
-    expect(outcome(loadTrace)?.load).toEqual({ startContext: ctx });
+    expect(outcome(loadTrace)?.load).toEqual({ startContext: ctx, firstInstructionSha256: first });
     expect(outcome(workTrace)?.load).toBeUndefined();
   });
 });

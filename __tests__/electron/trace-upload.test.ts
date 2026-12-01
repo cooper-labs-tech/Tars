@@ -68,6 +68,9 @@ import { hasPosixModes } from '../setup/platform-limits';
  * 31. A DELETE answered 200, then that write throws: the window is told nothing was deleted, and the deletion stays
  *     owed until it clears by itself.
  * 32. A DELETE answered 401 (the token already gone), then that write throws: the deletion throws out of its catch.
+ * Added before its code for the load windows' proposals (trace feature C3, part 4, 01/12), read with this install:
+ * 33. The install is handed out with nothing registered, for another address than the one configured, while the
+ *     consent does not stand, or with its secret.
  * 33. (Added before its code, 24/11.) Giving up an owed deletion makes the same write: it throws out of
  *     abandonDeletion, the deletion still owed, and the window gets no answer.
  * 34. (Added before its code, 24/11.) A trace store whose read throws: "delete everything" reads the newest session
@@ -89,6 +92,22 @@ import { hasPosixModes } from '../setup/platform-limits';
  * 40. A back-office older than the `side` field refuses the batch (422 invalid_batch, it refuses unknown fields), and
  *     the uploader sends it again without the mark, or with a side request marked false; or it marks the session
  *     sent; or it never sends it once the back-office knows the field. The order is the back-office first (SPECS).
+ * Added before its code (#715's contract, API.md § 5 "Start", and the Audit's L1 on #705, 01/12):
+ * 41. A session a load window ran goes up unmarked, so the outside project's join counts it as the owner's traffic: its
+ *     `start` must be `{ trigger: "load", loadProposalId, loadTaskId }`, from what the engine tagged when it opened it.
+ *     An id not of the contract's form (`^[A-Za-z0-9._:-]{1,128}$`) is never sent (the batch would be refused), nor a
+ *     `start` for a session no load window ran.
+ * 42. (The Audit's I-2 on the back office's read API, 01/12, written before the code.) A load session's starting
+ *     context names a file outside the session's home by its absolute path (a trace recorded before load-session.ts
+ *     named each by its root): the owner's account and folder names go up. Only a path relative to its root (`~/…`,
+ *     `$CODEX_HOME/…`) goes; any other is masked to its file name, client-side, before the scrubber.
+ * 43. (The outside project's request of 01/12, written before the code.) A load session's `start` does not say the
+ *     SHA-256 of the exact first instruction it was sent (`firstInstructionSha256`, 64 lowercase hex), so a reader
+ *     cannot check byte for byte which text began it; or a malformed one is sent (the batch would be refused).
+ * 44. (The orchestrator's decision of 01/12, written before the code: #715 takes `firstInstructionSha256` alone in a
+ *     start, and refuses any other key with the whole batch.) A load session's `start` carries a key beyond `trigger`,
+ *     `loadProposalId`, `loadTaskId` and `firstInstructionSha256`: its starting context above all, which stays in its
+ *     outcome (`outcome.load.startContext`, masked as before).
  */
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: Buffer };
@@ -783,6 +802,64 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect(requests.map(r => r.side).sort()).toEqual([false, true]);
   });
 
+  it('41: a load window\'s session goes up with start { trigger: load, loadProposalId, loadTaskId }; no other does, nor a malformed id', async () => {
+    seed('plain', 'first');
+    seed('load', 'first');
+    store.mergeLoadOutcome('load', { proposalId: 'w-0001', taskId: 'fix-retry' });
+    seed('bad', 'first');
+    store.mergeLoadOutcome('bad', { proposalId: `w${String.fromCodePoint(0x202e)}1`, taskId: 'fix retry' });
+    await uploader().runOnce();
+    expect(bo.sessions.get('load')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
+    expect(bo.sessions.get('plain')!.start).toBeUndefined();
+    expect(bo.sessions.get('bad')!.start).toBeUndefined();
+  });
+
+  it('44: a load session\'s start carries the trigger, both ids and the first instruction\'s hash, and nothing else; its starting context stays in its outcome', async () => {
+    const h = (c: string) => c.repeat(64);
+    const startContext = { sha256: h('a'), files: [{ path: '~/.codex/AGENTS.md', sha256: h('b') }, { path: '/Users/someone/.pi/agent/AGENTS.md', sha256: null }] };
+    seed('whole', 'first');
+    store.mergeLoadOutcome('whole', { proposalId: 'w-0001', taskId: 'fix-retry', firstInstructionSha256: h('c'), startContext });
+    seed('no-hash', 'first');
+    store.mergeLoadOutcome('no-hash', { proposalId: 'w-0001', taskId: 'fix-retry', startContext });
+    await uploader().runOnce();
+    expect(bo.sessions.get('whole')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry', firstInstructionSha256: h('c') });
+    expect(bo.sessions.get('no-hash')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
+    // In the outcome, as before: its paths masked when absolute.
+    expect((bo.sessions.get('whole')!.outcome as { load: { startContext: unknown } }).load.startContext).toEqual({
+      sha256: h('a'), files: [{ path: '~/.codex/AGENTS.md', sha256: h('b') }, { path: '<path>/AGENTS.md', sha256: null }],
+    });
+  });
+
+  it('43: a load session\'s start says the SHA-256 of its first instruction; a malformed one is left out', async () => {
+    const first = 'c'.repeat(64);
+    seed('hashed', 'first');
+    store.mergeLoadOutcome('hashed', { proposalId: 'w-0001', taskId: 'fix-retry', firstInstructionSha256: first });
+    seed('odd', 'first');
+    store.mergeLoadOutcome('odd', { proposalId: 'w-0001', taskId: 'fix-retry', firstInstructionSha256: 'C'.repeat(64) });
+    await uploader().runOnce();
+    expect(bo.sessions.get('hashed')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry', firstInstructionSha256: first });
+    expect(bo.sessions.get('odd')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
+  });
+
+  it('42: a load session\'s starting context goes up with relative paths only; an absolute one is masked to its file name', async () => {
+    seed('ctx', 'first');
+    const sha = 'a'.repeat(64);
+    store.mergeLoadOutcome('ctx', {
+      proposalId: 'w-0001', taskId: 'fix-retry',
+      startContext: { sha256: sha, files: [
+        { path: '~/.qwen/QWEN.md', sha256: null },
+        { path: '$CODEX_HOME/AGENTS.md', sha256: sha },
+        { path: '/Volumes/ClientWork/codex-home/AGENTS.md', sha256: sha },
+        { path: 'C:\\Users\\someone\\.pi\\agent\\SYSTEM.md', sha256: null },
+      ] },
+    });
+    await uploader().runOnce();
+    const files = (bo.sessions.get('ctx')!.outcome as { load: { startContext: { files: Array<{ path: string; sha256: string | null }> } } }).load.startContext.files;
+    expect(files.map(f => f.path)).toEqual(['~/.qwen/QWEN.md', '$CODEX_HOME/AGENTS.md', '<path>/AGENTS.md', '<path>/SYSTEM.md']);
+    expect(files.map(f => f.sha256)).toEqual([null, sha, sha, null]);
+    expect(JSON.stringify(bo.sessions.get('ctx'))).not.toMatch(/ClientWork|someone/);
+  });
+
   it('40: a back-office that does not know side refuses the batch: nothing is sent without the mark, and it goes once it knows', async () => {
     seed('t1', 'list the files');
     const req = Buffer.from(JSON.stringify({ model: 'open-coder-1', messages: [{ role: 'system', content: 'Title generator' }, { role: 'user', content: 'list the files' }] }));
@@ -809,5 +886,23 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect(await u.runOnce()).toMatchObject({ sent: 1, failed: 0 });
     const sent = bo.rows.flatMap(b => (b as { requests?: Array<{ side?: unknown }> }).requests ?? []);
     expect(sent.map(r => r.side).sort()).toEqual([false, true]);
+  });
+});
+
+describe('the install the load windows\' proposals are read with (C3 part 4)', () => {
+  it('33: the registered install of the address configured, while the consent stands, never its secret', async () => {
+    const u = uploader();
+    expect(u.proposalInstall()).toBeNull();
+    seed('t1', 'list the files');
+    await u.runOnce();
+    const held = JSON.parse(fs.readFileSync(path.join(dir, 'private', 'traces-install.json'), 'utf8')) as Record<string, string>;
+    expect(u.proposalInstall()).toEqual({ url: bo.base, installId: held.installId, token: held.token });
+    expect(JSON.stringify(u.proposalInstall())).not.toContain(held.secret);
+    const consentAt = settings.consentAt;
+    settings.consentAt = undefined;
+    expect(u.proposalInstall()).toBeNull();
+    settings.consentAt = consentAt;
+    settings.url = 'https://elsewhere.example';
+    expect(u.proposalInstall()).toBeNull();
   });
 });

@@ -1236,20 +1236,54 @@ would be sent.
   session as it was.
 
 **The load window** (`services/load-window.ts`, `handlers/load-handlers.ts`). Agents write the pools under
-`~/.tars/load-pools`; only the owner starts a window from one, and what is approved is what runs.
-- **Only the owner's click.** `load:approve`, `load:grant`, `load:notNow` and `load:stop` are IPC channels of the
-  window. Each is refused unless it comes from the main window's own web contents. No API route, MCP tool, agent token
-  or message reaches them. Nothing else in the main process holds the window's runtime or writes a grant.
-- **Kept where agents are not handed.** The grants (`~/.tars-private/load-grants.json`, 0600), the approvals
-  (`load-approved.json`, 0600) and the pools set aside (`load-set-aside.json`, 0600). A run record under
+`~/.tars/load-pools`; only the owner approves one, once, with limits (the standing approval), and the back office
+proposes the windows, each checked against that approval before it runs.
+- **Only the owner's click.** `load:approve` (the standing approval), `load:withdraw`, `load:stop` and `load:grant`
+  are IPC channels of the window. Each is refused unless it comes from the main window's own web contents. No API
+  route, MCP tool, agent token or message reaches them. Nothing else in the main process holds the window's runtime or
+  writes a grant.
+- **The back office proposes; it never decides.** Tars reads the proposals addressed to its install
+  (`services/load-proposal-feed.ts`), with the install's token, from the address its consented trace upload registered
+  at: no port opens on the Mac, and a redirect is not followed. A proposal says when, how hard, on which endpoint and
+  model, and for which pool's sha256. It never says what runs: the tasks, their commands and the projects are the
+  owner's approved pool's and approval's, and a proposal carrying anything else is refused. Every field is checked
+  against the approval and the machine (`services/load-proposals.ts`): a rate, a size, a length or a day's count past
+  the approval's limits, an endpoint or model no approved project's grant runs, a project no longer allowed, a pool
+  changed since the approval, a window already running, the disk under its floor. Each refusal is posted back with
+  its code. The owner is told when a window starts, with a Stop. The Stop and the withdrawal end every window at once
+  and refuse what is held.
+- **Kept where agents are not handed.** The grants (`~/.tars-private/load-grants.json`, 0600), the standing approval
+  (`load-standing.json`, 0600), the windows' approvals (`load-approved.json`, 0600), the proposals refused
+  (`load-refused.json`, 0600) and the feed's state (`load-proposal-feed.json`, 0600: its cursor, the proposals held,
+  the answers owed; never the install's token). What the feed keeps is bounded whatever the back office sends: at most
+  20 proposals held, the 20 an install may have open there (one more is refused `invalid`), and the ids seen and
+  finished with kept to the last 1,000. A copy of the standing approval written under `~/.tars` approves
+  nothing. A run record under
   `~/.tars/load-runs`, which any agent can write, is a log, read for no decision. A run counts only when the private
   file names its id. Its pool, sha256, approved task lines, window and stop are read from there. Its tasks and planned
   arrivals are derived from the verified snapshot. A record whose stop an agent removes stays stopped, and a stop an
   agent writes there stops nothing. A record whose tasks or planned arrivals were changed stops its run with an error.
 - **What a load session can and cannot do.** Its load agent runs unattended (bypass), in a worktree of its own at the
-  task's base commit. Untracked files (a `.env`) are not in it. Its terminal blocks every push through its environment
-  (`GIT_CONFIG_*`, an empty `pushInsteadOf` to a helper that does not exist), never a git config or a hook. It is a
-  guard against accidents, not a security boundary: an agent can drop its own environment. The no-memory rule has the
+  task's base commit. Untracked files (a `.env`) are not in it. Its terminal's environment (`services/load-session.ts`,
+  the same for a task's setup and test) holds no login of the owner's:
+  - Tars's own environment passes by an allowlist (the path, the locale, the terminal, the user's name, a proxy without
+    a password, and Windows' own folders), plus the settings its CLI's provider sets less any secret-named one. No
+    token, key or secret Tars inherited (`GH_TOKEN`, `GITHUB_TOKEN`, `NPM_TOKEN`, a cloud key), no SSH agent
+    (`SSH_AUTH_SOCK`), no pointer to the owner's config. The only secret-like variables are the two Tars mints for the
+    terminal: its agent's own token for Tars's API, and its endpoint's token for the proxy.
+  - Its `HOME` is the arrival's own folder beside its worktree, made fresh before its setup and removed with it (a link
+    put in its place is removed, never followed). The owner's dotfiles, gh's stored login, `~/.npmrc`, `~/.aws`,
+    `~/.docker`, `~/.netrc`, `~/.gitconfig` and the login shell's profile are not read. Windows' profile folders are in
+    it too. Its CLI's own config stays where Tars writes it: codex's `CODEX_HOME`, pi's agent folder.
+  - gh's config is an empty folder (`GH_CONFIG_DIR`): gh has no login, and `gh pr create` stops at "gh auth login"
+    before any request.
+  - git reads no system config (Xcode's names the keychain's credential helper), uses no credential helper, prompts
+    for nothing, and every push goes to a helper that does not exist (`GIT_CONFIG_*`, an empty `pushInsteadOf`), never
+    through a git config or a hook.
+  - It is a guard against the use of a login by default, not a sandbox. A process of the owner's user can still, on
+    purpose: read the account's files (the owner's home is known to it, and `ssh` finds its keys from the account, not
+    from `HOME`), read its login keychain (`security`, where gh may keep its token), reach the network, and drop its
+    own environment. Nothing here stops a deploy a session makes that way. The no-memory rule has the
   same limit: Tars and each CLI hand a load session nothing an earlier session wrote (no memory block, none of Tars's
   MCP servers, no room, the CLI's own memory switched off), but a load agent in bypass can still read or write any
   file its user can on purpose (`~/.tars`, `~/.claude`, a global `AGENTS.md`). The hash of its starting context in
@@ -1267,21 +1301,23 @@ would be sent.
   grant is never picked.
 - **A task's setup and test commands are the owner's approved pool's, run unattended.** They are read from the
   snapshot the owner approved (its sha256 checked), never from the live pool or the run's log, and run in the task's
-  worktree with Tars's environment less its tokens and identities (`CLAUDE_MGR_*`, `TARS_*`, `DOROTHY_*`,
-  `CLAUDE_AGENT_*`, the providers' keys), the push block, `CI=1` and no git prompt, standard input closed, their whole
-  process tree killed at their cap or a stop. They are commands the owner approved, not a sandbox: a setup line can do
-  whatever its user can, as the session after it can. The worktree is handed to no step once it reaches elsewhere
-  through a link.
+  worktree in the session's environment above less its CLI's settings and Tars's two tokens (the allowlist, the
+  arrival's `HOME`, gh with no login, git with no credential and no push), with `CI=1`, standard input closed, their
+  whole process tree killed at their cap or a stop. They are commands the owner approved, not a sandbox: a setup line
+  can do on purpose whatever its user can, as the session after it can. The worktree is handed to no step once it
+  reaches elsewhere through a link.
 - **The main window's top frame.** The handlers check the sender's frame as well as its web contents. A subframe
   shares the window's web contents.
-- **What was shown is what is approved.** Approve carries the pool's sha256 and the proposal's id. A pool or a
-  proposal changed since is refused as stale, and shown again. The approved bytes are the run's snapshot, and nothing
-  reads the live pool after them. A snapshot that no longer matches the approved sha256 stops its run with an error.
-- **A private repository is not sent to an endpoint by accident.** A project runs only when gh says its repository
-  is public, or when the owner allowed it by name. A gh that cannot tell refuses the project. Nothing is fetched: a
-  base_commit must already be in the project.
-- What it does not stop: an agent can write a pool that the owner approves without reading it. The card shows every
-  setup line and test command as they will run, and each project's repository and verdict.
+- **What was read is what is approved.** The standing approval carries the pool's sha256 the owner read
+  (`load:pool`). A pool changed since is refused, and a pool that changes after the approval makes every proposal
+  refused until a new one. A window's bytes are the run's snapshot, and nothing reads the live pool after them. A
+  snapshot that no longer matches the approved sha256 stops its run with an error.
+- **A private repository is not sent to an endpoint by accident.** A standing approval takes a project only when gh
+  says its repository is public (a project allowed by name is refused there), and every proposal asks gh again. A gh
+  that cannot tell refuses the project. Nothing is fetched: a base_commit must already be in the project.
+- What it does not stop: an agent can write a pool that the owner approves without reading it. The pool's view shows
+  every setup line and test command as they will run, and each project's repository and verdict. Within the approval,
+  the back office chooses when windows run, up to its limits, without asking again: that is what the owner approved.
 
 Measured by:
 - `__tests__/electron/endpoint-proxy.test.ts` (the token swap, both ids, no buffering, the holds);
@@ -1291,4 +1327,12 @@ Measured by:
 - `trace-scrub.test.ts` and `trace-upload.test.ts` (the upload, against a stand-in back-office);
 - `e2e/traces-native.spec.ts` (the whole chain against a stand-in endpoint on loopback);
 - `__tests__/electron/load-approval-boundary.test.ts` (who reaches the approval and the grants), `services/load-window.test.ts`,
-  and `e2e/load-window-approval.spec.ts` (an agent's token, a forged run record and a stale hash, in the real app).
+  `services/load-proposals.test.ts` (every field of a proposal, each refusal), `services/load-proposal-feed.test.ts`
+  (the token's address, the answers, a restart, the bounds), and `e2e/load-window-approval.spec.ts` (an agent's token, a
+  forged run record, a stale hash, and the proposals of a stand-in back office, taken, refused, stopped, in the real
+  app);
+- what a load step or session reaches: `services/load-session.test.ts` (the allowlist, the home, gh and git, Windows'
+  names), `services/load-steps.test.ts` S7 (a real step: `gh auth token` fails, `gh pr create` stops at the login, no
+  `GH_TOKEN`, no SSH agent, no credential from git), `services/load-engine.test.ts` E19 (the home's life), and the
+  load E2E specs, which plant the owner's tokens, SSH agent and gh login in Tars's environment and home: a setup line
+  and each session, by a probe they run, reach none of them.

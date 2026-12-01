@@ -9,7 +9,7 @@ import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { BrowserWindow, Notification } from 'electron';
 import { AgentStatus, AppSettings } from '../types';
-import { loadSessionEnv } from '../services/load-session';
+import { loadTerminalEnv, loadSessionHome, makeLoadHome } from '../services/load-session';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { AGENTS_FILE, API_TOKEN_FILE, DATA_DIR, dataPath } from '../constants';
 import { dropRejectedTails, keysHandedToClaude, maskKeyFragments } from './key-fragments';
@@ -1349,11 +1349,16 @@ async function spawnShell(agent: AgentStatus): Promise<{ ptyProcess: pty.IPty; c
     rows: 30,
     cwd,
     env: {
-      ...withPath(process.env, fullPath, process.platform),
-      ...providerEnvVars,
-      // A load agent's terminal blocks every push, through its environment alone, and opencode's gets none of Tars's
-      // servers (services/load-session.ts).
-      ...(agent.load === true ? loadSessionEnv(agentProvider.id, { ...process.env, ...providerEnvVars }) : {}),
+      // A load agent's terminal (services/load-session.ts): Tars's own environment by an allowlist, none of its tokens
+      // nor any login of the owner's, its HOME its arrival's own, gh with no config, git with no credential and no
+      // push, and opencode's with none of Tars's servers (nor, under its task's `instruction_files: false`, any of
+      // its instruction files).
+      ...(agent.load === true
+        ? loadTerminalEnv(agentProvider.id, {
+          inherited: withPath(process.env, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome(agent), { fresh: false }),
+          instructionFiles: agent.loadInstructionFiles,
+        })
+        : { ...withPath(process.env, fullPath, process.platform), ...providerEnvVars }),
       // CLAUDE_MGR_API_URL is imposed by spawnAgentPty, on the one line that
       // starts a process, so the API-driven spawn cannot miss it as it did.
       // Load CLAUDE.md from --add-dir directories (e.g. ~/.tars)

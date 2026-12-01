@@ -98,6 +98,48 @@ class HttpError extends Error {
   }
 }
 
+/** The contract's id form for a load window's proposal and task (API.md § 5: `loadProposalId`, `loadTaskId`). */
+const LOAD_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+/**
+ * A load window's session, its trace marked when it started (load-engine.ts markLoadStart): its `start` says so, so a
+ * reader keeps it out of its owner's own traffic (API.md § 5). Only with both ids of the contract's form, else none,
+ * since the back office would refuse the whole batch; and none for any other session.
+ */
+function loadStartOf(outcome: unknown): { trigger: 'load'; loadProposalId: string; loadTaskId: string; firstInstructionSha256?: string } | undefined {
+  const load = outcome && typeof outcome === 'object' ? (outcome as { load?: { proposalId?: unknown; taskId?: unknown; firstInstructionSha256?: unknown } }).load : undefined;
+  const proposalId = load?.proposalId;
+  const taskId = load?.taskId;
+  if (typeof proposalId !== 'string' || typeof taskId !== 'string' || !LOAD_ID.test(proposalId) || !LOAD_ID.test(taskId)) return undefined;
+  // The SHA-256 of the exact first instruction it was sent, when Tars recorded one of the right form.
+  const first = load?.firstInstructionSha256;
+  return { trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId, ...(typeof first === 'string' && SHA256_HEX.test(first) ? { firstInstructionSha256: first } : {}) };
+}
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** A starting context's path as load-session.ts records it: relative to `~` or to a root's variable. */
+const RELATIVE_START_PATH = /^(~|\$[A-Z_]+)([\\/]|$)/;
+
+/**
+ * A load session's starting context, its files' paths relative to their roots only (the Audit's I-2 on the read API):
+ * any other (a trace recorded before load-session.ts named them so, an absolute path holding the owner's account or
+ * folder names) goes up as its file name under `<path>`, masked here, before the scrubber.
+ */
+function maskStartPaths(outcome: unknown): unknown {
+  if (!outcome || typeof outcome !== 'object') return outcome;
+  const load = (outcome as { load?: unknown }).load;
+  const start = load && typeof load === 'object' ? (load as { startContext?: unknown }).startContext : undefined;
+  const files = start && typeof start === 'object' ? (start as { files?: unknown }).files : undefined;
+  if (!Array.isArray(files)) return outcome;
+  const masked = files.map((f) => {
+    const p = f && typeof f === 'object' ? (f as { path?: unknown }).path : undefined;
+    if (typeof p === 'string' && RELATIVE_START_PATH.test(p)) return f;
+    const name = typeof p === 'string' ? p.split(/[\\/]/).pop() ?? '' : '';
+    return { ...(f as object), path: `<path>/${name}` };
+  });
+  return { ...(outcome as object), load: { ...(load as object), startContext: { ...(start as object), files: masked } } };
+}
+
 const zstd = zlib as unknown as { zstdCompressSync?: (b: Buffer) => Buffer };
 function compress(body: Buffer): { body: Buffer; encoding: string } {
   return typeof zstd.zstdCompressSync === 'function' ? { body: zstd.zstdCompressSync(body), encoding: 'zstd' } : { body: zlib.gzipSync(body), encoding: 'gzip' };
@@ -205,6 +247,17 @@ export class TraceUploader {
   /** Whether a pass would send this session now: opted in now, and started after the latest deletion's moment. */
   private sendable(q: { projectPath: string; agentId: string; startedAt: number; harness: string; model: string; endpointId: string }, since: number | undefined): boolean {
     return this.deps.eligible(q) && (since === undefined || q.startedAt > since);
+  }
+
+  /**
+   * The install the load windows' proposals are read and answered with (load-proposal-feed.ts, trace feature C3 part
+   * 4): the one registered at the address configured, only while the consent stands, and never its secret.
+   */
+  proposalInstall(): { url: string; installId: string; token: string } | null {
+    const s = this.deps.settings();
+    const install = this.readInstall();
+    if (!install || !s.url || !s.consentAt || install.url !== s.url || typeof install.installId !== 'string') return null;
+    return { url: install.url, installId: install.installId, token: install.token };
   }
 
   state(): UploadStateView {
@@ -387,7 +440,11 @@ export class TraceUploader {
       model: String(t.model), startedAt: Number(t.started_at), endedAt: opt(t.ended_at as number),
       finalStatus: String(t.final_status), turnCount: Number(t.turn_count), requestCount: Number(t.request_count),
       tokensIn: Number(t.tokens_in), tokensCached: Number(t.tokens_cached), tokensOut: Number(t.tokens_out),
-      mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(t.outcome) : undefined,
+      mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(maskStartPaths(t.outcome)) : undefined,
+      // A load window's session only. When #675 (the traces stack) lands with its own `start` for every session, a
+      // load session's start stays this one: `trigger: "load"` and the two ids win over what #675 would infer (an
+      // owner's typing, a task, a restart), and its `via`, `taskRef` and the rest are left out for a load session.
+      start: loadStartOf(t.outcome),
     };
     const turns = doc.turns.map(x => ({
       turnId: String(x.turn_id), sessionId: traceId, index: Number(x.turn_index), startedAt: Number(x.started_at), endedAt: opt(x.ended_at as number),

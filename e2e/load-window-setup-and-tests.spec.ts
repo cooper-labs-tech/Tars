@@ -6,6 +6,7 @@ import { launchSandboxed, recordValues } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { writeFakeClis } from './fake-clis.mjs';
 import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
+import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
 
 /**
  * A load task's setup and test, its trace's tags, and the disk floor (trace feature C3, part 3, 28/11): the real app, a
@@ -15,15 +16,20 @@ import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
  * holds one run, and its floors are lowered so a busy machine does not decide; a token is planted in the app's
  * environment, as when Tars runs inside an agent's terminal.
  *
- * Five windows, one after the other, one arrival each:
+ * Five windows, one after the other, one arrival each, each pool approved by the owner and its window proposed by the
+ * back office (part 4, e2e/stand-in-back-office.mjs), its arrival within 2 s of its start (its id's seed, at 3600 an
+ * hour):
  * 1. A setup line (writes a file, and the environment it saw, outside the worktree) and a test that passes on that
  *    file: the setup passed, the session's diff stat counts what the model wrote and not the setup's file, the test
- *    passed, and the setup saw neither the planted token nor anything of Tars's.
+ *    passed, and the setup saw neither the planted token nor anything of Tars's; nor (the Audit's I-1 on #697) the
+ *    owner's GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN or SSH agent planted in Tars's environment, its HOME its arrival's own
+ *    beside its worktree, gh's config an empty folder there, git without its system config. Red on 0950b2eba1.
  * 2. A test that exits 3: failed, exit code 3.
  * 3. The slot held by the spec through the session: the test waits its cap (10 s) and is not run, `heavy_slot`; the
  *    window goes on to its end, no failure.
  * 4. The slot still held, a task with a setup line: blocked `heavy_slot`, never queued, no worktree.
- * 5. The disk floor raised above the machine's free disk: the window stops, `disk_floor`, with its reason.
+ * 5. The disk floor raised above the machine's free disk while a window runs: it stops, `disk_floor`, with its reason,
+ *    posted back; and the next proposal is refused, `disk_floor`.
  * And the traces of windows 1 to 3 carry `load:<run>`, their task, split, train_ok, diff stat and test.
  * Red on #691 (21bccb635): no setup runs and no test either.
  * The artefact: values.json, each run's log, the fake CLI's log, the endpoint's requests, the app's log.
@@ -62,13 +68,15 @@ process.exit(1);
   const fakeLog = path.join(home, 'fake-cli.jsonl');
   const standin = await startStandIn({ log: test.info().outputPath('endpoint-requests.jsonl'), command: "printf 'done\\n' > agent-change.txt" });
   const EP = 'ep-0e2e2b';
+  const bo = await startBackOffice({ log: test.info().outputPath('back-office.jsonl') });
+  const share = seedInstall(home, bo);
   fs.writeFileSync(path.join(dir, 'agents.json'), '[]');
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([project]));
   fs.writeFileSync(path.join(dir, 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({
     autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', cliPaths: { qwencode: fakes['qwen-code'] },
     inferenceEndpoints: [{ id: EP, name: 'Remote host', baseUrl: standin.baseUrl, allowTraces: true, models: [MODEL_ID], approved: true, approvedBaseUrl: standin.baseUrl, holdMaxSeconds: 30 }],
-    traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'qwen-code', models: '*' }] },
+    traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'qwen-code', models: '*' }], ...share },
     // One heavy run at a time, so the spec can hold the slot; floors a busy machine does not reach.
     heavySlots: 1, heavySlotMinDiskGb: 1, heavySlotMinFreeMemPct: 1,
   }, null, 2));
@@ -88,6 +96,8 @@ process.exit(1);
         DOROTHY_E2E_LOAD_MINUTE_MS: '1000',
         // As when Tars runs inside an agent's terminal: no step may see it.
         CLAUDE_MGR_API_TOKEN: 'planted-load-token',
+        // And what the owner's own shell hands Tars (the Audit's I-1 on #697): no step may see them either.
+        GH_TOKEN: 'planted-gh-token', GITHUB_TOKEN: 'planted-github-token', NPM_TOKEN: 'planted-npm-token', SSH_AUTH_SOCK: path.join(home, 'planted-agent.sock'),
       },
     });
     const appLog = test.info().outputPath('app.log');
@@ -112,21 +122,28 @@ process.exit(1);
     const granted = await load<Row & { project?: Row }>('grant', { path: project, enabled: true, allowedByName: false, endpointId: EP, model: MODEL_ID, harnesses: ['qwen-code'] });
     expect(granted.project?.state, JSON.stringify(granted)).toBe('allowed');
 
-    /** A window of one task, one arrival at its start: approved, and its run id. */
+    const proposal = (sha256: unknown) => {
+      const now = Date.now();
+      return { model: MODEL_ID, endpointId: EP, ratePerHour: 3600, maxConcurrent: 1, lengthMinutes: 60, poolSha256: sha256, notBefore: now - 60_000, notAfter: now + 3_600_000 };
+    };
+    /**
+     * A window of one task: the pool approved by the owner, a window proposed on it as `w-<pool>` (whose seed brings
+     * its one arrival within 2 s of its start, at 3600 an hour: w-with-setup 1922 ms, the others under 1 s), taken,
+     * and its run id.
+     */
     async function windowOf(pool: string, fields: Row): Promise<string> {
       const poolDir = path.join(dir, 'load-pools', pool);
       fs.mkdirSync(poolDir, { recursive: true });
-      fs.writeFileSync(path.join(poolDir, 'window.json'), JSON.stringify({ rate_per_hour: 1, seed: 1, window_min: 60, max_concurrent: 1, initial_sessions: 1 }));
       fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), `${JSON.stringify({
         task_id: pool, project, repo: 'e2e-owner/e2e-steps-app', base_commit: head, prompt: 'Write your change.', setup: [], test_cmd: null,
         time_cap_min: 10, harnesses: ['qwen-code'], weight: 1, max_runs: 1, split: 'train', train_ok: true, ...fields,
       })}\n`);
-      const state = await expect.poll(async () => (await load<{ proposal?: Row }>('state')).proposal ?? null, { timeout: 20_000 }).not.toBeNull()
-        .then(() => load<{ proposal?: Row }>('state'));
-      expect(state.proposal?.pool, JSON.stringify(state)).toBe(pool);
-      const approved = await load<Row>('approve', { pool, sha256: state.proposal!.sha256, proposalId: state.proposal!.id, window: {} });
-      expect(approved.ok, JSON.stringify(approved)).toBe(true);
-      return String(approved.runId);
+      const shown = await load<Row>('pool', pool, 1);
+      const approved = await load<Row>('approve', { projects: [project], limits: { maxRatePerHour: 3600, maxConcurrent: 1, maxWindowsPerDay: 10, maxWindowMin: 60 }, pool, sha256: shown.sha256 });
+      expect(approved, JSON.stringify(approved)).toEqual({ ok: true });
+      bo.propose(`w-${pool}`, proposal(shown.sha256));
+      await expect.poll(() => bo.stateOf(`w-${pool}`)?.state, { timeout: 30_000 }).toBe('taken');
+      return String((await load<{ running: Row[] }>('windows')).running[0]?.runId);
     }
 
     // 1. A setup line and a test that passes on what it wrote.
@@ -136,19 +153,30 @@ process.exit(1);
     await expect.poll(() => arrival(run1)?.test ?? null, { timeout: 90_000 }).not.toBeNull();
     const first = arrival(run1)!;
     const seen = fs.existsSync(setupEnv) ? fs.readFileSync(setupEnv, 'utf8') : '';
-    keep({ first, setupSawTarsToken: seen.includes('planted-load-token'), setupSawTarsVars: seen.split('\n').filter(l => /^(CLAUDE_MGR_|TARS_|DOROTHY_)/.test(l)).map(l => l.split('=')[0]) });
+    const setupVar = (name: string) => seen.split('\n').find(l => l.startsWith(`${name}=`))?.slice(name.length + 1);
+    keep({
+      first, setupSawTarsToken: seen.includes('planted-load-token'), setupSawTarsVars: seen.split('\n').filter(l => /^(CLAUDE_MGR_|TARS_|DOROTHY_)/.test(l)).map(l => l.split('=')[0]),
+      // The Audit's I-1 on #697: no login of the owner's in a step, and a home of its own.
+      setupSawOwnersLogins: seen.split('\n').map(l => l.split('=')[0]).filter(n => /^(GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|SSH_AUTH_SOCK)$/.test(n)),
+      setupHome: setupVar('HOME') ?? null, setupGhConfigDir: setupVar('GH_CONFIG_DIR') ?? null, setupGitNoSystem: setupVar('GIT_CONFIG_NOSYSTEM') ?? null,
+    });
     expect.soft(first, 'the first task').toMatchObject({ end: 'done', setup: { result: 'passed', lines: 1 }, test: { result: 'passed', exitCode: 0 }, diffStat: { files: 1, insertions: 1, deletions: 0 } });
     expect.soft(seen, 'the setup ran').toContain('CI=1');
     expect.soft(values.setupSawTarsToken, 'the planted token in the setup').toBe(false);
     expect.soft(values.setupSawTarsVars, 'Tars\'s variables in the setup').toEqual([]);
-    expect(await load<Row>('stop', run1)).toMatchObject({ ok: true });
+    expect.soft(values.setupSawOwnersLogins, 'the owner\'s tokens or SSH agent in the setup').toEqual([]);
+    expect.soft(values.setupHome, 'the setup\'s HOME').not.toBe(home);
+    expect.soft(String(values.setupHome), 'the setup\'s HOME, its arrival\'s own').toMatch(/\.worktrees[\\/]load[\\/][^\\/]+[\\/][^\\/]+\.home$/);
+    expect.soft(values.setupGhConfigDir, 'gh\'s config in the setup').toBe(path.join(String(values.setupHome), '.config', 'gh'));
+    expect.soft(values.setupGitNoSystem, 'git\'s system config in the setup').toBe('1');
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
 
     // 2. A test that fails.
     const run2 = await windowOf('failing-test', { test_cmd: 'exit 3' });
     await expect.poll(() => arrival(run2)?.test ?? null, { timeout: 90_000 }).not.toBeNull();
     keep({ second: arrival(run2) });
     expect.soft(arrival(run2), 'the second task').toMatchObject({ end: 'done', test: { result: 'failed', exitCode: 3 } });
-    expect(await load<Row>('stop', run2)).toMatchObject({ ok: true });
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
 
     // 3. The slot held through the session: the test waits its cap and is not run.
     const held = await slot('take') as { id: string; state: string };
@@ -159,7 +187,7 @@ process.exit(1);
     expect.soft(arrival(run3), 'the third task').toMatchObject({ end: 'done', test: { result: 'not_run', reason: 'heavy_slot' } });
     expect.soft(Number((arrival(run3)!.test as Row).slotWaitMs), 'its wait, the cap of 10 load minutes').toBeGreaterThanOrEqual(9_000);
     expect.soft(record(run3).stop ?? null, 'no stop of the window for it').toBeNull();
-    expect(await load<Row>('stop', run3)).toMatchObject({ ok: true });
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
 
     // 4. The slot still held: a task with a setup line is blocked heavy_slot, never queued.
     const run4 = await windowOf('setup-blocked', { setup: ['echo never > ran.txt'], test_cmd: 'true' });
@@ -167,16 +195,22 @@ process.exit(1);
     keep({ fourth: arrival(run4) });
     expect.soft(fs.existsSync(path.join(project, '.worktrees', 'load', run4)), 'a worktree for it').toBe(false);
     expect(await slot('give', held.id)).toBe(true);
-    expect(await load<Row>('stop', run4)).toMatchObject({ ok: true });
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
 
-    // 5. The disk floor above the machine's free disk: the window stops, disk_floor, with its reason.
-    await api('appSettings', 'save', { heavySlotMinDiskGb: 1_000_000 });
+    // 5. The disk floor raised above the machine's free disk while a window runs: it stops, disk_floor, with its reason,
+    // posted back; the next proposal is refused for it.
     const run5 = await windowOf('disk-floor', {});
-    await expect.poll(async () => ((await load<{ last?: Row; running?: Row }>('state')).last as Row | undefined)?.runId === run5
-      ? ((await load<{ last?: Row }>('state')).last!.stop as Row | undefined)?.reason ?? null : null, { timeout: 30_000 }).toBe('disk_floor');
-    const stopped = (await load<{ last?: Row }>('state')).last!.stop as Row;
-    keep({ fifth: { stop: stopped, arrival: arrival(run5) ?? null } });
+    await api('appSettings', 'save', { heavySlotMinDiskGb: 1_000_000 });
+    const endedOf = async (runId: string) => (await load<{ ended: Row[] }>('windows')).ended.find(r => r.runId === runId);
+    await expect.poll(async () => ((await endedOf(run5))?.stop as Row | undefined)?.reason ?? null, { timeout: 30_000 }).toBe('disk_floor');
+    const stopped = (await endedOf(run5))!.stop as Row;
+    await expect.poll(() => bo.stateOf('w-disk-floor')?.state, { timeout: 30_000 }).toBe('stopped');
+    bo.propose('w-under-floor', proposal((await load<Row>('pool', 'disk-floor', 1)).sha256));
+    await expect.poll(() => bo.stateOf('w-under-floor')?.state, { timeout: 30_000 }).toBe('refused');
+    keep({ fifth: { stop: stopped, arrival: arrival(run5) ?? null, answered: bo.stateOf('w-disk-floor'), next: bo.stateOf('w-under-floor') }, answers: bo.answers() });
     expect.soft(String(stopped.detail), 'its reason').toMatch(/GB free, under the 1000000 GB floor/);
+    expect.soft(bo.stateOf('w-disk-floor'), 'posted back').toMatchObject({ state: 'stopped', reason: 'disk_floor' });
+    expect.soft(bo.stateOf('w-under-floor'), 'the next proposal').toMatchObject({ state: 'refused', reason: 'disk_floor' });
 
     // The traces of windows 1 to 3: tagged with their run, task, split, train_ok, diff stat and test.
     const loadId = (first.agentId as string);
@@ -198,5 +232,6 @@ process.exit(1);
     holder.kill();
     await app?.close();
     await standin.close();
+    await bo.close();
   }
 });

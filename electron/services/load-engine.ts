@@ -3,8 +3,8 @@ import * as path from 'path';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { resolveWorktreePath } from '../utils/worktree-path';
 import { LOAD_HARNESSES, type LoadHarness, type LoadTask } from './load-pool';
-import type { LoadArrival, LoadBlockReason, LoadRunAgent, LoadTestResult } from './load-run-record';
-import { loadBranchOf } from './load-session';
+import { windowBoundAt, type LoadArrival, type LoadBlockReason, type LoadRunAgent, type LoadTestResult } from './load-run-record';
+import { loadBranchOf, loadHomeOf, makeLoadHome } from './load-session';
 import type { StepResult } from './load-steps';
 
 /**
@@ -25,8 +25,8 @@ import type { StepResult } from './load-steps';
  * - **Its end:** its turn ends (the agent rests after running: `done`, or `error`), its cap passes (stopped: `at_cap`),
  *   or the run stops (`stopped`). Then its session is stopped, so the next task starts fresh, the agent handed back,
  *   and its worktree and branch removed, from the private state only.
- * - **After a crash or a quit:** the worktrees the private state names are removed, and a run that was running ends
- *   in error, "Tars restarted during the window": nothing can tell what its sessions did meanwhile.
+ * - **After a crash or a quit:** the worktrees the private state names are removed, and a run that was running ends,
+ *   `restarted`, "Tars restarted during the window": nothing can tell what its sessions did meanwhile.
  *
  * Part 3:
  * - **The setup** (the task's lines, from the snapshot): a task with lines asks for the heavy-run slot when it
@@ -40,13 +40,19 @@ import type { StepResult } from './load-steps';
  * - **The trace** of the session is tagged once its test ended (`outcome.load`): `load:<run>`, its task, arrival,
  *   split, train_ok, diff stat and test.
  * - **The disk floor:** checked every quarter of a minute while the run has anything open, and at each arrival; under
- *   it the run ends `disk_floor`, its sessions are stopped and every setup or test in flight killed. The window's end by
- *   time stops nothing: a running session keeps its cap and its test.
+ *   it the run ends `disk_floor`, its sessions are stopped and every setup or test in flight killed.
+ * - **The window's end by time** starts nothing new and stops nothing: a running session keeps its cap and its test,
+ *   and the window posts its end once the run has nothing under way (`busy`, load-window.ts). At its bound
+ *   (load-run-record.ts windowBoundAt: `endsAt` + 12 minutes + 3 times its longest cap) whatever still runs is
+ *   stopped: by this engine's timer while the machine is awake, and after a sleep (its timers fire late by the sleep's
+ *   length) by the window's read of the wall clock, every 5 s and on waking.
  * - A minute is `deps.minuteMs` (60 000; a test build's DOROTHY_E2E_LOAD_MINUTE_MS, load-handlers.ts).
  */
 
 export interface LoadRunPlan {
   runId: string;
+  /** The back office's proposal the window runs: its sessions' traces are marked with it (markLoadStart). */
+  proposalId?: string;
   endsAt: number;
   window: { max_concurrent: number };
   /** The approved tasks, whole, from the verified snapshot. */
@@ -63,7 +69,7 @@ export interface LoadEngineDeps {
   plan(runId: string): LoadRunPlan | undefined;
   isRunning(runId: string): boolean;
   /** Ends the run in the private approval (load-window.ts), with its reason. */
-  endRun(runId: string, stop: { reason: 'error' | 'disk_floor'; at: number; detail: string }): void;
+  endRun(runId: string, stop: { reason: 'error' | 'disk_floor' | 'restarted'; at: number; detail: string }): void;
   /** The harnesses the project's grant runs. */
   grantHarnesses(project: string): string[];
   /** Where the project's grant runs its load agents, from the private grant: its endpoint and model, or none. */
@@ -73,8 +79,16 @@ export interface LoadEngineDeps {
   busyCap(project: string): { ok: boolean; reason?: string };
   /** git in a folder, through safe-git: its output, or a throw. */
   git(cwd: string, args: string[]): Promise<string>;
-  /** The agent works in this worktree (its worktreePath), until release. */
-  prepare(agentId: string, worktreePath: string): void;
+  /**
+   * The agent works in this worktree (its worktreePath), until release; with `instructionFiles` false (its task's
+   * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts).
+   */
+  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean }): void;
+  /**
+   * Under a task's `instruction_files: false`, the instruction files the agent's CLI would still load there, which no
+   * switch reaches (load-session.ts instructionFilesLeft): none, or no session starts.
+   */
+  instructionFilesLeft(agentId: string, worktreePath: string): string[];
   release(agentId: string): void;
   /** A fresh session of the agent on the prompt (core/agent-launch.ts, resumeSessionId null). */
   launch(agentId: string, prompt: string, resumeSessionId: null): Promise<{ ok: boolean; error?: string }>;
@@ -92,11 +106,16 @@ export interface LoadEngineDeps {
     takeNow(ask: LoadSlotAsk): Promise<LoadLease | undefined>;
     takeWithin(ask: LoadSlotAsk, ms: number, signal: AbortSignal): Promise<{ lease?: LoadLease; waitedMs: number }>;
   };
-  /** Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment). */
-  runStep(o: { command: string; cwd: string; capMs: number; signal: AbortSignal }): Promise<StepResult>;
+  /** Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment, `home` its HOME). */
+  runStep(o: { command: string; cwd: string; home: string; capMs: number; signal: AbortSignal }): Promise<StepResult>;
   /** The free disk, in GB (health/machine.ts), and the floor under which the run stops (the heavy runs' floor). */
   freeDiskGb(): number | null;
   diskFloorGb(): number;
+  /**
+   * A session's trace marked as a load window's when its session starts, with the proposal's id and the task's: its
+   * upload's `start` is then `{ trigger: "load", loadProposalId, loadTaskId }` (trace-upload.ts, API.md § 5).
+   */
+  markLoadStart?(traceId: string, mark: { proposalId: string; taskId: string }): void;
   /** The trace the agent's current terminal records (traces-runtime.ts liveTraceOf). */
   traceOf(agentId: string): string | undefined;
   /** Merges a load session's tags into its trace's outcome (trace-store.ts mergeLoadOutcome). */
@@ -121,8 +140,19 @@ interface Session {
 /** What a load task's session is told before its task. */
 export function loadPreamble(projectName: string): string {
   return `[Tars: a load window's task. You work in a worktree of ${projectName} at the task's base commit, and only there. `
-    + 'No push (it is blocked here), no pull request, no deploy, no migration, and no call to any production service. '
+    + 'No push (it is blocked here), no pull request (gh has no login here), no deploy, no migration, and no call to any production service. '
     + 'When the task is done, say so and stop.]';
+}
+
+/**
+ * What a load task's session is sent first: the task's own preamble, verbatim, a blank line and its prompt; its prompt
+ * alone when its preamble is empty; Tars's own preamble (above) when it has none. The task's text is the pool's, so
+ * the outside project can keep text it did not write out of what it trains on (its request of 01/12); the session's
+ * trace records this text's SHA-256 (traces-runtime.ts noteLoadStartContext).
+ */
+export function firstInstructionOf(task: Pick<LoadTask, 'project' | 'prompt' | 'preamble'>): string {
+  if (task.preamble === undefined) return `${loadPreamble(path.basename(task.project))}\n\n${task.prompt}`;
+  return task.preamble === '' ? task.prompt : `${task.preamble}\n\n${task.prompt}`;
 }
 
 const RESTING = new Set(['waiting', 'idle', 'completed', 'stopped', 'error']);
@@ -142,6 +172,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
   /** Each run's tasks between their session's end and their cleanup (the test, the tags). */
   const finishing = new Map<string, number>();
   const diskTimers = new Map<string, unknown>();
+  /** Each run's bound (load-run-record.ts windowBoundAt): what still runs there is stopped. */
+  const boundTimers = new Map<string, unknown>();
   const SETUP_CAP_MIN = 10;
 
   const track = (runId: string, ac: AbortController) => {
@@ -162,6 +194,19 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       return fs.realpathSync(m.path) === path.join(fs.realpathSync(m.project), path.relative(m.project, m.path));
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * The arrival's home for a step (load-session.ts: its HOME, never the owner's), as a real folder: a link the session
+   * put in its place removed, never followed. Only for a worktree still intact, so the folder above it is Tars's.
+   */
+  function stepHome(m: Made): string | undefined {
+    try {
+      return makeLoadHome(loadHomeOf(m.path), { fresh: false });
+    } catch (err) {
+      console.error(`[load] no home beside ${m.path}: ${(err as Error).message}`);
+      return undefined;
     }
   }
 
@@ -194,6 +239,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
   async function runTest(s: Session): Promise<LoadTestResult> {
     if (!s.task.test_cmd) return { result: 'not_run', reason: 'none' };
     if (!intact(s.made)) return { result: 'not_run', reason: 'worktree_moved' };
+    const home = stepHome(s.made);
+    if (!home) return { result: 'not_run', reason: 'no_home' };
     const capMs = s.task.time_cap_min * deps.minuteMs;
     const ac = new AbortController();
     const untrack = track(s.runId, ac);
@@ -202,7 +249,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       if (ac.signal.aborted) { got.lease?.release(); return { result: 'not_run', reason: 'stopped', slotWaitMs: got.waitedMs }; }
       if (!got.lease) return { result: 'not_run', reason: 'heavy_slot', slotWaitMs: got.waitedMs };
       try {
-        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, capMs, signal: ac.signal });
+        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, home, capMs, signal: ac.signal });
         const timed = { slotWaitMs: got.waitedMs, durationMs: r.durationMs };
         if (r.aborted) return { result: 'not_run', reason: 'stopped', ...timed };
         if (r.atCap) return { result: 'failed', atCap: true, ...timed };
@@ -263,6 +310,28 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     return { arrivals, agents };
   }
 
+  /**
+   * The arrival's home beside its worktree (load-session.ts), as the worktree goes: a link or a file in its place
+   * removed as such, never followed, and never through a folder above it that now reaches elsewhere. A home that
+   * cannot be removed is said, and holds nothing back.
+   */
+  function removeHome(m: Made): void {
+    const home = loadHomeOf(m.path);
+    try {
+      let st: fs.Stats | undefined;
+      try { st = fs.lstatSync(home); } catch { return; }
+      if (!st.isDirectory()) {
+        fs.unlinkSync(home);
+        return;
+      }
+      const madeAt = path.join(fs.realpathSync(m.project), path.relative(m.project, home));
+      if (fs.realpathSync(home) === madeAt) fs.rmSync(home, { recursive: true, force: true });
+      else console.error(`[load] ${home} now reaches ${fs.realpathSync(home)} through a link: not removed`);
+    } catch (err) {
+      console.error(`[load] the home ${home} was not removed: ${(err as Error).message}`);
+    }
+  }
+
   async function removeWorktree(m: Made): Promise<void> {
     try {
       // Tars made it, at a path the guard gave and the private state kept: a session's changes go with it. Never
@@ -278,6 +347,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
         if (fs.realpathSync(m.path) === madeAt) await deps.git(m.project, ['worktree', 'remove', '--force', m.path]);
         else console.error(`[load] ${m.path} now reaches ${fs.realpathSync(m.path)} through a link: not removed`);
       }
+      removeHome(m);
       // The registration of a worktree whose folder is gone goes first, so its branch is no longer checked out.
       await deps.git(m.project, ['worktree', 'prune']).catch(() => '');
       await deps.git(m.project, ['branch', '-D', m.branch]).catch(() => '');
@@ -286,6 +356,18 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       // Kept in the private state: the next start removes it.
       console.error(`[load] the worktree ${m.path} was not removed: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * Under a task's `instruction_files: false`, why its session may not start: the files its CLI would still load,
+   * which no switch reaches, named; or that they could not be looked for (fails closed). Undefined when it may, or
+   * without the option.
+   */
+  function instructionFilesLeftOf(task: LoadTask, agentId: string, where: string): string | undefined {
+    if (task.instruction_files !== false) return undefined;
+    let left: string[];
+    try { left = deps.instructionFilesLeft(agentId, where); } catch (err) { return `instruction files not looked for: ${(err as Error).message}`; }
+    return left.length ? `instruction files no switch reaches: ${left.join(', ')}` : undefined;
   }
 
   async function end(s: Session, how: NonNullable<LoadArrival['end']>, detail?: string): Promise<void> {
@@ -414,14 +496,23 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     console.log(`[load] arrival ${planned.n} of ${runId} starts: ${agent.id} in ${where}`);
     s.arrival = { ...started, ...(lease ? { phase: 'setup' as const } : {}) };
     note(runId, s.arrival);
-    // Its worktree set and its TMPDIR emptied (load-handlers.ts): a session started without either would start on
-    // what an earlier one left, so none starts.
+    // Its home made fresh beside the worktree (load-session.ts: the HOME of its steps and its session), its worktree
+    // set and its TMPDIR emptied (load-handlers.ts): a session started without them would start on what an earlier one
+    // left, or in the owner's home, so none starts.
     try {
-      deps.prepare(agent.id, where);
+      makeLoadHome(loadHomeOf(where), { fresh: true });
+      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false });
     } catch (err) {
       lease?.release();
       console.error(`[load] arrival ${planned.n} of ${runId}: ${agent.id} not prepared: ${(err as Error).message}`);
       await end(s, 'error');
+      return;
+    }
+    // A task that asks for no instruction files: a file no switch reaches ends it before its setup.
+    const left = instructionFilesLeftOf(task, agent.id, where);
+    if (left) {
+      lease?.release();
+      await end(s, 'error', left);
       return;
     }
     if (lease) {
@@ -434,7 +525,13 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       try {
         for (let i = 0; i < lines; i++) {
           s.setupLine = i + 1;
-          const r = await deps.runStep({ command: task.setup[i], cwd: where, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal });
+          const home = stepHome(made);
+          if (!home) {
+            s.arrival = { ...s.arrival, setup: { result: 'failed', lines, line: i + 1, durationMs: deps.now() - startedAt } };
+            await end(s, 'error', `no home for setup line ${i + 1}`);
+            return;
+          }
+          const r = await deps.runStep({ command: task.setup[i], cwd: where, home, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal });
           // A stop of the run ended the task meanwhile (end() records the line it was at).
           if (r.aborted || open.get(agent.id) !== s) return;
           if (r.atCap || r.exitCode !== 0) {
@@ -459,7 +556,13 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       await end(s, 'error');
       return;
     }
-    const launched = await deps.launch(agent.id, `${loadPreamble(path.basename(task.project))}\n\n${task.prompt}`, null)
+    // Read again at launch: a file the setup wrote, or the owner meanwhile, starts no session either.
+    const leftNow = instructionFilesLeftOf(task, agent.id, where);
+    if (leftNow) {
+      await end(s, 'error', leftNow);
+      return;
+    }
+    const launched = await deps.launch(agent.id, firstInstructionOf(task), null)
       .catch(err => ({ ok: false, error: (err as Error).message }));
     if (!launched.ok) {
       console.error(`[load] arrival ${planned.n} of ${runId}: the session did not start: ${launched.error ?? 'unknown'}`);
@@ -469,6 +572,14 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     if (open.get(agent.id) !== s) return;
     s.launchedAt = deps.now();
     const traceId = deps.traceOf(agent.id);
+    // Its trace marked as this window's from its start, so its upload never counts as the owner's own traffic.
+    if (traceId && plan.proposalId) {
+      try {
+        deps.markLoadStart?.(traceId, { proposalId: plan.proposalId, taskId: task.task_id });
+      } catch (err) {
+        console.error(`[load] the trace ${traceId} was not marked: ${(err as Error).message}`);
+      }
+    }
     const after = withoutPhase(s.arrival);
     s.arrival = { ...after, phase: 'session', ...(traceId ? { traceId } : {}) };
     note(runId, s.arrival);
@@ -493,7 +604,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     if (free === null || free >= floor) return false;
     const detail = `${free} GB free, under the ${floor} GB floor`;
     console.error(`[load] ${runId} stops at the disk floor: ${detail}`);
-    if (deps.isRunning(runId)) deps.endRun(runId, { reason: 'disk_floor', at: deps.now(), detail });
+    // Its window running, or past its time with tasks still finishing: the floor is why it ended.
+    if (deps.isRunning(runId) || busy(runId)) deps.endRun(runId, { reason: 'disk_floor', at: deps.now(), detail });
     await stop(runId);
     return true;
   }
@@ -522,6 +634,19 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     const now = deps.now();
     timers.set(runId, plan.planned.map(p => deps.setTimer(() => { void arrive(runId, p); }, p.plannedAt - now)));
     watchDisk(runId);
+    // Its bound (API.md § 9.5): whatever of it still runs there outlived its caps (a step that ignored its kill), and
+    // is stopped. Not after a sleep: this timer's clock stops with the machine, so it fires late by the sleep's length.
+    // There, the window's read of the wall clock stops the run, every 5 s and on waking (load-window.ts current,
+    // load-handlers.ts startLoadWatch).
+    const was = boundTimers.get(runId);
+    if (was !== undefined) deps.clearTimer(was);
+    const bound = windowBoundAt(plan.endsAt, plan.tasks.map(t => t.time_cap_min), deps.minuteMs);
+    boundTimers.set(runId, deps.setTimer(() => {
+      boundTimers.delete(runId);
+      if (!busy(runId)) return;
+      console.error(`[load] ${runId} still runs at its bound: stopped`);
+      void stop(runId);
+    }, bound - now));
   }
 
   /** The run stopped: no more arrivals, every step in flight killed, and every open session ended, stopped, and cleaned. */
@@ -529,6 +654,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     cancel(runId);
     const disk = diskTimers.get(runId);
     if (disk !== undefined) { deps.clearTimer(disk); diskTimers.delete(runId); }
+    const bound = boundTimers.get(runId);
+    if (bound !== undefined) { deps.clearTimer(bound); boundTimers.delete(runId); }
     for (const ac of inFlight.get(runId) ?? []) ac.abort();
     await Promise.all([...open.values()].filter(s => s.runId === runId).map(s => end(s, 'stopped')));
   }
@@ -545,10 +672,10 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       deps.release(m.agentId);
       await removeWorktree(m);
     }
-    for (const runId of runningRunIds) deps.endRun(runId, { reason: 'error', at: deps.now(), detail: 'Tars restarted during the window' });
+    for (const runId of runningRunIds) deps.endRun(runId, { reason: 'restarted', at: deps.now(), detail: 'Tars restarted during the window' });
   }
 
-  return { start, stop, recover, progress };
+  return { start, stop, recover, progress, busy };
 }
 
 export type LoadEngine = ReturnType<typeof createLoadEngine>;

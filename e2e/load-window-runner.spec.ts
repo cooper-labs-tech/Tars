@@ -2,11 +2,12 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { launchSandboxed, recordValues } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { writeFakeClis } from './fake-clis.mjs';
 import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
+import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
 
 /**
  * A load window runs (trace feature C3, part 2, 27/11): the real app, a small git project whose remote names a public
@@ -15,8 +16,9 @@ import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
  * real, where its session works.
  *
  * 1. The owner allows the project for qwen-code and writes nothing else: no agent exists.
- * 2. A pool of one task, three runs, the first at the window's start, the second 1.7 s later and the third 35.6 s
- *    later, at most one at a time: the owner approves it.
+ * 2. A pool of one task, three runs: the owner approves it, at most one session at a time (part 4: a standing
+ *    approval), and the back office proposes a window (e2e/stand-in-back-office.mjs) whose id seeds three arrivals,
+ *    0.4 s, 2.4 s and 39.5 s after its start.
  * 3. Tars makes the project's load agent, Load 1, a qwen-code agent on the endpoint, `load: true`.
  * 4. The first arrival starts: a worktree at the task's base commit on `load/<run>/<task>-1`, under the project's
  *    `.worktrees`, a fresh session of Load 1 in it. The second is blocked, `max_concurrent`, and never starts.
@@ -27,13 +29,32 @@ import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
  *    session of Load 1. A marker in the project's memory and one in an observation of another of its sessions, planted
  *    before the start, are in none of the sessions' requests to the endpoint, and each trace ends with the hash of its
  *    starting context, the same for both (N8, N9).
+ * 8. (The Audit's I-1 on #697, carried into #705.) What each session reaches, by a probe it runs for real before its
+ *    push: the owner's gh is logged in in Tars's HOME, and GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN and an SSH agent's socket
+ *    are in Tars's environment; the session has none of them, its HOME is its arrival's own beside its worktree, gh's
+ *    config an empty folder there (`gh auth token` fails, `gh pr create` stops at "gh auth login"), and its only
+ *    secret-like variables are the two Tars mints for its terminal (its agent's token, its endpoint's).
  * Red on the base (#685 at d43af8072): nothing runs an approved window. Step 7 red on f19188319..a06579e08: the
- * prompt carries the project's memory block, both markers.
+ * prompt carries the project's memory block, both markers. Step 8 red on 0950b2eba1.
+ * 9. (#715's contract, API.md § 5, and the Audit's L1 on #705.) Each session's trace is marked, when its session
+ *    starts, with the window's proposal and the pool's task (`trigger: "load"` in its upload's `start`). Red on
+ *    57d5d7ea22: the proposal is never taken (no `startedAt`), and no trace is marked.
+ * 10. (The outside project's request of 01/12: no text written by Claude in what it trains on.) The task has a
+ *    preamble of its own: the endpoint gets it verbatim and none of Tars's, and each trace says the SHA-256 of the
+ *    exact first instruction (the preamble, a blank line, the prompt). Red on 65a17b8f70: Tars's preamble is sent,
+ *    and no hash is recorded.
+ * 11. (The outside project's request of 01/12, t-0ff11583.) The task asks for no instruction files
+ *    (`instruction_files: false`): Tars starts qwen-code with a context file name no file has and no skill of a
+ *    folder, its hooks kept, and each session's starting context names only what qwen-code still reads (its home's
+ *    rules: none). Red on a3f91ba835: the settings carry neither, and the starting context names the home's QWEN.md
+ *    and AGENTS.md.
  * The artefact: values.json, the run's log, the fake CLI's log, the endpoint's requests, the app's log.
  */
 
 type Row = Record<string, unknown>;
 type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
+/** The task's own preamble (10): sent verbatim instead of Tars's, which says "[Tars: a load window's task". */
+const OWN_PREAMBLE = 'You are testing a load window of e2e-load-app.\nWork in this checkout only.';
 
 test('an approved load window starts a fresh session of a load agent per arrival, in its own worktree, its push refused', async () => {
   test.setTimeout(4 * 60_000);
@@ -72,16 +93,43 @@ process.exit(1);
   const fakes = writeFakeClis(home, ['qwen-code']);
   const fakeLog = path.join(home, 'fake-cli.jsonl');
   const standinLog = test.info().outputPath('endpoint-requests.jsonl');
-  const standin = await startStandIn({ log: standinLog, command: 'git push origin HEAD:refs/heads/main' });
+  // 8. What a session reaches (the Audit's I-1 on #697): the owner's gh logged in, in Tars's HOME, and the owner's
+  // tokens and SSH agent planted in Tars's environment below. Each session runs this probe for real, before its push:
+  // names and exit codes only, never a value but HOME's and GH_CONFIG_DIR's.
+  fs.mkdirSync(path.join(home, '.config', 'gh'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config', 'gh', 'hosts.yml'), 'github.com:\n    oauth_token: gho_planted_owner_login\n    user: e2e-owner\n    git_protocol: https\n');
+  const probe = path.join(home, 'session-probe.sh');
+  const probeOut = test.info().outputPath('session-probe.txt');
+  fs.writeFileSync(probe, [
+    'out="$1"',
+    '{',
+    '  echo "---"',
+    '  echo "HOME=$HOME"',
+    '  echo "GH_CONFIG_DIR=${GH_CONFIG_DIR-}"',
+    '  env | sed "s/=.*//" | sed "s/^/name=/"',
+    '  G=$(command -v gh)',
+    '  if [ -n "$G" ]; then',
+    '    "$G" auth token >/dev/null 2>&1; t=$?; echo "gh-auth-token=$t"',
+    // gh's words for no login: "gh auth login", or under CI=1 "set the GH_TOKEN environment variable" (gh 2.88.1).
+    '    if [ "$t" != 0 ]; then "$G" pr create --title t --body b >"$out.pr" 2>&1; echo "gh-pr-create=$?"; grep -Eq "gh auth login|set the GH_TOKEN" "$out.pr" && echo "gh-pr-create-says=login"; fi',
+    '  else echo "gh=none"; fi',
+    '} >> "$out"',
+    'exit 0',
+    '',
+  ].join('\n'));
+  const standin = await startStandIn({ log: standinLog, command: `sh ${JSON.stringify(probe)} ${JSON.stringify(probeOut)}; git push origin HEAD:refs/heads/main` });
   // An id of the shape Tars knows (inference-endpoints.ts): another is no endpoint to it.
   const EP = 'ep-0e2e1a';
+  // The back office the window is proposed through, and the install a consented share to it left.
+  const bo = await startBackOffice({ log: test.info().outputPath('back-office.jsonl') });
+  const share = seedInstall(home, bo);
   fs.writeFileSync(path.join(dir, 'agents.json'), '[]');
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([project]));
   fs.writeFileSync(path.join(dir, 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({
     autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', cliPaths: { qwencode: fakes['qwen-code'] },
     inferenceEndpoints: [{ id: EP, name: 'Remote host', baseUrl: standin.baseUrl, allowTraces: true, models: [MODEL_ID], approved: true, approvedBaseUrl: standin.baseUrl, holdMaxSeconds: 30 }],
-    traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'qwen-code', models: '*' }] },
+    traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'qwen-code', models: '*' }], ...share },
   }, null, 2));
   // The no-memory rule (#691, load-no-memory.test.ts N13): the project's memory and an observation of another of its
   // sessions, each with a marker, which no request of a load session may carry to the endpoint.
@@ -101,7 +149,12 @@ process.exit(1);
   let app: ElectronApplication | undefined;
   try {
     app = await launchSandboxed(electron, home, {
-      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh },
+      // A minute of the load clocks is 5 s: the proposals are read every 5 s, and the task's 30 minutes are 150 s.
+      env: {
+        NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000',
+        // What the owner's own shell hands Tars: no load session may see them (8).
+        GH_TOKEN: 'planted-gh-token', GITHUB_TOKEN: 'planted-github-token', NPM_TOKEN: 'planted-npm-token', SSH_AUTH_SOCK: path.join(home, 'planted-agent.sock'),
+      },
     });
     const appLog = test.info().outputPath('app.log');
     app.process().stdout?.on('data', (d) => fs.appendFileSync(appLog, d));
@@ -122,23 +175,24 @@ process.exit(1);
     expect(granted.project?.state, JSON.stringify(granted)).toBe('allowed');
     expect(await fleet()).toEqual([]);
 
-    // 2. The pool, approved.
+    // 2. The pool, approved, and a window proposed on it.
     const poolDir = path.join(dir, 'load-pools', 'runner-pool');
     fs.mkdirSync(poolDir, { recursive: true });
-    // One session at the start, at most one at a time; seed 91 at 60 an hour plans the second arrival 1709 ms after
-    // the first (planArrivals), while the first runs, and the third 35644 ms after it, once the first has ended: two
-    // sessions of the same task (initial_sessions may not pass max_concurrent: the pool's rule).
-    fs.writeFileSync(path.join(poolDir, 'window.json'), JSON.stringify({ rate_per_hour: 60, seed: 91, window_min: 60, max_concurrent: 1, initial_sessions: 1 }));
     fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), `${JSON.stringify({
-      task_id: 'push-it', project, repo: 'e2e-owner/e2e-load-app', base_commit: head, prompt: 'Push your work.', setup: [], test_cmd: null,
-      time_cap_min: 10, harnesses: ['qwen-code'], weight: 1, max_runs: 3, split: 'train', train_ok: true,
+      task_id: 'push-it', project, repo: 'e2e-owner/e2e-load-app', base_commit: head, prompt: 'Push your work.', preamble: OWN_PREAMBLE, instruction_files: false, setup: [], test_cmd: null,
+      time_cap_min: 30, harnesses: ['qwen-code'], weight: 1, max_runs: 3, split: 'train', train_ok: true,
     })}\n`);
-    const state = await load<{ proposal?: Row }>('state');
-    expect(state.proposal?.pool, JSON.stringify(state)).toBe('runner-pool');
-    const approved = await load<Row>('approve', { pool: 'runner-pool', sha256: state.proposal!.sha256, proposalId: state.proposal!.id, window: {} });
+    const pool = await load<Row>('pool', 'runner-pool', 1);
+    const approved = await load<Row>('approve', { projects: [project], limits: { maxRatePerHour: 120, maxConcurrent: 1, maxWindowsPerDay: 3, maxWindowMin: 60 }, pool: 'runner-pool', sha256: pool.sha256 });
     keep({ approved });
-    expect(approved.ok, JSON.stringify(approved)).toBe(true);
-    const runId = String(approved.runId);
+    expect(approved, JSON.stringify(approved)).toEqual({ ok: true });
+    // At 120 an hour, at most one at a time, the id runner-1890 seeds three arrivals of the task, 416, 2394 and 39545 ms
+    // after the start (planArrivals): the second while the first runs, the third once it has ended (two sessions of the
+    // same task). Found by reports' find-proposal-ids.cjs; record.planned below says them again.
+    const now = Date.now();
+    bo.propose('runner-1890', { model: MODEL_ID, endpointId: EP, ratePerHour: 120, maxConcurrent: 1, lengthMinutes: 60, poolSha256: pool.sha256, notBefore: now - 60_000, notAfter: now + 3_600_000 });
+    await expect.poll(() => bo.stateOf('runner-1890')?.state, { timeout: 30_000 }).toBe('taken');
+    const runId = String((await load<{ running: Row[] }>('windows')).running[0]?.runId);
     const record = () => JSON.parse(fs.readFileSync(path.join(dir, 'load-runs', runId, 'run.json'), 'utf8')) as Row & { arrivals: Row[] };
 
     // 3. Load 1, made by Tars.
@@ -180,9 +234,12 @@ process.exit(1);
     const traces = () => app!.evaluate(({}, { dist, agentId }) => {
       const { traceStore } = process.mainModule!.require(`${dist}/services/traces-runtime.js`);
       return traceStore().list({ agentId }).sessions
-        .map((s: Row) => ({ startedAt: s.startedAt as number, turns: s.turnCount as number, sha256: traceStore().session(s.traceId)?.outcome?.load?.startContext?.sha256 ?? null }))
+        .map((s: Row) => {
+          const load = traceStore().session(s.traceId)?.outcome?.load;
+          return { startedAt: s.startedAt as number, turns: s.turnCount as number, sha256: load?.startContext?.sha256 ?? null, files: load?.startContext?.files ?? null, proposalId: load?.proposalId ?? null, taskId: load?.taskId ?? null, first: load?.firstInstructionSha256 ?? null };
+        })
         .sort((a: Row, b: Row) => (a.startedAt as number) - (b.startedAt as number));
-    }, { dist, agentId: loadId }) as Promise<Array<{ startedAt: number; turns: number; sha256: string | null }>>;
+    }, { dist, agentId: loadId }) as Promise<Array<{ startedAt: number; turns: number; sha256: string | null; files: unknown; proposalId: string | null; taskId: string | null; first: string | null }>>;
     const worked = async () => (await traces()).filter(t => t.turns > 0);
     // Each reported on its own, so a red build shows every one that fails.
     expect.soft((requests.match(/"method":"POST"/g) ?? []).length, 'the sessions reached the endpoint').toBeGreaterThan(0);
@@ -197,11 +254,63 @@ process.exit(1);
       traces: all, bothEnded: ended,
     } });
     expect.soft(hashes, 'two load sessions of the same task, one starting context').toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), hashes[0]]);
+    // 9. Each session's trace is marked with its window's proposal and its task: it goes up as `trigger: "load"`
+    // (trace-upload.test.ts 41), never as the owner's own traffic.
+    expect.soft(all.filter(t => t.turns > 0).map(t => [t.proposalId, t.taskId]), 'each session marked load').toEqual([['runner-1890', 'push-it'], ['runner-1890', 'push-it']]);
+    // 10. The task's own preamble, verbatim, and no word of Tars's: each session's first instruction is it, a blank
+    // line and the prompt, and its trace says that text's SHA-256.
+    const firstText = `${OWN_PREAMBLE}\n\nPush your work.`;
+    const wantFirst = createHash('sha256').update(firstText, 'utf8').digest('hex');
+    keep({ firstInstruction: { want: wantFirst, traces: all.filter(t => t.turns > 0).map(t => t.first), tarsPreambleSent: requests.includes('a load window\'s task'), ownSent: requests.includes(JSON.stringify(OWN_PREAMBLE).slice(1, -1)) } });
+    expect.soft(all.filter(t => t.turns > 0).map(t => t.first), 'each session\'s first instruction, by its hash').toEqual([wantFirst, wantFirst]);
+    expect.soft(requests.includes('a load window\'s task'), 'Tars\'s own preamble sent').toBe(false);
+    expect.soft(requests.includes(JSON.stringify(OWN_PREAMBLE).slice(1, -1)), 'the task\'s own preamble sent').toBe(true);
+    // 11. The task asks for no instruction files: qwen-code's settings for Load 1, as Tars wrote them at its launch, name
+    // a context file no file has and skip the skills a folder holds, its hooks kept; and each session's starting
+    // context names what qwen-code still reads, its home's rules, of which there are none.
+    const qwenSettings = JSON.parse(fs.readFileSync(path.join(dir, 'qwen-code', 'agents', `${loadId}.json`), 'utf8'));
+    keep({ instructionFiles: { context: qwenSettings.context ?? null, skills: qwenSettings.skills ?? null, hooks: Object.keys(qwenSettings.hooks ?? {}), files: all.filter(t => t.turns > 0).map(t => t.files) } });
+    expect.soft(qwenSettings.context, 'no context file').toEqual({ fileName: 'TARS-LOAD-NO-CONTEXT-FILE' });
+    expect.soft(qwenSettings.skills, 'no skill of a folder').toEqual({ disabledLevels: ['project', 'user', 'extension'] });
+    expect.soft(Object.keys(qwenSettings.hooks ?? {}).length, 'its hooks kept').toBeGreaterThan(0);
+    expect.soft(all.filter(t => t.turns > 0).map(t => t.files), 'each starting context, under the option').toEqual([[], []]);
+    // And the taken answer said when the window started: its own start, by Tars's clock.
+    keep({ takenStartedAt: bo.stateOf('runner-1890')?.startedAt ?? null });
+    expect.soft(typeof values.takenStartedAt, 'the taken answer\'s startedAt').toBe('number');
+
+    // 8. What each session reached: no login of the owner's, a home of its own.
+    const blocks = (fs.existsSync(probeOut) ? fs.readFileSync(probeOut, 'utf8') : '').split('---\n').filter(b => b.trim());
+    const sessions = blocks.map((b) => {
+      const lines = b.split('\n');
+      const seen = Object.fromEntries(lines.filter(l => !l.startsWith('name=') && l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+      const names = lines.filter(l => l.startsWith('name=')).map(l => l.slice(5));
+      return {
+        home: seen.HOME, ghConfigDir: seen.GH_CONFIG_DIR, gh: seen.gh ?? 'found', ghAuthToken: seen['gh-auth-token'] ?? null, ghPrCreate: seen['gh-pr-create'] ?? null, ghPrCreateSays: seen['gh-pr-create-says'] ?? null,
+        ownersLogins: names.filter(n => /^(GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|SSH_AUTH_SOCK)$/.test(n)),
+        // Every secret-like name: only the two Tars mints for this terminal (its agent's token, the endpoint's).
+        secretNames: names.filter(n => /TOKEN|SECRET|PASSWORD|(^|_)KEY(_|$)|API_?KEY/.test(n) && !/^GIT_CONFIG_KEY_\d+$/.test(n)).sort(),
+      };
+    });
+    keep({ sessionsReached: sessions });
+    expect.soft(sessions.length, 'both sessions ran the probe').toBe(2);
+    for (const [i, s] of sessions.entries()) {
+      expect.soft(s.home, `session ${i + 1}'s HOME`).not.toBe(home);
+      expect.soft(String(s.home), `session ${i + 1}'s HOME, its arrival's own`).toMatch(new RegExp(`\\.worktrees[\\\\/]load[\\\\/]${runId}[\\\\/]push-it-\\d+\\.home$`));
+      expect.soft(s.ghConfigDir, `session ${i + 1}'s gh config`).toBe(path.join(String(s.home), '.config', 'gh'));
+      expect.soft(s.ownersLogins, `session ${i + 1}: the owner's tokens or SSH agent`).toEqual([]);
+      expect.soft(s.secretNames, `session ${i + 1}: secret-like names`).toEqual(['CLAUDE_MGR_API_TOKEN', 'OPENAI_API_KEY']);
+      if (s.gh !== 'none') {
+        expect.soft(s.ghAuthToken, `session ${i + 1}: gh has a login`).not.toBe('0');
+        expect.soft([s.ghPrCreate, s.ghPrCreateSays], `session ${i + 1}: gh pr create`).toEqual(['4', 'login']);
+      }
+    }
     fs.copyFileSync(path.join(dir, 'load-runs', runId, 'run.json'), test.info().outputPath('run.json'));
     if (fs.existsSync(fakeLog)) fs.copyFileSync(fakeLog, test.info().outputPath('fake-cli.jsonl'));
-    expect(await load<Row>('stop', runId)).toMatchObject({ ok: true });
+    keep({ planned: record().planned, answers: bo.answers() });
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
   } finally {
     await app?.close();
     await standin.close();
+    await bo.close();
   }
 });
