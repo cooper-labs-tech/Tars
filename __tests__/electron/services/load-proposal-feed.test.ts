@@ -32,6 +32,8 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      cursor.
  *  F11. Two passes run at once and answer the same proposal twice.
  *  F12. What it keeps is kept where agents are handed, or readable by others.
+ *  F13. (Added for a mutant that lived, 01/12.) A proposal the feed gives again (a back office that replays its
+ *      cursor) is checked, or answered, twice.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
@@ -291,6 +293,21 @@ describe('the proposal feed', () => {
     const [a, b] = await Promise.all([f.runOnce(), f.runOnce()]);
     expect([a.read, b.read].sort()).toEqual([0, 1]);
     expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
+  });
+
+  it('F13. a proposal the feed gives again is neither checked nor answered twice', async () => {
+    bo.propose('w-1');
+    // A back office that replays its feed from the start, whatever the cursor.
+    const replaying: typeof fetch = async (input, init) => {
+      const u = new URL(String(input));
+      u.searchParams.delete('cursor');
+      return bo.fetch(u.toString(), init);
+    };
+    const f = feed({ fetch: replaying });
+    await f.runOnce();
+    await f.runOnce();
+    expect(checked).toEqual(['w-1']);
+    expect(bo.requests.filter(r => r.method === 'PUT')).toHaveLength(1);
   });
 
   it('F12. kept in the private folder given, 0600', async () => {

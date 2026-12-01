@@ -77,7 +77,8 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      its diff stat, its test (passed, failed, at its cap, not run and why, the slot's wait) and why it ended.
  * Part 4, the owner's decision of 01/12 (one standing approval; the back office proposes windows), written before the
  * code:
- *  S1. The standing approval is set with a project that is not allowed (its repository private, no grant), a pool
+ *  S1. The standing approval is set with a project that is not allowed (its repository private, no grant), or one the
+ *      owner allowed by name (a private repository: a standing approval takes public ones only), a pool
  *      whose bytes are not the ones shown, or limits past the hard bounds or not whole; or it is not kept in the
  *      private folder; or a copy planted under ~/.tars counts as an approval.
  *  S2. A proposal is taken past the approval or the machine (load-proposals.test.ts holds each code), or its refusal
@@ -555,8 +556,10 @@ describe('the standing approval (part 4)', () => {
   it('S1: set only with every project allowed, the pool as shown and the limits in bounds; kept privately; a planted copy approves nothing', async () => {
     const shown = nightly();
     const w = createLoadWindow(sdeps());
-    // A private repository, not allowed.
+    // A private repository, not allowed; nor one allowed by name, which the Projects view allows.
     expect(await w.setStanding({ projects: [projects.pub, projects.priv], limits: LIMITS, pool: 'nightly', sha256: shown })).toMatchObject({ ok: false, error: expect.stringContaining('priv') });
+    expect((await w.project(projects.named)).state).toBe('allowed_by_name');
+    expect(await w.setStanding({ projects: [projects.named], limits: LIMITS, pool: 'nightly', sha256: shown })).toMatchObject({ ok: false, error: expect.stringContaining('public repositories only') });
     // Bytes not the ones shown.
     expect(await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: 'f'.repeat(64) })).toMatchObject({ ok: false });
     // Past the hard bounds, or not whole.
