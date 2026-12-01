@@ -12,7 +12,7 @@ import { killTree } from '../platform/kill-tree';
 import { v4 as uuidv4 } from 'uuid';
 import * as os from 'os';
 import { app, BrowserWindow } from 'electron';
-import { Draft, confirmSubmitted, emptyDraft, feedDraft, isKeystroke } from './input-draft';
+import { Draft, confirmSubmitted, emptyDraft, feedDraftSubmitting, isKeystroke } from './input-draft';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { envelopeValue } from '../utils/envelope-value';
 import { twoZones } from '../utils/two-zones';
@@ -615,6 +615,19 @@ export function rememberTerminalOwner(ptyProcess: pty.IPty, agentId: string): vo
 }
 
 /**
+ * The person's keys into the field, and the lines they sent from the pane that the draft model vouches for: in a
+ * traced session, the turn each opens is theirs (the Audit's M1 on #687). A line it is not sure of is noted by no one,
+ * and a turn it might open stays unattributed, as before.
+ */
+function feedHumanKeys(ptyProcess: pty.IPty, state: TerminalInput, data: string): void {
+  const fed = feedDraftSubmitting(state.draft, data);
+  state.draft = fed.draft;
+  const agentId = terminalOwner.get(ptyProcess);
+  if (!agentId) return;
+  for (const line of fed.submitted) noteTypedForTraces({ agentId, sender: { kind: 'user', via: 'pane' } }, line);
+}
+
+/**
  * What the CLI in a terminal was started without and is owed: how Tars works
  * and the project's memory, for a CLI with no SessionStart hook that started
  * on no task (startAgentCli, ipc-handlers.ts). Given as a prompt, they made
@@ -722,7 +735,7 @@ export function writeHumanInput(ptyProcess: pty.IPty, data: string): void {
     state.held.push(data);
     return;
   }
-  state.draft = feedDraft(state.draft, data);
+  feedHumanKeys(ptyProcess, state, data);
   ptyProcess.write(data);
   if (state.queue.length > 0) pump(ptyProcess);
   fieldChanged(ptyProcess);
@@ -995,7 +1008,7 @@ function takeField(ptyProcess: pty.IPty, state: TerminalInput, item: Waiting): v
     state.held = null;
     state.lastWriteAt = Date.now();
     for (const data of held) {
-      state.draft = feedDraft(state.draft, data);
+      feedHumanKeys(ptyProcess, state, data);
       write(ptyProcess, state, data);
     }
     pump(ptyProcess);
