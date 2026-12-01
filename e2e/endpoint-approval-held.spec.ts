@@ -88,14 +88,15 @@ test('an endpoint approved only in the settings file is refused after a restart,
     await expect.poll(() => lines(fakeLog).filter(e => e.hook === 'SessionStart' && e.agent === Q).length, { timeout: 30_000 }).toBeGreaterThan(launches);
   };
   const stop = async () => { await app?.close().catch(() => {}); app = undefined; };
-  /** One task typed into Q's pane, and the status of the model call it made: 200 when it reached an endpoint. */
+  /** One task typed into Q's pane, and the statuses of the model calls it made, each once: 200 when they reached an
+   *  endpoint (a turn that does makes more than one call), 403 when the proxy refused (the turn stops there). */
   const turn = async (words: string) => {
     const calls = lines(fakeLog).filter(e => e.model && e.agent === Q).length;
     await api('agent', 'sendInput', { id: Q, input: words });
     await new Promise(r => setTimeout(r, 300));
     await api('agent', 'sendInput', { id: Q, input: '\r' });
     await expect.poll(() => lines(fakeLog).filter(e => e.model && e.agent === Q).length, { timeout: 60_000, message: `Q's model call for "${words}"` }).toBeGreaterThan(calls);
-    return lines(fakeLog).filter(e => e.model && e.agent === Q).slice(calls).map(e => e.status);
+    return [...new Set(lines(fakeLog).filter(e => e.model && e.agent === Q).slice(calls).map(e => e.status))];
   };
 
   try {

@@ -218,8 +218,9 @@ test('a gate records its verdict through the tool, and the session shows it on t
     expect(refused.status, 'the shared token').toBe(403);
     expect(((await doc()).trace.outcome?.gates ?? []).length, 'nothing recorded by either').toBe(2);
 
-    // 7. The upload preview: the gates and the recorder's role, never the report's path or the recorder's name.
-    const preview = await api<{ document: { batches: Array<{ body: { sessions?: Array<{ outcome?: { gates?: Gate[] } }> } }> } }>('traces', 'preview', traceId);
+    // 7. The upload preview: the gates and the recorder's role, never the report's path or the recorder's name. Read
+    // in the main process (the upload's own dry run): the window's preview went with the one share switch (#711).
+    const preview = await app.evaluate((_e, { dist, traceId }) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).previewUpload(traceId), { dist, traceId }) as { document: { batches: Array<{ body: { sessions?: Array<{ outcome?: { gates?: Gate[] } }> } }> } };
     // Each batch carries the session's row; the first one is read.
     const upGates = preview.document.batches[0]?.body.sessions?.[0]?.outcome?.gates ?? [];
     keep({ previewGates: upGates });

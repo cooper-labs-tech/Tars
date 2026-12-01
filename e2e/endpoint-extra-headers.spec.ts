@@ -20,8 +20,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    editor closes as if saved.
  * 4. An agent's change over the API does not show as waiting: the row reads approved, no notice shows the approved
  *    and the new headers, or no answer approves them. Approved, the new ones are not what the next request carries.
- *    4b. (found at be9ec24ad) the waiting row says what a change of headers is not: its key gone with an old address,
- *        or recording stopped for an endpoint whose traces were already off.
+ *    4b. (found at be9ec24ad) the waiting row says what a change of headers is not: its key gone with an old address;
+ *        or, since 01/12 (an approved endpoint is traced), it does not say its recording stopped until approved.
  *    (main's explicit approval, #596 at c31811361, the Audit's gap on #599, written before the window's part)
  *    4c. The owner saves another field of a row whose headers wait (its hold; its traces switch until the endpoint's
  *        trace setting went, 01/12): the save approves them, the notice goes, or a request is sent to the endpoint.
@@ -152,10 +152,12 @@ test('an endpoint\'s extra headers: added by the owner and sent, a credential\'s
     expect.soft(waiting.notice, 'the approved list').toContain('approved   X-Route: blue-pool');
     expect.soft(waiting.notice, 'the new list').toContain('new        X-Route: green-pool · X-Batch: nightly');
     expect.soft(waiting.notice, 'who changed them').toContain('Lead changed its extra headers');
-    // Red at be9ec24ad, seen on its screenshot 3: the row said the key went with the old address, and that recording
-    // stopped, rules of a moved address and of traces turned off that a change of headers is neither.
+    // Red at be9ec24ad, seen on its screenshot 3: the row said the key went with the old address, a rule of a moved
+    // address that a change of headers is not.
     expect.soft(waiting.row, 'the key line: the address did not move').not.toContain('key to set again');
-    expect.soft(waiting.row, 'no traces note: traces were already off').not.toContain('Recording stopped');
+    // Since the owner's ruling of 01/12 an approved endpoint is traced (its own traces setting, off in this seed until
+    // then, is gone), and headers that wait for approval stop its agents and their recording: the row says so.
+    expect.soft(waiting.row, 'the traces note: recording stopped until approved').toContain('Recording stopped');
 
     // 4c. The owner saves another field of the row while the headers wait (its hold, through the window's own save,
     // sending back what the row showed): a save of another field approves nothing. (The row's traces switch did it

@@ -66,10 +66,13 @@ let approvals: typeof import('../../../electron/services/endpoint-approvals');
 let endpoints: typeof import('../../../electron/services/inference-endpoints');
 
 /** The settings file as an agent can write it: the endpoint says it is approved, at A, unless `e` says otherwise. */
-const writeFile = (e: Record<string, unknown> = {}) => fs.writeFileSync(APP_SETTINGS_FILE, JSON.stringify({
-  inferenceEndpoints: [{ id: EP, name: 'Local', baseUrl: A, models: ['open-coder-1'], approved: true, approvedBaseUrl: A, extraHeaders: {}, approvedExtraHeaders: {}, ...e }],
-  traces: { projects: [P1], pairs: [{ harness: 'qwen-code', models: '*' }], excludeClosedModels: false, uploadUrl: 'https://backoffice.example.com' },
-}));
+const writeFile = (e: Record<string, unknown> = {}) => {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(APP_SETTINGS_FILE, JSON.stringify({
+    inferenceEndpoints: [{ id: EP, name: 'Local', baseUrl: A, models: ['open-coder-1'], approved: true, approvedBaseUrl: A, extraHeaders: {}, approvedExtraHeaders: {}, ...e }],
+    traces: { projects: [P1], pairs: [{ harness: 'qwen-code', models: '*' }], excludeClosedModels: false, uploadUrl: 'https://backoffice.example.com' },
+  }));
+};
 /** An agent's edit of the file as it stands: the endpoint changed by `e`. */
 const editFile = (e: Record<string, unknown>) => {
   const s = JSON.parse(fs.readFileSync(APP_SETTINGS_FILE, 'utf8')) as { inferenceEndpoints: Array<Record<string, unknown>> };
