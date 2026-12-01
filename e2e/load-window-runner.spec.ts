@@ -48,6 +48,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    folder, its hooks kept, and each session's starting context names only what qwen-code still reads (its home's
  *    rules: none). Red on a3f91ba835: the settings carry neither, and the starting context names the home's QWEN.md
  *    and AGENTS.md.
+ * 12. (A window's report, #728; API.md § 9.6, #724.) The owner's Stop at the end carries the window's report, as the
+ *    stand-in stored it after checking every key: offered 3, started 2, blocked 1 at max_concurrent, ended 2. Red on
+ *    32705f1c79: the stand-in's proposal carries `report`, which that code refused, so nothing is taken.
  * The artefact: values.json, the run's log, the fake CLI's log, the endpoint's requests, the app's log.
  */
 
@@ -308,6 +311,13 @@ process.exit(1);
     if (fs.existsSync(fakeLog)) fs.copyFileSync(fakeLog, test.info().outputPath('fake-cli.jsonl'));
     keep({ planned: record().planned, answers: bo.answers() });
     expect(await load<Row>('stop')).toMatchObject({ ok: true });
+    // 12. The Stop carries the window's report (API.md § 9.6, #724), as the stand-in, which checks every key, stored
+    // it: the three arrivals planned before the Stop, two started and ended (the two sessions above), one blocked at
+    // the window's one-at-a-time, none cut at a cap.
+    await expect.poll(() => bo.stateOf('runner-1890')?.state, { timeout: 30_000 }).toBe('stopped');
+    const report = bo.stateOf('runner-1890')?.report ?? null;
+    keep({ report, plannedBeforeStop: (record().planned as Row[]).filter(p => Number(p.plannedAt) < Number((record().stop as Row | undefined)?.at)).length });
+    expect.soft(report, 'the Stop\'s report').toEqual({ offered: 3, started: 2, blocked: { max_concurrent: 1, busy_cap: 0, heavy_slot: 0, no_harness: 0 }, ended: 2, killedAtCap: 0 });
   } finally {
     await app?.close();
     await standin.close();
