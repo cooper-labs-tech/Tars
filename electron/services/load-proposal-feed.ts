@@ -1,7 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { writeSecretFileSync } from '../utils/secret-file';
-import type { AcceptAnswer } from './load-proposals';
+import { PROPOSAL_ID, type AcceptAnswer } from './load-proposals';
+
+/** The states the contract gives a proposal (API.md § 9.3): another answer's state is logged as unknown, never raw. */
+const STATES = new Set(['proposed', 'taken', 'refused', 'stopped', 'withdrawn']);
 import type { LoadStopReason } from './load-run-record';
 
 /**
@@ -116,7 +119,7 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
         try { moved = ((await res.json()) as { proposal?: { state?: unknown } }).proposal?.state; } catch { moved = undefined; }
         if (moved === 'withdrawn') deps.withdrawn(a.proposalId);
         st.final.push(a.proposalId);
-        log(`the answer ${a.state} on ${a.proposalId} came after its ${String(moved ?? 'change')}`);
+        log(`the answer ${a.state} on ${a.proposalId} came after its ${typeof moved === 'string' && STATES.has(moved) ? moved : 'change'}`);
       } else if (res.status === 404 || res.status === 422) {
         st.final.push(a.proposalId);
         log(`the back office answered ${res.status} to ${a.state} on ${a.proposalId}: not sent again`);
@@ -170,8 +173,12 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       }
       for (const p of body.proposals as Array<Record<string, unknown>>) {
         read++;
-        const id = typeof p.proposalId === 'string' ? p.proposalId : undefined;
-        if (!id) continue;
+        // Only an id of the contract's shape is checked, answered or written in the log: any other is the sender's text.
+        const id = typeof p.proposalId === 'string' && PROPOSAL_ID.test(p.proposalId) ? p.proposalId : undefined;
+        if (!id) {
+          log('a proposal whose id is not of the contract\'s shape was skipped');
+          continue;
+        }
         if (p.state === 'withdrawn') {
           st.held = st.held.filter(h => h.proposal.proposalId !== id);
           st.outbox = st.outbox.filter(a => a.proposalId !== id);

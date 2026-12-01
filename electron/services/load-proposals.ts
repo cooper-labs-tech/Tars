@@ -53,7 +53,11 @@ export type AcceptAnswer =
   | { ok: 'later'; id: string; at: number }
   | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
-const ID = /^[A-Za-z0-9._:-]{1,128}$/;
+/** A proposal's id as the back office holds it (its migration checks the same): what the feed answers, and nothing else. */
+export const PROPOSAL_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const ID = PROPOSAL_ID;
+/** A field's name the window may show: anything else is counted, never shown (the Audit's #700 I-1: no raw text). */
+const SHOWN_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
@@ -90,7 +94,13 @@ export function checkProposal(raw: unknown, ctx: ProposalContext): ProposalCheck
 
   // Its shape: what the back office checks too (API.md § 9.2), checked again here.
   const extra = Object.keys(raw).filter(k => !DECIDES.includes(k) && !FEED.has(k));
-  if (extra.length) return refuse('invalid', `a proposal does not decide ${extra.join(', ')}: only when, how hard, and on which endpoint and model`);
+  if (extra.length) {
+    // Named when the name is plain; else counted: a field's name is the sender's text, and the window shows this line.
+    const shown = extra.filter(k => SHOWN_KEY.test(k)).slice(0, 5);
+    const hidden = extra.length - shown.length;
+    const named = [...shown, ...(hidden ? [`${hidden} other field${hidden === 1 ? '' : 's'}`] : [])].join(', ');
+    return refuse('invalid', `a proposal does not decide ${named}: only when, how hard, and on which endpoint and model`);
+  }
   const missing = DECIDES.filter(k => raw[k] === undefined);
   if (missing.length) return refuse('invalid', `${missing.join(', ')} missing`);
   if (!id) return refuse('invalid', 'proposalId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
