@@ -200,9 +200,12 @@ async function close(token: string, traceId: string): Promise<void> {
   await expect.poll(() => traceStore().session(traceId)?.session.endedAt, { timeout: 5000 }).toBeTypeOf('number');
 }
 
-/** A request of the session as the proxy records it. */
-function request(traceId: string, agentId: string, startedAt: number, over: Record<string, unknown> = {}): void {
-  const body = Buffer.from(JSON.stringify({ model: 'open-model-1', stream: false, tools: [{ type: 'function', function: { name: 'sh', parameters: {} } }], messages: [{ role: 'user', content: `go ${startedAt}` }] }));
+/**
+ * A request of the session as the proxy records it. `history`: the messages a harness sends ahead of the new words
+ * (the earlier words and the model's answers), as every request of a session after its first carries them.
+ */
+function request(traceId: string, agentId: string, startedAt: number, over: Record<string, unknown> = {}, history: unknown[] = []): void {
+  const body = Buffer.from(JSON.stringify({ model: 'open-model-1', stream: false, tools: [{ type: 'function', function: { name: 'sh', parameters: {} } }], messages: [...history, { role: 'user', content: `go ${startedAt}` }] }));
   const reply = Buffer.from(JSON.stringify({ id: 'c1', choices: [{ index: 0, message: { role: 'assistant', content: 'done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } }));
   expect(traceStore().ingest({
     traceId, agentId, surface: 'openai_chat', startedAt, firstByteAt: startedAt + 5, endedAt: startedAt + 10, status: 200,
@@ -549,7 +552,8 @@ describe('14. the task each turn served', () => {
     const ref = delegate('s1', { queued: now - 100, handed: now - 50 });
     const { traceId } = open('s1');
     request(traceId, 's1', now + 10);
-    request(traceId, 's1', now + 20);
+    // The second turn carries the first one's words and answer, as a harness sends them.
+    request(traceId, 's1', now + 20, {}, [{ role: 'user', content: `go ${now + 10}` }, { role: 'assistant', content: 'done' }]);
     const turns = traceStore().session(traceId)!.turns;
     expect(turns.map(x => x.taskRef ?? null)).toEqual([ref, null]);
     const doc = sessionDocument(traceStore(), traceId)!;
