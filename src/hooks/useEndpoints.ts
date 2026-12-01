@@ -45,7 +45,8 @@ export function useEndpoints() {
     void api.harnesses().then(setHarnesses).catch(() => undefined);
     const offChanged = api.onChanged(e => {
       if (e.by) {
-        const tracesWereOn = last.current?.find(x => x.id === e.id)?.allowTraces === true;
+        // Traces are on with the owner's approval (#711): an agent's change takes the approval, and recording with it.
+        const tracesWereOn = last.current?.find(x => x.id === e.id)?.approved === true;
         setChangedBy(prev => ({ ...prev, [e.id]: { agentName: e.by?.agentName || e.by?.agentId || 'an agent', at: Date.now(), tracesWereOn } }));
       }
       void reload();

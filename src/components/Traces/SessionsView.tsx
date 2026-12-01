@@ -99,7 +99,8 @@ export function SessionsView({ onOpen }: { onOpen: (traceId: string) => void }) 
   }
 
   if (stats && stats.sessions === 0) {
-    const endpointsAllowing = (endpoints ?? []).filter(e => e.allowTraces && e.approved);
+    // The owner's approval of an endpoint turns its traces on (#711): an approved endpoint is one that records.
+    const endpointsAllowing = (endpoints ?? []).filter(e => e.approved);
     const agentsRecording = agents.filter(a => (a as { traces?: boolean }).traces === true);
     return (
       <EmptyTraces

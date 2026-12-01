@@ -23,11 +23,10 @@ const RUNS_ON: readonly SegmentedOption<RunsOn>[] = [
 const labelOf = (p: AgentProvider) => PROVIDER_REGISTRY.find(r => r.id === p)?.label ?? p;
 
 /** Main's gate says why with a stable code (TraceOfferCode); the window words it as the frames do. */
-type OfferReason = 'own-account' | 'closed-model' | 'not-on-list' | 'endpoint-not-approved' | 'endpoint-disallows' | 'project-off' | 'other';
+type OfferReason = 'own-account' | 'closed-model' | 'not-on-list' | 'endpoint-not-approved' | 'project-off' | 'other';
 const GATE_CODES: Partial<Record<TraceOfferCode, OfferReason>> = {
   'no-endpoint': 'own-account',
   'endpoint-not-approved': 'endpoint-not-approved',
-  'endpoint-disallows': 'endpoint-disallows',
   'project-off': 'project-off',
   'closed-model': 'closed-model',
   'not-on-list': 'not-on-list',
@@ -127,7 +126,6 @@ export function EndpointFields({ provider, model, onModelChange, projectPath, ch
       case 'closed-model': return { word: `not offered: ${model} names ${closedFamily(model)}, and closed models are not recorded`, tone: 'idle' as StatusTone, go: '/settings?section=inference-endpoints', goLabel: 'open Settings' };
       case 'not-on-list': return { word: `not offered: ${labelOf(provider)} on ${model} is not among the pairs that may be traced`, tone: 'idle' as StatusTone, go: '/traces?view=pairs', goLabel: 'open Traces' };
       case 'endpoint-not-approved': return { word: `not offered: ${endpoint?.name ?? 'the endpoint'} waits for your approval`, tone: 'waiting' as StatusTone, go: '/settings?section=inference-endpoints', goLabel: 'open Settings' };
-      case 'endpoint-disallows': return { word: `not offered: ${endpoint?.name ?? 'the endpoint'} does not allow traces`, tone: 'waiting' as StatusTone, go: '/settings?section=inference-endpoints', goLabel: 'open Settings' };
       case 'project-off': return { word: `not offered: ${project} does not record traces`, tone: 'waiting' as StatusTone, go: '/projects', goLabel: 'open Projects' };
       default: return { word: `not offered: ${offer.said}`, tone: 'idle' as StatusTone };
     }
