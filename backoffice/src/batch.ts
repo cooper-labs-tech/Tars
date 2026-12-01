@@ -68,6 +68,9 @@ export const PUBLIC_API_HOSTS: readonly string[] = ['api.openai.com', 'api.anthr
 // A session's outcome (01/12, API.md § 5, the Audit's C1): a key named here is held to its type, a key not named, at
 // any depth, is kept as sent, so nothing the trace stack already writes (its task and tasks, #689's gates, #705's
 // load) is refused. null stands for absent, as everywhere in a batch; a key listed in `req` must have a value.
+// The forms of a load session's start-context path (#705): under the session's home, under a root's variable, or
+// already masked; / or \ after it.
+const CONTEXT_PATH = /^(~|\$[A-Z_]+|<path>)[\\/]/;
 type Typed = 'str' | 'int' | 'bool' | 'hash' | 'pair' | { one: readonly string[] } | { arr: Typed } | { obj: { [k: string]: Typed }; req?: string[] };
 const TASK: Typed = { obj: { id: 'str', status: 'str' } };
 const OUTCOME: Typed = { obj: {
@@ -348,6 +351,14 @@ export function validateBatch(body: unknown): Batch | { errors: string[] } {
     const e = s as { endpointProvider?: string | null; endpointHost?: string | null };
     if (typeof e.endpointProvider === 'string') e.endpointProvider = PROVIDERS.includes(e.endpointProvider) ? e.endpointProvider : 'other';
     if (typeof e.endpointHost === 'string') e.endpointHost = PUBLIC_API_HOSTS.includes(e.endpointHost.toLowerCase()) ? e.endpointHost.toLowerCase() : null;
+    // A load session's start context: a path not under ~, a root's variable or <path> is stored masked, never as sent
+    // (an absolute path names an account and its folders) and never refused (the orchestrator's decision, 01/12).
+    const files = (s.outcome as { load?: { startContext?: { files?: unknown } } } | null | undefined)?.load?.startContext?.files;
+    if (Array.isArray(files)) {
+      for (const f of files) {
+        if (isObj(f) && typeof f.path === 'string' && !CONTEXT_PATH.test(f.path)) f.path = `<path>/${f.path.split(/[\\/]/).pop()}`;
+      }
+    }
   }
   return out;
 }
