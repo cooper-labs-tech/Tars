@@ -44,7 +44,8 @@
       "electron/resources/**/*",
       "out/**/*",
       "node_modules/**/*",
-      "!node_modules/@next/swc*",
+      "!node_modules/@next/swc-*/**",
+      "!node_modules/@img/sharp-*/**",
       "!node_modules/@next/env",
       "skills/**/*",
       "hooks/**/*"
