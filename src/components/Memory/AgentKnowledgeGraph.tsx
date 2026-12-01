@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Blocks, FileText, Plug, Puzzle, ScrollText } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { isAbsolutePath, pathName, rendererPlatform, tildePath, toSlashes } from '@/lib/display-path';
 import { BOX_H, BOX_W, fitZoom, keepAnchor, layoutRings, ringOrder, stageBox, zoomBounds } from '@/lib/graph-layout';
 import type { Point, StageBox } from '@/lib/graph-layout';
@@ -78,6 +79,25 @@ const KIND_SUB: Record<NodeKind, string> = {
   instructions: 'instructions',
   plugin: 'plugin',
   mcp: 'mcp server',
+};
+
+/**
+ * Tars's own MCP servers, as electron/services/mcp-orchestrator.ts registers them user-wide, and the two it no
+ * longer ships that a home may still list. Every agent has them, so a node for each says nothing: the graph
+ * leaves them out.
+ */
+const TARS_MCP_SERVERS = new Set([
+  'claude-mgr-orchestrator', 'tars-memory', 'claude-mgr-kanban', 'claude-mgr-vault', 'dorothy-socialdata', 'dorothy-x',
+  'claude-mgr-telegram', 'dorothy-world',
+]);
+
+/** The icon a node that is not an agent or a project shows where an agent shows its status. */
+const KIND_ICON: Partial<Record<NodeKind, LucideIcon>> = {
+  skill: Blocks,
+  memory: FileText,
+  instructions: ScrollText,
+  plugin: Puzzle,
+  mcp: Plug,
 };
 
 function agentTone(status: AgentStatus['status']): StatusTone {
@@ -276,7 +296,7 @@ function buildGraph(
   // ── MCP servers from ~/.claude/mcp.json (global - connect to all agents) ──
   const mcpServers = claudeData?.mcpServers;
   if (mcpServers) {
-    for (const [mcpName, mcpCfg] of Object.entries(mcpServers).slice(0, 20)) {
+    for (const [mcpName, mcpCfg] of Object.entries(mcpServers).filter(([name]) => !TARS_MCP_SERVERS.has(name)).slice(0, 20)) {
       const mcpId = `mcp:${mcpName}`;
       if (!added.has(mcpId)) {
         addNode({
@@ -296,7 +316,7 @@ function buildGraph(
   // ── Per-project MCP servers (only for agents whose project has that MCP) ──
   const projectMcpServers = claudeData?.projectMcpServers;
   if (projectMcpServers) {
-    for (const [mcpName, entry] of Object.entries(projectMcpServers).slice(0, 30)) {
+    for (const [mcpName, entry] of Object.entries(projectMcpServers).filter(([name]) => !TARS_MCP_SERVERS.has(name)).slice(0, 30)) {
       for (const agent of relevantAgents) {
         const hasAccess = entry.projectPaths.some(p => agent.projectPath === p);
         if (!hasAccess) continue;
@@ -763,9 +783,13 @@ export default function AgentKnowledgeGraph() {
               {graph.nodes.map(node => {
                 const at = layout.positions.get(node.id);
                 if (!at) return null;
+                // An agent (and the project) is a box with its status; anything else has no box and no status, only
+                // the icon of its kind, so a skill or a server never reads as one more agent.
+                const KindIcon = KIND_ICON[node.kind];
                 return (
                   <button
                     key={node.id}
+                    data-node-kind={node.kind}
                     onClick={() => handleNodeClick(node)}
                     style={{
                       left: at.x - BOX_W / 2,
@@ -776,17 +800,21 @@ export default function AgentKnowledgeGraph() {
                     className={`absolute flex flex-col justify-center gap-0.5 px-2.5 text-left border transition-colors cursor-pointer ${
                       node.kind === 'project'
                         ? 'border-primary bg-accent-dim'
-                        : selectedAgentId === node.id
-                          ? 'border-border-accent bg-secondary'
-                          : 'border-border bg-card hover:bg-secondary'
+                        : KindIcon
+                          ? 'border-transparent bg-transparent hover:border-border'
+                          : selectedAgentId === node.id
+                            ? 'border-border-accent bg-secondary'
+                            : 'border-border bg-card hover:bg-secondary'
                     }`}
                   >
                     <span className="flex items-center gap-1.5 min-w-0">
-                      <StatusSquare tone={node.tone ?? 'idle'} />
-                      <span className="text-[12px] text-foreground truncate">{node.label}</span>
+                      {KindIcon
+                        ? <KindIcon size={12} className="shrink-0 text-text-muted" aria-hidden />
+                        : <StatusSquare tone={node.tone ?? 'idle'} />}
+                      <span className={`text-[12px] truncate ${KindIcon ? 'text-text-secondary' : 'text-foreground'}`}>{node.label}</span>
                     </span>
                     {node.sub && (
-                      <span className="pl-3 text-[10px] font-mono text-muted-foreground truncate">
+                      <span className={`${KindIcon ? 'pl-[18px]' : 'pl-3'} text-[10px] font-mono text-muted-foreground truncate`}>
                         {node.sub}
                       </span>
                     )}
