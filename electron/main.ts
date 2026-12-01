@@ -168,6 +168,7 @@ import { installSlotShims } from './services/heavy-slot-cli';
 import { startErrorTriage, stopErrorTriage } from './services/error-triage';
 import { sentryTokenOutOf, settingsToSave } from './services/sentry-token';
 import { SECRETS_FILE, migrateSecrets, readSecrets, saveSettingsSplit } from './services/settings-secrets';
+import { approvalsAsHeld } from './services/endpoint-approvals';
 import { retireTelegramBot, withoutRetiredSettings } from './services/telegram-retired';
 import { agentStatusEmitter, emitAgentStatus } from './services/agent-events';
 import { createKeepAwake } from './services/keep-awake';
@@ -332,7 +333,8 @@ function loadAppSettings(): AppSettings {
       // The switch is on only for the boolean true: the file is in ~/.tars,
       // which every agent can write, and "false" or 1 would read as on to a
       // page that tests it for truth (the Audit's L1 on #360).
-      return { ...defaults, ...sentryTokenOutOf(saved), ...readSecrets(), newInterface: saved.newInterface === true, chatsReadEachOther: saved.chatsReadEachOther === true };
+      // So is the owner's approval of each endpoint (services/endpoint-approvals.ts): the file alone approves none.
+      return approvalsAsHeld({ ...defaults, ...sentryTokenOutOf(saved), ...readSecrets(), newInterface: saved.newInterface === true, chatsReadEachOther: saved.chatsReadEachOther === true }, { atBoot: true });
     }
   } catch (err) {
     console.error(`Failed to load app settings: ${describeSecretFileError(err)}`);

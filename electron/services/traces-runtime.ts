@@ -36,6 +36,7 @@ import { ENDED_GRACE_MS, HarnessToolLogs, type FollowedSession } from './harness
 import { WorkspaceRecorder } from './turn-workspace';
 import { ciVerdicts, recordVerdict, relinkSession, type VerdictCaller, type VerdictInput } from './gate-verdicts';
 import { SECRET_FIELDS, keysKeptAfter, withKeptKeys } from './settings-secrets';
+import { approvalsNotHeldAtBoot } from './endpoint-approvals';
 
 /**
  * The running side of inference endpoints and native traces: wires the proxy, the per-terminal
@@ -621,8 +622,11 @@ export const TRACES_ENDPOINT_NO_ASKED_FILE = privatePath('traces-endpoint-no-ask
  */
 export function askEndpointNoAgain(): void {
   if (!deps || fs.existsSync(TRACES_ENDPOINT_NO_ASKED_FILE)) return;
+  // Approved as the settings file said at boot, whether or not the owner's record held it (endpoint-approvals.ts): an
+  // approval that waits for him again must not end his old "no" unasked when he gives it.
+  const notHeld = approvalsNotHeldAtBoot();
   const nos = (deps.getSettings()?.inferenceEndpoints ?? [])
-    .filter(e => e.approved === true && !!e.approvedBaseUrl && e.approvedBaseUrl === e.baseUrl && (e as { allowTraces?: unknown }).allowTraces === false)
+    .filter(e => (notHeld.has(e.id) || (e.approved === true && !!e.approvedBaseUrl && e.approvedBaseUrl === e.baseUrl)) && (e as { allowTraces?: unknown }).allowTraces === false)
     .map(e => e.id);
   const turnOff = !!uploadConsentAt() && nos.length > 0;
   if (turnOff) {

@@ -18,6 +18,7 @@ import {
 } from '../services/traces-runtime';
 import { cleanBaseUrl } from '../services/inference-endpoints';
 import { withKeptKeys } from '../services/settings-secrets';
+import { approvalHeld, forgetApproval, recordApproval } from '../services/endpoint-approvals';
 
 /**
  * The window's side of inference endpoints and native traces: the IPC contract the back-office page
@@ -94,6 +95,12 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
       shown: i.shown && typeof i.shown === 'object' ? i.shown as { baseUrl?: unknown; extraHeaders?: unknown } : undefined,
     }, { window: true });
     if (!r.ok) return r;
+    // An approval this save gives (an address or headers the owner typed) is recorded where agents are not handed it
+    // before anything is applied (services/endpoint-approvals.ts): one that cannot be recorded is refused.
+    if (r.endpoint.approved === true && !approvalHeld(r.endpoint)) {
+      const held = recordApproval(r.endpoint);
+      if (!held.ok) return held;
+    }
     // Written first: an endpoint has no trace setting of its own any more, whose turning off was a revoke held in
     // memory (the owner's ruling of 01/12: his approval turns its traces on, and the share switch decides what leaves).
     const unsaved = apply(r.settings);
@@ -107,6 +114,10 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
     // What the window showed: approved only if it is still what the endpoint holds (approveEndpoint).
     const r = approveEndpoint(deps.getAppSettings(), String(id), seen && typeof seen === 'object' ? seen as { baseUrl?: unknown; extraHeaders?: unknown } : undefined);
     if (!r.ok) return r;
+    // Recorded where agents are not handed it, before it is applied: the settings file alone approves nothing at the
+    // next start (services/endpoint-approvals.ts), and an approval that cannot be recorded is refused.
+    const held = recordApproval(r.endpoint);
+    if (!held.ok) return held;
     const unsaved = apply(r.settings);
     if (unsaved) return { ok: false, error: unsaved };
     tell('endpoints:changed', { id: r.endpoint.id, needsApproval: false });
@@ -126,6 +137,8 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
     if (!r.ok) return r;
     // A revoke of sharing: it applies first, then is written (holdRevoke).
     const held = holdRevoke(r.settings);
+    // Its approval goes with it: the same id and address written back by hand are approved by no one.
+    forgetApproval(String(id));
     tell('endpoints:changed', { id: String(id), needsApproval: false });
     return { ok: true, ...(held ? { unsaved: held } : {}) };
   });
