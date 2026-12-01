@@ -22,6 +22,12 @@ import * as path from 'node:path';
  *     foreign-function interface package is among the production dependencies: either would let a run-as-node Tars
  *     reach the system by another way than its own two modules.
  *
+ *  9. An unsigned test build (electron:pack, never signed) is killed at its start on Apple Silicon: setting the fuses
+ *     changes bytes of the Electron binary after its ad-hoc linker signature, and only a release identity signs it
+ *     again. Found by the PR's measurement (exit 137, "code has no resources but signature indicates they must be
+ *     present"), and written here before its fix: the fuses re-sign ad hoc (`resetAdHocDarwinSignature`), which a
+ *     release build's own signing then replaces.
+ *
  * The packed app's fuses are read back from the binary itself, and NODE_OPTIONS and --inspect probed on it, by the
  * measurement in the PR (scripts/check-release-fuses.mjs); this file holds the build's own config to them.
  */
@@ -50,6 +56,10 @@ describe('the release build\'s fuses', () => {
 
   it('6. the app is packed in an asar archive', () => {
     expect(pkg.build.asar).not.toBe(false);
+  });
+
+  it('9. an unsigned test build still starts on Apple Silicon: the fuses re-sign it ad hoc', () => {
+    expect(fuses.resetAdHocDarwinSignature).toBe(true);
   });
 });
 
