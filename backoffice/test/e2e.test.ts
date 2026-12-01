@@ -47,7 +47,8 @@
 // P11. (01/12, load windows) A session a load window ran is refused, or its `trigger: "load"`, `loadProposalId` and
 //      `loadTaskId` do not read back on the reader's routes; or a load session without its ids is stored.
 // P12. The window's start: a taken answer without `startedAt`, or one outside the window's range by more than 5
-//      minutes, is applied; the proposer does not read it back; or the same taken with another start is a repeat.
+//      minutes, is applied; the proposer does not read it back; or the same taken with another start is a repeat;
+//      or a window taken, then withdrawn, no longer says when it started (API.md § 9: `null` only for one never taken).
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -1021,7 +1022,7 @@ describe('trace back-office, end to end', () => {
     const refusedB = await answer(installB, 'w-2', { state: 'refused', reason: 'too_late' });
     assert.deepEqual([refusedB.status, refusedB.json.state, refusedB.json.reason], [200, 'refused', 'too_late']);
     const pulled = await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token });
-    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt], [200, 'withdrawn', 'number']);
+    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt, pulled.json.startedAt], [200, 'withdrawn', 'number', TAKE.startedAt]);
     assert.equal((await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token })).status, 200, 'a repeat');
     const pulledB = await call('DELETE', '/v1/propose/proposals/w-2', { token: proposer.token });
     assert.deepEqual([pulledB.status, pulledB.json.proposal?.state], [409, 'refused']);
