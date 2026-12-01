@@ -233,8 +233,8 @@ export function loadSessionHome(agent: { id: string; worktreePath?: string }, tm
  * Where a load session's CLI finds the instruction files it loads at every start (startContextOf, below): its own
  * HOME, and the folders kept for it whatever HOME is (codex's CODEX_HOME, its provider's; pi's agent folder).
  */
-export function loadStartPlaces(provider: string, home: string, o: { codexHome: string; inherited?: Record<string, string | undefined>; homeDir?: string }): { home: string; env: NodeJS.ProcessEnv } {
-  const env: NodeJS.ProcessEnv = provider === 'codex' ? { CODEX_HOME: o.codexHome }
+export function loadStartPlaces(provider: string, home: string, o: { codexHome: string; inherited?: Record<string, string | undefined>; homeDir?: string }): { home: string; env: Record<string, string> } {
+  const env: Record<string, string> = provider === 'codex' ? { CODEX_HOME: o.codexHome }
     : provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited ?? process.env, o.homeDir ?? os.homedir()) }
       : {};
   return { home, env };
@@ -267,7 +267,7 @@ export interface LoadStartContext {
 }
 
 /** The instruction files each CLI loads at every start, outside the project, from its own folder. */
-function globalInstructionFiles(provider: string, home: string, env: NodeJS.ProcessEnv): string[] {
+function globalInstructionFiles(provider: string, home: string, env: Record<string, string | undefined>): string[] {
   switch (provider) {
     case 'codex': {
       const dir = env.CODEX_HOME || path.join(home, '.codex');
@@ -295,7 +295,7 @@ const sha256 = (text: string | Buffer) => createHash('sha256').update(text).dige
  * loads at every start. Two sessions of the same task share it; a memory block in the prompt, or a line an earlier
  * session wrote into one of those files, changes it. Recorded with the session's trace (traces-runtime.ts).
  */
-export function startContextOf(provider: string, prompt: string, where: { home: string; env: NodeJS.ProcessEnv } = { home: os.homedir(), env: process.env }): LoadStartContext {
+export function startContextOf(provider: string, prompt: string, where: { home: string; env: Record<string, string | undefined> } = { home: os.homedir(), env: process.env }): LoadStartContext {
   const files = globalInstructionFiles(provider, where.home, where.env).map((file) => {
     let content: Buffer | undefined;
     try { content = fs.readFileSync(file); } catch { /* none */ }
