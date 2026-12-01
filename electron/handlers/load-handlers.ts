@@ -250,7 +250,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
   /** The Stop, from the window or the notification: every window ends, and every proposal held is refused. */
   function stopEverything(): { ok: true } {
     window.stopAll();
-    feed.refuseHeld('owner_stopped');
+    feed.refuseHeld('stopped');
     return { ok: true };
   }
 
@@ -351,7 +351,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
   ipcMain.handle('load:withdraw', (e) => {
     if (!fromWindow(e)) return refused;
     window.withdraw();
-    feed.refuseHeld('approval_withdrawn');
+    feed.refuseHeld('withdrawn');
     return { ok: true };
   });
   ipcMain.handle('load:stop', (e) => (fromWindow(e) ? stopEverything() : refused));

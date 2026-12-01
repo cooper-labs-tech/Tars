@@ -12,10 +12,10 @@ import type { LoadHarness, LoadSplit, LoadWindowParams, PlannedArrival, RefusedL
  */
 
 /**
- * Why a run stopped: its window's end, the owner's Stop, the disk floor, an error, the owner's withdrawal of the
- * standing approval, or the back office's withdrawal of the proposal it ran (part 4).
+ * Why a run stopped: its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the
+ * owner's withdrawal of the standing approval, or the back office's withdrawal of the proposal it ran (part 4).
  */
-export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'approval_withdrawn', 'withdrawn'] as const;
+export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'restarted', 'approval_withdrawn', 'withdrawn'] as const;
 export type LoadStopReason = typeof LOAD_STOP_REASONS[number];
 /** Why an arrival could not start: recorded and dropped, never queued. */
 export const LOAD_BLOCK_REASONS = ['max_concurrent', 'busy_cap', 'heavy_slot', 'no_harness'] as const;

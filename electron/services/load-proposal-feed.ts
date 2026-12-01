@@ -32,9 +32,13 @@ export interface ProposalFeedDeps {
 /** What Tars answers (API.md § 9.3). */
 type Answer = { proposalId: string; state: 'taken' } | { proposalId: string; state: 'refused' | 'stopped'; reason: string };
 
-/** A window's stop as the back office's stop codes say it; its own withdrawal is the back office's, never answered. */
+/**
+ * A window's stop as the back office's closed list says it (API.md § 9.5: ended, stopped, withdrawn, disk_floor,
+ * restarted, error): the owner's Stop is `stopped`, the owner's withdrawal of the approval `withdrawn`. The back
+ * office's own withdrawal of the proposal is its state, never answered.
+ */
 export const STOP_CODES: Record<LoadStopReason, string | null> = {
-  window_end: 'ended', switch: 'switch', disk_floor: 'disk_floor', error: 'error', approval_withdrawn: 'approval_withdrawn', withdrawn: null,
+  window_end: 'ended', switch: 'stopped', disk_floor: 'disk_floor', error: 'error', approval_withdrawn: 'withdrawn', restarted: 'restarted', withdrawn: null,
 };
 
 interface FeedState {
@@ -184,7 +188,9 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       const moved = typeof next === 'string' && next !== st.cursor;
       if (typeof next === 'string') st.cursor = next;
       save();
-      if (body.proposals.length === 0 || !moved) return read;
+      // The back office says whether another page waits (`more`, § 9.4); a feed that does not say is read until a
+      // page brings nothing or the cursor stays.
+      if (body.more === false || body.proposals.length === 0 || !moved) return read;
     }
     return read;
   }
@@ -224,8 +230,8 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       st.final.push(proposalId);
       save();
     },
-    /** The owner's Stop or withdrawal: every proposal held is refused. */
-    refuseHeld(code: 'owner_stopped' | 'approval_withdrawn'): void {
+    /** The owner's Stop (`stopped`) or withdrawal (`withdrawn`): every proposal held is refused so. */
+    refuseHeld(code: 'stopped' | 'withdrawn'): void {
       for (const h of st.held) {
         const id = String(h.proposal.proposalId);
         st.outbox.push({ proposalId: id, state: 'refused', reason: code });

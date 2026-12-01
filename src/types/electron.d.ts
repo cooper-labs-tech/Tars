@@ -3101,9 +3101,9 @@ export interface TraceSettingsView {
 export type LoadHarness = 'codex' | 'pi' | 'qwen-code' | 'opencode';
 export type LoadSplit = 'train' | 'heldout' | 'eval';
 export type LoadBlockReason = 'max_concurrent' | 'busy_cap' | 'heavy_slot' | 'no_harness';
-/** Its window's end, the owner's Stop, the disk floor, an error, the owner's withdrawal of the approval, or the back
- *  office's withdrawal of the proposal it ran. */
-export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'approval_withdrawn' | 'withdrawn';
+/** Its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the owner's withdrawal of
+ *  the approval, or the back office's withdrawal of the proposal it ran. */
+export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'restarted' | 'approval_withdrawn' | 'withdrawn';
 
 /** A project's load window settings (~/.tars-private/load-grants.json): the switch, and what it runs on. */
 export interface LoadGrant {
@@ -3250,9 +3250,9 @@ export interface LoadApprovalView {
 
 /** Why a proposal was refused, as Tars posts it back to the back office. */
 export type LoadRefusalCode =
-  | 'invalid' | 'wrong_install' | 'too_late' | 'no_approval' | 'approval_withdrawn' | 'owner_stopped' | 'pool_changed'
-  | 'endpoint_not_granted' | 'model_not_granted' | 'project_not_ready' | 'rate_over' | 'concurrent_over' | 'window_too_long'
-  | 'windows_per_day' | 'window_running' | 'disk_floor';
+  | 'invalid' | 'no_approval' | 'withdrawn' | 'stopped' | 'pool_changed' | 'project_not_allowed' | 'project_not_ready'
+  | 'model_not_allowed' | 'endpoint_not_allowed' | 'rate_over' | 'concurrent_over' | 'window_too_long' | 'windows_per_day'
+  | 'window_running' | 'disk_floor' | 'too_late';
 
 export interface LoadWindowsView {
   /** The window running (one at a time). */

@@ -12,10 +12,15 @@ import type { StandingApproval } from './load-standing';
  * office, and a line saying why.
  */
 
+/**
+ * The back office's closed list of refusals (backoffice API.md § 9.5, its REFUSE_REASONS): a code outside it is
+ * answered 422 and the answer is lost. `withdrawn` and `stopped` are the owner's withdrawal and Stop, given to the
+ * proposals held then (load-proposal-feed.ts refuseHeld).
+ */
 export const LOAD_REFUSAL_CODES = [
-  'invalid', 'wrong_install', 'too_late', 'no_approval', 'approval_withdrawn', 'owner_stopped', 'pool_changed',
-  'endpoint_not_granted', 'model_not_granted', 'project_not_ready', 'rate_over', 'concurrent_over', 'window_too_long',
-  'windows_per_day', 'window_running', 'disk_floor',
+  'invalid', 'no_approval', 'withdrawn', 'stopped', 'pool_changed', 'project_not_allowed', 'project_not_ready',
+  'model_not_allowed', 'endpoint_not_allowed', 'rate_over', 'concurrent_over', 'window_too_long', 'windows_per_day',
+  'window_running', 'disk_floor', 'too_late',
 ] as const;
 export type LoadRefusalCode = typeof LOAD_REFUSAL_CODES[number];
 
@@ -52,6 +57,12 @@ const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
+/**
+ * C0 and DEL, C1, and the bidi controls, as the back office refuses them in a model (its proposals.ts CONTROLS, #700's
+ * Audit I-1): Tars shows the model to its owner, so it holds no line break, no terminal escape and nothing that
+ * reorders the text around it.
+ */
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/;
 /** What a proposal decides. */
 const DECIDES = ['proposalId', 'install', 'model', 'endpointId', 'ratePerHour', 'maxConcurrent', 'lengthMinutes', 'poolSha256', 'notBefore', 'notAfter'];
 /** What the back office's feed adds to it, which decides nothing. */
@@ -78,7 +89,7 @@ export function checkProposal(raw: unknown, ctx: ProposalContext): ProposalCheck
   if (missing.length) return refuse('invalid', `${missing.join(', ')} missing`);
   if (!id) return refuse('invalid', 'proposalId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
   if (typeof raw.install !== 'string' || !UUID.test(raw.install)) return refuse('invalid', 'install: a lower-case uuid');
-  if (typeof raw.model !== 'string' || raw.model.length < 1 || raw.model.length > 200) return refuse('invalid', 'model: 1 to 200 characters');
+  if (typeof raw.model !== 'string' || raw.model.length < 1 || raw.model.length > 200 || CONTROLS.test(raw.model)) return refuse('invalid', 'model: 1 to 200 characters, no control or bidi character');
   if (typeof raw.endpointId !== 'string' || !ID.test(raw.endpointId)) return refuse('invalid', 'endpointId: 1 to 128 letters, digits, dots, colons, dashes or underscores');
   if (typeof raw.poolSha256 !== 'string' || !SHA256.test(raw.poolSha256)) return refuse('invalid', 'poolSha256: 64 lower-case hex digits');
   if (!whole(raw.ratePerHour, 1, 3600)) return refuse('invalid', 'ratePerHour: a whole number from 1 to 3600');
@@ -87,21 +98,22 @@ export function checkProposal(raw: unknown, ctx: ProposalContext): ProposalCheck
   if (!whole(raw.notBefore, 0, Number.MAX_SAFE_INTEGER) || !whole(raw.notAfter, 0, Number.MAX_SAFE_INTEGER)) return refuse('invalid', 'notBefore, notAfter: whole milliseconds since 1970');
   if (raw.notAfter <= raw.notBefore || raw.notAfter - raw.notBefore > DAY_MS) return refuse('invalid', 'notAfter: after notBefore, by 24 hours at most');
 
-  if (!ctx.installId || raw.install !== ctx.installId) return refuse('wrong_install', 'it is addressed to another install');
+  // No proposal this install can read as its own: the back office's list has no code of its own for it.
+  if (!ctx.installId || raw.install !== ctx.installId) return refuse('invalid', ctx.installId ? 'it is addressed to another install' : 'this Tars has no install at the back office');
   if (ctx.now >= raw.notAfter) return refuse('too_late', `it could start until ${new Date(raw.notAfter).toISOString()}`);
 
   const a = ctx.standing;
   if (!a) return refuse('no_approval', 'the owner has approved no load window');
-  if (a.withdrawnAt !== undefined) return refuse('approval_withdrawn', 'the owner withdrew the approval');
+  if (a.withdrawnAt !== undefined) return refuse('withdrawn', 'the owner withdrew the approval');
   if (raw.poolSha256 !== a.pool.sha256) return refuse('pool_changed', `the approved pool is ${a.pool.name} at ${a.pool.sha256.slice(0, 12)}, not ${raw.poolSha256.slice(0, 12)}`);
   if (ctx.poolSha256Now !== a.pool.sha256) return refuse('pool_changed', `the pool ${a.pool.name} ${ctx.poolSha256Now ? 'changed' : 'is gone'} since the owner approved it: a new approval is needed`);
 
   // The approved projects whose grant runs the proposal's endpoint, then its model.
   const approved = ctx.projects.filter(p => a.projects.includes(p.path));
   const onEndpoint = approved.filter(p => p.endpointId === raw.endpointId);
-  if (onEndpoint.length === 0) return refuse('endpoint_not_granted', `no approved project runs on the endpoint ${raw.endpointId}`);
+  if (onEndpoint.length === 0) return refuse('endpoint_not_allowed', `no approved project runs on the endpoint ${raw.endpointId}`);
   const chosen = onEndpoint.filter(p => p.model === raw.model);
-  if (chosen.length === 0) return refuse('model_not_granted', `no approved project runs ${raw.model} on ${raw.endpointId}`);
+  if (chosen.length === 0) return refuse('model_not_allowed', `no approved project runs ${raw.model} on ${raw.endpointId}`);
   const notReady = chosen.find(p => !p.allowed);
   if (notReady) return refuse('project_not_ready', `${notReady.path.split(/[\\/]/).pop()} is no longer allowed: ${notReady.reason ?? 'its check failed'}`);
 

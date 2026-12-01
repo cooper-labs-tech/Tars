@@ -25,8 +25,8 @@ import type { StepResult } from './load-steps';
  * - **Its end:** its turn ends (the agent rests after running: `done`, or `error`), its cap passes (stopped: `at_cap`),
  *   or the run stops (`stopped`). Then its session is stopped, so the next task starts fresh, the agent handed back,
  *   and its worktree and branch removed, from the private state only.
- * - **After a crash or a quit:** the worktrees the private state names are removed, and a run that was running ends
- *   in error, "Tars restarted during the window": nothing can tell what its sessions did meanwhile.
+ * - **After a crash or a quit:** the worktrees the private state names are removed, and a run that was running ends,
+ *   `restarted`, "Tars restarted during the window": nothing can tell what its sessions did meanwhile.
  *
  * Part 3:
  * - **The setup** (the task's lines, from the snapshot): a task with lines asks for the heavy-run slot when it
@@ -63,7 +63,7 @@ export interface LoadEngineDeps {
   plan(runId: string): LoadRunPlan | undefined;
   isRunning(runId: string): boolean;
   /** Ends the run in the private approval (load-window.ts), with its reason. */
-  endRun(runId: string, stop: { reason: 'error' | 'disk_floor'; at: number; detail: string }): void;
+  endRun(runId: string, stop: { reason: 'error' | 'disk_floor' | 'restarted'; at: number; detail: string }): void;
   /** The harnesses the project's grant runs. */
   grantHarnesses(project: string): string[];
   /** Where the project's grant runs its load agents, from the private grant: its endpoint and model, or none. */
@@ -545,7 +545,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       deps.release(m.agentId);
       await removeWorktree(m);
     }
-    for (const runId of runningRunIds) deps.endRun(runId, { reason: 'error', at: deps.now(), detail: 'Tars restarted during the window' });
+    for (const runId of runningRunIds) deps.endRun(runId, { reason: 'restarted', at: deps.now(), detail: 'Tars restarted during the window' });
   }
 
   return { start, stop, recover, progress };
