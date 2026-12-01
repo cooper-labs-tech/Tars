@@ -244,8 +244,8 @@ async function storeReport(tx: Tx, id: string, report: Report) {
 
 /**
  * PUT /v1/installs/me/proposals/{proposalId}/report: a window's report alone (§ 9.6), for a window the proposer
- * withdrew while it ran, which ends without a stop answer. Once, on a proposal the install took; the same again
- * changes nothing, another is refused. Never held back by the free-disk floor, as a stop is not.
+ * withdrew while it ran, which ends without a stop answer. Once, and on that window only (withdrawn after taken); the
+ * same again changes nothing, another is refused. Never held back by the free-disk floor, as a stop is not.
  */
 export async function answerReport(ctx: Ctx, req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
   const inst = await authInstall(ctx, req);
@@ -256,7 +256,11 @@ export async function answerReport(ctx: Ctx, req: IncomingMessage, res: ServerRe
   const out = await inTx(ctx.db, async (tx) => {
     const r = (await tx.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1 AND install_id = $2 FOR UPDATE`, [id, inst.id])).rows[0];
     if (!r) throw new HttpError(404, 'not_found');
-    if (startOf(r) === null) throw new HttpError(409, 'proposal_state', 'a window never taken has no report', { proposal: shown(r) });
+    // Only a window the proposer withdrew while it ran: a running one's counts are not final, and a stop with the final
+    // ones would be refused after a report taken early, the window held taken (#724's Audit, M1). Its stop carries them.
+    if (r.state !== 'withdrawn' || startOf(r) === null) {
+      throw new HttpError(409, 'proposal_state', 'a report alone is for a window withdrawn while it ran; a running one sends it with its stop', { proposal: shown(r) });
+    }
     if (r.report) {
       if (!sameReport(r.report, report)) throw new HttpError(409, 'report_exists', 'this window has its report already', { proposal: shown(r) });
       return r;

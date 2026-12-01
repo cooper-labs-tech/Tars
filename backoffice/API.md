@@ -268,7 +268,7 @@ right type never does. `null` stands for absent.
 | `task` | object: `id`, `status` strings; its other keys kept |
 | `tasks`, `tasksOmitted` | an array of objects shaped as `task`; an integer |
 | `tests` | object: `status`, **required**, one of `passed`, `failed`, `not_run`, `error`; `passed`, `failed`, `skipped`, `ms`, `at` integers; `cmdHash` 64 lowercase hex, the SHA-256 of the test command (the command itself is not sent; the hash is unkeyed, so a common command such as `npm test` can be guessed from it: it serves equality only) |
-| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command, unkeyed like `tests.cmdHash`; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent. A `report` that is an absolute path (/, \ or a drive letter first) or holds a `..` segment is stored as `<path>/<its last segment>`, never as sent and never refused |
+| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command, unkeyed like `tests.cmdHash`; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent. A `report` that is an absolute path (/, \, a drive letter or `file:` first) or holds a `..` segment is stored as `<path>/<its last segment>`, never as sent and never refused; a sentence, even one that mentions such a path, is kept |
 | `load` | object, on a load window's session (`start.trigger: "load"`, § 9): `proposalId`, `taskId`, `tag` (`load:<runId>`), `runId`, `split` strings; `n` integer (the arrival); `trainOk` boolean; `startContext` `{ sha256: string, files: [{ path: string, sha256: string }] }`, each path under the session's home (`~/...`), under a root's variable (`$CODEX_HOME/...`) or masked (`<path>/...`), / or \ after it: any other path, and one of those forms that holds a `..` segment, is stored as `<path>/<its file name>`, never as sent and never refused; `diffStat` `{ files, insertions, deletions }` integers; `test`, the window's `test_cmd` result: `result` (`passed`, `failed` or `not_run`), `reason` (with `not_run` only: `none`, `heavy_slot`, `stopped`, `worktree_moved`, `no_home`) strings, `exitCode`, `durationMs`, `slotWaitMs` integers, `atCap` boolean (true with `failed` only) |
 | `branch`, `head` | strings |
 | `pr` | object: `number` integer, `state` string, `at` integer |
@@ -848,8 +848,10 @@ after a withdrawal; the proposer reads it on the proposal itself (`report`, `nul
   could not count sends none.
 - **Once:** the same report again is `200` and changes nothing; another is `409 report_exists`, the first staying.
 - **Alone,** for a window the proposer withdrew while it ran (it ends without a stop answer, § 9.5):
-  `PUT /v1/installs/me/proposals/{proposalId}/report`, the report as its body. On a proposal the install took (it has a
-  `startedAt`), else `409 proposal_state`; another install's is `404`. Never held back by the free-disk floor.
+  `PUT /v1/installs/me/proposals/{proposalId}/report`, the report as its body. Only on a window withdrawn after it was
+  taken (state `withdrawn`, with a `startedAt`); on any other, a running one included, `409 proposal_state`: a running
+  window's counts are not final, and it sends its report with its stop. Another install's is `404`. Never held back by
+  the free-disk floor.
 - Storing a report is a change: both feeds give the proposal again.
 
 ### 9.7 Deletion

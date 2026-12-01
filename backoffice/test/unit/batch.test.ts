@@ -77,7 +77,8 @@
 //     or of another type; or a valid one is refused, or its ids are not kept as sent.
 // 32. (#723's Audit, C1 and I-1) A gate's `report` that is an absolute path (/, \ or a drive letter first) or holds
 //     a ".." segment is stored as sent (an owner's home and folders in it) or refuses the batch, instead of being
-//     stored as `<path>/<its last segment>`; a relative report, a ~ one or a sentence is changed; or a startContext
+//     stored as `<path>/<its last segment>` (a file: URL included, the second read's I-1); a relative report, a ~ one
+//     or a sentence (one that mentions a file: URL included) is changed; or a startContext
 //     path of an accepted form that holds a ".." segment is kept.
 // 31. (01/12, the orchestrator's decision on Backend-3's paths) A path in `outcome.load.startContext.files` that
 //     does not start with `~`, `$` and a root's variable, or `<path>`, then a separator (/ or \), is stored as sent
@@ -488,11 +489,14 @@ test('30. outcome: what the stack sends is taken whole, a named key is held to i
 });
 
 test('32. a gate report that is an absolute path or climbs with .. is stored masked, and so is a climbing startContext path', () => {
-  const keptReports = ['reports/audit-723.md', 'reports\\qa\\x.md', '~/reports/a.md', 'MERGE: the four questions hold', ''];
+  const keptReports = ['reports/audit-723.md', 'reports\\qa\\x.md', '~/reports/a.md', 'MERGE: the four questions hold', '',
+    'NO-MERGE, see file:///Users/someone/r.md for why'];
   const maskedReports: [string, string][] = [
     ['/Users/someone/Documents/reports/audit-723.md', '<path>/audit-723.md'], ['\\\\server\\share\\r.md', '<path>/r.md'],
     ['C:\\Users\\someone\\reports\\r.md', '<path>/r.md'], ['d:/reports/r.md', '<path>/r.md'],
     ['reports/../../someone/secret.md', '<path>/secret.md'], ['..\\outside\\r.md', '<path>/r.md'], ['~/../someone/r.md', '<path>/r.md'],
+    // #723's second read, I-1: a file: URL is a path too, the owner's home in it; a sentence that mentions one stays.
+    ['file:///Users/someone/reports/r.md', '<path>/r.md'], ['FILE://server/share/r.md', '<path>/r.md'],
   ];
   const gates = [...keptReports, ...maskedReports.map(([r]) => r)].map((report) => ({ kind: 'audit', verdict: 'merge', report, other: 1 }));
   const paths: [string, string][] = [['~/.qwen/QWEN.md', '~/.qwen/QWEN.md'], ['~/../someone/.claude/CLAUDE.md', '<path>/CLAUDE.md'],
