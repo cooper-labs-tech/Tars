@@ -194,7 +194,7 @@ The CLI `qwen` (a Gemini CLI fork) as a CLI of Tars's, measured with qwen 0.25.2
 - **Effort**: no flag; the setting `model.reasoningEffort` (low to max), in Tars's settings file for the agent (below). The status bar read "deepseek-v4-flash low" with it set to low.
 - **Permission modes**: `--approval-mode` plan (plan), default (normal), auto-edit (auto), yolo (bypass). Plan is offered (`hasPlanMode`).
 - **Orchestrator**: `--exclude-tools edit write_file agent`, its own tool names (enforced, `enforcesOrchestratorMode`).
-- **Tars's settings file**: `QWEN_CODE_SYSTEM_SETTINGS_PATH` names `~/.tars/qwen-code/agents/<id>.json`, read above the user's settings (hooks concatenated), written at each launch: Tars's hooks, Tars's MCP servers (registered into `~/.tars/qwen-code/mcp-servers.json`, never `~/.qwen`), the effort, and `general.enableAutoUpdate: false`. No token and no key in it. That slot is qwen's system settings: an administrator's file there (the platform's default, or the one `QWEN_CODE_SYSTEM_SETTINGS_PATH` names in Tars's own environment) is merged over Tars's at each launch, their values winning, hooks joined (any other list theirs alone), their MCP servers whole; one that cannot be read stops the agent from starting, saying why (SECURITY.md). Esc in a turn, which sends no Stop, is read from qwen's transcript (a request's lifecycle ended `cancelled`): a delegated task ends `interrupted`. The next task goes in only when nothing but that Esc was typed since Tars's message opened the turn, and no other message of Tars's went into it: qwen and Claude Code put the cut prompt back into an empty field (and qwen what was queued in the turn), so Tars takes its own message out with backspaces before typing; otherwise the task waits for the field, as for any draft. Lists are joined with the administrator's for hooks only: any other list is theirs alone, so an allowlist is never widened. An npm-installed qwen is updated only while the user's `general.enableAutoUpdate` is not false, as its own install is. Settings > MCP does not manage Qwen Code's servers.
+- **Tars's settings file**: `QWEN_CODE_SYSTEM_SETTINGS_PATH` names `~/.tars/qwen-code/agents/<id>.json`, read above the user's settings (hooks concatenated), written at each launch: Tars's hooks, Tars's MCP servers (registered into `~/.tars/qwen-code/mcp-servers.json`, never `~/.qwen`), the effort, `general.enableAutoUpdate: false`, and `ui.enableFollowupSuggestions: false` (its follow-up suggestion, on by default in 0.25.2, was one more request with the whole history after each turn, which a traced session took for a turn). No token and no key in it. That slot is qwen's system settings: an administrator's file there (the platform's default, or the one `QWEN_CODE_SYSTEM_SETTINGS_PATH` names in Tars's own environment) is merged over Tars's at each launch, their values winning, hooks joined (any other list theirs alone), their MCP servers whole; one that cannot be read stops the agent from starting, saying why (SECURITY.md). Esc in a turn, which sends no Stop, is read from qwen's transcript (a request's lifecycle ended `cancelled`): a delegated task ends `interrupted`. The next task goes in only when nothing but that Esc was typed since Tars's message opened the turn, and no other message of Tars's went into it: qwen and Claude Code put the cut prompt back into an empty field (and qwen what was queued in the turn), so Tars takes its own message out with backspaces before typing; otherwise the task waits for the field, as for any draft. Lists are joined with the administrator's for hooks only: any other list is theirs alone, so an allowlist is never widened. An npm-installed qwen is updated only while the user's `general.enableAutoUpdate` is not false, as its own install is. Settings > MCP does not manage Qwen Code's servers.
 - **Hooks**: Qwen Code fires Claude Code's hooks with Claude Code's fields (SessionStart, UserPromptSubmit with the prompt, Stop with `last_assistant_message`, StopFailure, Notification idle_prompt and permission_prompt, PermissionRequest with `tool_name`, SessionEnd, PostToolUse), so Tars's own scripts run as they are (the Node runner on win32): its turns are heard, its status is a claude agent's, a permission it asks for reads `waiting` / `permission` (`hasClaudeHooks`, `core/end-of-turn.ts`). SessionStart's additionalContext is not read (measured): how Tars works goes in the first prompt, as for every CLI without Claude's bootstrap.
 - **MCP**: a server gets qwen's whole environment (its own internal tokens removed, `sanitizeChildEnv`) and then its own `env`: the agent's identity (`CLAUDE_AGENT_ID`, its terminal's token) reaches Tars's servers through the environment, so send_message, delegate_task and the kanban speak as that agent.
 - **Key**: `keyEnvFor('qwen-code', settings, { model })`, the envKey of the agent's model (see An API key per CLI).
@@ -290,7 +290,25 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
   sent no header or one that could not be read, never 0; a negative round trip is kept as measured. The session keeps
   the median of its round trips and the offset at its shortest one, negatives left out (`server-timing.ts`). The
   `Date` header is never used, and nothing is derived from the endpoint's times for the model's own TTFT;
-- a harness's installation id (codex sends one in its body) is taken out of a request before it is stored.
+- a harness's installation id (codex sends one in its body) is taken out of a request before it is stored;
+- an endpoint may carry its model's real context window and output cap (the owner's, in the window: a window of 1,024
+  to 10,000,000 tokens, a cap of 1 up to it). They reach the harness at launch through its own knob: codex
+  `-c model_context_window` and `-c model_max_output_tokens`, Qwen Code its settings file's `generationConfig` (both
+  measured: without them codex takes 258,400 tokens and Qwen Code 200,000 for a model they do not know), pi its
+  models.json, opencode its model's `limit` (from their docs). The session keeps what it was given and whether the
+  harness compacts on its own (`endpoint-harness.ts`);
+- a history rewritten since the last main request is a compaction or a truncation (`trace-wire.ts` historyRewrite):
+  that request is marked (`contextReset`, with the tokens it dropped) and stays in its turn, whatever its last message
+  looks like; only a new task someone is known to have typed opens one (kind `new`): typed through Tars, or sent
+  from the pane on a line the draft model vouches for (`input-draft.ts`; a slash command, or a line it lost track of,
+  is no one's). Typed words after an answer cut short, the history kept, reset nothing. The same history sent again
+  opens no turn. Histories are compared without the
+  harness's `<system-reminder>` blocks (Qwen Code 0.25.2 moves them between requests, measured), and only for the
+  harnesses whose history is measured (codex, Qwen Code); the others are never marked on the wire's guess.
+  At the session's end the harness's own log names the compactions, read only, asynchronously and bounded from the
+  agent's own folders (`harness-compactions.ts`): codex's `compacted` rollout line, Qwen Code's `chat_compression`
+  transcript line (among its 64 newest); one no log names stays, from the wire. A session keeps its newest 200
+  compactions and counts the rest (`compactionsOmitted`).
 
 Retention and a size cap come from Settings. The back-office reads it through `window.electronAPI.traces`. An external
 reader reads it through `GET /api/traces/*`, with its own token, as the reader's trace format tables.
@@ -306,8 +324,9 @@ consent, opted-in sessions are uploaded:
   `invalid_batch`), so it takes `side` before Tars sends it: the back-office is updated first. A batch it refuses
   stays unsent and is tried again on the backoff, never sent without the mark;
 - each session with its environment, its power events, the harness's own session id, its median round trip and its
-  clock offset, and each request with its live count, its round trip, its clock offset and the endpoint's queue and
-  upstream times, each field on its own line of the notice; the back-office takes them before Tars sends them, as
+  clock offset, what the harness was given, its compactions and how many were left out, and each request with its live count, its round
+  trip, its clock offset, the endpoint's queue and upstream times and its `contextReset`, each field on its own line
+  of the notice; the back-office takes them before Tars sends them, as
   for `side`. A harness version over 40 characters or a session id over 128, the back-office's limits, is left out,
   never cut;
 - resumed after a restart, with backoff.
