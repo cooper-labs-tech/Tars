@@ -275,7 +275,7 @@ test('an open harness runs on an inference endpoint through Tars, held while the
       await lead('send_message', { id: Q, message: 'Give this a title, then run the probe.' });
       const titled = await lead('wait_for_agent', { id: Q, timeoutSeconds: 90 });
       const address = await api<{ ok: boolean; error?: string }>('traces', 'setSettings', { uploadUrl: `http://127.0.0.1:${(backOffice.address() as { port: number }).port}` });
-      await api('traces', 'uploadNotice');
+      // The one share switch turned on (01/12): no notice to read first.
       const consent = await api<{ ok: boolean; error?: string }>('traces', 'giveUploadConsent');
       const pass = await app.evaluate((_e, { dist }) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).traceUploader().runOnce(), { dist });
       const uploaded = batches.flatMap(b => b.requests ?? []);
