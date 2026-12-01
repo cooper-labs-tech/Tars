@@ -809,104 +809,6 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual([still.session.outputCapGiven, still.requests[1].toolCallsOmitted], [32000, 3]);
   });
 
-  it('takes load window proposals from a proposer, hands each to its install alone, and keeps their states honest', async () => {
-    // P2. The owner issues a proposer token on its own page: shown once, then never again.
-    const pp = await page('/admin/proposers');
-    assert.equal(pp.status, 200);
-    const made = await form('/admin/proposers', { name: 'lab proposer', csrf: csrfOf(pp.html) });
-    assert.equal(made.status, 200);
-    proposer.token = /<code id="new-token">(tbp_[A-Za-z0-9_-]{43})<\/code>/.exec(made.html)?.[1] ?? '';
-    proposer.id = /data-proposer="([0-9a-f-]{36})"/.exec(made.html)?.[1] ?? '';
-    assert.ok(proposer.token && proposer.id, 'the new proposer token is shown');
-    const listed = await page('/admin/proposers');
-    assert.ok(listed.html.includes('lab proposer') && !listed.html.includes(proposer.token), 'shown once only');
-    const W = {
-      install: installA.id, model: 'open-model-a', endpointId: 'ep-0a1b2c', ratePerHour: 6, maxConcurrent: 3, lengthMinutes: 60,
-      poolSha256: 'c'.repeat(64), notBefore: T0, notAfter: T0 + 3_600_000,
-    };
-    const propose = (id: string, body: unknown, token = proposer.token) => call('PUT', `/v1/propose/proposals/${id}`, { token, body });
-    const answer = (inst: { token: string }, id: string, body: unknown) => call('PUT', `/v1/installs/me/proposals/${id}`, { token: inst.token, body });
-    // P1. Each token opens its own prefix only.
-    const wrong = [
-      (await propose('w-1', W, reader.token)).status, (await propose('w-1', W, installA.token)).status,
-      (await call('GET', '/v1/propose/proposals', { token: reader.token })).status, (await call('GET', '/v1/propose/proposals', { token: installA.token })).status,
-      (await call('GET', '/v1/read/sessions', { token: proposer.token })).status, (await call('GET', '/v1/installs/me/proposals', { token: proposer.token })).status,
-      (await call('PUT', '/v1/batches/p-1', { token: proposer.token, body: { schema: 1 } })).status, (await call('GET', '/v1/installs/me', { token: proposer.token })).status,
-    ];
-    assert.deepEqual(note('proposals.wrongTokens', wrong), [401, 401, 401, 401, 401, 401, 401, 401]);
-    // P3. Malformed, or to nobody: refused, and nothing stored.
-    const bad = [];
-    for (const b of [{ ...W, ratePerHour: 1.5 }, { ...W, project: 'p' }, { ...W, notAfter: W.notBefore + 86_400_001 }, { ...W, notAfter: W.notBefore }]) {
-      const r = await propose('w-bad', b);
-      bad.push([r.status, r.json?.error]);
-    }
-    assert.deepEqual(note('proposals.malformed', bad), Array(4).fill([422, 'invalid_proposal']));
-    assert.equal((await propose('w-bad', { ...W, install: '00000000-0000-4000-8000-000000000000' })).status, 404);
-    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: proposer.token })).json.proposals, []);
-    // P4. Stored once; the same body again is a repeat; another body under the id is a conflict.
-    const p1 = await propose('w-1', W);
-    assert.equal(p1.status, 201, String(p1.buf));
-    const { proposedAt, ...shown } = p1.json;
-    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, endedAt: null });
-    assert.equal(typeof proposedAt, 'number');
-    const again = await propose('w-1', W);
-    assert.deepEqual([again.status, again.json.proposedAt], [200, proposedAt]);
-    const other = await propose('w-1', { ...W, ratePerHour: 7 });
-    assert.deepEqual(note('proposals.conflict', [other.status, other.json.error]), [409, 'proposal_conflict']);
-    // P5. Each install sees its own, and answers its own only.
-    assert.equal((await propose('w-2', { ...W, install: installB.id })).status, 201);
-    const feedA = await call('GET', '/v1/installs/me/proposals', { token: installA.token });
-    const feedB = await call('GET', '/v1/installs/me/proposals', { token: installB.token });
-    assert.deepEqual(note('proposals.feeds', [feedA.json.proposals.map((p: any) => p.proposalId), feedB.json.proposals.map((p: any) => p.proposalId)]), [['w-1'], ['w-2']]);
-    let cursorA = feedA.json.nextCursor;
-    assert.deepEqual((await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token })).json.proposals, []);
-    assert.equal((await answer(installA, 'w-2', { state: 'taken' })).status, 404);
-    assert.equal((await answer(installA, 'w-none', { state: 'taken' })).status, 404);
-    // P6. Only the allowed moves; a malformed answer is 422; a repeat is 200 and changes nothing.
-    const early = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
-    assert.deepEqual(note('proposals.stopFromProposed', [early.status, early.json.error, early.json.proposal?.state]), [409, 'proposal_state', 'proposed']);
-    const malformed = [];
-    for (const b of [{ state: 'taken', reason: 'ended' }, { state: 'refused' }, { state: 'refused', reason: 'ended' }, { state: 'withdrawn' }]) {
-      const r = await answer(installA, 'w-1', b);
-      malformed.push([r.status, r.json?.error]);
-    }
-    assert.deepEqual(note('proposals.malformedAnswers', malformed), Array(4).fill([422, 'invalid_answer']));
-    const taken = await answer(installA, 'w-1', { state: 'taken' });
-    assert.deepEqual([taken.status, taken.json.state, typeof taken.json.decidedAt, taken.json.endedAt], [200, 'taken', 'number', null]);
-    const takenAgain = await answer(installA, 'w-1', { state: 'taken' });
-    assert.deepEqual([takenAgain.status, takenAgain.json.decidedAt], [200, taken.json.decidedAt]);
-    const late = await answer(installA, 'w-1', { state: 'refused', reason: 'rate_over' });
-    assert.deepEqual([late.status, late.json.error, late.json.proposal?.state], [409, 'proposal_state', 'taken']);
-    const seenA = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
-    assert.deepEqual(seenA.json.proposals.map((p: any) => [p.proposalId, p.state]), [['w-1', 'taken']], 'the change once, the repeat not');
-    cursorA = seenA.json.nextCursor;
-    // P7. B refuses with its code; the proposer withdraws A's running window, and A's feed shows it.
-    const refusedB = await answer(installB, 'w-2', { state: 'refused', reason: 'too_late' });
-    assert.deepEqual([refusedB.status, refusedB.json.state, refusedB.json.reason], [200, 'refused', 'too_late']);
-    const pulled = await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token });
-    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt], [200, 'withdrawn', 'number']);
-    assert.equal((await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token })).status, 200, 'a repeat');
-    const pulledB = await call('DELETE', '/v1/propose/proposals/w-2', { token: proposer.token });
-    assert.deepEqual([pulledB.status, pulledB.json.proposal?.state], [409, 'refused']);
-    const afterPull = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
-    assert.deepEqual([afterPull.status, afterPull.json.proposal?.state], [409, 'withdrawn']);
-    const seenPull = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
-    assert.deepEqual(note('proposals.installSeesWithdrawal', seenPull.json.proposals.map((p: any) => [p.proposalId, p.state])), [['w-1', 'withdrawn']]);
-    const all = await call('GET', '/v1/propose/proposals', { token: proposer.token });
-    assert.deepEqual(note('proposals.proposerFeed', all.json.proposals.map((p: any) => [p.proposalId, p.install === installA.id ? 'A' : 'B', p.state, p.reason])),
-      [['w-2', 'B', 'refused', 'too_late'], ['w-1', 'A', 'withdrawn', null]]);
-    assert.deepEqual((await call('GET', `/v1/propose/proposals?install=${installB.id}`, { token: proposer.token })).json.proposals.map((p: any) => p.proposalId), ['w-2']);
-    const one = await call('GET', '/v1/propose/proposals/w-2', { token: proposer.token });
-    assert.deepEqual([one.status, one.json.reason, typeof one.json.decidedAt], [200, 'too_late', 'number']);
-    // P8. Twenty open on one install at most; a final one does not count.
-    const opened = [];
-    for (let i = 3; i <= 23; i++) opened.push((await propose(`w-${i}`, { ...W, install: installB.id })).status);
-    assert.deepEqual(note('proposals.openCap', opened), [...Array(20).fill(201), 429]);
-    assert.equal((await propose('w-23', { ...W, install: installB.id })).json.error, 'too_many_open');
-    assert.equal((await answer(installB, 'w-3', { state: 'refused', reason: 'window_running' })).status, 200);
-    assert.equal((await propose('w-23', { ...W, install: installB.id })).status, 201);
-  });
-
   it('migrates a database that holds requests: down keeps every row but the marks, up reads them back unknown', async () => {
     // M1, M2. The server stopped, as an operator migrates; what it logged so far is kept for the artefact.
     const earlier = srv.log.slice();
@@ -1009,6 +911,104 @@ describe('trace back-office, end to end', () => {
     assert.equal(older.status, 200, String(older.buf));
     const d2 = await call('GET', `/v1/read/sessions/${installA.id}/sess-1`, { token: reader.token });
     assert.deepEqual(d2.json.requests.map((r: any) => [r.requestId, r.side]), [['req-1', null], ['req-2', null], ['req-t', null]]);
+  });
+
+  it('takes load window proposals from a proposer, hands each to its install alone, and keeps their states honest', async () => {
+    // P2. The owner issues a proposer token on its own page: shown once, then never again.
+    const pp = await page('/admin/proposers');
+    assert.equal(pp.status, 200);
+    const made = await form('/admin/proposers', { name: 'lab proposer', csrf: csrfOf(pp.html) });
+    assert.equal(made.status, 200);
+    proposer.token = /<code id="new-token">(tbp_[A-Za-z0-9_-]{43})<\/code>/.exec(made.html)?.[1] ?? '';
+    proposer.id = /data-proposer="([0-9a-f-]{36})"/.exec(made.html)?.[1] ?? '';
+    assert.ok(proposer.token && proposer.id, 'the new proposer token is shown');
+    const listed = await page('/admin/proposers');
+    assert.ok(listed.html.includes('lab proposer') && !listed.html.includes(proposer.token), 'shown once only');
+    const W = {
+      install: installA.id, model: 'open-model-a', endpointId: 'ep-0a1b2c', ratePerHour: 6, maxConcurrent: 3, lengthMinutes: 60,
+      poolSha256: 'c'.repeat(64), notBefore: T0, notAfter: T0 + 3_600_000,
+    };
+    const propose = (id: string, body: unknown, token = proposer.token) => call('PUT', `/v1/propose/proposals/${id}`, { token, body });
+    const answer = (inst: { token: string }, id: string, body: unknown) => call('PUT', `/v1/installs/me/proposals/${id}`, { token: inst.token, body });
+    // P1. Each token opens its own prefix only.
+    const wrong = [
+      (await propose('w-1', W, reader.token)).status, (await propose('w-1', W, installA.token)).status,
+      (await call('GET', '/v1/propose/proposals', { token: reader.token })).status, (await call('GET', '/v1/propose/proposals', { token: installA.token })).status,
+      (await call('GET', '/v1/read/sessions', { token: proposer.token })).status, (await call('GET', '/v1/installs/me/proposals', { token: proposer.token })).status,
+      (await call('PUT', '/v1/batches/p-1', { token: proposer.token, body: { schema: 1 } })).status, (await call('GET', '/v1/installs/me', { token: proposer.token })).status,
+    ];
+    assert.deepEqual(note('proposals.wrongTokens', wrong), [401, 401, 401, 401, 401, 401, 401, 401]);
+    // P3. Malformed, or to nobody: refused, and nothing stored.
+    const bad = [];
+    for (const b of [{ ...W, ratePerHour: 1.5 }, { ...W, project: 'p' }, { ...W, notAfter: W.notBefore + 86_400_001 }, { ...W, notAfter: W.notBefore }]) {
+      const r = await propose('w-bad', b);
+      bad.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('proposals.malformed', bad), Array(4).fill([422, 'invalid_proposal']));
+    assert.equal((await propose('w-bad', { ...W, install: '00000000-0000-4000-8000-000000000000' })).status, 404);
+    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: proposer.token })).json.proposals, []);
+    // P4. Stored once; the same body again is a repeat; another body under the id is a conflict.
+    const p1 = await propose('w-1', W);
+    assert.equal(p1.status, 201, String(p1.buf));
+    const { proposedAt, ...shown } = p1.json;
+    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, endedAt: null });
+    assert.equal(typeof proposedAt, 'number');
+    const again = await propose('w-1', W);
+    assert.deepEqual([again.status, again.json.proposedAt], [200, proposedAt]);
+    const other = await propose('w-1', { ...W, ratePerHour: 7 });
+    assert.deepEqual(note('proposals.conflict', [other.status, other.json.error]), [409, 'proposal_conflict']);
+    // P5. Each install sees its own, and answers its own only.
+    assert.equal((await propose('w-2', { ...W, install: installB.id })).status, 201);
+    const feedA = await call('GET', '/v1/installs/me/proposals', { token: installA.token });
+    const feedB = await call('GET', '/v1/installs/me/proposals', { token: installB.token });
+    assert.deepEqual(note('proposals.feeds', [feedA.json.proposals.map((p: any) => p.proposalId), feedB.json.proposals.map((p: any) => p.proposalId)]), [['w-1'], ['w-2']]);
+    let cursorA = feedA.json.nextCursor;
+    assert.deepEqual((await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token })).json.proposals, []);
+    assert.equal((await answer(installA, 'w-2', { state: 'taken' })).status, 404);
+    assert.equal((await answer(installA, 'w-none', { state: 'taken' })).status, 404);
+    // P6. Only the allowed moves; a malformed answer is 422; a repeat is 200 and changes nothing.
+    const early = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
+    assert.deepEqual(note('proposals.stopFromProposed', [early.status, early.json.error, early.json.proposal?.state]), [409, 'proposal_state', 'proposed']);
+    const malformed = [];
+    for (const b of [{ state: 'taken', reason: 'ended' }, { state: 'refused' }, { state: 'refused', reason: 'ended' }, { state: 'withdrawn' }]) {
+      const r = await answer(installA, 'w-1', b);
+      malformed.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('proposals.malformedAnswers', malformed), Array(4).fill([422, 'invalid_answer']));
+    const taken = await answer(installA, 'w-1', { state: 'taken' });
+    assert.deepEqual([taken.status, taken.json.state, typeof taken.json.decidedAt, taken.json.endedAt], [200, 'taken', 'number', null]);
+    const takenAgain = await answer(installA, 'w-1', { state: 'taken' });
+    assert.deepEqual([takenAgain.status, takenAgain.json.decidedAt], [200, taken.json.decidedAt]);
+    const late = await answer(installA, 'w-1', { state: 'refused', reason: 'rate_over' });
+    assert.deepEqual([late.status, late.json.error, late.json.proposal?.state], [409, 'proposal_state', 'taken']);
+    const seenA = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
+    assert.deepEqual(seenA.json.proposals.map((p: any) => [p.proposalId, p.state]), [['w-1', 'taken']], 'the change once, the repeat not');
+    cursorA = seenA.json.nextCursor;
+    // P7. B refuses with its code; the proposer withdraws A's running window, and A's feed shows it.
+    const refusedB = await answer(installB, 'w-2', { state: 'refused', reason: 'too_late' });
+    assert.deepEqual([refusedB.status, refusedB.json.state, refusedB.json.reason], [200, 'refused', 'too_late']);
+    const pulled = await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token });
+    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt], [200, 'withdrawn', 'number']);
+    assert.equal((await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token })).status, 200, 'a repeat');
+    const pulledB = await call('DELETE', '/v1/propose/proposals/w-2', { token: proposer.token });
+    assert.deepEqual([pulledB.status, pulledB.json.proposal?.state], [409, 'refused']);
+    const afterPull = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
+    assert.deepEqual([afterPull.status, afterPull.json.proposal?.state], [409, 'withdrawn']);
+    const seenPull = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
+    assert.deepEqual(note('proposals.installSeesWithdrawal', seenPull.json.proposals.map((p: any) => [p.proposalId, p.state])), [['w-1', 'withdrawn']]);
+    const all = await call('GET', '/v1/propose/proposals', { token: proposer.token });
+    assert.deepEqual(note('proposals.proposerFeed', all.json.proposals.map((p: any) => [p.proposalId, p.install === installA.id ? 'A' : 'B', p.state, p.reason])),
+      [['w-2', 'B', 'refused', 'too_late'], ['w-1', 'A', 'withdrawn', null]]);
+    assert.deepEqual((await call('GET', `/v1/propose/proposals?install=${installB.id}`, { token: proposer.token })).json.proposals.map((p: any) => p.proposalId), ['w-2']);
+    const one = await call('GET', '/v1/propose/proposals/w-2', { token: proposer.token });
+    assert.deepEqual([one.status, one.json.reason, typeof one.json.decidedAt], [200, 'too_late', 'number']);
+    // P8. Twenty open on one install at most; a final one does not count.
+    const opened = [];
+    for (let i = 3; i <= 23; i++) opened.push((await propose(`w-${i}`, { ...W, install: installB.id })).status);
+    assert.deepEqual(note('proposals.openCap', opened), [...Array(20).fill(201), 429]);
+    assert.equal((await propose('w-23', { ...W, install: installB.id })).json.error, 'too_many_open');
+    assert.equal((await answer(installB, 'w-3', { state: 'refused', reason: 'window_running' })).status, 200);
+    assert.equal((await propose('w-23', { ...W, install: installB.id })).status, 201);
   });
 
   it('holds each install to its quota and its rate', async () => {
