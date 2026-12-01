@@ -74,6 +74,20 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  A9. (Part 3, written before its code.) The card cannot tell what a running task does (its setup, its session, its
  *      test) or how a finished one went: its setup (passed, failed at a line, at its cap), its session's own time, its
  *      diff stat, its test (passed, failed, at its cap, not run and why, the slot's wait) and why it ended.
+ * Part 4, the owner's decision of 01/12 (one standing approval; the back office proposes windows), written before the
+ * code:
+ *  S1. The standing approval is set with a project that is not allowed (its repository private, no grant), a pool
+ *      whose bytes are not the ones shown, or limits past the hard bounds or not whole; or it is not kept in the
+ *      private folder; or a copy planted under ~/.tars counts as an approval.
+ *  S2. A proposal is taken past the approval or the machine (load-proposals.test.ts holds each code), or its refusal
+ *      is not kept, with its code, where the window can show it.
+ *  S3. A taken proposal does not run the approved pool's tasks of its projects, on the bytes approved, as a run the
+ *      standing approval approved (with the proposal's id), or the engine is not armed, or the owner is not told
+ *      (with a way to stop it).
+ *  S4. The windows of the last 24 hours are not counted from the private approvals, so the day's limit can be
+ *      passed.
+ *  S5. The stop button leaves a window running, or a stop that the approval's withdrawal makes leaves one running or
+ *      the approval standing; after a withdrawal a proposal is taken.
  */
 
 let dir: string;
@@ -521,5 +535,131 @@ describe('the approval', () => {
     await w.notNow({ pool: 'p', sha256: shown.sha256 });
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'private', 'load-set-aside.json'), 'utf8'))).toEqual({ p: shown.sha256 });
     expect((await createLoadWindow(deps()).refresh()).proposal).toBeUndefined();
+  });
+});
+
+describe('the standing approval (part 4)', () => {
+  const LIMITS = { maxRatePerHour: 6, maxConcurrent: 2, maxWindowsPerDay: 2, maxWindowMin: 120 };
+  let disk: number | null;
+  let notified: Array<Record<string, unknown>>;
+  let started: string[];
+  let stopped: string[];
+  const standingFile = () => path.join(dir, 'private', 'load-standing.json');
+  const sdeps = (over: Partial<LoadWindowDeps> = {}) => deps({
+    standingFile: standingFile(), refusedFile: path.join(dir, 'private', 'load-refused.json'),
+    freeDiskGb: () => disk, diskFloorGb: () => 15,
+    notify: (w) => { notified.push(w as Record<string, unknown>); },
+    startRun: (run) => { started.push(run.runId); }, stopRun: (runId) => { stopped.push(runId); },
+    ...over,
+  });
+  /** The pool the owner approves: a task of pub and one of fresh. */
+  function nightly(): string {
+    const p = writePool('nightly', [line({ task_id: 'pub-1' }), line({ task_id: 'fresh-1', line: 2, project: projects.fresh, repo: 'example-org/fresh' })]);
+    return sha(fs.readFileSync(path.join(p, 'tasks.jsonl')));
+  }
+  const proposal = (sha256: string, over: Record<string, unknown> = {}, window: Record<string, unknown> = {}) => ({
+    id: 'prop-1', pool_sha256: sha256, window: { rate_per_hour: 4, max_concurrent: 2, window_min: 60, initial_sessions: 1, seed: 7, ...window }, ...over,
+  });
+
+  beforeEach(() => {
+    disk = 120;
+    notified = [];
+    started = [];
+    stopped = [];
+    grants.push(g(projects.fresh, ['codex']));
+  });
+
+  it('S1: set only with every project allowed, the pool as shown and the limits in bounds; kept privately; a planted copy approves nothing', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    // A private repository, not allowed.
+    expect(await w.setStanding({ projects: [projects.pub, projects.priv], limits: LIMITS, pool: 'nightly', sha256: shown })).toMatchObject({ ok: false, error: expect.stringContaining('priv') });
+    // Bytes not the ones shown.
+    expect(await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: 'f'.repeat(64) })).toMatchObject({ ok: false });
+    // Past the hard bounds, or not whole.
+    for (const limits of [{ ...LIMITS, maxRatePerHour: 4000 }, { ...LIMITS, maxConcurrent: 17 }, { ...LIMITS, maxWindowMin: 1441 }, { ...LIMITS, maxWindowsPerDay: 0 }, { ...LIMITS, maxConcurrent: 1.5 }]) {
+      expect(await w.setStanding({ projects: [projects.pub], limits, pool: 'nightly', sha256: shown }), JSON.stringify(limits)).toMatchObject({ ok: false });
+    }
+    expect(fs.existsSync(standingFile())).toBe(false);
+    expect(await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown })).toEqual({ ok: true });
+    const kept = JSON.parse(fs.readFileSync(standingFile(), 'utf8'));
+    expect(kept).toMatchObject({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: { name: 'nightly', sha256: shown }, approvedAt: now });
+    if (hasPosixModes()) expect(fs.statSync(standingFile()).mode & 0o777).toBe(0o600);
+    expect((await w.standing()).approval).toMatchObject({ pool: { name: 'nightly', sha256: shown }, poolChanged: false });
+    // A copy written where any agent can write approves nothing.
+    fs.rmSync(standingFile());
+    fs.mkdirSync(path.join(dir, 'runs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'runs', 'load-standing.json'), JSON.stringify(kept));
+    expect((await createLoadWindow(sdeps()).standing()).approval).toBeUndefined();
+    expect(await createLoadWindow(sdeps()).accept(proposal(shown))).toMatchObject({ ok: false, code: 'no_approval' });
+  });
+
+  it('S2 and S3: a proposal within the approval runs the approved tasks of its projects, approved standing, the engine armed, the owner told', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    // Past the approval: refused with its code, kept privately for the window.
+    expect(await w.accept(proposal(shown, { id: 'prop-0' }, { window_min: 500 }))).toMatchObject({ ok: false, code: 'window_too_long' });
+    const r = await w.accept(proposal(shown, { repos: ['example-org/fresh'] })) as { ok: true; runId: string };
+    expect(r).toMatchObject({ ok: true, runId: expect.any(String) });
+    const run = readRun(path.join(dir, 'runs'), r.runId)!;
+    expect(run).toMatchObject({ approvedBy: 'standing', proposalId: 'prop-1', snapshotSha256: shown, window: { rate_per_hour: 4, max_concurrent: 2, window_min: 60 } });
+    expect(run.tasks.map(t => t.taskId)).toEqual(['fresh-1']);
+    expect(started).toEqual([r.runId]);
+    expect(w.runPlan(r.runId)?.tasks.map(t => t.task_id)).toEqual(['fresh-1']);
+    expect(notified).toEqual([expect.objectContaining({ runId: r.runId, proposalId: 'prop-1', tasks: 1, projects: ['fresh'], endsAt: now + 60 * 60_000 })]);
+    const view = await w.windows();
+    expect(view.running.map(x => [x.runId, x.proposalId])).toEqual([[r.runId, 'prop-1']]);
+    expect(view.refused).toEqual([expect.objectContaining({ proposalId: 'prop-0', code: 'window_too_long', at: now })]);
+    expect(fs.readFileSync(path.join(dir, 'private', 'load-refused.json'), 'utf8')).toContain('window_too_long');
+    // One window at a time.
+    expect(await w.accept(proposal(shown, { id: 'prop-2' }))).toMatchObject({ ok: false, code: 'window_running' });
+  });
+
+  it('S3: the pool changed after the approval, or a project no longer allowed: refused, nothing runs', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: shown });
+    fs.appendFileSync(path.join(dir, 'pools', 'nightly', 'tasks.jsonl'), `${line({ task_id: 'pub-2', line: 3 })}\n`);
+    expect(await w.accept(proposal(shown))).toMatchObject({ ok: false, code: 'pool_changed' });
+    expect((await w.standing()).approval).toMatchObject({ poolChanged: true });
+    nightly();
+    visibilityOf['example-org/pub'] = 'PRIVATE';
+    expect(await w.accept(proposal(shown))).toMatchObject({ ok: false, code: 'project_not_ready' });
+    expect(started).toEqual([]);
+  });
+
+  it('S4: the windows of the last 24 hours count against the day\'s limit, from the private approvals', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    for (const id of ['a', 'b']) {
+      const r = await w.accept(proposal(shown, { id })) as { runId: string };
+      expect(r.runId).toBeTruthy();
+      await w.stopAll();
+      now += 60_000;
+    }
+    expect(await w.accept(proposal(shown, { id: 'c' }))).toMatchObject({ ok: false, code: 'windows_per_day' });
+    expect((await w.windows()).today).toEqual({ windows: 2, max: 2 });
+    now += 24 * 60 * 60_000;
+    expect(await w.accept(proposal(shown, { id: 'd' }))).toMatchObject({ ok: true });
+  });
+
+  it('S5: the stop button ends every running window, the approval stays; a withdrawal ends them and the approval', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    const first = await w.accept(proposal(shown, { id: 'a' })) as { runId: string };
+    await w.stopAll();
+    expect(stopped).toEqual([first.runId]);
+    expect((await w.windows()).ended.find(x => x.runId === first.runId)?.stop).toMatchObject({ reason: 'switch' });
+    expect((await w.windows()).running).toEqual([]);
+    const second = await w.accept(proposal(shown, { id: 'b' })) as { runId: string };
+    expect(second.runId).toBeTruthy();
+    await w.withdraw();
+    expect(stopped).toEqual([first.runId, second.runId]);
+    expect((await w.windows()).ended.find(x => x.runId === second.runId)?.stop).toMatchObject({ reason: 'withdrawn' });
+    expect(JSON.parse(fs.readFileSync(standingFile(), 'utf8'))).toMatchObject({ withdrawnAt: now });
+    expect(await w.accept(proposal(shown, { id: 'c' }))).toMatchObject({ ok: false, code: 'withdrawn' });
   });
 });
