@@ -58,6 +58,11 @@ import { spawnSync } from 'node:child_process';
  *     `U+4747`) is reported.
  * 20. Over-correction: a group of a UUID that happens to be the number, or
  *     the digits of a decimal fraction (`0.4747`), is reported.
+ * And from QA's gate of #670 (01/12), a rule the script states that no case held:
+ * 21. Over-correction: the number alone behind `#` (a 4-digit `#RGBA` colour,
+ *     an issue reference), a code point in braces (`\u{4747}`), a hex run that
+ *     starts with the number (a short commit hash), or a longer number glued
+ *     to a word (`v14747x`) is reported.
  */
 
 const SCRIPT = path.join(__dirname, '../../scripts/check-private-names.mjs');
@@ -345,6 +350,16 @@ describe('check:names', () => {
   it('20. an all-digit entry that is a UUID group or the digits of a decimal fraction is no match', () => {
     const t = tree({
       'src/ids.ts': [`const id = '3f2a9c1e-${N}-4abc-9def-0123456789ab';`, `const spec = 'rgbi:0.${N}/0.5/0.5';`, `const ratio = 2.${N};`, ''].join('\n'),
+    });
+
+    const r = check(t, { TARS_PRIVATE_NAMES: names(t, [N]) });
+
+    expect(r.status, r.out).toBe(0);
+  });
+
+  it('21. an all-digit entry alone behind #, in a braced code point, at the start of a hex run or inside a longer number glued to a word is no match', () => {
+    const t = tree({
+      'src/more.ts': [`const a = '#${N}';`, `const b = '\\u{${N}}';`, `// fixed in ${N}fe3a0`, `// built as v1${N}x`, ''].join('\n'),
     });
 
     const r = check(t, { TARS_PRIVATE_NAMES: names(t, [N]) });
