@@ -81,14 +81,19 @@ function session(traceId: string, project: string, branch: string, heads: string
   const agentId = opts.agentId ?? 'worker';
   store.openTrace({ traceId, projectPath: project, agentId, harness: 'qwen-code', endpointId: 'ep-000001', model: 'm', startedAt });
   const body = (v: unknown) => Buffer.from(JSON.stringify(v));
+  // Each turn carries the turns before it, words and answers, as a harness sends them: a request with its words alone
+  // would read as a rewrite of the session's history (trace feature C2), which opens no turn.
+  const history: unknown[] = [{ role: 'system', content: 's' }];
   heads.forEach((h, i) => {
     const at = startedAt + 1000 * (i + 1);
+    history.push({ role: 'user', content: `turn ${i}` });
     store.ingest({
       traceId, agentId, surface: 'openai_chat', startedAt: at, endedAt: at + 10, status: 200, contentType: 'application/json',
-      requestBody: body({ model: 'm', messages: [{ role: 'system', content: 's' }, { role: 'user', content: `turn ${i}` }], tools: [{ type: 'function', function: { name: 'bash' } }] }),
+      requestBody: body({ model: 'm', messages: [...history], tools: [{ type: 'function', function: { name: 'bash' } }] }),
       responseBody: body({ choices: [{ message: { role: 'assistant', content: 'done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }),
       attempts: 1, heldMs: 0,
     });
+    history.push({ role: 'assistant', content: 'done' });
     store.setTurnWorkspace(traceId, at, { endHead: h, ...(opts.starts ? { startHead: opts.starts[i] } : {}) });
   });
   if (opts.end !== false) store.endTrace(traceId, startedAt + 100_000, { branch, head: heads[heads.length - 1] });
