@@ -2,8 +2,9 @@
 // throwaway Postgres. The E2E posts the pages' forms with fetch and sets their Origin by hand, so it could not see
 // what a browser sends; this file does what the owner does.
 //
-// Run: npm run test:browser   (BACKOFFICE_CHROMIUM=<a Chromium or headless shell> when Playwright's own build is
-// not installed on the machine; the repository's Playwright is the one under its root node_modules)
+// Run: npm run test:browser. The back-office's own playwright-core drives it (a devDependency, pinned): install its
+// browser once with `npx playwright-core install chromium-headless-shell` (the CI does, with --with-deps), or set
+// BACKOFFICE_CHROMIUM to a Chromium or headless shell already on the machine.
 //
 // The ways it can fail, written before the fix:
 // B1. The owner cannot sign in from a browser: the pages' Referrer-Policy makes the browser send `Origin: null` on
@@ -22,11 +23,10 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startPostgres, startServer, runCli, ROOT, type Pg, type Server } from './harness.ts';
+import { chromium } from 'playwright-core';
+import { startPostgres, startServer, runCli, type Pg, type Server } from './harness.ts';
 
 const PASSWORD = 'a browser test password, made up';
-const pw = await import(join(ROOT, '..', 'node_modules', '@playwright', 'test', 'index.js'));
-const chromium = pw.chromium ?? pw.default.chromium;
 
 describe('the owner\'s pages in a real browser', () => {
   let db: Pg;

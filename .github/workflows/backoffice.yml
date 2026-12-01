@@ -10,7 +10,7 @@ on:
 
 jobs:
   test:
-    name: Units and E2E against a real Postgres
+    name: Units, E2E and the browser test, against a real Postgres
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -24,6 +24,9 @@ jobs:
           cache-dependency-path: backoffice/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      # The browser test's Chromium, for the back-office's own playwright-core (its devDependency, pinned), with the
+      # system libraries it needs on the runner.
+      - run: npx playwright-core install --with-deps chromium-headless-shell
       # The runner image ships PostgreSQL; the E2E runs its own throwaway instance from its binaries.
       - run: PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)" npm test
       - if: always()
