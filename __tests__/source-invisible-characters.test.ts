@@ -65,13 +65,21 @@ const PICTOGRAPH = /\p{Extended_Pictographic}/u;
 const emojiPart = (ch: string | undefined) => !!ch && (PICTOGRAPH.test(ch) || ch === '\uFE0F' || /[\u{1F3FB}-\u{1F3FF}]/u.test(ch));
 
 /** The source: code, tests, scripts, hooks and docs, not what is built or recorded. */
-const SOURCE_DIRS = ['electron', 'src', 'hooks', 'scripts', 'e2e', '__tests__', 'landing/src', 'design', 'backoffice'];
+const SOURCE_DIRS = [
+  '.agents', '.github', '__tests__', 'backoffice', 'build', 'design', 'e2e', 'electron', 'hermes-plugins', 'hooks', 'landing',
+  'mods', 'public', 'scripts', 'skills', 'slide-deck', 'src',
+];
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.next', 'out', '__screenshots__', 'test-results', 'report', 'release']);
 /** Skipped by its path from the root, not its name: the back office's E2E run folders hold what a test sent. */
 const SKIPPED_PATHS = new Set(['backoffice/.runs']);
 /** Top-level folders not read, each with why (4). */
-const NOT_SOURCE = new Map<string, string>();
-const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql)$/;
+const NOT_SOURCE = new Map<string, string>([
+  ['.claude', 'links to .agents/skills, read there'],
+  ['.cursor', 'links to .agents/skills, read there'],
+  ['.opencode', 'links to .agents/skills, read there'],
+  ['screenshots', 'pictures of the app, no text'],
+]);
+const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql|plist)$/;
 
 function walk(dir: string, base = ROOT): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -84,7 +92,7 @@ function walk(dir: string, base = ROOT): string[] {
 }
 
 function sourceFiles(): string[] {
-  const mcp = fs.readdirSync(ROOT).filter(name => name.startsWith('mcp-')).map(name => path.join(name, 'src'));
+  const mcp = fs.readdirSync(ROOT).filter(name => name.startsWith('mcp-'));
   const rootFiles = fs.readdirSync(ROOT, { withFileTypes: true })
     .filter(e => e.isFile() && TEXT_FILE.test(e.name))
     .map(e => path.join(ROOT, e.name));
