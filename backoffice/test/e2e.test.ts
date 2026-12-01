@@ -66,8 +66,11 @@
 // H1. `GET /v1/health` asks for a token, or answers more than `{ok: true}` (a version tells a scanner which flaws
 //     apply; a count or a host tells more).
 // H2. It is not limited per address, though it reaches the database without a token.
+// H5. (#721's Audit, M1) Another route answers health without a token and without the limit (`/healthz`, public
+//     through the proxy's catch-all), so H1 and H2 hold for one path only.
 // H3. `GET /v1/read/me` opens to an install's token or to none, or does not give the reader its name, its dates, the
-//     back-office's version and schema, and the limits that hold for it.
+//     back-office's version and schema, and the limits that hold for it. (QA's gate at 193ce8295, a case added after the
+//     code, which already met it:) or it gives another reader's record, or answers a revoked token.
 // H4. The limits it states are not the ones the routes hold: its page bounds refused, or one past them taken.
 //
 // The endpoint class (01/12, API.md § 5, the Audit's C2): the ways it can fail, written before the code.
@@ -355,9 +358,11 @@ describe('trace back-office, end to end', () => {
     if (blobDir) rmSync(blobDir, { recursive: true, force: true });
   });
 
-  it('answers health once its schema is current', async () => {
-    const r = await call('GET', '/healthz');
-    assert.equal(note('health.status', r.status), 200);
+  it('answers health once its schema is current, on its one route', async () => {
+    const r = await call('GET', '/v1/health');
+    assert.deepEqual(note('health.status', [r.status, r.json]), [200, { ok: true }]);
+    // H5. No second way in: the old /healthz answers nothing.
+    assert.equal(note('health.oldRoute', (await call('GET', '/healthz')).status), 404);
   });
 
   it('keeps registration closed until the owner, signed in, opens it', async () => {
@@ -591,6 +596,13 @@ describe('trace back-office, end to end', () => {
       limits: { ratePerMinute: 600, burst: 200, maxPage: 500, maxRequestsPage: 1000 } });
     assert.ok(typeof createdAt === 'number' && typeof lastUsedAt === 'number', 'its dates, in ms');
     assert.match(version, /^\d+\.\d+\.\d+$/);
+    // H3. Its own record, not another reader's: a second reader is told its own name; revoked, nothing.
+    const second = await form('/admin/readers', { name: 'second reader', csrf: csrfOf((await page('/admin/readers')).html) });
+    const secondToken = /<code id="new-token">(tbr_[A-Za-z0-9_-]{43})<\/code>/.exec(second.html)?.[1] ?? '';
+    const secondId = /data-reader="([0-9a-f-]{36})"/.exec(second.html)?.[1] ?? '';
+    assert.equal(note('readMe.secondReader', (await call('GET', '/v1/read/me', { token: secondToken })).json.name), 'second reader');
+    assert.equal((await form(`/admin/readers/${secondId}/revoke`, { csrf: csrfOf((await page('/admin/readers')).html) })).status, 303);
+    assert.equal(note('readMe.revoked', (await call('GET', '/v1/read/me', { token: secondToken })).status), 401);
     // H4. The page bounds it states are the ones the routes hold.
     const at = async (path: string) => (await call('GET', path, { token: reader.token })).status;
     assert.deepEqual(note('readMe.boundsHeld', [
