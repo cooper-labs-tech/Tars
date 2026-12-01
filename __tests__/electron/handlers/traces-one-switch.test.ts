@@ -6,6 +6,7 @@ import * as path from 'path';
 import type { AgentStatus, AppSettings } from '../../../electron/types';
 import { DATA_DIR, PRIVATE_DIR } from '../../../electron/constants';
 import { assertThrowaway } from '../../setup/throwaway-dirs';
+import { hasPosixModes } from '../../setup/platform-limits';
 
 /**
  * Traces: one switch (the owner's decision of 01/12). The window keeps a single share switch, on or off; the detailed
@@ -164,13 +165,20 @@ describe('training follows the switch', () => {
     expect(runtime.readTraining().owed).toBe(false);
   });
 
-  it('S9. a no that could not be written is in the upload state', () => {
+  it.skipIf(!hasPosixModes())('S9. a no that could not be written is in the upload state', () => {
     on();
-    // A folder where the file goes: every write of it fails.
-    fs.mkdirSync(TRAINING_FILE, { recursive: true });
-    off();
-    expect(runtime.readTraining().value).toBe(false);
-    expect(call('traces:uploadState').trainingNote).toMatch(/could not save/i);
+    // The training file there, and its folder read-only: the off's write fails (a file that cannot be read would
+    // read as off already, and leave nothing to write).
+    fs.mkdirSync(PRIVATE_DIR, { recursive: true });
+    fs.writeFileSync(TRAINING_FILE, JSON.stringify({ training: true, owed: false }), { mode: 0o600 });
+    fs.chmodSync(PRIVATE_DIR, 0o500);
+    try {
+      off();
+      expect(runtime.readTraining().value).toBe(false);
+      expect(call('traces:uploadState').trainingNote).toMatch(/could not save/i);
+    } finally {
+      fs.chmodSync(PRIVATE_DIR, 0o700);
+    }
   });
 });
 
