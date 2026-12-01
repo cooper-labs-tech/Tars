@@ -1236,12 +1236,27 @@ would be sent.
   session as it was.
 
 **The load window** (`services/load-window.ts`, `handlers/load-handlers.ts`). Agents write the pools under
-`~/.tars/load-pools`; only the owner starts a window from one, and what is approved is what runs.
-- **Only the owner's click.** `load:approve`, `load:grant`, `load:notNow` and `load:stop` are IPC channels of the
-  window. Each is refused unless it comes from the main window's own web contents. No API route, MCP tool, agent token
-  or message reaches them. Nothing else in the main process holds the window's runtime or writes a grant.
-- **Kept where agents are not handed.** The grants (`~/.tars-private/load-grants.json`, 0600), the approvals
-  (`load-approved.json`, 0600) and the pools set aside (`load-set-aside.json`, 0600). A run record under
+`~/.tars/load-pools`; only the owner approves one, once, with limits (the standing approval), and the back office
+proposes the windows, each checked against that approval before it runs.
+- **Only the owner's click.** `load:approve` (the standing approval), `load:withdraw`, `load:stop` and `load:grant`
+  are IPC channels of the window. Each is refused unless it comes from the main window's own web contents. No API
+  route, MCP tool, agent token or message reaches them. Nothing else in the main process holds the window's runtime or
+  writes a grant.
+- **The back office proposes; it never decides.** Tars reads the proposals addressed to its install
+  (`services/load-proposal-feed.ts`), with the install's token, from the address its consented trace upload registered
+  at: no port opens on the Mac, and a redirect is not followed. A proposal says when, how hard, on which endpoint and
+  model, and for which pool's sha256. It never says what runs: the tasks, their commands and the projects are the
+  owner's approved pool's and approval's, and a proposal carrying anything else is refused. Every field is checked
+  against the approval and the machine (`services/load-proposals.ts`): a rate, a size, a length or a day's count past
+  the approval's limits, an endpoint or model no approved project's grant runs, a project no longer allowed, a pool
+  changed since the approval, a window already running, the disk under its floor. Each refusal is posted back with
+  its code. The owner is told when a window starts, with a Stop. The Stop and the withdrawal end every window at once
+  and refuse what is held.
+- **Kept where agents are not handed.** The grants (`~/.tars-private/load-grants.json`, 0600), the standing approval
+  (`load-standing.json`, 0600), the windows' approvals (`load-approved.json`, 0600), the proposals refused
+  (`load-refused.json`, 0600) and the feed's state (`load-proposal-feed.json`, 0600: its cursor, the proposals held,
+  the answers owed; never the install's token). A copy of the standing approval written under `~/.tars` approves
+  nothing. A run record under
   `~/.tars/load-runs`, which any agent can write, is a log, read for no decision. A run counts only when the private
   file names its id. Its pool, sha256, approved task lines, window and stop are read from there. Its tasks and planned
   arrivals are derived from the verified snapshot. A record whose stop an agent removes stays stopped, and a stop an
@@ -1274,14 +1289,16 @@ would be sent.
   through a link.
 - **The main window's top frame.** The handlers check the sender's frame as well as its web contents. A subframe
   shares the window's web contents.
-- **What was shown is what is approved.** Approve carries the pool's sha256 and the proposal's id. A pool or a
-  proposal changed since is refused as stale, and shown again. The approved bytes are the run's snapshot, and nothing
-  reads the live pool after them. A snapshot that no longer matches the approved sha256 stops its run with an error.
-- **A private repository is not sent to an endpoint by accident.** A project runs only when gh says its repository
-  is public, or when the owner allowed it by name. A gh that cannot tell refuses the project. Nothing is fetched: a
-  base_commit must already be in the project.
-- What it does not stop: an agent can write a pool that the owner approves without reading it. The card shows every
-  setup line and test command as they will run, and each project's repository and verdict.
+- **What was read is what is approved.** The standing approval carries the pool's sha256 the owner read
+  (`load:pool`). A pool changed since is refused, and a pool that changes after the approval makes every proposal
+  refused until a new one. A window's bytes are the run's snapshot, and nothing reads the live pool after them. A
+  snapshot that no longer matches the approved sha256 stops its run with an error.
+- **A private repository is not sent to an endpoint by accident.** A standing approval takes a project only when gh
+  says its repository is public (a project allowed by name is refused there), and every proposal asks gh again. A gh
+  that cannot tell refuses the project. Nothing is fetched: a base_commit must already be in the project.
+- What it does not stop: an agent can write a pool that the owner approves without reading it. The pool's view shows
+  every setup line and test command as they will run, and each project's repository and verdict. Within the approval,
+  the back office chooses when windows run, up to its limits, without asking again: that is what the owner approved.
 
 Measured by:
 - `__tests__/electron/endpoint-proxy.test.ts` (the token swap, both ids, no buffering, the holds);
@@ -1291,4 +1308,6 @@ Measured by:
 - `trace-scrub.test.ts` and `trace-upload.test.ts` (the upload, against a stand-in back-office);
 - `e2e/traces-native.spec.ts` (the whole chain against a stand-in endpoint on loopback);
 - `__tests__/electron/load-approval-boundary.test.ts` (who reaches the approval and the grants), `services/load-window.test.ts`,
-  and `e2e/load-window-approval.spec.ts` (an agent's token, a forged run record and a stale hash, in the real app).
+  `services/load-proposals.test.ts` (every field of a proposal, each refusal), `services/load-proposal-feed.test.ts`
+  (the token's address, the answers, a restart), and `e2e/load-window-approval.spec.ts` (an agent's token, a forged run
+  record, a stale hash, and the proposals of a stand-in back office, taken, refused, stopped, in the real app).

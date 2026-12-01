@@ -239,6 +239,9 @@ both in `e2e/status-from-events.spec.ts`). `DOROTHY_TELEGRAM_API_URL`, a stand-i
 bot read, is read by nothing since the bot went in 2.0.5: `e2e/telegram-through-hermes.spec.ts` still sets it, to show
 that nothing asks the stand-in anything. `DOROTHY_E2E_GH`, an absolute path to a stand-in of gh (never read by a
 packaged Tars), answers the load window's question whether a repository is public (`e2e/load-window-approval.spec.ts`).
+The load specs propose their windows through a stand-in of the back office's proposals (`e2e/stand-in-back-office.mjs`),
+on loopback, seeded in the sandbox as the install a consented trace share leaves, and read every load minute
+(`DOROTHY_E2E_LOAD_MINUTE_MS`).
 And one read by any development run,
 never by a packaged Tars (`app.isPackaged`): `DOROTHY_ERROR_REPORTS_DSN`, where error reports go, a
 stand-in of Sentry that records the envelopes (`e2e/health-reports.spec.ts`,
