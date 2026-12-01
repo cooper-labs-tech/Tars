@@ -69,7 +69,8 @@
 // H5. (#721's Audit, M1) Another route answers health without a token and without the limit (`/healthz`, public
 //     through the proxy's catch-all), so H1 and H2 hold for one path only.
 // H3. `GET /v1/read/me` opens to an install's token or to none, or does not give the reader its name, its dates, the
-//     back-office's version and schema, and the limits that hold for it.
+//     back-office's version and schema, and the limits that hold for it. (QA's gate at 193ce8295, a case added after the
+//     code, which already met it:) or it gives another reader's record, or answers a revoked token.
 // H4. The limits it states are not the ones the routes hold: its page bounds refused, or one past them taken.
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
@@ -580,6 +581,13 @@ describe('trace back-office, end to end', () => {
       limits: { ratePerMinute: 600, burst: 200, maxPage: 500, maxRequestsPage: 1000 } });
     assert.ok(typeof createdAt === 'number' && typeof lastUsedAt === 'number', 'its dates, in ms');
     assert.match(version, /^\d+\.\d+\.\d+$/);
+    // H3. Its own record, not another reader's: a second reader is told its own name; revoked, nothing.
+    const second = await form('/admin/readers', { name: 'second reader', csrf: csrfOf((await page('/admin/readers')).html) });
+    const secondToken = /<code id="new-token">(tbr_[A-Za-z0-9_-]{43})<\/code>/.exec(second.html)?.[1] ?? '';
+    const secondId = /data-reader="([0-9a-f-]{36})"/.exec(second.html)?.[1] ?? '';
+    assert.equal(note('readMe.secondReader', (await call('GET', '/v1/read/me', { token: secondToken })).json.name), 'second reader');
+    assert.equal((await form(`/admin/readers/${secondId}/revoke`, { csrf: csrfOf((await page('/admin/readers')).html) })).status, 303);
+    assert.equal(note('readMe.revoked', (await call('GET', '/v1/read/me', { token: secondToken })).status), 401);
     // H4. The page bounds it states are the ones the routes hold.
     const at = async (path: string) => (await call('GET', path, { token: reader.token })).status;
     assert.deepEqual(note('readMe.boundsHeld', [
