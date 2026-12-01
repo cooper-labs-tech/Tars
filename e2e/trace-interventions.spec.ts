@@ -91,7 +91,11 @@ test('an Esc into a streaming answer and a correction after a done turn are on t
     expect(setKey.ok, `the key: ${setKey.error}`).toBe(true);
     await api('agent', 'start', { id: Q, prompt: '' });
     await expect.poll(() => lines(fakeLog).some(e => e.launch && e.agent === Q), { timeout: 30_000 }).toBe(true);
-    await new Promise(r => setTimeout(r, 1500));
+    // Ready, not merely launched: the stand-in runs its SessionStart hook before it reads its terminal raw
+    // (fake-clis.mjs), and keys typed before that meet a cooked terminal, which turns the lone \r into \n: the task is
+    // never sent. Under load the hook came 2.77 and 3.22 s after the launch (qa/traces-stack refresh 3), past the fixed
+    // 1.5 s this wait replaces.
+    await expect.poll(() => lines(fakeLog).some(e => e.hook === 'SessionStart' && e.agent === Q), { timeout: 30_000, message: 'Q ready' }).toBe(true);
 
     // 1. A task the owner types: done.
     await type('Run the probe and report what it printed.');
