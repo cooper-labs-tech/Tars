@@ -364,6 +364,11 @@ export interface AgentStatus {
    * created by Tars from the owner's grant and kept between windows. services/load-window.ts.
    */
   load?: boolean;
+  /**
+   * A load agent working on a task that says `instruction_files: false` (load-pool.ts), set with its worktree and
+   * removed with it: its CLI starts with no instruction file (services/load-session.ts). Main process only.
+   */
+  loadInstructionFiles?: false;
 }
 
 /**

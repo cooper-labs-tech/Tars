@@ -865,6 +865,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       // BUG 5: an orchestrator cannot edit files.
       orchestratorMode: isSuperAgentCheck,
       load: loadSession,
+      // Its task's `instruction_files: false` (load-handlers.ts prepare): no instruction file at all.
+      ...(loadSession && agent.loadInstructionFiles === false ? { instructionFiles: false } : {}),
     });
 
     // How the command starts (platform/launch.ts): typed into the shell on
@@ -936,7 +938,10 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     // What a load session started from, with its trace, open now that its terminal is (services/load-session.ts).
     // Its CLI reads them from its own HOME, and codex's and pi's from the folders kept for them.
     // And the hash of the exact first instruction it was sent (load-engine.ts firstInstructionOf), for its upload's start.
-    if (loadSession) noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory, loadStartPlaces(cliProvider.id, loadSessionHome(agent), { codexHome: cliProvider.configDir })), firstInstructionSha256(promptWithMemory));
+    if (loadSession) {
+      const places = loadStartPlaces(cliProvider.id, loadSessionHome(agent), { codexHome: cliProvider.configDir });
+      noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory, places, { instructionFiles: agent.loadInstructionFiles }), firstInstructionSha256(promptWithMemory));
+    }
     oweToFirstMessage(cliProcess, promptWithMemory ? '' : preamble);
     // amp takes its task typed in, once it runs (core/typed-task.ts).
     typeLaunchTask(cliProvider, cliProcess, { prompt: promptWithMemory, skills: allAgentSkills, isSuperAgent: isSuperAgentCheck });

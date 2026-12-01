@@ -79,8 +79,16 @@ export interface LoadEngineDeps {
   busyCap(project: string): { ok: boolean; reason?: string };
   /** git in a folder, through safe-git: its output, or a throw. */
   git(cwd: string, args: string[]): Promise<string>;
-  /** The agent works in this worktree (its worktreePath), until release. */
-  prepare(agentId: string, worktreePath: string): void;
+  /**
+   * The agent works in this worktree (its worktreePath), until release; with `instructionFiles` false (its task's
+   * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts).
+   */
+  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean }): void;
+  /**
+   * Under a task's `instruction_files: false`, the instruction files the agent's CLI would still load there, which no
+   * switch reaches (load-session.ts instructionFilesLeft): none, or no session starts.
+   */
+  instructionFilesLeft?(agentId: string, worktreePath: string): string[];
   release(agentId: string): void;
   /** A fresh session of the agent on the prompt (core/agent-launch.ts, resumeSessionId null). */
   launch(agentId: string, prompt: string, resumeSessionId: null): Promise<{ ok: boolean; error?: string }>;
@@ -350,6 +358,18 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     }
   }
 
+  /**
+   * Under a task's `instruction_files: false`, why its session may not start: the files its CLI would still load,
+   * which no switch reaches, named; or no way to look (fails closed). Undefined when it may, or without the option.
+   */
+  function instructionFilesLeftOf(task: LoadTask, agentId: string, where: string): string | undefined {
+    if (task.instruction_files !== false) return undefined;
+    if (!deps.instructionFilesLeft) return 'instruction files asked for none, and none could be looked for';
+    let left: string[];
+    try { left = deps.instructionFilesLeft(agentId, where); } catch (err) { return `instruction files not looked for: ${(err as Error).message}`; }
+    return left.length ? `instruction files no switch reaches: ${left.join(', ')}` : undefined;
+  }
+
   async function end(s: Session, how: NonNullable<LoadArrival['end']>, detail?: string): Promise<void> {
     if (open.get(s.made.agentId) !== s) return;
     open.delete(s.made.agentId);
@@ -481,11 +501,18 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     // left, or in the owner's home, so none starts.
     try {
       makeLoadHome(loadHomeOf(where), { fresh: true });
-      deps.prepare(agent.id, where);
+      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false });
     } catch (err) {
       lease?.release();
       console.error(`[load] arrival ${planned.n} of ${runId}: ${agent.id} not prepared: ${(err as Error).message}`);
       await end(s, 'error');
+      return;
+    }
+    // A task that asks for no instruction files: a file no switch reaches ends it before its setup.
+    const left = instructionFilesLeftOf(task, agent.id, where);
+    if (left) {
+      lease?.release();
+      await end(s, 'error', left);
       return;
     }
     if (lease) {
@@ -527,6 +554,12 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     if (!now_ || !onGrant(task, now_)) {
       console.error(`[load] arrival ${planned.n} of ${runId}: ${agent.id} is no longer on its grant's endpoint and model`);
       await end(s, 'error');
+      return;
+    }
+    // Read again at launch: a file the setup wrote, or the owner meanwhile, starts no session either.
+    const leftNow = instructionFilesLeftOf(task, agent.id, where);
+    if (leftNow) {
+      await end(s, 'error', leftNow);
       return;
     }
     const launched = await deps.launch(agent.id, firstInstructionOf(task), null)

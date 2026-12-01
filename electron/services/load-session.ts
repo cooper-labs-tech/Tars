@@ -60,7 +60,7 @@ const CODEX_MEMORY_OFF = ['features.memories=false', 'memories.generate_memories
  * Tars server switched off, so codex refuses to start rather than start one of them.
  * With #657: keep #657's reading of the file (its definedInText) in place of this one.
  */
-export function codexLoadArgs(configFile: string): string[] {
+export function codexLoadArgs(configFile: string, o: { instructionFiles?: boolean } = {}): string[] {
   let defined: (name: string) => boolean = () => false;
   let text: string | undefined;
   try { text = fs.readFileSync(configFile, 'utf-8'); } catch { /* no file: no server defined */ }
@@ -74,7 +74,82 @@ export function codexLoadArgs(configFile: string): string[] {
     }
   }
   const servers = tarsMcpServerNames().filter(defined).map(name => `mcp_servers.${name}.enabled=false`);
-  return [...CODEX_MEMORY_OFF, ...servers].flatMap(value => ['-c', value]);
+  return [...CODEX_MEMORY_OFF, ...servers, ...(o.instructionFiles === false ? CODEX_NO_INSTRUCTION_FILES : [])].flatMap(value => ['-c', value]);
+}
+
+/*
+ * A task's `instruction_files: false` (load-pool.ts; the outside project's request of 01/12: what it trains on holds no
+ * text it did not choose, and a CLI's instruction files may have been written by Claude). What each CLI loads at
+ * start, measured on the real codex 0.163.0, qwen-code 0.25.2, pi 1.7.0 and opencode 1.19.6, fenced, a marker in each
+ * candidate file (reports/load-c3/instr): the repository's AGENTS.md, every one of them; its .agents/skills, all but
+ * pi; codex, its CODEX_HOME's AGENTS.md and skills (the owner's); qwen-code, the repository's QWEN.md and .qwen/rules
+ * and the home's QWEN.md; pi, its folder's AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md and skills (the owner's) and an
+ * AGENTS.md or CLAUDE.md in every folder from the worktree up to /, the owner's .worktrees folder and the folders above
+ * the project included; opencode, its home's AGENTS.md. Never Tars's own (~/.tars/CLAUDE.md, the bootstrap, the
+ * memory context: no request held a word of them). Under the option, each switch below; what none reaches stops the
+ * session from starting (instructionFilesLeft).
+ */
+
+/** codex: no project document (AGENTS.md from the repository's root to its folder) and no skill listed. */
+const CODEX_NO_INSTRUCTION_FILES = ['project_doc_max_bytes=0', 'skills.include_instructions=false'];
+
+/**
+ * pi: no AGENTS.md or CLAUDE.md anywhere, no skill, prompt template or extension, the project's .pi folder ignored, and
+ * an empty system prompt and appendix, on which it reads neither SYSTEM.md nor APPEND_SYSTEM.md and keeps its own
+ * prompt (measured: no marker reached the model, its turn answered).
+ */
+export const PI_NO_INSTRUCTION_ARGS: readonly string[] = [
+  '--no-context-files', '--no-skills', '--no-prompt-templates', '--no-extensions', '--no-approve', '--system-prompt', '', '--append-system-prompt', '',
+];
+
+/**
+ * qwen-code: it has no switch for its context files but the name it reads them by, so it is given a name no file has,
+ * and the skills of a folder (the project's, the user's, an extension's) are skipped; its hooks, its status lifecycle,
+ * stay. `--bare` would cut them too: measured, its Stop hook never ran. Its rules are read whatever the name: a
+ * repository's stop the session (instructionFilesLeft), and its home's (~/.qwen/rules) are the pool's setup's own.
+ */
+export const QWEN_NO_INSTRUCTION_FILES = {
+  context: { fileName: 'TARS-LOAD-NO-CONTEXT-FILE' },
+  skills: { disabledLevels: ['project', 'user', 'extension'] },
+} as const;
+
+/** opencode: no project config (its AGENTS.md, CLAUDE.md, CONTEXT.md, opencode.json, .opencode) and no external skill. */
+const OPENCODE_NO_INSTRUCTION_FILES = { OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1' };
+
+/**
+ * The instruction files a CLI would still load under the option, which no switch reaches: codex's $CODEX_HOME/AGENTS.md
+ * and AGENTS.override.md (the owner's; codex reads them whatever it is told), qwen-code's rules in the worktree's
+ * .qwen/rules (the only switch, an untrusted folder, also takes its approvals: measured). Named under their root,
+ * never by the owner's absolute path, never with their content. None for pi and opencode.
+ */
+export function instructionFilesLeft(provider: string, where: { home: string; env: Record<string, string | undefined>; worktree: string }): string[] {
+  if (provider === 'codex') {
+    return globalInstructionFiles('codex', where.home, where.env).filter(f => isFile(f.file)).map(f => f.shown);
+  }
+  if (provider === 'qwen-code') {
+    return markdownUnder(path.join(where.worktree, '.qwen', 'rules')).map(rel => path.join('.qwen', 'rules', rel));
+  }
+  return [];
+}
+
+function isFile(file: string): boolean {
+  try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+/** Every .md file under a folder, nested ones too, relative to it, sorted; none when it is not there. */
+function markdownUnder(root: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string) => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const child = rel ? path.join(rel, e.name) : e.name;
+      if (e.isDirectory()) walk(child);
+      else if (e.isFile() && e.name.endsWith('.md')) out.push(child);
+    }
+  };
+  walk('');
+  return out.sort();
 }
 
 /** qwen-code 0.25.2: its three memory tools, excluded from a load session. */
@@ -111,12 +186,15 @@ export const PI_LOAD_ARGS: readonly string[] = ['--no-mcp'];
  * does not define is accepted, measured on 1.19.6), its endpoint's provider kept, and Claude Code's files
  * (~/.claude/CLAUDE.md, its skills) not read.
  */
-export function loadSessionEnv(provider: string, env: Record<string, string | undefined>): Record<string, string> {
-  return { ...pushBlockEnv(env), ...opencodeLoadEnv(provider, env) };
+export function loadSessionEnv(provider: string, env: Record<string, string | undefined>, o: { instructionFiles?: boolean } = {}): Record<string, string> {
+  return { ...pushBlockEnv(env), ...opencodeLoadEnv(provider, env, o) };
 }
 
-/** opencode's part of it: every Tars server off in its config content, Claude Code's files not read; none for another CLI. */
-function opencodeLoadEnv(provider: string, env: Record<string, string | undefined>): Record<string, string> {
+/**
+ * opencode's part of it: every Tars server off in its config content, Claude Code's files not read, and under
+ * `instruction_files: false` no project config and no external skill; none for another CLI.
+ */
+function opencodeLoadEnv(provider: string, env: Record<string, string | undefined>, o: { instructionFiles?: boolean } = {}): Record<string, string> {
   if (provider !== 'opencode') return {};
   let content: Record<string, unknown> = {};
   try {
@@ -125,7 +203,7 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
   } catch { /* Tars's own content, always JSON: without it, opencode has no endpoint and stops */ }
   const mcp = content.mcp && typeof content.mcp === 'object' ? content.mcp as Record<string, unknown> : {};
   content.mcp = { ...mcp, ...Object.fromEntries(tarsMcpServerNames().map(name => [name, { enabled: false }])) };
-  return { OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1' };
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1', ...(o.instructionFiles === false ? OPENCODE_NO_INSTRUCTION_FILES : {}) };
 }
 
 /*
@@ -209,11 +287,16 @@ export function loadTerminalEnv(provider: string, o: {
   platform?: NodeJS.Platform;
   /** The owner's home, where pi's agent folder is by default. */
   homeDir?: string;
+  /** The task's `instruction_files` (load-pool.ts): false, opencode's switches (the other CLIs' are on their line). */
+  instructionFiles?: boolean;
 }): Record<string, string> {
   const platform = o.platform ?? process.platform;
   const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name)));
   const pinned: Record<string, string> = provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited, o.homeDir ?? os.homedir(), platform) } : {};
-  return { ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform), ...opencodeLoadEnv(provider, fromProvider) };
+  return {
+    ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform),
+    ...opencodeLoadEnv(provider, fromProvider, { instructionFiles: o.instructionFiles }),
+  };
 }
 
 /** pi's agent folder, where Tars writes its endpoint provider (traces-runtime.ts endpointLaunchForAgent): the same rule. */
@@ -275,10 +358,35 @@ export interface LoadStartContext {
  * (`$CODEX_HOME`) or, under the session's own home, `~`. Never an absolute path: one outside the session's home
  * would carry the owner's account and folder names into the trace and its upload (the Audit's I-2 on the read API).
  */
-function globalInstructionFiles(provider: string, home: string, env: Record<string, string | undefined>): Array<{ file: string; shown: string }> {
-  const root = (variable: string, fallback: string[]) => (env[variable]
+/** A CLI's folder: its variable's value, named by it, or its place under the session's home, named under `~`. */
+function rootOf(variable: string, fallback: string[], home: string, env: Record<string, string | undefined>): { dir: string; shown: string } {
+  return env[variable]
     ? { dir: env[variable] as string, shown: `$${variable}` }
-    : { dir: path.join(home, ...fallback), shown: path.join('~', ...fallback) });
+    : { dir: path.join(home, ...fallback), shown: path.join('~', ...fallback) };
+}
+
+/**
+ * What a CLI still reads under `instruction_files: false`: codex its CODEX_HOME's two (absent, or no session starts:
+ * instructionFilesLeft), qwen-code its home's rules, opencode its home's AGENTS.md (both in the arrival's home: the
+ * pool's setup's own), pi nothing.
+ */
+function filesUnderOption(provider: string, home: string, env: Record<string, string | undefined>): Array<{ file: string; shown: string }> {
+  switch (provider) {
+    case 'codex':
+    case 'opencode':
+      return globalInstructionFiles(provider, home, env);
+    case 'qwen-code': {
+      const r = rootOf('QWEN_HOME', ['.qwen'], home, env);
+      const rules = path.join(r.dir, 'rules');
+      return markdownUnder(rules).map(rel => ({ file: path.join(rules, rel), shown: path.join(r.shown, 'rules', rel) }));
+    }
+    default:
+      return [];
+  }
+}
+
+function globalInstructionFiles(provider: string, home: string, env: Record<string, string | undefined>): Array<{ file: string; shown: string }> {
+  const root = (variable: string, fallback: string[]) => rootOf(variable, fallback, home, env);
   const under = (r: { dir: string; shown: string }, names: string[], sub: string[] = []) =>
     names.map(f => ({ file: path.join(r.dir, ...sub, f), shown: path.join(r.shown, ...sub, f) }));
   switch (provider) {
@@ -305,8 +413,12 @@ export const firstInstructionSha256 = (text: string): string => sha256(Buffer.fr
  * loads at every start. Two sessions of the same task share it; a memory block in the prompt, or a line an earlier
  * session wrote into one of those files, changes it. Recorded with the session's trace (traces-runtime.ts).
  */
-export function startContextOf(provider: string, prompt: string, where: { home: string; env: Record<string, string | undefined> } = { home: os.homedir(), env: process.env }): LoadStartContext {
-  const files = globalInstructionFiles(provider, where.home, where.env).map(({ file, shown }) => {
+export function startContextOf(
+  provider: string, prompt: string, where: { home: string; env: Record<string, string | undefined> } = { home: os.homedir(), env: process.env },
+  o: { instructionFiles?: boolean } = {},
+): LoadStartContext {
+  const named = o.instructionFiles === false ? filesUnderOption(provider, where.home, where.env) : globalInstructionFiles(provider, where.home, where.env);
+  const files = named.map(({ file, shown }) => {
     let content: Buffer | undefined;
     try { content = fs.readFileSync(file); } catch { /* none */ }
     return { path: shown, sha256: content === undefined ? null : sha256(content) };

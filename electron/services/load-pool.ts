@@ -36,6 +36,12 @@ export interface LoadTask {
    * empty: none at all. Absent: Tars's own (the outside project's request of 01/12).
    */
   preamble?: string;
+  /**
+   * false: its session's CLI starts with no instruction file at all, neither the CLI's own folders' nor the
+   * repository's (load-session.ts: each CLI's switches, and a session refused while a file no switch reaches is
+   * there). True when absent.
+   */
+  instruction_files: boolean;
   language: string | null;
   setup: string[];
   test_cmd: string | null;
@@ -101,6 +107,7 @@ function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
   if (o.preamble !== undefined && (typeof o.preamble !== 'string' || [...o.preamble].length > PREAMBLE_MAX || hasControl(o.preamble))) {
     return `preamble: text of ${PREAMBLE_MAX} characters at most, with no control or bidi character but a line feed or a tab`;
   }
+  if (o.instruction_files !== undefined && typeof o.instruction_files !== 'boolean') return 'instruction_files: true or false';
   if (o.language !== undefined && !strOrNull(o.language)) return 'language: a string, or null';
   if (o.setup !== undefined && !strings(o.setup)) return 'setup: a list of strings';
   if (o.test_cmd !== undefined && !strOrNull(o.test_cmd)) return 'test_cmd: a string, or null';
@@ -119,6 +126,7 @@ function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
   return {
     line, task_id: o.task_id, project: o.project, repo: o.repo as string | null, base_commit: o.base_commit, prompt: o.prompt,
     ...(typeof o.preamble === 'string' ? { preamble: o.preamble } : {}),
+    instruction_files: o.instruction_files !== false,
     language: (o.language ?? null) as string | null, setup: (o.setup ?? []) as string[], test_cmd: (o.test_cmd ?? null) as string | null,
     time_cap_min: o.time_cap_min, expected_tools: (o.expected_tools ?? []) as string[], harnesses: o.harnesses as LoadHarness[] | null,
     weight: o.weight, max_runs: o.max_runs, split: o.split as LoadSplit, train_ok: o.train_ok,

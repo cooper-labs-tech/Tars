@@ -1351,9 +1351,13 @@ async function spawnShell(agent: AgentStatus): Promise<{ ptyProcess: pty.IPty; c
     env: {
       // A load agent's terminal (services/load-session.ts): Tars's own environment by an allowlist, none of its tokens
       // nor any login of the owner's, its HOME its arrival's own, gh with no config, git with no credential and no
-      // push, and opencode's with none of Tars's servers.
+      // push, and opencode's with none of Tars's servers (nor, under its task's `instruction_files: false`, any of
+      // its instruction files).
       ...(agent.load === true
-        ? loadTerminalEnv(agentProvider.id, { inherited: withPath(process.env, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome(agent), { fresh: false }) })
+        ? loadTerminalEnv(agentProvider.id, {
+          inherited: withPath(process.env, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome(agent), { fresh: false }),
+          instructionFiles: agent.loadInstructionFiles,
+        })
         : { ...withPath(process.env, fullPath, process.platform), ...providerEnvVars }),
       // CLAUDE_MGR_API_URL is imposed by spawnAgentPty, on the one line that
       // starts a process, so the API-driven spawn cannot miss it as it did.

@@ -45,6 +45,11 @@ export interface InteractiveCommandParams {
    */
   load?: boolean;
   /**
+   * A load session whose task says `instruction_files: false` (load-pool.ts): false, its CLI starts with no
+   * instruction file at all (services/load-session.ts, each CLI's switches). Read only with `load`.
+   */
+  instructionFiles?: boolean;
+  /**
    * A session to pick up where it left off, already checked against the
    * transcript on disk (see utils/resume-session.ts). Only the providers that
    * run a binary with a verified resume flag act on it; the rest ignore it and

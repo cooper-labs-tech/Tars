@@ -106,19 +106,62 @@ const LOAD_ID = /^[A-Za-z0-9._:-]{1,128}$/;
  * reader keeps it out of its owner's own traffic (API.md § 5). Only with both ids of the contract's form, else none,
  * since the back office would refuse the whole batch; and none for any other session.
  */
-function loadStartOf(outcome: unknown): { trigger: 'load'; loadProposalId: string; loadTaskId: string; firstInstructionSha256?: string } | undefined {
-  const load = outcome && typeof outcome === 'object' ? (outcome as { load?: { proposalId?: unknown; taskId?: unknown; firstInstructionSha256?: unknown } }).load : undefined;
+function loadStartOf(outcome: unknown): {
+  trigger: 'load'; loadProposalId: string; loadTaskId: string; firstInstructionSha256?: string; startContext?: StartContext;
+} | undefined {
+  const load = outcome && typeof outcome === 'object'
+    ? (outcome as { load?: { proposalId?: unknown; taskId?: unknown; firstInstructionSha256?: unknown; startContext?: unknown } }).load
+    : undefined;
   const proposalId = load?.proposalId;
   const taskId = load?.taskId;
   if (typeof proposalId !== 'string' || typeof taskId !== 'string' || !LOAD_ID.test(proposalId) || !LOAD_ID.test(taskId)) return undefined;
   // The SHA-256 of the exact first instruction it was sent, when Tars recorded one of the right form.
   const first = load?.firstInstructionSha256;
-  return { trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId, ...(typeof first === 'string' && SHA256_HEX.test(first) ? { firstInstructionSha256: first } : {}) };
+  const startContext = startContextFor(load?.startContext);
+  return {
+    trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId,
+    ...(typeof first === 'string' && SHA256_HEX.test(first) ? { firstInstructionSha256: first } : {}),
+    ...(startContext ? { startContext } : {}),
+  };
 }
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
+/** A starting context as the back office takes it in a `start` (agreed with the Database Engineer, 01/12). */
+interface StartContext { sha256: string; files: Array<{ path: string; sha256: string | null }> }
+/** At most this many files: the back office refuses more. */
+const START_FILES_MAX = 200;
+
+/**
+ * A load session's starting context for its `start`: exactly `{ sha256, files: [{ path, sha256 }] }`, no other key at
+ * either level, its paths masked as in the outcome; none when anything in it is not of that form (a hash not 64
+ * lowercase hex, a file's neither that nor null, a path not text, more than 200 files), since the back office would
+ * refuse the whole batch. A join accepts a session by these files (the outside project's request of 01/12).
+ */
+function startContextFor(raw: unknown): StartContext | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { sha256, files } = raw as { sha256?: unknown; files?: unknown };
+  if (typeof sha256 !== 'string' || !SHA256_HEX.test(sha256) || !Array.isArray(files) || files.length > START_FILES_MAX) return undefined;
+  const out: StartContext['files'] = [];
+  for (const f of files) {
+    const p = f && typeof f === 'object' ? (f as { path?: unknown }).path : undefined;
+    const h = f && typeof f === 'object' ? (f as { sha256?: unknown }).sha256 : undefined;
+    if (typeof p !== 'string' || !(h === null || (typeof h === 'string' && SHA256_HEX.test(h)))) return undefined;
+    out.push({ path: maskedStartPath(p), sha256: h });
+  }
+  return { sha256, files: out };
+}
+
 /** A starting context's path as load-session.ts records it: relative to `~` or to a root's variable. */
 const RELATIVE_START_PATH = /^(~|\$[A-Z_]+)([\\/]|$)/;
+
+/**
+ * A starting context's path as it goes up: relative to its root, kept; any other (absolute, holding the owner's
+ * account or folder names, or with a `..` segment climbing out of its root) as its file name under `<path>`.
+ */
+function maskedStartPath(p: string): string {
+  if (RELATIVE_START_PATH.test(p) && !p.split(/[\\/]/).includes('..')) return p;
+  return `<path>/${p.split(/[\\/]/).pop() ?? ''}`;
+}
 
 /**
  * A load session's starting context, its files' paths relative to their roots only (the Audit's I-2 on the read API):
@@ -133,9 +176,8 @@ function maskStartPaths(outcome: unknown): unknown {
   if (!Array.isArray(files)) return outcome;
   const masked = files.map((f) => {
     const p = f && typeof f === 'object' ? (f as { path?: unknown }).path : undefined;
-    if (typeof p === 'string' && RELATIVE_START_PATH.test(p)) return f;
-    const name = typeof p === 'string' ? p.split(/[\\/]/).pop() ?? '' : '';
-    return { ...(f as object), path: `<path>/${name}` };
+    if (typeof p === 'string' && maskedStartPath(p) === p) return f;
+    return { ...(f as object), path: typeof p === 'string' ? maskedStartPath(p) : '<path>/' };
   });
   return { ...(outcome as object), load: { ...(load as object), startContext: { ...(start as object), files: masked } } };
 }

@@ -334,6 +334,8 @@ reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
   (`owner/name`, or null), base_commit (40 hex characters) and prompt;
 - preamble, optional: the task's own, sent verbatim before its prompt in place of Tars's (an empty one: none at all), at
   most 4,096 characters, no control or bidi character but a line feed or a tab. It is in the bytes the approval hashes;
+- instruction_files, optional, true or false (true when absent): false starts the task's session's CLI with no
+  instruction file at all (below). Per task, as the preamble: only tasks.jsonl is in the bytes the approval hashes;
 - language, setup (a list of commands), test_cmd (or null) and time_cap_min (10 to 120);
 - expected_tools, harnesses (null for any), weight and max_runs;
 - split (train, heldout or eval), train_ok, source and licence.
@@ -452,6 +454,19 @@ comes at its time:
   A task with its own preamble is sent that instead, verbatim, a blank line and its prompt, or its prompt alone for an
   empty one. The session's trace records the SHA-256 of that exact first instruction (`firstInstructionSha256`, in its
   upload's `start`), so a reader can check byte for byte which text began it;
+  the CLI also loads instruction files at start, measured on codex 0.163.0, qwen-code 0.25.2, pi 1.7.0 and opencode
+  1.19.6: the repository's AGENTS.md (all four) and .agents/skills (all but pi); codex its CODEX_HOME's AGENTS.md and
+  skills, the owner's; qwen-code the repository's QWEN.md and .qwen/rules; pi its folder's AGENTS.md, SYSTEM.md,
+  APPEND_SYSTEM.md and skills, the owner's, and an AGENTS.md or CLAUDE.md in every folder from the worktree up to `/`
+  (the owner's checkout's when the worktree has none of that name, the folders above the project); none of Tars's
+  own. A task with `instruction_files: false` switches every one of them off (codex `project_doc_max_bytes=0` and
+  `skills.include_instructions=false`; pi `--no-context-files`, `--no-skills`, `--no-prompt-templates`,
+  `--no-extensions`, `--no-approve` and an empty system prompt and appendix; qwen-code a context file name no file has
+  and no skill of a folder, its hooks kept, unless an administrator's settings say otherwise; opencode
+  `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_DISABLE_EXTERNAL_SKILLS`). What no switch reaches, codex's
+  `$CODEX_HOME/AGENTS.md` or `AGENTS.override.md` and a repository's `.qwen/rules`, ends the arrival before its setup
+  (and at its launch), the file named. What the CLI still reads is in the arrival's home, the pool's setup's own. The
+  starting context names those files and their hashes, in the trace and in the upload's `start`;
   A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an
   allowlist, its provider's settings less any secret-named one; its `HOME` is the arrival's own folder beside the
   worktree (`<worktree>.home`, made fresh before the setup, removed with the worktree), gh's config an empty folder

@@ -11,6 +11,8 @@ import { stopAgent } from '../core/agent-stop';
 import { agentStatusEmitter, emitAgentStatus } from '../services/agent-events';
 import { createLoadEngine, type LoadEngineDeps, type LoadLease, type LoadSlotAsk } from '../services/load-engine';
 import { runStep, stepEnv } from '../services/load-steps';
+import { instructionFilesLeft, loadHomeOf, loadStartPlaces } from '../services/load-session';
+import { codexHome } from '../providers/codex-cli';
 import { askSlot, giveSlotBack, slotTicketOf } from '../services/heavy-slot-runtime';
 import type { SlotAsk } from '../services/heavy-slot';
 import { diskFreeGb } from '../services/health/machine';
@@ -289,14 +291,27 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     git: (cwd, args) => safeGit(cwd, args, { timeout: 60_000 }).then(r => r.stdout),
     // Its worktree, and an emptied TMPDIR: nothing an earlier session left there (services/load-session.ts). A TMPDIR
     // that cannot be emptied throws, and the engine starts no session (load-engine.ts).
-    prepare: (agentId, worktreePath) => {
+    prepare: (agentId, worktreePath, o) => {
       const a = deps.agents.get(agentId);
       if (!a) throw new Error('the load agent is gone');
       a.worktreePath = worktreePath;
+      // Its task's `instruction_files: false`: read at its launch (ipc-handlers.ts, core/agent-manager.ts).
+      if (o.instructionFiles) delete a.loadInstructionFiles; else a.loadInstructionFiles = false;
       save();
       emptyAgentTmp(agentId);
     },
-    release: (agentId) => { const a = deps.agents.get(agentId); if (a && a.worktreePath) { delete a.worktreePath; save(); } },
+    release: (agentId) => {
+      const a = deps.agents.get(agentId);
+      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined)) { delete a.worktreePath; delete a.loadInstructionFiles; save(); }
+    },
+    // What the agent's CLI would load there whatever it is told: its own folders as its terminal will have them.
+    instructionFilesLeft: (agentId, worktreePath) => {
+      const a = deps.agents.get(agentId);
+      if (!a) throw new Error('the load agent is gone');
+      const provider = String(a.provider ?? '');
+      const places = loadStartPlaces(provider, loadHomeOf(worktreePath), { codexHome: codexHome() });
+      return instructionFilesLeft(provider, { ...places, worktree: worktreePath });
+    },
     launch: async (agentId, prompt) => {
       const r = await launchAgent(agentId, prompt, { resumeSessionId: null });
       return r.success ? { ok: true } : { ok: false, error: r.error };
