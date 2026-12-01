@@ -1205,8 +1205,10 @@ would be sent.
   its own name and for its own project: the shared token, Tars's pass and a gateway's secret are refused, and so is a
   body naming another agent. Any agent of a project may record a `qa` or `audit` verdict, never on its own work (one of
   its traced turns committed the judged head or a commit it holds, whatever branch the verdict names), and the record keeps who did, with its name and role from
-  the fleet. `ci` is Tars's alone. It goes up in the outcome's `gates` without its report's path or its recorder's
-  name, which stay here; its test command stays here too, as the recorder gave it (paths, arguments, an inline
+  the fleet. `ci` is Tars's alone. It goes up in the outcome's `gates` without its recorder's name, which stays here.
+  Its report is recorded, and goes up, relative to the recorder's folder or its project, or by its file name alone
+  (`<path>/<name>`) when it lies outside them: never a path with the account's name or the folders above the project
+  (`utils/report-path.ts`, the Audit's C1 on #723, 02/12). Its test command stays here, as the recorder gave it (paths, arguments, an inline
   variable), and only the command's SHA-256 goes, `testCmdHash` (the Audit's C5 on the back office's read contract,
   01/12). A SHA-256 of a short or common command can be guessed by hashing candidates: it tells runs of the same
   command apart, it does not hide a command anyone could guess.
