@@ -2916,7 +2916,7 @@ Commands that need the database (`reader create`, `retention run`) run as the se
       destroy the old CA key.
 
    Check, on the server: `openssl verify -CAfile /etc/ssl/tars-backoffice/aop-ca.pem
-   old-client.pem` must fail, and `curl -s https://traces.example.com/healthz` through
+   old-client.pem` must fail, and `curl -s https://traces.example.com/v1/health` through
    Cloudflare must still answer `{"ok":true}`.
 5. **Access on `/admin`: required.** Zero Trust, Access, Applications, a self-hosted application
    for `traces.example.com/admin`, with a policy allowing only the operator's email and requiring
