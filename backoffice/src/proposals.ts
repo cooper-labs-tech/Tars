@@ -15,7 +15,7 @@ const HASH = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
 // C0 and DEL, C1, and the bidi controls (#700's Audit, I-1): an install may show the model to its user, so it holds
 // no line break, no terminal escape and nothing that reorders the text around it. migrations/009 checks the same.
-const CONTROLS = /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/;
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u{61C}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;
 /** At most this many proposals per install are open (proposed or taken) at once. */
 export const MAX_OPEN = 20;
 

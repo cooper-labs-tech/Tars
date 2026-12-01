@@ -134,7 +134,7 @@ test('9. the same answer again is a repeat; another reason on a final state is a
 test('10. the model holds no control or bidi character, and any other text is taken', () => {
   const controls = [
     '\u0000', '\t', '\n', '\r', '\u001b', '\u001f', '\u007f', '\u0080', '\u0085', '\u009f',
-    '؜', '‎', '‏', '‪', '‫', '‬', '‭', '‮', '⁦', '⁧', '⁨', '⁩',
+    '\u{61C}', '\u{200E}', '\u{200F}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
   ];
   for (const c of controls) {
     const code = `U+${c.codePointAt(0)!.toString(16).padStart(4, '0')}`;

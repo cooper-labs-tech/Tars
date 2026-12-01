@@ -943,7 +943,7 @@ describe('trace back-office, end to end', () => {
     // P3. Malformed, or to nobody: refused, and nothing stored.
     const bad = [];
     for (const b of [{ ...W, ratePerHour: 1.5 }, { ...W, project: 'p' }, { ...W, notAfter: W.notBefore + 86_400_001 }, { ...W, notAfter: W.notBefore },
-      { ...W, model: 'open-model-a‮\n' }]) {
+      { ...W, model: 'open-model-a\u{202E}\n' }]) {
       const r = await propose('w-bad', b);
       bad.push([r.status, r.json?.error]);
     }
