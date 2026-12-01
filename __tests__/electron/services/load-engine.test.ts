@@ -716,6 +716,25 @@ describe('the arrival\'s home (the Audit\'s I-1 on #697)', () => {
     expect(worktrees()).toEqual([]);
   });
 
+  // Added for a mutant that lived (01/12): with a test step, the home is made again before the cleanup, which then never
+  // meets the link. Without one, the cleanup does.
+  it('E19: a link put in the home\'s place is removed as a link at the cleanup, the folder it points at untouched', async () => {
+    const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    const owners = path.join(dir, 'owners-home');
+    fs.mkdirSync(owners);
+    fs.writeFileSync(path.join(owners, 'keep.txt'), 'the owner\'s\n');
+    fs.rmSync(HOME_OF(), { recursive: true });
+    fs.symlinkSync(owners, HOME_OF(), 'dir');
+    await sessionEnds('a1', T0 + 1000);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done' }));
+    await vi.waitFor(() => expect(worktrees()).toEqual([]));
+    expect(() => fs.lstatSync(HOME_OF())).toThrow();
+    expect(fs.readdirSync(owners)).toEqual(['keep.txt']);
+  });
+
   it('E19: after a restart, the homes of the worktrees the private state names go with them', async () => {
     const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
     const e = createLoadEngine(deps(p));
