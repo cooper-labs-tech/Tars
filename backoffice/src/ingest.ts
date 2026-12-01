@@ -233,7 +233,8 @@ const SQL = {
     /DO UPDATE SET /, 'DO UPDATE SET received_at = now(), '), 'sessions', ['environment', 'events', 'start', 'lost_demand', 'lost_demand_omitted', 'masking_version', 'mask_counts', 'rtt_median_ms', 'clock_offset_ms', 'consent', 'context_window_given', 'output_cap_given', 'auto_compaction', 'compactions', 'compactions_omitted']),
   turns: keepWhenAbsent(upsertSql('turns', 'turnId', 'turn_id', TURN_COLS), 'turns', ['task_ref', 'interventions', ...TURN_WORKSPACE.map(([, c]) => c)]),
   // A request sent again without its side mark keeps the one it had: only true or false replaces it.
-  requests: keepWhenAbsent(upsertSql('requests', 'requestId', 'request_id', REQUEST_COLS), 'requests', ['side', 'live_sessions', 'cancel', 'rtt_ms', 'clock_offset_ms', 'queue_ms', 'upstream_ms', 'context_reset', 'gap', 'tool_calls', 'tool_calls_omitted']),
+  // Each request has its place in the readers' order too (the request feed, API.md § 6.7), set again at the end.
+  requests: keepWhenAbsent(upsertSql('requests', 'requestId', 'request_id', REQUEST_COLS, { cols: ['changed_seq'], vals: [`nextval('change_seq')`] }), 'requests', ['side', 'live_sessions', 'cancel', 'rtt_ms', 'clock_offset_ms', 'queue_ms', 'upstream_ms', 'context_reset', 'gap', 'tool_calls', 'tool_calls_omitted']),
 };
 
 /** The last row of each id wins, as it would had the rows come in separate batches. */
@@ -294,10 +295,14 @@ export async function putBatch(ctx: Ctx, req: IncomingMessage, res: ServerRespon
                       ON CONFLICT (install_id, hash) DO NOTHING`, [inst.id, JSON.stringify(b.messages)]);
     }
     await tx.query('UPDATE installs SET stored_bytes = stored_bytes + $2, first_upload_at = coalesce(first_upload_at, now()) WHERE id = $1', [inst.id, bytes.length]);
-    // Last, and briefly: the sessions' places in the readers' order (db.ts, nextChange).
+    // Last, and briefly: the sessions' and the requests' places in the readers' order (db.ts, nextChange).
     if (touched.length) {
       await tx.query('SELECT pg_advisory_xact_lock(7243001)');
       await tx.query(`UPDATE sessions SET changed_seq = nextval('change_seq') WHERE install_id = $1 AND session_id = ANY($2::text[])`, [inst.id, touched]);
+      const sent = [...new Set(b.requests.map((r) => r.requestId))];
+      if (sent.length) {
+        await tx.query(`UPDATE requests SET changed_seq = nextval('change_seq') WHERE install_id = $1 AND request_id = ANY($2::text[])`, [inst.id, sent]);
+      }
     }
     return { replayed: false, applied: counts };
   });

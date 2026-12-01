@@ -39,4 +39,5 @@ export const LIMITS = {
   jsonWire: 1024 * 1024,           // small JSON bodies: registration, missing-blob queries
   missingHashes: 1000,
   readPage: 500,
+  readRequestsPage: 1000,          // the request feed's page (API.md § 6.7): requests are smaller than sessions
 };
