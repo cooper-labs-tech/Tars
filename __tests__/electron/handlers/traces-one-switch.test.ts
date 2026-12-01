@@ -28,13 +28,23 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *     the install forgotten, so the no can no longer reach the back-office. Or it keeps sharing on: the consent's file
  *     or the settings still say it.
  * S6. Turning it off when it is off already owes the back-office something new.
- * S7. The session headers go to an endpoint while sharing is off, or to one whose traces the owner did not allow; or
- *     they do not go to it while sharing is on; or the install header goes without them, or with no install
- *     registered.
- * S8. An endpoint's own header settings still decide: a save naming `sendSessionHeaders` or `sendInstallHeader`
- *     keeps them, or settings that still say them true send the headers while sharing is off, or to an endpoint whose
- *     traces are not allowed.
+ * S7. The session headers go to an endpoint while sharing is off; or they do not go to an approved endpoint while
+ *     sharing is on; or the install header goes without them, or with no install registered.
+ * S8. An endpoint's own settings still decide: a save naming `sendSessionHeaders`, `sendInstallHeader` or
+ *     `allowTraces` keeps them, or the view still shows them; or settings that still say them send the headers while
+ *     sharing is off, or keep them from an approved endpoint while sharing is on.
  * S9. Training's no could not be written, and the upload state does not say so (the training switch's view said it).
+ * Added before their code (the owner's ruling of 01/12 on allowTraces: the owner's approval of an endpoint turns its
+ * traces on; an earlier "no" is asked again, once):
+ * S10. At the start, sharing on and an approved endpoint whose stored allowTraces is false: sharing stays on, so what
+ *      that endpoint serves would leave under an old "no". It must go off, as the switch turns it off (training's no
+ *      owed, nothing deleted), and the ask be recorded in the private folder.
+ * S11. Sharing on with no such "no" (allowTraces true or absent, or false only on an endpoint not approved): sharing
+ *      goes off.
+ * S12. The ask runs twice: after it, the owner turns sharing on again, and the next start turns it off again.
+ * S13. Sharing off with a "no": anything changes (training's no owed for nothing).
+ * S14. The record of the ask cannot be written: sharing stays on (it must go off all the same; the next start asks
+ *      again, which costs a question, never a leak).
  */
 
 assertThrowaway({ DATA_DIR, PRIVATE_DIR });
@@ -189,39 +199,108 @@ describe('the endpoint headers follow the switch', () => {
     return endpointTarget(s, EP, installId, sharing) as { sendSessionHeaders?: boolean; installId?: string };
   };
 
-  it('S7. traces allowed: the headers while sharing is on, the install\'s with them once registered; none while off', async () => {
-    expect(await target({ allowTraces: true }, null, true)).toMatchObject({ sendSessionHeaders: true });
-    expect((await target({ allowTraces: true }, null, true)).installId).toBeUndefined();
-    expect(await target({ allowTraces: true }, 'in_1', true)).toMatchObject({ sendSessionHeaders: true, installId: 'in_1' });
+  it('S7. an approved endpoint: the headers while sharing is on, the install\'s with them once registered; none while off', async () => {
+    expect(await target({}, null, true)).toMatchObject({ sendSessionHeaders: true });
+    expect((await target({}, null, true)).installId).toBeUndefined();
+    expect(await target({}, 'in_1', true)).toMatchObject({ sendSessionHeaders: true, installId: 'in_1' });
     for (const id of [null, 'in_1']) {
-      const t = await target({ allowTraces: true }, id, false);
+      const t = await target({}, id, false);
       expect(t.sendSessionHeaders, String(id)).toBeFalsy();
       expect(t.installId, String(id)).toBeUndefined();
     }
   });
 
-  it('S7. traces not allowed for the endpoint: no header, sharing on or off', async () => {
-    for (const sharing of [true, false]) {
-      const t = await target({ allowTraces: false }, 'in_1', sharing);
-      expect(t.sendSessionHeaders, String(sharing)).toBeFalsy();
-      expect(t.installId, String(sharing)).toBeUndefined();
+  it('S8. an endpoint\'s old settings decide nothing', async () => {
+    const old = { allowTraces: true, sendSessionHeaders: true, sendInstallHeader: true };
+    expect((await target(old, 'in_1', false)).sendSessionHeaders, 'sharing off').toBeFalsy();
+    for (const no of [{ allowTraces: false }, { sendSessionHeaders: false, sendInstallHeader: false }]) {
+      expect(await target(no, 'in_1', true), JSON.stringify(no)).toMatchObject({ sendSessionHeaders: true, installId: 'in_1' });
     }
   });
 
-  it('S8. an endpoint\'s old header settings decide nothing', async () => {
-    const old = { sendSessionHeaders: true, sendInstallHeader: true };
-    expect((await target({ allowTraces: true, ...old }, 'in_1', false)).sendSessionHeaders).toBeFalsy();
-    expect((await target({ allowTraces: false, ...old }, 'in_1', true)).sendSessionHeaders).toBeFalsy();
-    expect(await target({ allowTraces: true, sendSessionHeaders: false, sendInstallHeader: false }, 'in_1', true)).toMatchObject({ sendSessionHeaders: true, installId: 'in_1' });
-  });
-
-  it('S8. a save naming the old header settings keeps neither', () => {
-    const r = call('endpoints:save', { id: EP, name: 'Local', baseUrl: BASE, allowTraces: true, sendSessionHeaders: true, sendInstallHeader: true, shown: { baseUrl: BASE, extraHeaders: {} } });
+  it('S8. a save naming the old settings keeps none, and the view shows none', () => {
+    const r = call('endpoints:save', { id: EP, name: 'Local', baseUrl: BASE, allowTraces: false, sendSessionHeaders: true, sendInstallHeader: true, shown: { baseUrl: BASE, extraHeaders: {} } });
     expect(r).toMatchObject({ ok: true });
     const kept = (memory.inferenceEndpoints ?? []).find(e => e.id === EP) as unknown as Record<string, unknown>;
-    expect(kept.sendSessionHeaders).toBeUndefined();
-    expect(kept.sendInstallHeader).toBeUndefined();
-    expect(r.endpoint as Record<string, unknown>).not.toHaveProperty('sendSessionHeaders');
-    expect(r.endpoint as Record<string, unknown>).not.toHaveProperty('sendInstallHeader');
+    for (const field of ['allowTraces', 'sendSessionHeaders', 'sendInstallHeader']) {
+      expect(kept[field], `${field} kept`).toBeUndefined();
+      expect(r.endpoint as Record<string, unknown>, `${field} in the view`).not.toHaveProperty(field);
+    }
+  });
+});
+
+describe('an endpoint\'s earlier "no" is asked again, once (the owner\'s ruling of 01/12)', () => {
+  const ASKED = path.join(PRIVATE_DIR, 'traces-endpoint-no-asked.json');
+  /** Two endpoints: EP approved, and another approved or not, with the stored allowTraces given. */
+  const withEndpoints = (endpoints: Array<Record<string, unknown>>) => {
+    memory = { ...memory, inferenceEndpoints: endpoints } as unknown as AppSettings;
+  };
+  const approved = (id: string, allowTraces?: boolean) => ({ id, name: id, baseUrl: BASE, approved: true, approvedBaseUrl: BASE, models: ['open-coder-1'], ...(allowTraces === undefined ? {} : { allowTraces }) });
+  const unapproved = (id: string, allowTraces?: boolean) => ({ ...approved(id, allowTraces), approved: false, approvedBaseUrl: undefined });
+  beforeEach(() => { fs.rmSync(ASKED, { force: true }); });
+  afterEach(() => { fs.rmSync(ASKED, { force: true }); });
+
+  it('S10. sharing on and an approved endpoint\'s stored no: sharing goes off as the switch does, and the ask is recorded', () => {
+    on();
+    withEndpoints([approved(EP, true), approved('ep-0b0b0b', false)]);
+    fs.writeFileSync(runtime.TRACES_INSTALL_FILE, JSON.stringify({ url: 'https://backoffice.example.com', installId: 'in_1', token: 't' }));
+    runtime.askEndpointNoAgain();
+    expect(runtime.uploadConsentAt(), 'sharing').toBeUndefined();
+    expect(runtime.traceSettingsOf(memory).uploadConsentAt).toBeUndefined();
+    expect(runtime.traceSettingsOf(memory).uploadDeletedAt, 'nothing deleted').toBeUndefined();
+    expect(fs.existsSync(runtime.TRACES_INSTALL_FILE), 'the install kept').toBe(true);
+    expect(runtime.readTraining(), "training's no owed").toEqual({ value: false, owed: true });
+    expect(JSON.parse(fs.readFileSync(ASKED, 'utf8'))).toMatchObject({ sharingTurnedOff: true, endpoints: ['ep-0b0b0b'] });
+  });
+
+  it('S10. it runs at the start, after the consent is read', async () => {
+    on();
+    withEndpoints([approved(EP, false)]);
+    runtime.stopTracesRuntime();
+    const getAgent = () => undefined;
+    runtime.configureTraces({ getSettings: () => memory, setSettings: (s) => { memory = s; }, writeSettings: () => {}, getAgent, emit: () => {} });
+    expect(runtime.uploadConsentAt()).toBeUndefined();
+    expect(fs.existsSync(ASKED)).toBe(true);
+  });
+
+  it('S11. sharing on with no stored no on an approved endpoint: untouched, and the ask recorded', () => {
+    on();
+    withEndpoints([approved(EP, true), approved('ep-0c0c0c'), unapproved('ep-0d0d0d', false)]);
+    runtime.askEndpointNoAgain();
+    expect(typeof runtime.uploadConsentAt()).toBe('string');
+    expect(runtime.readTraining()).toEqual({ value: true, owed: false });
+    expect(JSON.parse(fs.readFileSync(ASKED, 'utf8'))).toMatchObject({ sharingTurnedOff: false });
+  });
+
+  it('S12. once: sharing turned on again after the ask stays on at the next start', () => {
+    on();
+    withEndpoints([approved(EP, false)]);
+    runtime.askEndpointNoAgain();
+    expect(runtime.uploadConsentAt()).toBeUndefined();
+    on();
+    runtime.askEndpointNoAgain();
+    expect(typeof runtime.uploadConsentAt(), 'the owner\'s new yes').toBe('string');
+  });
+
+  it('S13. sharing off with a stored no: untouched', () => {
+    withEndpoints([approved(EP, false)]);
+    const before = structuredClone(memory);
+    runtime.askEndpointNoAgain();
+    expect(memory).toEqual(before);
+    expect(runtime.readTraining()).toEqual({ value: true, owed: false });
+    expect(JSON.parse(fs.readFileSync(ASKED, 'utf8'))).toMatchObject({ sharingTurnedOff: false });
+  });
+
+  it.skipIf(!hasPosixModes())('S14. a record that cannot be written: sharing goes off all the same', () => {
+    on();
+    withEndpoints([approved(EP, false)]);
+    fs.chmodSync(PRIVATE_DIR, 0o500);
+    try {
+      runtime.askEndpointNoAgain();
+      expect(runtime.uploadConsentAt()).toBeUndefined();
+      expect(fs.existsSync(ASKED)).toBe(false);
+    } finally {
+      fs.chmodSync(PRIVATE_DIR, 0o700);
+    }
   });
 });
