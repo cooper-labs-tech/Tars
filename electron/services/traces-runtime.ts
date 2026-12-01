@@ -594,7 +594,9 @@ export function closeEndpointSession(token: string | undefined): void {
   if (!live.traced) return;
   const endedAt = Date.now();
   const agent = agentOf(live.agentId);
-  const folder = agent?.worktreePath || agent?.projectPath;
+  // No git in a load agent's worktree: its .git is the session's to rewrite, and the window's record names its branch
+  // and its base (the load-window sandbox plan's I-8).
+  const folder = agent?.load === true ? undefined : agent?.worktreePath || agent?.projectPath;
   void gitOutcome(folder).then((git) => {
     try {
       const counts = traceStore().requestCounts(live.traceId);

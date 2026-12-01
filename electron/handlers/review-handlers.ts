@@ -38,7 +38,8 @@ export function reviewablePaths(): Set<string> {
   const out = new Set<string>(knownProjects());
   for (const a of agents.values()) {
     if (a.projectPath) out.add(a.projectPath);
-    if (a.worktreePath) out.add(a.worktreePath);
+    // Never a load agent's worktree: its .git is the session's to rewrite (the load-window sandbox plan's I-8).
+    if (a.worktreePath && a.load !== true) out.add(a.worktreePath);
   }
   for (const k of kept.values()) for (const r of k.scan.repos) out.add(r);
   return out;

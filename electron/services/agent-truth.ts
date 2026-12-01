@@ -520,8 +520,11 @@ export function withSessionTruth<T extends {
   projectPath?: string;
   worktreePath?: string;
   resumableSessionId?: string;
+  load?: boolean;
 }>(agent: T): T & { sessionModel?: string } {
-  const branch = currentBranch(agent.worktreePath || agent.projectPath);
+  // Never in a load agent's worktree: its .git is the session's to rewrite, and the window's record names its branch
+  // (the load-window sandbox plan's I-8).
+  const branch = agent.load === true && agent.worktreePath ? null : currentBranch(agent.worktreePath || agent.projectPath);
   const model = sessionModel(agent);
   return {
     ...agent,
