@@ -70,8 +70,9 @@ export const PAGES = [
 
 // Les 19 sections de Settings. Depuis le regroupement, chaque section est un
 // groupe cliqué puis son enfant : le nom de surface reste celui d'avant pour
-// que les baselines et l'inventaire ne bougent pas.
-const SETTINGS_TREE = [
+// que les baselines et l'inventaire ne bougent pas. check-coverage.mjs compte
+// cet arbre entier contre le titre Settings de l'inventaire.
+export const SETTINGS_TREE = [
   ['terminal', 'General', 'Terminal'],
   ['ai-providers', 'AI & Providers', 'Providers'],
   ['claude-accounts', 'AI & Providers', 'Claude accounts'],
