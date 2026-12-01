@@ -207,6 +207,17 @@ export class TraceUploader {
     return this.deps.eligible(q) && (since === undefined || q.startedAt > since);
   }
 
+  /**
+   * The install the load windows' proposals are read and answered with (load-proposal-feed.ts, trace feature C3 part
+   * 4): the one registered at the address configured, only while the consent stands, and never its secret.
+   */
+  proposalInstall(): { url: string; installId: string; token: string } | null {
+    const s = this.deps.settings();
+    const install = this.readInstall();
+    if (!install || !s.url || !s.consentAt || install.url !== s.url || typeof install.installId !== 'string') return null;
+    return { url: install.url, installId: install.installId, token: install.token };
+  }
+
   state(): UploadStateView {
     const owed = this.owed();
     const s = this.deps.settings();
