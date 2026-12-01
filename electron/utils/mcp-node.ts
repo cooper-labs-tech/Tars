@@ -62,7 +62,10 @@ export function mcpNodeCommand(
     '# Written by a packaged Tars: its MCP servers run on the Node inside the app,',
     '# or on the node on the PATH once that app is gone.',
     `APP=${quoted}`,
-    '[ -x "$APP" ] && ELECTRON_RUN_AS_NODE=1 exec "$APP" "$@"',
+    // Tars runs its MCP servers with SIGUSR1's inspector off (--disable-sigusr1): the inspect fuse covers Electron's
+    // main process only. The app's Node (24) takes the flag; the PATH's node, of a version Tars does not know, is not
+    // given it.
+    '[ -x "$APP" ] && ELECTRON_RUN_AS_NODE=1 exec "$APP" --disable-sigusr1 "$@"',
     'exec node "$@"',
     '',
   ].join('\n');
