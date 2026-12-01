@@ -602,6 +602,23 @@ proposal addressed to it still on the instance.
   `too_late`.
 - A proposal to an install that never reads again stays `proposed`, and counts among its 20 open ones: withdraw it.
 
+**When a window ends.** The back-office stores what the install says; this is what the install does, for a proposer
+to plan by. The caps are the pool's, the one `poolSha256` names: each task of its `tasks.jsonl` has a `time_cap_min`
+(whole minutes, 10 to 120), and its `setup` lines, when it has any, run within 10 minutes in all.
+
+- At `startedAt` + `lengthMinutes`, no new task starts. A task already started runs on within its own caps, which the
+  install enforces and kills it at: its setup within 10 minutes, then its session within its `time_cap_min`, then its
+  test (`test_cmd`, when it has one), which may wait for the machine's heavy-run slot up to its `time_cap_min` and then
+  runs within its `time_cap_min` again.
+- The install posts its stop, `ended`, within a minute of the window's last task ending, and never while a task of
+  the window still runs.
+- The bound a proposer can rely on: `startedAt` + `lengthMinutes` + 10 minutes + 3 times the longest `time_cap_min`
+  among the pool's tasks. Past it, nothing of the window runs on the install, whatever it has posted. With the pool's
+  largest cap of 120 minutes, that is `lengthMinutes` + 370 minutes at most.
+- An install that sleeps, goes offline or quits during a window posts nothing meanwhile. When it comes back, it ends
+  whatever is past its caps and posts its stop at its first read (`restarted` when it quit or restarted). A proposer
+  need not wait for that post: it may close its side of the window at the bound.
+
 `PUT /v1/installs/me/proposals/{proposalId}`: what the install did, one of:
 
 ```json
