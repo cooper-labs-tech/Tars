@@ -92,6 +92,8 @@
 // Q1. A stop with a report does not store it, or the proposer does not read it (`null` before any).
 // Q2. The same stop and report again is not a 200 that changes nothing; another report on the same window is not 409.
 // Q3. A window the proposer withdrew while it ran cannot get its report, or gets two; a window never taken gets one.
+// Q5. (#724's Audit, M1) A window still running takes a report alone: a stop with other, final counts is then refused,
+//     and the window stays taken, holding an open place.
 // Q4. A malformed report, or one on an answer other than a stop, is stored.
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
@@ -1297,6 +1299,14 @@ describe('trace back-office, end to end', () => {
     const never = await alone(installA, 's-1', REPORT);
     assert.deepEqual(note('report.neverTaken', [never.status, never.json.error]), [409, 'proposal_state']);
     assert.equal((await alone(installB, 'w-1', REPORT)).status, 404, 'another install\'s');
+    // Q5. A window still running gets no report alone: its counts are not final, and a stop with the final ones would
+    // be refused after it, the window then held taken. Its stop, with its report, goes through.
+    assert.equal((await answer(installB, 'w-22', { state: 'taken', startedAt: T0 + 30_000 })).status, 200);
+    const running = await alone(installB, 'w-22', REPORT);
+    assert.deepEqual(note('report.whileRunning', [running.status, running.json.error, running.json.proposal?.report]), [409, 'proposal_state', null]);
+    const final = { ...REPORT, ended: 8 };
+    const stopped = await answer(installB, 'w-22', { state: 'stopped', reason: 'ended', report: final });
+    assert.deepEqual(note('report.stopAfterRefusedMidWindow', [stopped.status, stopped.json.state, stopped.json.report]), [200, 'stopped', final]);
     // Q4. Malformed, or on another answer: 422, nothing stored.
     const bad = [
       (await alone(installB, 'w-23', { ...REPORT, extra: 1 })).status,
