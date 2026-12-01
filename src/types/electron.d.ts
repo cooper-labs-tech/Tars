@@ -3218,7 +3218,7 @@ export interface UploadState {
   /** The install is registered with the back-office (its token is in the private folder). */
   registered: boolean;
   /** The sessions an upload pass would send now: a change not sent, the trace gate as it is now (project and agent
-   *  opted in, the endpoint there and allowing traces, the pair on the list, closed models left out when that is on),
+   *  opted in, the endpoint there and approved, the pair on the list, closed models left out when that is on),
    *  started after the latest deletion's moment. Still counted while the consent, the address or an owed deletion
    *  stops every session. */
   pendingSessions: number;
@@ -3251,7 +3251,7 @@ export interface UploadState {
   /** A deletion asked for and not confirmed by the back-office: sharing stays off; offer "delete again". */
   deletionOwed: boolean;
   /**
-   * Whether this install's id goes now (X-Install-Id) to the endpoints whose traces are allowed: main's own answer.
+   * Whether this install's id goes now (X-Install-Id) to the approved endpoints: main's own answer.
    * Read it rather than restate the rule: main has cases the window cannot see.
    */
   installIdSent: boolean;

@@ -1284,12 +1284,17 @@ the agents rather than raising the ceiling.
   `{ harness, models }`.
 - Closed models (Claude, GPT, o-series, Gemini) are left out by default. The switch is in Settings, with the warning
   about their terms.
-- Session headers (`X-Session-Id`, `X-Agent-Id`) follow the one share switch: they go while sharing is on, to the
-  endpoints whose traces you allowed, and never otherwise. An endpoint has no header switch of its own.
+- An endpoint has no trace setting of its own: your approval of its address turns its traces on (the owner's ruling
+  of 01/12), and the project's and the agent's switches still choose the sessions recorded. Once, at the first start
+  with this rule, a Tars sharing while an approved endpoint still held an older "traces off" turns sharing off, as the
+  switch does, and records it in `~/.tars-private/traces-endpoint-no-asked.json`: turn sharing on again when you
+  mean it. Remove that file to have it asked once more.
+- Session headers (`X-Session-Id`, `X-Agent-Id`) follow the one share switch: they go while sharing is on, to every
+  approved endpoint, and never otherwise. An endpoint has no header switch of its own.
 - The install id (`X-Install-Id`) goes with them, while this install is registered with the back-office: for an
   endpoint that keeps its own copy of what it serves, so that "delete everything" at the back-office can reach that
-  copy. To check what an endpoint is told: the share switch, the endpoint's traces in Settings, Inference endpoints,
-  and the upload state, which says whether the install is registered and its id sent. After a deletion nothing is
+  copy. To check what an endpoint is told: the share switch, and the upload state, which says whether the install is
+  registered and its id sent. After a deletion nothing is
   sent until sharing is turned on again and a pass registers a new install, whose new id then goes.
 - The cap and the retention are swept every hour and after any write that crosses the cap: the oldest ended sessions
   go first, and open sessions are never deleted by retention. Past the cap with only open sessions left, request

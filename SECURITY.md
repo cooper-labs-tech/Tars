@@ -1107,15 +1107,23 @@ the health: the API's `/api/endpoints` and the `endpoint_*` tools of mcp-orchest
 - Extra headers an agent adds or changes wait for the owner's approval the same way (the owner's decision of 26/11):
   they go out with the owner's key, and a header can route or bill the requests at the endpoint. The key stays, since
   the address does not change.
-- Approval stays apart from saving (found in the window's work, 27/11). The owner's save of another field (traces,
-  the name, the hold) leaves an agent's change pending: it never approves what the owner has not looked at. An
+- Approval stays apart from saving (found in the window's work, 27/11). The owner's save of another field (the name,
+  the hold) leaves an agent's change pending: it never approves what the owner has not looked at. An
   approval names the address and the extra headers the window showed, and is refused when an agent changed either
   again since. An address or headers the owner types in the window, or the approved values put back, are the owner's
   own, approved by that act. "Typed" is measured against what the form showed when it opened (`shown`), never
   against the record: a save from a form an agent changed the endpoint under is refused, nothing written (the Audit's
   M-b), so an earlier value of the agent's sent back by a stale form is never taken for the owner's.
 - A key, the models, the name or the hold ceiling keep the approval.
-- An agent may turn traces off for an endpoint, never on.
+- The owner's approval does it: an endpoint has no trace setting of its own (the owner's ruling of 01/12), and the
+  owner's approval of its address turns its traces on. An agent cannot approve, so it can no more turn traces on than
+  before; what an agent adds or moves is traced from the owner's approval only. The project's and the agent's
+  switches, the pair list and the closed-model default still decide which sessions are recorded.
+- Once, at the first start of a Tars with this rule: an install sharing while an approved endpoint still held the
+  `allowTraces: false` an older Tars kept is turned off, as the switch turns it off (nothing deleted, training's no
+  sent), so nothing that endpoint serves leaves under that "no" without a new yes. The ask is recorded in
+  `~/.tars-private/traces-endpoint-no-asked.json` and never repeats; a record that cannot be written leaves it to the
+  next start (a question asked twice, never a leak). An install with no such "no", or not sharing, is untouched.
 
 **The key drop folder.** An agent hands a key to Tars through a file, never through a prompt or a tool argument.
 - It writes the key, one line, into `~/.tars/endpoint-keys/<name>.key`, and names the file in `endpoint_set_key`.
@@ -1194,7 +1202,7 @@ else.
   days; one still owed to the back-office stays until it is sent.
 
 **Who is traced** (`services/trace-gate.ts`). A session is traced only when all of these hold:
-- an approved endpoint that allows traces;
+- an approved endpoint (the owner's approval turns its traces on, since 01/12);
 - the project's switch and the agent's both on;
 - the harness and model pair on the owner's list, which ships empty;
 - with the default on, the model is not a closed one (Claude, GPT, o-series, Gemini).
@@ -1203,8 +1211,8 @@ The owner can turn that default off in Settings. The window warns that the provi
 their outputs.
 
 **Session headers.** `X-Session-Id` and `X-Agent-Id` name the agent and its session to the endpoint. They follow the
-owner's one share switch (the owner's decision of 01/12): the proxy adds them while sharing is on, and only for an
-endpoint whose traces the owner allowed, which only the window turns on (`endpointTarget` in
+owner's one share switch (the owner's decision of 01/12): the proxy adds them while sharing is on, to every endpoint it
+reaches, which the owner approved, and never while sharing is off (`endpointTarget` in
 `services/inference-endpoints.ts`). An endpoint has no header switch of its own any more.
 
 **Install header** (trace feature A4). An endpoint may keep its own copy of every request it serves, uploaded or not.
@@ -1212,7 +1220,7 @@ With the session headers, the proxy adds `X-Install-Id` to every request: the in
 uuid the back-office gave at registration, in lower case, so that a deletion of the whole install at the back-office
 can be passed on to that copy. What leaves, and what does not:
 - the id only, never the install's token, its HMAC secret, a machine id or anything else;
-- only with the session headers: so only while sharing is on, and only to an endpoint whose traces the owner allowed;
+- only with the session headers: so only while sharing is on, and only to an endpoint the owner approved;
 - only while the install is registered with the back-office the settings name now (`currentInstallId` in
   `services/trace-upload.ts`): an install never registered sends nothing;
 - never while a deletion is owed, never an install deleted or forgotten (a 401), and never one registered before the

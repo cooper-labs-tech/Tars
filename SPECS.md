@@ -263,7 +263,10 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
 
 **Traces.** A session is traced only when all of these hold (`trace-gate.ts`):
 - the project's switch and the agent's are both on (both off by default);
-- the endpoint is approved and allows traces;
+- the endpoint is approved: the owner's approval of its address turns its traces on, and it has no trace setting of its
+  own (the owner's ruling of 01/12). At the first start under this rule, an install sharing while an approved endpoint
+  still held an older Tars's `allowTraces: false` has sharing turned off once, as the switch does, recorded in
+  `~/.tars-private/traces-endpoint-no-asked.json`, so the owner turns it on again knowingly;
 - the harness and model pair is on the owner's list (empty as Tars ships, or imported from a file);
 - with the default on, the model is not a closed one (Claude, GPT, o-series, Gemini). The owner can turn it off,
   warned that the providers' terms may forbid training on their outputs.
