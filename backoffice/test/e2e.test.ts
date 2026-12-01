@@ -75,6 +75,11 @@
 // N2. A provider off the list, or a host off it (a private one), refuses the batch, or is stored as sent.
 // N3. Sent again without them, a session loses them.
 //
+// The outcome documented (01/12, API.md § 5, the Audit's C1): the ways it can fail, written before the code.
+// O1. An outcome as the trace stack writes it today (task, tasks, #689's gates, #705's load) is refused, or does not
+//     read back exactly as sent, every key the contract does not name included.
+// O2. A named key of the wrong type is stored instead of refusing the batch with `invalid_batch`.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -952,6 +957,31 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual(note('endpointClass.wrongType', [wrong.status, wrong.json?.error]), [422, 'invalid_batch']);
     // B's session goes again, so the later steps count B's sessions as they did.
     assert.equal((await call('DELETE', '/v1/sessions/b-class', { token: installB.token })).status, 200);
+  });
+
+  it('takes a session\'s outcome as the stack writes it, keeps what it does not name, and holds what it names to its type', async () => {
+    const H = 'd'.repeat(64);
+    const outcome = {
+      task: { id: 'task-9', status: 'done', ref: 't-0e2e0009' },
+      tests: { status: 'failed', passed: 40, failed: 2, cmdHash: H, ms: 61000 },
+      gates: [{ kind: 'audit', verdict: 'no_merge', pr: 715, head: '848509b29d', turns: [[0, 1]], by: 'agent-a', testCommand: 'npm test' }],
+      load: { proposalId: 'w-9', taskId: 'task.e2e', n: 1, trainOk: false, startContext: { sha256: H, files: [{ path: '~/CLAUDE.md', sha256: null }] },
+        test: { result: 'not_run', reason: 'heavy_slot', slotWaitMs: 1200 } },
+      somethingNew: { at: [1, 2] },
+    };
+    // O1. Taken, and read back exactly.
+    const put = await call('PUT', '/v1/batches/batch-outcome-1', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome })] } });
+    assert.equal(put.status, 200, String(put.buf));
+    const back = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome;
+    assert.deepEqual(note('outcome.readBack', back), outcome);
+    // O2. A named key of the wrong type refuses the batch.
+    const wrong = [];
+    for (const o of [{ tests: { passed: 1 } }, { gates: [{ turns: [[0, 'x']] }] }, { load: { n: 'one' } }]) {
+      const r = await call('PUT', '/v1/batches/batch-outcome-2', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: o })] } });
+      wrong.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('outcome.wrongTypes', wrong), Array(3).fill([422, 'invalid_batch']));
+    assert.equal((await call('DELETE', '/v1/sessions/b-outcome', { token: installB.token })).status, 200);
   });
 
   it('migrates a database that holds requests: down keeps every row but the marks, up reads them back unknown', async () => {
