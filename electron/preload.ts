@@ -122,6 +122,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('agent:wake', id),
     setFirstTask: (params: { id: string; task: string | null }) =>
       ipcRenderer.invoke('agent:set-first-task', params),
+    inbox: (id: string) =>
+      ipcRenderer.invoke('agent:inbox', id),
     resize: (params: { id: string; cols: number; rows: number }) =>
       ipcRenderer.invoke('agent:resize', params),
     setSecondaryProject: (params: { id: string; secondaryProjectPath: string | null }) =>
