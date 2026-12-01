@@ -8,6 +8,9 @@ any Tars user can point their Tars at their own instance.
   its first draft, with the migration that stores each. A Tars that sends a field this server does not know is
   refused (422), so the server is updated before the Tars that send new fields.
 - `deploy/`: a systemd unit, an nginx site and a backup script for one Linux server behind Cloudflare.
+  At the edge, leave Cloudflare's "Add security headers" managed transform off and set no `Referrer-Policy`: the
+  pages send their own (`same-origin`), and `no-referrer` there breaks the sign-in (`OPERATIONS.md`, "Trace
+  back-office", Cloudflare step 7).
 - The runbook is in the repository's `OPERATIONS.md` ("Trace back-office"), the boundaries in
   `SECURITY.md` (§ 9).
 

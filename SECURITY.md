@@ -1061,6 +1061,10 @@ opted in send it their agent traces, and readers its operator trusts read them. 
   the `installs` table and checks no token is in it.
 - **A token opens only its prefix:** an install token on a read route, a reader token on a write,
   is `401`. A revoked reader token is refused at its next request (no cache).
+- **The owner's pages reflect `?msg=`** (the note a page shows after a redirect), HTML-escaped: a
+  crafted link can show the owner a sentence of its choosing on the page, and nothing more (no
+  markup, no script, no action). Kept as it is (#717's Audit, I-2): the pages sit behind Access
+  and the owner's login, and a link the owner did not make should not be followed.
 - **A proposal is a proposal, nothing more** (API.md § 9): the back-office stores it and holds its
   state to § 9.3; it never reaches an install. The install polls with its own token, checks every
   field against the approval its user gave on the machine, and answers. A reader token cannot
