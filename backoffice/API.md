@@ -251,6 +251,7 @@ A *task ref* is `t-` and 8 lowercase hex characters. Every kind below is one of 
 | `trigger` | required: `owner`, `task`, `channel`, `restart`, `start`, `wake`, `redelegation`, `load` or `unknown` |
 | `loadProposalId` | with `trigger: "load"` only, and then required: the id of the proposal (§ 9) whose window ran this session, `^[A-Za-z0-9._:-]{1,128}$` |
 | `loadTaskId` | with `trigger: "load"` only, and then required: the id of the pool's task this session ran, `^[A-Za-z0-9._:-]{1,128}$` |
+| `firstInstructionSha256` | with `trigger: "load"` only, and optional there: the SHA-256, 64 lowercase hex, of the UTF-8 bytes of the exact text the session was sent first (the pool task's `preamble`, then two newlines, then its `prompt`; the `prompt` alone when the `preamble` is empty; Tars's own preamble when the task has none), so a reader that knows the pool line can rebuild it byte for byte; absent when Tars did not see the launch. The session's start context is not here: Tars sends it in `outcome.load` |
 | `via` | how it came, by kind, never who: `window`, `chat`, `api`, `telegram`, `slack`, `discord`, `hermes`, `relay`, `settings`, `asked` or `tars` |
 | `taskRef` | task ref |
 | `taskId`, `requesterAgentId` | string ≤ 200 |
@@ -482,6 +483,7 @@ before the clients.
 | 28/11/2026 | what the harness was given and its compactions on a session (`contextWindowGiven`, `outputCapGiven`, `autoCompaction`, `compactions`, `compactionsOmitted`); `contextReset`, `gap`, `toolCalls` and `toolCallsOmitted` on a request, migration `008_context_and_tool_calls` |
 | 01/12/2026 | load window proposals: the proposer token, `/v1/propose/*`, `GET` and `PUT /v1/installs/me/proposals` (§ 9), migration `009_load_proposals` |
 | 01/12/2026 | a load window's sessions: `trigger: "load"`, `loadProposalId` and `loadTaskId` in a session's `start` (§ 5, no migration: `start` is stored whole since 004); the window's start: `startedAt` on a taken answer, read back on every proposal (§ 9), migration `010_proposal_started_at` |
+| 01/12/2026 | a load session's `start.firstInstructionSha256` (§ 5), with `trigger: "load"` only; no migration |
 
 ## 9. Load window proposals
 

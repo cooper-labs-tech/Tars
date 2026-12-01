@@ -46,6 +46,8 @@
 //      its feed, withdraws it, or learns from a PUT under its id that the id is taken (409 where an unknown is 404).
 // P11. (01/12, load windows) A session a load window ran is refused, or its `trigger: "load"`, `loadProposalId` and
 //      `loadTaskId` do not read back on the reader's routes; or a load session without its ids is stored.
+// P13. (01/12, the outside project's ask) A load session's `firstInstructionSha256` does not read back, or is taken
+//      with another trigger.
 // P12. The window's start: a taken answer without `startedAt`, or one outside the window's range by more than 5
 //      minutes, is applied; the proposer does not read it back; or the same taken with another start is a repeat;
 //      or a window taken, then withdrawn, no longer says when it started (API.md § 9: `null` only for one never taken).
@@ -1014,6 +1016,13 @@ describe('trace back-office, end to end', () => {
       loadBad.push([r.status, r.json?.error]);
     }
     assert.deepEqual(note('proposals.loadSessionMalformed', loadBad), Array(3).fill([422, 'invalid_batch']));
+    // P13. Its first instruction's hash reads back; with another trigger, 422.
+    const H = 'e'.repeat(64);
+    assert.equal((await call('PUT', '/v1/batches/load-first', { token: c.json.token, body: { schema: 1, sessions: [session({ sessionId: 'load-1', start: { ...LOAD, firstInstructionSha256: H } })] } })).status, 200);
+    const firstRead = (await call('GET', `/v1/read/sessions/${c.json.installId}/load-1`, { token: reader.token })).json.session.start;
+    assert.deepEqual(note('proposals.loadFirstInstruction', firstRead), { ...LOAD, firstInstructionSha256: H });
+    const firstBad = await call('PUT', '/v1/batches/load-first-bad', { token: c.json.token, body: { schema: 1, sessions: [session({ sessionId: 'load-2', start: { trigger: 'task', firstInstructionSha256: H } })] } });
+    assert.deepEqual(note('proposals.firstInstructionWrongTrigger', [firstBad.status, firstBad.json?.error]), [422, 'invalid_batch']);
     // C goes with its sessions, so the later steps count A's and B's alone.
     assert.equal((await call('DELETE', '/v1/installs/me', { token: c.json.token })).status, 200);
     const late = await answer(installA, 'w-1', { state: 'refused', reason: 'rate_over' });
