@@ -154,6 +154,8 @@ describe('R8. a refused write', () => {
   it('ends refused, not on its way', () => {
     const t = makeTerminal();
     resetTerminalInput(t.pty);
+    // A terminal that has been used (a key typed), then exited: what it is handed next is refused.
+    writeHumanInput(t.pty, 'k');
     terminalExited(t.pty);
     expect(writeProgrammaticInput(t.pty, 'too late', true, { agentId: 'w', from: 'Lead', sender: fromLead })).toBe('refused');
     expect(inbox.list('w')[0].state).toBe('refused');
