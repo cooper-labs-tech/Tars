@@ -1288,7 +1288,14 @@ the agents rather than raising the ceiling.
   of 01/12), and the project's and the agent's switches still choose the sessions recorded. Once, at the first start
   with this rule, a Tars sharing while an approved endpoint still held an older "traces off" turns sharing off, as the
   switch does, and records it in `~/.tars-private/traces-endpoint-no-asked.json`: turn sharing on again when you
-  mean it. Remove that file to have it asked once more.
+  mean it. Remove that file to have it asked once more. An old "traces off" no longer stops the recording on this
+  Mac: the switch decides only what leaves.
+- Your approval of each endpoint is kept in `~/.tars-private/endpoint-approvals.json`, and the settings file alone
+  approves nothing: an endpoint shown "waiting for your approval" after a start was approved only in
+  `~/.tars/app-settings.json` (by an older test build, or by an edit of that file). Look at its address and headers
+  in Settings, Inference endpoints, and approve it again if they are yours. Removing that file makes every endpoint
+  wait for your approval again; the log says which ones at the start (`[endpoints] approved in the settings file,
+  held by no approval of the owner's`).
 - Session headers (`X-Session-Id`, `X-Agent-Id`) follow the one share switch: they go while sharing is on, to every
   approved endpoint, and never otherwise. An endpoint has no header switch of its own.
 - The install id (`X-Install-Id`) goes with them, while this install is registered with the back-office: for an

@@ -255,10 +255,13 @@ answers, under the harnesses' own request timeouts), and the window shows the wa
 **Endpoints and approval.** The user adds endpoints in Settings, and agents add them through `endpoint_*`. A new or
 re-pointed base URL from an agent, or extra headers an agent adds or changes, wait for the owner's approval in the
 window: a header goes out with the owner's key, and may route or bill the requests at the endpoint. Approval stays
-apart from saving: the owner's save of another field (traces, the name, the hold) leaves such a change pending, and
+apart from saving: the owner's save of another field (the name, the hold) leaves such a change pending, and
 only the window's approval approves it, for the address and headers it showed (refused if an agent changed them again
 meanwhile). An address or headers the owner types, or the approved values put back, are the owner's own; a save
-names what its form showed, and is refused when an agent changed the endpoint since. Keys come
+names what its form showed, and is refused when an agent changed the endpoint since. The approval is kept in
+`~/.tars-private/endpoint-approvals.json` (`services/endpoint-approvals.ts`), and every read of the settings file
+holds the endpoints to it: an approval `app-settings.json` alone holds, which any agent can write, is none after a
+restart (refused at the proxy and the gate, waiting in the window). Nothing was carried over from the file. Keys come
 from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key`). SECURITY.md § 9.
 
 **Traces.** A session is traced only when all of these hold (`trace-gate.ts`):
@@ -266,7 +269,9 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
 - the endpoint is approved: the owner's approval of its address turns its traces on, and it has no trace setting of its
   own (the owner's ruling of 01/12). At the first start under this rule, an install sharing while an approved endpoint
   still held an older Tars's `allowTraces: false` has sharing turned off once, as the switch does, recorded in
-  `~/.tars-private/traces-endpoint-no-asked.json`, so the owner turns it on again knowingly;
+  `~/.tars-private/traces-endpoint-no-asked.json`, so the owner turns it on again knowingly. An old "no" no longer
+  stops the recording on this Mac: such an endpoint's sessions are recorded as any approved endpoint's, sharing on or
+  off, and only the share switch decides what leaves;
 - the harness and model pair is on the owner's list (empty as Tars ships, or imported from a file);
 - with the default on, the model is not a closed one (Claude, GPT, o-series, Gemini). The owner can turn it off,
   warned that the providers' terms may forbid training on their outputs.

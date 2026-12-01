@@ -1119,11 +1119,34 @@ the health: the API's `/api/endpoints` and the `endpoint_*` tools of mcp-orchest
   owner's approval of its address turns its traces on. An agent cannot approve, so it can no more turn traces on than
   before; what an agent adds or moves is traced from the owner's approval only. The project's and the agent's
   switches, the pair list and the closed-model default still decide which sessions are recorded.
+- The approval is kept where agents are not handed it (the Audit's I-2 on #711, 01/12). The endpoints live in
+  `~/.tars/app-settings.json`, which every agent can edit, and a restart reads that file back: with approval alone
+  opening the proxy, the key and the traces, an agent that wrote `approved: true` there and waited for a restart
+  would have approved its own endpoint. So each approval is mirrored in `~/.tars-private/endpoint-approvals.json`
+  (0600), as the consent to upload is:
+  - what it holds: per endpoint, the address and the extra headers the owner approved;
+  - who writes it: `endpoints:approve` and the owner's own save of what he typed, before the approval is applied (one
+    that cannot be recorded is refused, nothing approved); removing the endpoint forgets it;
+  - how it is read: every read of the settings file (main's at boot, the launches' `readAppSettingsFromDisk`) holds the
+    endpoints to it (`services/endpoint-approvals.ts`). An endpoint is approved only when the record holds it at its
+    address with its headers, and the approved address and headers the window shows are the record's. An approval the
+    file alone holds is none: the proxy answers `403 endpoint_not_approved`, the gate traces nothing, the window shows
+    it waiting, and the owner's save of another field approves nothing;
+  - nothing was carried over: endpoints never shipped in a release before this, and copying the file's approvals once
+    would have made any approval an agent had written there the owner's own. An endpoint approved in an older test
+    build waits for the owner's approval once more;
+  - what it is not: a boundary against an agent that writes into `~/.tars-private` itself, as the same account runs
+    both.
 - Once, at the first start of a Tars with this rule: an install sharing while an approved endpoint still held the
   `allowTraces: false` an older Tars kept is turned off, as the switch turns it off (nothing deleted, training's no
-  sent), so nothing that endpoint serves leaves under that "no" without a new yes. The ask is recorded in
-  `~/.tars-private/traces-endpoint-no-asked.json` and never repeats; a record that cannot be written leaves it to the
-  next start (a question asked twice, never a leak). An install with no such "no", or not sharing, is untouched.
+  sent), so nothing that endpoint serves leaves under that "no" without a new yes. "Approved" here is what the settings
+  file said, held by the record or not, so an approval that waits for the owner again does not end his old "no"
+  unasked. The ask is recorded in `~/.tars-private/traces-endpoint-no-asked.json` and never repeats; a record that
+  cannot be written leaves it to the next start (a question asked twice, never a leak). An install with no such "no",
+  or not sharing, is untouched.
+- An old "no" no longer stops the recording on this Mac (the Audit's I-3 on #711): a session on an approved endpoint is
+  recorded in `~/.tars/traces/traces.db` whenever its project's and agent's switches, the pair list and the
+  closed-model default allow it, sharing on or off. Only the share switch decides what leaves.
 
 **The key drop folder.** An agent hands a key to Tars through a file, never through a prompt or a tool argument.
 - It writes the key, one line, into `~/.tars/endpoint-keys/<name>.key`, and names the file in `endpoint_set_key`.
@@ -1202,7 +1225,8 @@ else.
   days; one still owed to the back-office stays until it is sent.
 
 **Who is traced** (`services/trace-gate.ts`). A session is traced only when all of these hold:
-- an approved endpoint (the owner's approval turns its traces on, since 01/12);
+- an approved endpoint (the owner's approval, held by his record in `~/.tars-private`, turns its traces on, since
+  01/12);
 - the project's switch and the agent's both on;
 - the harness and model pair on the owner's list, which ships empty;
 - with the default on, the model is not a closed one (Claude, GPT, o-series, Gemini).
