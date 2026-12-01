@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes } from 'crypto';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
 import { canonicalJson } from './trace-wire';
 import { sessionDocument } from './trace-export';
-import { partsOf, type TraceStore } from './trace-store';
+import { gateAsSent, partsOf, type TraceStore } from './trace-store';
 import { maskCountsOf, maskSessionFrom, maskSessionRows, scrubValue, SCRUB_VERSION, type ScrubContext } from './trace-scrub';
 import { MAX_VERSION_CHARS } from './harness-version';
 import { MAX_SESSION_ID_CHARS } from './endpoint-proxy';
@@ -185,14 +185,14 @@ const DELETE_PAGE = 100;
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 /**
- * The outcome as it goes up: a gate's report path (a file on this computer) stays here, and so does its recorder's
- * name, as every agent's name does (its id and role go).
+ * The outcome as it goes up: each gate as it is sent (trace-store.ts gateAsSent: no report path, no recorder's name,
+ * the test command's SHA-256 in place of the command).
  */
 function withoutReports(outcome: unknown): unknown {
   if (!outcome || typeof outcome !== 'object') return outcome;
   const o = outcome as { gates?: unknown };
   if (!Array.isArray(o.gates)) return outcome;
-  return { ...o, gates: o.gates.map((g) => { if (!g || typeof g !== 'object') return g; const { report: _r, byName: _n, ...rest } = g as Record<string, unknown>; return rest; }) };
+  return { ...o, gates: o.gates.map(gateAsSent) };
 }
 
 /**

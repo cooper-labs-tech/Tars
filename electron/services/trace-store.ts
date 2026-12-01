@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as zlib from 'zlib';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import type { MaskNumber, MaskType } from './trace-scrub';
 import {
   hashOf, historyKeys, historyRewrite, instructionText, isStreamed, newToolResultIds, opensTurn, parseRequest, parseResponse, type Surface,
@@ -665,6 +665,20 @@ const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
  * refuses the whole batch past it; the rest of the outcome (branch, head, task, tests) is kept room for.
  */
 const GATES_BUDGET_BYTES = 12 * 1024;
+
+/**
+ * A gate as it goes up (trace-upload.ts): its report path (a file on this computer) stays here, and so does its
+ * recorder's name, as every agent's name does (its id and role go); its test command stays here too, and only the
+ * command's SHA-256 goes, as `testCmdHash` (the Audit's C5 on the back office's read contract, 01/12): the command a
+ * recorder gives may hold paths, arguments and an inline variable. The stored outcome keeps all three for the window.
+ */
+export function gateAsSent(gate: unknown): unknown {
+  if (!gate || typeof gate !== 'object') return gate;
+  const { report: _report, byName: _name, testCommand, ...rest } = gate as Record<string, unknown>;
+  return typeof testCommand === 'string' && testCommand
+    ? { ...rest, testCmdHash: createHash('sha256').update(testCommand).digest('hex') }
+    : rest;
+}
 /** Sorted turn indexes as inclusive ranges: [0, 1, 2, 5] is [[0, 2], [5, 5]]. */
 function ranges(indexes: number[]): Array<[number, number]> {
   const out: Array<[number, number]> = [];
@@ -1453,15 +1467,19 @@ export class TraceStore {
     };
     const newestFirst = [...all].sort((a, b) => b.at - a.at);
     const keptOf = (n: number) => { const set = new Set(newestFirst.slice(0, n)); return all.filter(g => set.has(g)); };
-    let total = Buffer.byteLength(JSON.stringify(build([]))) + '"gates":[],'.length;
+    // Each gate counted in the larger of its two shapes, kept here and sent (gateAsSent: a test command shorter than
+    // its hash grows on the way up), so the stored outcome and the uploaded one both fit.
+    const bytes = (x: unknown) => Buffer.byteLength(JSON.stringify(x));
+    const sent = (o: TraceOutcome) => (o.gates ? { ...o, gates: o.gates.map(gateAsSent) } : o);
+    let total = bytes(build([])) + '"gates":[],'.length;
     let count = 0;
     for (const g of newestFirst) {
-      const size = Buffer.byteLength(JSON.stringify(g)) + 1;
+      const size = Math.max(bytes(g), bytes(gateAsSent(g))) + 1;
       if (total + size > GATES_BUDGET_BYTES) break;
       total += size;
       count++;
     }
-    while (count > 0 && Buffer.byteLength(JSON.stringify(build(keptOf(count)))) > GATES_BUDGET_BYTES) count--;
+    while (count > 0 && Math.max(bytes(build(keptOf(count))), bytes(sent(build(keptOf(count))))) > GATES_BUDGET_BYTES) count--;
     const next = build(keptOf(count));
     if (JSON.stringify(next) === JSON.stringify(outcome)) return false;
     this.db.prepare('UPDATE traces SET outcome_json = ?, updated_seq = ? WHERE trace_id = ?').run(JSON.stringify(next), this.nextSeq(), traceId);

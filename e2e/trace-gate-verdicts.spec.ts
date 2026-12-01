@@ -4,6 +4,7 @@ import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 import { launchSandboxed, listenForErrors, recordValues, removeHome, stepShot } from './fixture.mjs';
 import { writeFakeClis } from './fake-clis.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
@@ -32,6 +33,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 8. QA's MERGE on c2, recorded while Q runs, misses c1's turn (Q's branch is only in the outcome its end writes), or
  *    is wiped when Q's session ends, or the last turn (which ended on c2 too) does not join it at the end.
  * 9. An agent's ci is taken; the recorder's role is not kept, or its name goes up with the upload.
+ * (The Audit's C5 on the back office's read contract, 01/12, written before the code:)
+ * 10. The gate's test command goes up as the recorder gave it (its variable, its arguments), or its SHA-256
+ *     (`testCmdHash`) does not; or the local record loses the command the window shows.
  * The artefact: values.json (the session's outcome after each verdict, the feed, the refused call, the preview's
  * gates), the stand-in CLIs' log, a screenshot per step, the app's log.
  */
@@ -42,6 +46,8 @@ const EP = 'ep-0e2eb2';
 const MODEL = 'stand-in-coder';
 const files = (job: Record<string, unknown>) => `FILES:${Buffer.from(JSON.stringify(job)).toString('base64url')}`;
 const verdict = (v: Record<string, unknown>) => `VERDICT ${Buffer.from(JSON.stringify(v)).toString('base64url')}`;
+/** QA's test command, as a recorder gives it: an inline variable, the runner, its arguments. */
+const TEST_COMMAND = 'E2E_SEED=4711 npm test -- --grep gate --reporter=dot';
 type Gate = Record<string, unknown>;
 type Doc = { trace: { ended_at: number | null; outcome: ({ gates?: Gate[] } & Record<string, unknown>) | null }; turns: Array<{ turn_index: number; workspace: Record<string, unknown> | null }> };
 
@@ -177,7 +183,7 @@ test('a gate records its verdict through the tool, and the session shows it on t
     await stepShot(page, '01-three-turns');
 
     // 1 to 3. While Q runs: QA's MERGE on c2, with the branch, recorded by G through the tool.
-    await api('agent', 'start', { id: G, prompt: verdict({ gate: 'qa', pr: 7, head: c2, verdict: 'merge', branch: 'feat/x', test_command: 'npm test', passed: 12, failed: 0, report }) });
+    await api('agent', 'start', { id: G, prompt: verdict({ gate: 'qa', pr: 7, head: c2, verdict: 'merge', branch: 'feat/x', test_command: TEST_COMMAND, passed: 12, failed: 0, report }) });
     const qaAnswer = (await until(() => answers('record_verdict'), a => a.length >= 1, 90_000, 'the gate\'s first call'))[0];
     keep({ qaAnswer });
     expect(qaAnswer, 'the tool\'s answer').toMatch(/^record_verdict recorded: .*linked to 2 traced turn/);
@@ -185,7 +191,7 @@ test('a gate records its verdict through the tool, and the session shows it on t
     keep({ gatesAfterQa: afterQa.trace.outcome?.gates });
     expect(afterQa.trace.outcome?.gates?.[0], 'QA\'s gate while Q runs: c2\'s turn, and c1\'s on the branch').toEqual({
       kind: 'qa', verdict: 'merge', at: expect.any(Number), pr: 7, head: c2, turns: [[0, 1]], by: G, byName: 'G', byRole: 'worker',
-      testCommand: 'npm test', passed: 12, failed: 0, report,
+      testCommand: TEST_COMMAND, passed: 12, failed: 0, report,
     });
     const feed = await read(`/api/traces/sessions?cursor=${encodeURIComponent(cursor)}`);
     keep({ feedAfterQa: feed });
@@ -226,6 +232,11 @@ test('a gate records its verdict through the tool, and the session shows it on t
     expect(upGates.map(g => `${g.kind}:${g.verdict}:${JSON.stringify(g.turns)}:${g.byRole}`).sort(), 'the gates in the upload').toEqual(['audit:no_merge:[[0,0]]:worker', 'qa:merge:[[0,2]]:worker']);
     expect(upGates.some(g => 'byName' in g), 'the recorder\'s name in the upload').toBe(false);
     expect(JSON.stringify(preview.document), 'the report\'s path in the upload').not.toContain('qa-7.md');
+    // 10. The test command stays here; its SHA-256 goes (the Audit's C5 on the back office's contract, 01/12).
+    const qaUp = upGates.find(g => g.kind === 'qa') as Gate & { testCmdHash?: string; testCommand?: string };
+    expect.soft(qaUp?.testCmdHash, 'the command\'s hash in the upload').toBe(createHash('sha256').update(TEST_COMMAND).digest('hex'));
+    expect.soft(upGates.some(g => 'testCommand' in g), 'a gate\'s test command in the upload').toBe(false);
+    expect.soft(JSON.stringify(preview.document), 'the command\'s words in the upload').not.toContain('E2E_SEED=4711');
 
     await page.goto(`${DEV_URL}/traces`, { waitUntil: 'domcontentloaded' });
     await stepShot(page, '03-traces-page');

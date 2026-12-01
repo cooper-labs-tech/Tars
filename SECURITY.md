@@ -1269,7 +1269,10 @@ would be sent.
   body naming another agent. Any agent of a project may record a `qa` or `audit` verdict, never on its own work (one of
   its traced turns committed the judged head or a commit it holds, whatever branch the verdict names), and the record keeps who did, with its name and role from
   the fleet. `ci` is Tars's alone. It goes up in the outcome's `gates` without its report's path or its recorder's
-  name, which stay here.
+  name, which stay here; its test command stays here too, as the recorder gave it (paths, arguments, an inline
+  variable), and only the command's SHA-256 goes, `testCmdHash` (the Audit's C5 on the back office's read contract,
+  01/12). A SHA-256 of a short or common command can be guessed by hashing candidates: it tells runs of the same
+  command apart, it does not hide a command anyone could guess.
 - The own-work check trusts git's committer dates (`%ct`), which the committer sets: a recorder that dates its
   commits outside its turns gets past it. For any other agent, the worst it does is refuse a verdict, never record a
   false one.
