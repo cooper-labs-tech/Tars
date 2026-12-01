@@ -521,6 +521,10 @@ the owner's, no credential from git, no push) and `CI=1`:
   and the window goes on) or `stopped`.
 - **The diff stat** is the session's own: between the worktree's tree after the setup and at the session's end
   (`git add -A`, `git write-tree`, `git diff --shortstat`), so the setup's files and the ignored ones do not count.
+  Tars's git there never follows the worktree's `.git`, which the session can rewrite: it names the admin folder git
+  made at `worktree add` and the work tree, uses a throwaway index of its own (the session's index is never touched),
+  and runs only while the gitfile, that folder and its `commondir` and `gitdir` still read as git wrote them. A change
+  ends the arrival in error (`tampered`) with no diff and no test, and Tars removes the folder itself.
 - **The trace** of the session is tagged once its test ended, in `outcome.load`: `tag: load:<run>`, `runId`, `taskId`,
   `n`, `split`, `trainOk`, `diffStat`, `test`, beside `startContext`.
 - **Stops:** at the window's end by time (no new arrival; a running session keeps its cap and its test), by the

@@ -290,7 +290,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       .map(a => ({ id: a.id, name: a.name ?? a.id, projectPath: a.projectPath, provider: String(a.provider ?? ''), status: a.status, endpointId: a.endpointId ?? null, model: a.model ?? null })),
     // The busy cap's seam, shaped like #593's capVerdict (core/project-cap.ts): every arrival allowed until it lands.
     busyCap: () => ({ ok: true }),
-    git: (cwd, args) => safeGit(cwd, args, { timeout: 60_000 }).then(r => r.stdout),
+    // With what a call adds to git's environment: the engine's throwaway index on a load worktree (the sandbox plan's C2).
+    git: (cwd, args, o) => safeGit(cwd, args, { timeout: 60_000, ...(o?.env ? { env: o.env } : {}) }).then(r => r.stdout),
     // Its worktree, and an emptied TMPDIR: nothing an earlier session left there (services/load-session.ts). A TMPDIR
     // that cannot be emptied throws, and the engine starts no session (load-engine.ts).
     prepare: (agentId, worktreePath, o) => {

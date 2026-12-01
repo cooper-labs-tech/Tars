@@ -1,5 +1,7 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { randomBytes } from 'crypto';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { resolveWorktreePath } from '../utils/worktree-path';
 import { LOAD_HARNESSES, type LoadHarness, type LoadTask } from './load-pool';
@@ -77,8 +79,8 @@ export interface LoadEngineDeps {
   loadAgents(): Array<{ id: string; name: string; projectPath: string; provider: string; status: string; endpointId?: string | null; model?: string | null }>;
   /** The busy cap's seam (#593's capVerdict): ok, or why not. */
   busyCap(project: string): { ok: boolean; reason?: string };
-  /** git in a folder, through safe-git: its output, or a throw. */
-  git(cwd: string, args: string[]): Promise<string>;
+  /** git in a folder, through safe-git, with what the call adds to its environment (a throwaway index): its output, or a throw. */
+  git(cwd: string, args: string[], o?: { env?: Record<string, string> }): Promise<string>;
   /**
    * The agent works in this worktree (its worktreePath), until release; with `instructionFiles` false (its task's
    * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts).
@@ -125,7 +127,51 @@ export interface LoadEngineDeps {
 export interface LoadSlotAsk { label: string; agentId: string; agentName: string; projectPath: string }
 export interface LoadLease { release(): void }
 
-interface Made { runId: string; n: number; project: string; path: string; branch: string; agentId: string }
+interface Made {
+  runId: string; n: number; project: string; path: string; branch: string; agentId: string;
+  /** Its .git as git wrote it at `worktree add` (gitRecordOf), before anything ran there. */
+  git?: GitRecord;
+}
+/**
+ * A load worktree's git as git made it: its gitfile's bytes, the admin folder it names (in the project's `.git`, out of
+ * the worktree), and that folder's `commondir` and `gitdir`. The session can rewrite its `.git` (it is in the
+ * worktree), so Tars's own git names the admin folder and the work tree itself, and runs only while all four still
+ * read as recorded (the sandbox plan's C2, § 4).
+ */
+interface GitRecord { dir: string; file: string; commondir: string; gitdir: string }
+
+/** The record of a worktree git has just made, or none when it cannot be read as git writes it. */
+function gitRecordOf(worktree: string): GitRecord | undefined {
+  try {
+    const gitFile = path.join(worktree, '.git');
+    if (!fs.lstatSync(gitFile).isFile()) return undefined;
+    const file = fs.readFileSync(gitFile, 'utf8');
+    const m = /^gitdir: (.+)\n?$/.exec(file);
+    if (!m || !path.isAbsolute(m[1])) return undefined;
+    const dir = m[1];
+    if (!fs.lstatSync(dir).isDirectory()) return undefined;
+    return { dir, file, commondir: fs.readFileSync(path.join(dir, 'commondir'), 'utf8'), gitdir: fs.readFileSync(path.join(dir, 'gitdir'), 'utf8') };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a worktree's git still reads as recorded: its gitfile, its admin folder (a real one), its two files. */
+function gitIntact(m: Made): boolean {
+  const g = m.git;
+  if (!g) return false;
+  try {
+    const gitFile = path.join(m.path, '.git');
+    if (!fs.lstatSync(gitFile).isFile() || fs.readFileSync(gitFile, 'utf8') !== g.file) return false;
+    if (!fs.lstatSync(g.dir).isDirectory()) return false;
+    return fs.readFileSync(path.join(g.dir, 'commondir'), 'utf8') === g.commondir && fs.readFileSync(path.join(g.dir, 'gitdir'), 'utf8') === g.gitdir;
+  } catch {
+    return false;
+  }
+}
+
+/** Why an arrival ended when its worktree's git was changed under Tars. */
+const TAMPERED = 'tampered: its worktree\'s .git was changed, so nothing more ran there';
 interface Session {
   runId: string; arrival: LoadArrival; made: Made; task: LoadTask; agentName: string; capTimer: unknown; sawRunning: boolean;
   /** Stops a setup line in flight. */
@@ -210,14 +256,26 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     }
   }
 
-  /** The worktree's tree as it stands, its ignored files left out (`git add -A`, `git write-tree`). */
+  /** The git dir recorded and the work tree, named: never the `.git` the session can rewrite (C2). */
+  const gitArgs = (m: Made): string[] => [`--git-dir=${m.git!.dir}`, `--work-tree=${m.path}`];
+
+  /**
+   * The worktree's tree as it stands, its ignored files left out (`git add -A`, `git write-tree`), in a throwaway index
+   * of Tars's: the session's own index is never touched (its `git status` shows the setup's files as its, unstaged).
+   * None while the worktree or its git is not as made.
+   */
   async function treeOf(m: Made): Promise<string | undefined> {
-    if (!intact(m)) return undefined;
+    if (!intact(m) || !gitIntact(m)) return undefined;
+    const index = path.join(os.tmpdir(), `tars-load-index-${process.pid}-${randomBytes(6).toString('hex')}`);
     try {
-      await deps.git(m.path, ['add', '-A']);
-      return (await deps.git(m.path, ['write-tree'])).trim() || undefined;
+      const o = { env: { GIT_INDEX_FILE: index } };
+      await deps.git(m.path, [...gitArgs(m), 'add', '-A'], o);
+      return (await deps.git(m.path, [...gitArgs(m), 'write-tree'], o)).trim() || undefined;
     } catch {
       return undefined;
+    } finally {
+      fs.rmSync(index, { force: true });
+      fs.rmSync(`${index}.lock`, { force: true });
     }
   }
 
@@ -227,7 +285,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     const end = await treeOf(s.made);
     if (!end) return undefined;
     try {
-      const out = await deps.git(s.made.path, ['diff', '--shortstat', s.baseTree, end]);
+      const out = await deps.git(s.made.path, [...gitArgs(s.made), 'diff', '--shortstat', s.baseTree, end]);
       const num = (re: RegExp) => Number(re.exec(out)?.[1] ?? 0);
       return { files: num(/(\d+) files? changed/), insertions: num(/(\d+) insertions?\(\+\)/), deletions: num(/(\d+) deletions?\(-\)/) };
     } catch {
@@ -344,8 +402,15 @@ export function createLoadEngine(deps: LoadEngineDeps) {
         fs.unlinkSync(m.path);
       } else if (st?.isDirectory()) {
         const madeAt = path.join(fs.realpathSync(m.project), path.relative(m.project, m.path));
-        if (fs.realpathSync(m.path) === madeAt) await deps.git(m.project, ['worktree', 'remove', '--force', m.path]);
-        else console.error(`[load] ${m.path} now reaches ${fs.realpathSync(m.path)} through a link: not removed`);
+        if (fs.realpathSync(m.path) !== madeAt) {
+          console.error(`[load] ${m.path} now reaches ${fs.realpathSync(m.path)} through a link: not removed`);
+        } else if (m.git && gitIntact(m)) {
+          await deps.git(m.project, ['worktree', 'remove', '--force', m.path]);
+        } else {
+          // Its .git changed (C2): no git is run on it, whose checks it may fail; the folder Tars made goes as a
+          // folder (rmSync removes a link inside as a link), and the prune below drops its registration.
+          fs.rmSync(m.path, { recursive: true, force: true });
+        }
       }
       removeHome(m);
       // The registration of a worktree whose folder is gone goes first, so its branch is no longer checked out.
@@ -391,10 +456,20 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     finishing.set(s.runId, (finishing.get(s.runId) ?? 0) + 1);
     try {
       await deps.stopSession(s.made.agentId).catch(err => console.error(`[load] the session of ${s.made.agentId} did not stop: ${(err as Error).message}`));
+      // Its git changed under Tars (C2), read once the session is stopped: an error, and nothing more runs there. A
+      // worktree no longer where Tars made it (a link in its place) runs no git either, and keeps its own end
+      // (runTest: worktree_moved).
+      const tampered = s.made.git !== undefined && intact(s.made) && !gitIntact(s.made);
+      if (tampered) {
+        console.error(`[load] arrival ${s.arrival.n} of ${s.runId}: ${TAMPERED}`);
+        s.arrival = { ...withoutPhase(s.arrival), end: 'error', endDetail: TAMPERED };
+        note(s.runId, s.arrival);
+      }
       if (ran) {
         // What the session changed, before its test writes anything; then the test; then the trace's tags.
-        const diffStat = await diffStatOf(s);
-        const test: LoadTestResult = how === 'stopped' ? { result: 'not_run', reason: 'stopped' } : await runTest(s);
+        const diffStat = tampered ? undefined : await diffStatOf(s);
+        const test: LoadTestResult = tampered ? { result: 'not_run', reason: 'tampered' }
+          : how === 'stopped' ? { result: 'not_run', reason: 'stopped' } : await runTest(s);
         const done = withoutPhase(s.arrival);
         s.arrival = { ...done, ...(diffStat ? { diffStat } : {}), test };
         note(s.runId, s.arrival);
@@ -493,6 +568,17 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       fail(`git worktree add: ${(err as Error).message.split('\n')[0]}`);
       return;
     }
+    // Its .git as git wrote it, before anything else runs there (the sandbox plan's C2): every git call of Tars's on it
+    // names this git dir, and checks first that the session changed none of it.
+    const rec = gitRecordOf(where);
+    if (!rec) {
+      lease?.release();
+      open.delete(agent.id);
+      await removeWorktree(made);
+      fail('its .git could not be read after git made it');
+      return;
+    }
+    made.git = rec;
     console.log(`[load] arrival ${planned.n} of ${runId} starts: ${agent.id} in ${where}`);
     s.arrival = { ...started, ...(lease ? { phase: 'setup' as const } : {}) };
     note(runId, s.arrival);
@@ -549,6 +635,11 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     }
     // What the session changes is measured from here: the setup's files are no change of its.
     s.baseTree = await treeOf(made);
+    // Its git changed during the setup (C2): no session starts there.
+    if (intact(made) && !gitIntact(made)) {
+      await end(s, 'error', TAMPERED);
+      return;
+    }
     // The grant and the record read again at launch: a record moved since the admission runs nothing.
     const now_ = deps.loadAgents().find(a => a.id === agent.id);
     if (!now_ || !onGrant(task, now_)) {
