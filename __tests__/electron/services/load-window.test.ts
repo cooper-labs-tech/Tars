@@ -122,6 +122,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  S16. (A window's report, #705's item 7, API.md § 9.6; written before the code.) A proposal's counts are said final
  *      while something of its run still runs (a session ending after a Stop), or not counted from its run record's
  *      arrivals; or a proposal no window ran is given counts.
+ *  S17. (The Audit's I-1 on #728, written before the code.) stopAll, the owner's acts (the Stop, the withdrawal of the
+ *      approval), takes 'withdrawn' too, the back office's own withdrawal, whose stop is never answered: an owner's act
+ *      called with it would go up unanswered. Nothing calls it so today, so the red is the type check, run here on a
+ *      snippet with TypeScript's compiler (the tests themselves are not type-checked).
  */
 
 let dir: string;
@@ -665,6 +669,34 @@ describe('the standing approval (part 4)', () => {
     now += 24 * 60 * 60_000;
     expect(await w.accept(proposal(shown, { proposalId: 'd' }))).toMatchObject({ ok: true });
   });
+
+  it('S17: stopAll takes the owner\'s two acts and not the back office\'s withdrawal, as TypeScript checks the main process', async () => {
+    const ts = (await import('typescript')).default;
+    const repo = path.resolve(__dirname, '../../..');
+    const config = ts.getParsedCommandLineOfConfigFile(path.join(repo, 'electron', 'tsconfig.json'), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} })!;
+    // A file that is never written: the compiler reads it from here, beside this test, so its import is the real one.
+    const snippet = path.join(__dirname, 'stop-all-reasons.snippet.ts');
+    const lines = [
+      "import type { createLoadWindow } from '../../../electron/services/load-window';",
+      'declare const w: ReturnType<typeof createLoadWindow>;',
+      "w.stopAll('switch');",
+      "w.stopAll('approval_withdrawn');",
+      "w.stopAll('withdrawn');",
+      'w.stopAll();',
+    ];
+    // The main process's own options, less where it emits to (the snippet is outside its rootDir, and nothing is emitted).
+    const options = { ...config.options, noEmit: true, rootDir: undefined, outDir: undefined };
+    const host = ts.createCompilerHost(options);
+    const read = host.readFile.bind(host);
+    const exists = host.fileExists.bind(host);
+    host.readFile = (f) => (path.resolve(f) === snippet ? lines.join('\n') : read(f));
+    host.fileExists = (f) => path.resolve(f) === snippet || exists(f);
+    const program = ts.createProgram([snippet], options, host);
+    const errors = ts.getPreEmitDiagnostics(program, program.getSourceFile(snippet))
+      .map(d => (d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start).line : -1));
+    // One error, on the back office's withdrawal; the owner's two acts and the default compile.
+    expect(errors).toEqual([4]);
+  }, 120_000);
 
   it('S5: the stop button ends every running window, the approval stays; a withdrawal ends them and the approval', async () => {
     const shown = nightly();
