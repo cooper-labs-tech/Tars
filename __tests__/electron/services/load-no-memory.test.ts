@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /**
  * The no-memory rule of a load window's sessions (trace feature C3, #691): a load session starts with nothing an
@@ -31,7 +32,9 @@ import * as path from 'node:path';
  *      CLI reads it from, `~` (the session's home) or that root's variable.
  *  N9. The hash is missing from the trace's outcome when the load session ends, or is in a session that is not one.
  *      (The outside project's request of 01/12, written before the code:) or the hash of the exact first instruction
- *      sent (`firstInstructionSha256`) is not in it from the session's start, so its first upload lacks it.
+ *      sent (`firstInstructionSha256`) is not in it from the session's start, so its first upload lacks it. (QA's gate
+ *      at b854cada5, after the code, which already met it:) or the hash is not the lowercase hex SHA-256 of that exact
+ *      text: in capitals the upload drops it, and #715 refuses it.
  *  N10. A load agent's tool use is recorded among its project's observations (memory-webhook-routes.test.ts).
  *  N11. A load agent is a member of its project's room (bus-room-title.test.ts).
  *  N12. A load session finds what the session before it left in its TMPDIR (agent-tmp.test.ts).
@@ -42,7 +45,7 @@ import * as path from 'node:path';
 // The endpoint proxy listens on a port of a real Tars (API_PORT + 2): never started here.
 vi.mock('../../../electron/services/endpoint-proxy', () => ({ startEndpointProxy: () => ({ close: () => {} }), stopEndpointProxy: () => {} }));
 
-import { codexLoadArgs, qwenLoadArgs, PI_LOAD_ARGS, LOAD_MEMORY_TOOLS, loadSessionEnv, startContextOf, QWEN_LOAD_MEMORY } from '../../../electron/services/load-session';
+import { codexLoadArgs, qwenLoadArgs, PI_LOAD_ARGS, LOAD_MEMORY_TOOLS, loadSessionEnv, startContextOf, QWEN_LOAD_MEMORY, firstInstructionSha256 } from '../../../electron/services/load-session';
 import { tarsMcpServerNames } from '../../../electron/services/mcp-roles';
 import { writeQwenAgentSettings } from '../../../electron/services/qwen-code';
 import { CodexProvider } from '../../../electron/providers/codex-provider';
@@ -240,6 +243,9 @@ describe('the starting context in the trace (N9)', () => {
     const workTrace = runtime.liveTraceOf('work-1')!;
     // The first instruction's hash (the outside project's request of 01/12): in the trace at once, so its first upload
     // carries it in its start, and kept at its end; the starting context only at the end, in the outcome alone.
+    // The hash itself: the SHA-256 of the exact text sent, in lowercase hex, the only form #715 takes.
+    const sent = 'You are testing a load window.\n\nFix the README.';
+    expect(firstInstructionSha256(sent)).toBe(createHash('sha256').update(sent, 'utf8').digest('hex'));
     const first = 'b'.repeat(64);
     runtime.noteLoadStartContext('load-1', ctx, first);
     runtime.noteLoadStartContext('work-1', ctx, first);

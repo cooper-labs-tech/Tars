@@ -83,7 +83,8 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      its agent prepared with its instruction files on, or a session starts while a file the option cannot switch off
  *      is there (load-session.ts instructionFilesLeft: the owner's codex AGENTS.md, a repository's .qwen/rules): found
  *      before the setup, a step still runs; written during the setup, the session still starts; or the arrival's end
- *      does not name the file. A task without the option is checked at all, or prepared with them off.
+ *      does not name the file. A task without the option is checked at all, or prepared with them off. (QA's gate at
+ *      b854cada5, after the code, which already met it:) or a lookup that fails lets the session start (fails open).
  *  E23. (The outside project's request of 01/12, written before the code: no text written by Claude in what it trains
  *      on.) A task's own `preamble` is not what its session is sent first: Tars's own is, or the two are joined, or an
  *      empty one still sends Tars's. With a preamble: it, a blank line, the prompt, byte for byte; with an empty one:
@@ -672,12 +673,17 @@ describe('the trace and the stops (part 3)', () => {
     const left: string[][] = [];
     const prepared: Array<{ instructionFiles: boolean }> = [];
     let files: string[] = [];
+    let unreadable = false;
     const run = async (over: Partial<LoadTask>) => {
       f.launches = []; f.steps = []; f.log = []; left.length = 0; prepared.length = 0;
       const p = plan([task({ setup: ['echo one'], ...over })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
       const e = createLoadEngine(deps(p, {
         prepare: (agentId, worktreePath, o) => { prepared.push(o); f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; },
-        instructionFilesLeft: (agentId, worktreePath) => { left.push([agentId, worktreePath]); return files; },
+        instructionFilesLeft: (agentId, worktreePath) => {
+          left.push([agentId, worktreePath]);
+          if (unreadable) throw new Error('EACCES: a folder it cannot read');
+          return files;
+        },
       }));
       e.start(RUN);
       await c.advance(T0 + 1000);
@@ -705,6 +711,15 @@ describe('the trace and the stops (part 3)', () => {
     expect(f.steps.map(s => s.command)).toEqual(['echo one']);
     expect(f.launches).toEqual([]);
     expect(String(late?.endDetail)).toContain('.qwen/rules/style.md');
+    // Not looked for (a folder it cannot read): it fails closed, no step and no session, and the end says why.
+    files = [];
+    f.step = async () => ok();
+    unreadable = true;
+    const blind = await run({ instruction_files: false });
+    unreadable = false;
+    expect([f.steps, f.launches]).toEqual([[], []]);
+    expect(blind?.end).toBe('error');
+    expect(String(blind?.endDetail)).toContain('not looked for');
     // Without the option: never checked, prepared with them on, whatever is there.
     files = ['$CODEX_HOME/AGENTS.md'];
     f.step = async () => ok();
