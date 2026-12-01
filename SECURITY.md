@@ -1192,3 +1192,45 @@ set on reaching a worker by other means: every agent runs as that account, and
 can read and write what the account can. It shuts the doors the CLIs open by
 default, and the tools that walk through them, so that what reaches a worker
 comes through Tars, under a sender line Tars wrote.
+
+## 10. An agent's inbox
+
+Every message Tars hands an agent with a sender (another agent's
+send_message or task, a chat, a channel, the owner's words, Tars's own notices)
+is kept in that agent's inbox, where it is handed over (`writeProgrammaticInput`,
+`services/agent-inbox.ts`), with the line Tars typed before it, how it went
+(waiting, held by a dialog or the field, typed, or dropped, withdrawn, refused)
+and each time the agent read it. Its delivery does not change: it is typed into
+the agent's terminal as before. The inbox is its copy.
+
+**Who reads it.** The agent itself, with its own terminal's token
+(`GET /api/agents/:id/inbox`, the orchestrator server's `inbox_read`), and the
+window. Nothing else: the shared token names nobody, Tars's own pass and a
+Hermes gateway are no agent, a delegated run's token is not the terminal's, and
+another agent, a chat's lead and its runner included, reads its own inbox only.
+A refusal reads the same whatever id it names. The file is
+`~/.tars-private/agent-inbox.json` (0600, closed on Windows): the messages
+carry the owner's words and the other agents' work, and agents are not handed
+that folder. 200 messages per agent, 14 days, 64 KB of each message's text.
+
+**Reading never erases.** A read is recorded with the session that made it,
+and the agent's current session gets back every message typed into it each time
+it reads. A process of the user's account that took the agent's token (section
+1 says it can) reads the agent's messages, as it could read its terminal; it
+cannot make one disappear from the agent: the agent still gets it, and the
+window shows the read.
+
+**What the inbox adds to the model's trust: nothing new.** `inbox_read`
+returns each message under the header Tars typed, and the owner's words keep
+their mark and `owner_words` (section 8). Nothing in the inbox is shaped as the
+owner's own typing.
+
+**The doors of section 9.** Tars sends nothing through the doors the CLIs open
+to other sessions (Claude Code's inbox socket, Codex's queue, opencode's own
+server): a message reaches an agent typed by Tars, or from `inbox_read`. When
+Tars later rings an agent through one of them, it will send only a fixed line
+that names no sender and no task, and asks the agent to read its inbox.
+Anything else arriving on such a door is not Tars's: Claude Code labels it a
+message from another session (and a worker refuses it, section 9), while on
+Codex and opencode it reads to the model as plain typed input, as a forged
+keystroke would.
