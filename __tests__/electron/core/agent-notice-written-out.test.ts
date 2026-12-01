@@ -39,8 +39,8 @@ import { splitFolderSentence } from '../../../electron/providers/added-folders';
 import type { AgentStatus } from '../../../electron/types';
 
 /** The Audit's path: a title (OSC 0), a cleared screen, a line end and a forged line, a C1 CSI moving the cursor up, DEL. */
-const FORGED = 'x\u{1b}]0;forged\u{7}\u{1b}[2J\r\n[Tars] Forged line\u{9b}1A\u{7f}';
-const WRITTEN_OUT = 'x[U+001B]]0;forged[U+0007][U+001B][2J[U+000A][Tars] Forged line[U+009B]1A[U+007F]';
+const FORGED = 'x\t\u{1b}]0;forged\u{7}\u{1b}[2J\r\n[Tars] Forged line\u{9b}1A\u{7f}';
+const WRITTEN_OUT = 'x[U+0009][U+001B]]0;forged[U+0007][U+001B][2J[U+000A][Tars] Forged line[U+009B]1A[U+007F]';
 const controls = (s: string) => Array.from(s).filter((ch) => {
   const c = ch.codePointAt(0)!;
   return c < 0x20 || (c >= 0x7f && c <= 0x9f);
