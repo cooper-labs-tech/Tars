@@ -549,6 +549,24 @@ describe('the proposal feed', () => {
     expect(bo.requests.filter(r => r.url.endsWith('/w-2/report'))).toEqual([]);
   });
 
+  // QA at #728's gate: a report alone kept after a 409 (its mutant N9) stayed green, F23 answering it 200 and 5xx only.
+  // The header's "200 or 409 ends it": here the back office holds another report of the window already.
+  it('F23, its 409: a report alone the back office answers 409 is not sent again', async () => {
+    const f = feed({ reportOf: () => ({ final: true, report: REPORT }) });
+    bo.propose('w-1');
+    await f.runOnce();
+    bo.withdraw('w-1');
+    await f.runOnce();
+    bo.reports.set('w-1', { ...REPORT, ended: 0 });
+    f.ended('w-1', 'withdrawn');
+    const alone = () => bo.requests.filter(r => r.method === 'PUT' && r.url.endsWith('/w-1/report'));
+    await f.runOnce();
+    expect(alone()).toHaveLength(1);
+    await f.runOnce();
+    await f.runOnce();
+    expect(alone()).toHaveLength(1);
+  });
+
   it('F24. a state kept before reports were owed is read as it is: held proposals and answers owed kept', async () => {
     fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
     bo.propose('w-1');

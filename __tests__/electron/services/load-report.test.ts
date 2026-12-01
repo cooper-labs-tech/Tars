@@ -73,4 +73,12 @@ describe('the report of a window (R1 to R5)', () => {
     expect(Object.keys(r.blocked).sort()).toEqual(['busy_cap', 'heavy_slot', 'max_concurrent', 'no_harness']);
     for (const v of [r.offered, r.started, r.ended, r.killedAtCap, ...Object.values(r.blocked)]) expect(Number.isSafeInteger(v) && v >= 0).toBe(true);
   });
+
+  // QA at #728's gate: offered counted up to the stop inclusive (its mutant N2) stayed green, no arrival being planned at
+  // the end's very ms. R1's "planned before the end": at it is not before it.
+  it('offered (R1): an arrival planned at the stop\'s very ms is not offered; one a ms before it is', () => {
+    const at = T0 + 50 * MIN;
+    expect(loadReportOf(run([], { stop: { reason: 'switch', at } })).offered).toBe(5);
+    expect(loadReportOf(run([], { stop: { reason: 'switch', at: at + 1 } })).offered).toBe(6);
+  });
 });
