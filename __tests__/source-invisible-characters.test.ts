@@ -26,7 +26,8 @@ import * as path from 'node:path';
  * 1. a raw bidi control or zero-width character enters a source file, and
  *    nothing says where;
  * 2. the scan stops reading a directory, or a kind of file, and passes because
- *    it read nothing;
+ *    it read nothing (01/12: backoffice/ and its .sql migrations were never read,
+ *    and #700's raw bidi characters passed; a run folder, .runs, is not source);
  * 3. an emoji or a byte-order mark is flagged, where it is harmless.
  */
 
@@ -58,9 +59,9 @@ const PICTOGRAPH = /\p{Extended_Pictographic}/u;
 const emojiPart = (ch: string | undefined) => !!ch && (PICTOGRAPH.test(ch) || ch === '\uFE0F' || /[\u{1F3FB}-\u{1F3FF}]/u.test(ch));
 
 /** The source: code, tests, scripts, hooks and docs, not what is built or recorded. */
-const SOURCE_DIRS = ['electron', 'src', 'hooks', 'scripts', 'e2e', '__tests__', 'landing/src', 'design'];
-const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.next', 'out', '__screenshots__', 'test-results', 'report', 'release']);
-const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt)$/;
+const SOURCE_DIRS = ['electron', 'src', 'hooks', 'scripts', 'e2e', '__tests__', 'landing/src', 'design', 'backoffice'];
+const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.next', 'out', '__screenshots__', 'test-results', 'report', 'release', '.runs']);
+const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql)$/;
 
 function walk(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -120,6 +121,16 @@ describe('the source holds no invisible direction or zero-width character', () =
       fs.writeFileSync(path.join(dir, 'bom-later.ts'), `export const a = 1;${'\uFEFF'}\nconst b = 'x${'\u200B'}y';\n`);
       // A joiner inside an emoji (the astronaut) passes; one between two letters does not.
       fs.writeFileSync(path.join(dir, 'joiner.ts'), `const face = '${String.fromCodePoint(0x1f468, 0x200d, 0x1f680)}';\nconst id = 'a${'\u200D'}b';\n`);
+      // A migration is source (2): walked and read. A run folder (.runs, the back office's e2e) holds what a test sent,
+      // hostile strings included, and is not.
+      fs.mkdirSync(path.join(dir, 'migrations'));
+      fs.writeFileSync(path.join(dir, 'migrations', '009.up.sql'), `CHECK (model !~ '[${'\u{202E}'}]');\n`);
+      fs.mkdirSync(path.join(dir, '.runs'));
+      fs.writeFileSync(path.join(dir, '.runs', 'values.json'), `{"model": "a${'\u{202E}'}"}\n`);
+      const walked = walk(dir).map(f => path.relative(dir, f).split(path.sep).join('/'));
+      expect(walked).toContain('migrations/009.up.sql');
+      expect(walked.filter(f => f.startsWith('.runs/'))).toEqual([]);
+      expect(invisibleCharacters([path.join(dir, 'migrations', '009.up.sql')], dir)).toEqual(['migrations/009.up.sql:1:19 U+202E RIGHT-TO-LEFT OVERRIDE']);
       const files = ['regex.ts', 'binary.ts', 'bom-first.ts', 'bom-later.ts', 'joiner.ts'].map(f => path.join(dir, f));
 
       expect(invisibleCharacters(files, dir)).toEqual([
@@ -141,6 +152,11 @@ describe('the source holds no invisible direction or zero-width character', () =
     // A scan that reads nothing passes: the file where they were found must be in it, and the tree must be all there.
     for (const known of ['electron/utils/waiting-on.ts', 'src/app/chat/page.tsx', 'hooks/session-start.sh', 'e2e/surfaces.mjs', '__tests__/source-invisible-characters.test.ts', 'CLAUDE.md']) {
       expect(rel.has(known), `${known} was not read`).toBe(true);
+    }
+    // Where the back office is (its own stack), its source and its .sql migrations are read too (2).
+    if (fs.existsSync(path.join(ROOT, 'backoffice', 'migrations'))) {
+      expect([...rel].some(f => f.startsWith('backoffice/migrations/') && f.endsWith('.sql')), 'backoffice/migrations/*.sql was not read').toBe(true);
+      expect([...rel].some(f => f.startsWith('backoffice/src/')), 'backoffice/src was not read').toBe(true);
     }
     expect(files.length).toBeGreaterThan(500);
     expect(invisibleCharacters(files)).toEqual([]);
