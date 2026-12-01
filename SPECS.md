@@ -394,7 +394,9 @@ answered `taken` and starts a window: the approved pool's runnable tasks of its 
 its length, its seed from its id (`seedOf`: the same proposal plans the same arrivals). Its end is answered `stopped`
 with why: `ended`, `stopped` (the owner's Stop), `withdrawn` (the owner's withdrawal), `disk_floor`, `restarted`,
 `error`. A proposal the back office withdraws stops the window running it, and is not answered. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
-`~/.tars-private/load-proposal-feed.json`: a restart answers nothing twice. The windows refused are kept, with their
+`~/.tars-private/load-proposal-feed.json`: a restart answers nothing twice. It stays bounded: at most 20 proposals
+held, the 20 an install may have open (one more is refused `invalid`), and the ids seen and finished with kept to the
+last 1,000. The windows refused are kept, with their
 codes, in `~/.tars-private/load-refused.json` (the last 50) for the window to show.
 
 **The window.** The approved bytes are written as the run's snapshot, `~/.tars/load-runs/<run>/tasks.snapshot.jsonl`,
@@ -427,8 +429,12 @@ comes at its time:
 - an admitted one gets a worktree at the task's base_commit, on `load/<run>/<task>-<n>` under the project's
   `.worktrees`, named in `~/.tars-private/load-run-state.json` before git makes it, and a fresh session of its load
   agent there, on a preamble (no push, no pull request, no deploy, no migration, no production) and the task's prompt.
-  A load agent's terminal blocks every push through its environment (`url.<helper>.pushInsteadOf` given as
-  `GIT_CONFIG_*` variables): no git config is written, no hook installed;
+  A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an
+  allowlist, its provider's settings less any secret-named one; its `HOME` is the arrival's own folder beside the
+  worktree (`<worktree>.home`, made fresh before the setup, removed with the worktree), gh's config an empty folder
+  there (no login), git reads no system config and uses no credential helper, and every push goes nowhere
+  (`url.<helper>.pushInsteadOf` given as `GIT_CONFIG_*` variables): no git config is written, no hook installed.
+  codex's `CODEX_HOME` and pi's agent folder stay where Tars writes their config;
 - it ends when its turn does (`done`, `error`), at its cap (stopped, `at_cap`) or with the run (`stopped`). Its session
   is stopped, so the next task starts fresh, the agent handed back, and its worktree and branch removed, from the
   private state only.
@@ -454,7 +460,8 @@ sessions of the same task share it. A load agent in bypass can still read or wri
 **Setup, test, tags and stops** (`services/load-engine.ts`, `services/load-steps.ts`). A task's setup lines and its
 test_cmd come from the approved snapshot only, and run unattended in its worktree (standard input closed, through the
 system's shell, in a process tree killed whole at the cap: a process group, or `taskkill /PID <pid> /T /F` on
-Windows), with Tars's environment less its tokens and identities, the push block, `CI=1` and no git prompt:
+Windows), in the arrival's home with the session's environment less its CLI's settings and Tars's tokens (no login of
+the owner's, no credential from git, no push) and `CI=1`:
 - **The setup** takes the heavy-run slot when the task arrives and never waits for it: not free, the arrival is
   blocked `heavy_slot` and dropped, before any worktree. Its lines run one after the other within 10 minutes in all; one
   that fails or reaches the cap ends the task there (`error`, `setup: { result, line, exitCode }`, a line saying why),
