@@ -2889,7 +2889,7 @@ export interface ElectronAPI {
      *  Set-Cookie, Host, Content-Length, Content-Type, Content-Encoding, Transfer-Encoding, Connection, Keep-Alive, TE,
      *  Trailer, Upgrade, Expect, Accept-Encoding, X-Session-Id, X-Agent-Id, any `Proxy-` header, and two names equal
      *  but for case. Every agent reads them: say in the window never to put a credential there. */
-    save: (e: { id?: string; name: string; baseUrl: string; allowTraces: boolean; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => Promise<{ ok: true; endpoint: EndpointView; unsaved?: string } | { ok: false; error: string }>;
+    save: (e: { id?: string; name: string; baseUrl: string; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => Promise<{ ok: true; endpoint: EndpointView; unsaved?: string } | { ok: false; error: string }>;
     /** Approves exactly what the window showed: `seen` is the view's `baseUrl` and `extraHeaders` as displayed in the
      *  notice. Refused (`ok: false`, `error` a plain sentence) when either is not the endpoint's now (an agent changed
      *  it again while the notice was open: read `endpoints.list` and show the change), or when `seen` is missing. The
@@ -3010,8 +3010,7 @@ export interface EndpointView {
   id: string;
   name: string;
   baseUrl: string;
-  allowTraces: boolean;
-  /** Never the key. */
+  /** Never the key. (No trace setting: the owner's approval turns an endpoint's traces on, since 01/12.) */
   keySet: boolean;
   models: string[];
   modelsReadAt?: string;
@@ -3067,7 +3066,7 @@ export interface EndpointWait {
 
 /** Why "Record traces" is or is not offered: stable codes the window words itself. `no-endpoint`: the agent runs on
  *  its CLI's own account. `agent-off` never comes from offer (it counts the agent's switch as on). */
-export type TraceOfferCode = 'traced' | 'no-endpoint' | 'endpoint-not-approved' | 'endpoint-disallows' | 'project-off' | 'agent-off' | 'closed-model' | 'not-on-list';
+export type TraceOfferCode = 'traced' | 'no-endpoint' | 'endpoint-not-approved' | 'project-off' | 'agent-off' | 'closed-model' | 'not-on-list';
 
 export interface TracePair { harness: string; models: string; note?: string }
 export interface TracePairsView { pairs: TracePair[]; excludeClosedModels: boolean; closedModelsWarning: string }

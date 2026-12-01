@@ -1008,8 +1008,6 @@ export interface InferenceEndpoint {
   name: string;
   /** http(s), up to the routes (`.../v1`), no trailing slash. */
   baseUrl: string;
-  /** The user marked it as one whose sessions may be traced. Only the window turns it on. */
-  allowTraces: boolean;
   /** The endpoint's own /v1/models, last read. */
   models: string[];
   modelsReadAt?: string;

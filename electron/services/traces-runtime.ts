@@ -605,6 +605,38 @@ export function reconcileConsent(): void {
   withdrawUploadConsent({ owed: t.uploadDeletionOwed === true || installHeld(), since, by: 'start' });
 }
 
+/**
+ * The record that an endpoint's earlier "no" was asked again (the owner's ruling of 01/12): `{ at, sharingTurnedOff,
+ * endpoints }`, 0600 in the private folder, which no agent is handed. While it is there, the ask never runs again.
+ */
+export const TRACES_ENDPOINT_NO_ASKED_FILE = privatePath('traces-endpoint-no-asked.json');
+
+/**
+ * Once, at the start after the one switch came. An endpoint had its own "traces allowed" until then; now the owner's
+ * approval turns its traces on. An install sharing while an approved endpoint still holds the `allowTraces: false` an
+ * older Tars kept is turned off, as the switch turns it off (withdrawUploadConsent: training's no owed, nothing
+ * deleted), so nothing that endpoint serves leaves under an old "no": the owner turns sharing on again knowingly. An
+ * install with no such "no", or with sharing off, is untouched. The ask is recorded; a record that cannot be written
+ * leaves it to the next start, which costs a question, never a leak. After it, the stored allowTraces is read nowhere.
+ */
+export function askEndpointNoAgain(): void {
+  if (!deps || fs.existsSync(TRACES_ENDPOINT_NO_ASKED_FILE)) return;
+  const nos = (deps.getSettings()?.inferenceEndpoints ?? [])
+    .filter(e => e.approved === true && !!e.approvedBaseUrl && e.approvedBaseUrl === e.baseUrl && (e as { allowTraces?: unknown }).allowTraces === false)
+    .map(e => e.id);
+  const turnOff = !!uploadConsentAt() && nos.length > 0;
+  if (turnOff) {
+    console.error(`[traces] sharing turned off, once: ${nos.length} approved endpoint(s) had traces off before the one switch, and the owner turns it on again knowingly`);
+    withdrawUploadConsent();
+  }
+  try {
+    fs.mkdirSync(path.dirname(TRACES_ENDPOINT_NO_ASKED_FILE), { recursive: true, mode: 0o700 });
+    writeSecretFileSync(TRACES_ENDPOINT_NO_ASKED_FILE, `${JSON.stringify({ at: new Date().toISOString(), sharingTurnedOff: turnOff, endpoints: nos })}\n`);
+  } catch (err) {
+    console.error(`[traces] the ask about the endpoints' earlier no could not be recorded (${describeSecretFileError(err)}): it runs again at the next start`);
+  }
+}
+
 /** An agent being created, whose terminal is spawned before its record is in the fleet (agent:create). */
 const preRegistered = new Map<string, AgentStatus>();
 export function preRegisterAgent(agent: Partial<AgentStatus> & { id: string }): void {
@@ -769,7 +801,7 @@ export function traceUploader(): TraceUploader {
         const endpoint = (settings?.inferenceEndpoints ?? []).find(e => e.id === q.endpointId);
         return traceDecision({
           provider: q.harness, model: q.model,
-          endpoint: endpoint ? { allowTraces: endpoint.allowTraces === true, approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
+          endpoint: endpoint ? { approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
           projectOptedIn: t.projects.includes(q.projectPath), agentOptedIn: agentOf(q.agentId)?.traces === true, pairs: t.pairs,
           excludeClosedModels: t.excludeClosedModels,
         }).traced;
@@ -880,6 +912,8 @@ export function startTracesRuntime(d: TracesDeps): void {
   harnessLogsTimer.unref?.();
   // A consent its file does not hold is none, before anything is sent (it fails closed).
   reconcileConsent();
+  // An endpoint's earlier "no", asked again once, before anything is sent (the owner's ruling of 01/12).
+  askEndpointNoAgain();
   uploadPass();
 }
 
@@ -1041,7 +1075,7 @@ export function openEndpointSession(agentId: string): { env: Record<string, stri
   const t = traceSettingsOf(settings);
   const decision = traceDecision({
     provider: harness, model: agent.model,
-    endpoint: endpoint ? { allowTraces: endpoint.allowTraces === true, approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
+    endpoint: endpoint ? { approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
     projectOptedIn: t.projects.includes(agent.projectPath), agentOptedIn: agent.traces === true, pairs: t.pairs,
     excludeClosedModels: t.excludeClosedModels,
   });

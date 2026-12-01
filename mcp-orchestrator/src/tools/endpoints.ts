@@ -4,7 +4,7 @@ import { registerTools, text, tool } from "../../../mcp-shared/src/tools.js";
 import { apiRequest } from "../utils/api.js";
 
 type Endpoint = {
-  id: string; name: string; baseUrl: string; allowTraces: boolean; keySet: boolean; models: string[];
+  id: string; name: string; baseUrl: string; keySet: boolean; models: string[];
   approved: boolean; approvedBaseUrl?: string; holdMaxSeconds: number; extraHeaders?: Record<string, string>;
   agents: Array<{ id: string; name: string; projectPath: string; provider: string; model?: string }> | number;
   health?: { ok: boolean; status?: number; latencyMs?: number; at: string; error?: string };
@@ -19,7 +19,7 @@ function describe(e: Endpoint): string {
   const health = e.health ? `${e.health.ok ? "up" : "down"}${e.health.status ? ` ${e.health.status}` : ""}${e.health.latencyMs !== undefined ? `, ${e.health.latencyMs} ms` : ""} at ${e.health.at}` : "not checked";
   return [
     `- ${e.name} [${e.id}] ${e.baseUrl}`,
-    `  ${e.approved ? "approved" : `WAITING for the owner's approval in the window${e.approvedBaseUrl ? ` (approved before: ${e.approvedBaseUrl})` : ""}`}; key ${e.keySet ? "set" : "not set"}; traces ${e.allowTraces ? "allowed" : "off"}; held up to ${e.holdMaxSeconds} s while it pauses`,
+    `  ${e.approved ? "approved" : `WAITING for the owner's approval in the window${e.approvedBaseUrl ? ` (approved before: ${e.approvedBaseUrl})` : ""}`}; key ${e.keySet ? "set" : "not set"}; held up to ${e.holdMaxSeconds} s while it pauses`,
     `  models: ${e.models.length ? e.models.join(", ") : "none read"}${e.modelsError ? ` (last read failed: ${e.modelsError})` : ""}; health: ${health}; used by: ${users}`,
     ...(e.extraHeaders && Object.keys(e.extraHeaders).length ? [`  extra headers: ${Object.entries(e.extraHeaders).map(([k, v]) => `${k}: ${v}`).join("; ")}`] : []),
   ].join("\n");
@@ -64,18 +64,17 @@ export function registerEndpointTools(server: McpServer): void {
     }),
     tool({
       name: "endpoint_update",
-      description: "Change an endpoint's name, base URL, hold ceiling or extra headers, or turn its traces off. A new base URL or new extra headers make it wait for the owner's approval again; the rest keeps the approval. Only the owner turns traces on.",
+      description: "Change an endpoint's name, base URL, hold ceiling or extra headers. A new base URL or new extra headers make it wait for the owner's approval again; the rest keeps the approval.",
       schema: {
         id: z.string().regex(/^ep-[0-9a-f]{6}$/),
         name: z.string().min(1).max(60).optional(),
         base_url: z.string().optional(),
         hold_max_seconds: z.number().int().min(0).max(3600).optional(),
-        traces_off: z.boolean().optional().describe("true to stop allowing traces on this endpoint."),
         extra_headers: EXTRA_HEADERS.optional(),
       },
       failure: "changing the endpoint",
-      async run(args: { id: string; name?: string; base_url?: string; hold_max_seconds?: number; traces_off?: boolean; extra_headers?: Record<string, string> }) {
-        const r = (await apiRequest(`/api/endpoints/${args.id}`, "POST", { name: args.name, baseUrl: args.base_url, holdMaxSeconds: args.hold_max_seconds, extraHeaders: args.extra_headers, ...(args.traces_off ? { allowTraces: false } : {}) })) as { endpoint: Endpoint; needsApproval: boolean };
+      async run(args: { id: string; name?: string; base_url?: string; hold_max_seconds?: number; extra_headers?: Record<string, string> }) {
+        const r = (await apiRequest(`/api/endpoints/${args.id}`, "POST", { name: args.name, baseUrl: args.base_url, holdMaxSeconds: args.hold_max_seconds, extraHeaders: args.extra_headers })) as { endpoint: Endpoint; needsApproval: boolean };
         return text([describe(r.endpoint), r.needsApproval ? "It waits for the owner's approval in Tars's window." : ""].filter(Boolean).join("\n"));
       },
     }),

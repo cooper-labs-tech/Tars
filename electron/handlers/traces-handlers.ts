@@ -3,7 +3,7 @@ import { ipcMain, dialog, BrowserWindow } from 'electron';
 import type { AppSettings, TraceSettings } from '../types';
 import { agents } from '../core/agent-manager';
 import {
-  applyEndpointPatch, approveEndpoint, checkHealth, endpointViews, readModels, removeEndpoint, sameExtraHeaders, saveEndpoint, setEndpointKey,
+  applyEndpointPatch, approveEndpoint, checkHealth, endpointViews, readModels, removeEndpoint, saveEndpoint, setEndpointKey,
   transportOf, type EndpointView, type ToolCallSupport,
 } from '../services/inference-endpoints';
 import {
@@ -81,7 +81,7 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
     const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     const r = saveEndpoint(deps.getAppSettings(), {
       id: typeof i.id === 'string' ? i.id : undefined, name: typeof i.name === 'string' ? i.name : undefined,
-      baseUrl: typeof i.baseUrl === 'string' ? i.baseUrl : undefined, allowTraces: typeof i.allowTraces === 'boolean' ? i.allowTraces : undefined,
+      baseUrl: typeof i.baseUrl === 'string' ? i.baseUrl : undefined,
       holdMaxSeconds: typeof i.holdMaxSeconds === 'number' ? i.holdMaxSeconds : undefined,
       allowPlainHttp: typeof i.allowPlainHttp === 'boolean' ? i.allowPlainHttp : undefined,
       // Checked by saveEndpoint (cleanExtraHeaders): anything but a map of header names to values is refused there.
@@ -94,32 +94,13 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
       shown: i.shown && typeof i.shown === 'object' ? i.shown as { baseUrl?: unknown; extraHeaders?: unknown } : undefined,
     }, { window: true });
     if (!r.ok) return r;
-    // Traces turned off for an endpoint is a revoke of sharing: it applies first, then is written (holdRevoke), with
-    // the rest of the save when that grants nothing (names, the hold, the defaults the save fills in). A save that
-    // also grants (plain http turned on, the address moved, which the save approves with the key, or extra headers
-    // changed, which go out with it) has that part written first. The session headers follow traces and the share
-    // switch (endpointTarget): traces off stops them too.
-    const before = (deps.getAppSettings().inferenceEndpoints ?? []).find(e => e.id === r.endpoint.id);
-    let held: string | undefined;
-    if (before?.allowTraces === true && r.endpoint.allowTraces === false) {
-      const grants = (before.allowPlainHttp !== true && r.endpoint.allowPlainHttp === true)
-        || before.baseUrl !== r.endpoint.baseUrl
-        || !sameExtraHeaders(before.extraHeaders, r.endpoint.extraHeaders);
-      if (!grants) {
-        held = holdRevoke(r.settings);
-      } else {
-        const now = deps.getAppSettings();
-        held = holdRevoke({ ...now, inferenceEndpoints: (now.inferenceEndpoints ?? []).map(e => (e.id === r.endpoint.id ? { ...e, allowTraces: false } : e)) });
-        const unsaved = apply(r.settings, 'traces stay off for it, and the rest was not saved');
-        if (unsaved) return { ok: false, error: unsaved };
-      }
-    } else {
-      const unsaved = apply(r.settings);
-      if (unsaved) return { ok: false, error: unsaved };
-    }
+    // Written first: an endpoint has no trace setting of its own any more, whose turning off was a revoke held in
+    // memory (the owner's ruling of 01/12: his approval turns its traces on, and the share switch decides what leaves).
+    const unsaved = apply(r.settings);
+    if (unsaved) return { ok: false, error: unsaved };
     // An agent's change the save left pending still needs the owner's approval.
     tell('endpoints:changed', { id: r.endpoint.id, needsApproval: !r.endpoint.approved });
-    return { ok: true, endpoint: view(r.endpoint.id), ...(held ? { unsaved: held } : {}) };
+    return { ok: true, endpoint: view(r.endpoint.id) };
   });
 
   ipcMain.handle('endpoints:approve', (_e, id: unknown, seen: unknown) => {
@@ -362,7 +343,7 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
     const projectOptedIn = typeof o.projectPath === 'string' && t.projects.includes(o.projectPath);
     const d = traceDecision({
       provider: typeof o.provider === 'string' ? o.provider : undefined, model: typeof o.model === 'string' ? o.model : undefined,
-      endpoint: endpoint ? { allowTraces: endpoint.allowTraces === true, approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
+      endpoint: endpoint ? { approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
       projectOptedIn: true, agentOptedIn: true, pairs: t.pairs, excludeClosedModels: t.excludeClosedModels,
     });
     const projectMissing = d.traced && !projectOptedIn;

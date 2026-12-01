@@ -94,7 +94,7 @@ export type ToolCallSupport = 'works' | 'failed' | 'unmeasured';
 export type EndpointActor = { window: true } | { agentId: string; agentName?: string };
 
 export interface EndpointView {
-  id: string; name: string; baseUrl: string; allowTraces: boolean; keySet: boolean;
+  id: string; name: string; baseUrl: string; keySet: boolean;
   models: string[]; modelsReadAt?: string; modelsError?: string;
   agents: Array<{ id: string; name: string; projectPath: string; provider: string; model?: string }>;
   approved: boolean; approvedBaseUrl?: string; changedBy?: InferenceEndpoint['changedBy'];
@@ -162,7 +162,7 @@ export function cleanBaseUrl(raw: unknown): string | null {
 export function saveEndpoint(
   settings: AppSettings,
   input: {
-    id?: string; name?: string; baseUrl?: string; allowTraces?: boolean; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: unknown;
+    id?: string; name?: string; baseUrl?: string; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: unknown;
     /** The model's real context window and output cap in tokens (the owner's, in the window); null clears one. */
     contextWindow?: number | null; maxOutputTokens?: number | null;
     /** The window's save of an endpoint that exists: the address and extra headers its form showed when opened. */
@@ -193,13 +193,6 @@ export function saveEndpoint(
   }
   const hold = input.holdMaxSeconds ?? current?.holdMaxSeconds ?? DEFAULT_HOLD_SECONDS;
   if (!Number.isInteger(hold) || hold < 0 || hold > MAX_HOLD_SECONDS) return { ok: false, error: `The hold ceiling is a whole number of seconds from 0 to ${MAX_HOLD_SECONDS}.` };
-  let allowTraces = current?.allowTraces ?? false;
-  if (input.allowTraces !== undefined) {
-    if (input.allowTraces === true && !owner && !allowTraces) return { ok: false, error: 'Only the owner turns traces on for an endpoint, in the window.' };
-    allowTraces = input.allowTraces === true;
-  }
-  if (!current && !owner) allowTraces = false;
-
   const movedTo = baseUrl !== current?.baseUrl;
   // Plain http to a public address: only by the owner's explicit allowance, given in the window, for this address.
   if (input.allowPlainHttp !== undefined && !owner) return { ok: false, error: 'Only the owner allows plain http for an endpoint, in the window.' };
@@ -222,9 +215,14 @@ export function saveEndpoint(
   const maxOutputTokens = input.maxOutputTokens !== undefined ? input.maxOutputTokens : current?.maxOutputTokens;
   const badLimits = limitsError(contextWindow, maxOutputTokens);
   if (badLimits) return { ok: false, error: badLimits };
+  // The settings an older Tars kept on an endpoint (traces allowed, the header switches) go with its next save: since
+  // the one switch (the owner's ruling of 01/12) the owner's approval turns its traces on, and the headers follow
+  // sharing. The earlier "no" was asked again once, at the start (traces-runtime.ts askEndpointNoAgain).
+  const { allowTraces: _traces, sendSessionHeaders: _session, sendInstallHeader: _install, ...kept } =
+    (current ?? { id: newId(list), models: [], approved: false }) as InferenceEndpoint & { allowTraces?: unknown; sendSessionHeaders?: unknown; sendInstallHeader?: unknown };
   const next: InferenceEndpoint = {
-    ...(current ?? { id: newId(list), models: [], approved: false }),
-    name, baseUrl: baseUrl!, allowTraces, holdMaxSeconds: hold,
+    ...kept,
+    name, baseUrl: baseUrl!, holdMaxSeconds: hold,
     allowPlainHttp, extraHeaders,
   } as InferenceEndpoint;
   if (typeof contextWindow === 'number') next.contextWindow = contextWindow; else delete next.contextWindow;
@@ -331,7 +329,7 @@ export function setEndpointKey(settings: AppSettings, id: string, key: string | 
 export function endpointViews(settings: AppSettings, agents: AgentStatus[]): EndpointView[] {
   const keys = settings.endpointKeys ?? {};
   return endpointsOf(settings).map(e => ({
-    id: e.id, name: e.name, baseUrl: e.baseUrl, allowTraces: e.allowTraces === true, keySet: typeof keys[e.id] === 'string' && keys[e.id] !== '',
+    id: e.id, name: e.name, baseUrl: e.baseUrl, keySet: typeof keys[e.id] === 'string' && keys[e.id] !== '',
     models: Array.isArray(e.models) ? e.models : [], modelsReadAt: e.modelsReadAt, modelsError: e.modelsError,
     agents: agents.filter(a => a.endpointId === e.id).map(a => ({ id: a.id, name: a.name ?? a.id, projectPath: a.projectPath, provider: String(a.provider ?? ''), model: a.model })),
     approved: e.approved === true, approvedBaseUrl: e.approvedBaseUrl, changedBy: e.changedBy,
@@ -347,9 +345,10 @@ export function endpointViews(settings: AppSettings, agents: AgentStatus[]): End
 /**
  * Where the proxy sends an agent's requests, or why it must not. Only an approved endpoint, at its approved URL.
  * The session headers (X-Session-Id, X-Agent-Id) follow the owner's one share switch (`sharing`, the consent as it
- * stands), for an endpoint whose traces the owner allowed: never while sharing is off, never to one with traces off
- * (the owner's decision of 01/12). `installId` is the install's back-office id while it is registered
- * (trace-upload.ts currentInstallId), or null: the target carries it, as X-Install-Id, only with the session headers.
+ * stands): to every endpoint the proxy reaches, which the owner approved, while sharing is on, and never while it is
+ * off (the owner's ruling of 01/12: his approval turns an endpoint's traces on). `installId` is the install's
+ * back-office id while it is registered (trace-upload.ts currentInstallId), or null: the target carries it, as
+ * X-Install-Id, only with the session headers.
  */
 export function endpointTarget(settings: AppSettings, id: string, installId?: string | null, sharing = false): ProxyTarget | { refused: { status: number; type: string; message: string } } {
   const e = endpointsOf(settings).find(x => x.id === id);
@@ -357,7 +356,7 @@ export function endpointTarget(settings: AppSettings, id: string, installId?: st
   if (!e.approved || !e.approvedBaseUrl || e.approvedBaseUrl !== e.baseUrl) {
     return { refused: { status: 403, type: 'endpoint_not_approved', message: `The owner has not approved the endpoint "${e.name}" at this address yet: Settings, Inference endpoints.` } };
   }
-  const sendSessionHeaders = sharing && e.allowTraces === true;
+  const sendSessionHeaders = sharing;
   return {
     baseUrl: e.approvedBaseUrl, key: settings.endpointKeys?.[id] || null,
     holdMaxSeconds: typeof e.holdMaxSeconds === 'number' ? e.holdMaxSeconds : DEFAULT_HOLD_SECONDS, sendSessionHeaders,
