@@ -52,6 +52,17 @@
 //      minutes, is applied; the proposer does not read it back; or the same taken with another start is a repeat;
 //      or a window taken, then withdrawn, no longer says when it started (API.md § 9: `null` only for one never taken).
 //
+// The request feed (01/12, API.md § 6.7, GET /v1/read/requests without upstreamRequestId): the ways it can fail,
+// written before the code.
+// R1. A request is missing from the feed, or comes twice with nothing new; a request sent again does not come back
+//     once after the reader's cursor.
+// R2. It hands out content: the messages, or any message hash.
+// R3. A filter (from, to, model, harness, install) lets through a request it should not, or holds back one it should;
+//     at a request's own start, `from` holds it back or `to` lets it through (§ 6.7: from included, to excluded).
+// R4. A limit of 0 or over 1,000, or a malformed cursor, is not a 400; a page of `limit` does not say there is more.
+// R5. An install's token, or no token, reads it.
+// R6. With `upstreamRequestId` it is no longer § 6.5's join.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -493,6 +504,57 @@ describe('trace back-office, end to end', () => {
     assert.equal(note('read.blob.zstd', res.headers.get('content-encoding')), 'zstd');
   });
 
+  it('feeds a reader every request across sessions by cursor, without content, and filters it', async () => {
+    const feed = (q = '') => call('GET', `/v1/read/requests${q}`, { token: reader.token });
+    // R5. Only a reader's token.
+    assert.deepEqual(note('requestFeed.wrongTokens', [(await call('GET', '/v1/read/requests', { token: installA.token })).status,
+      (await call('GET', '/v1/read/requests')).status]), [401, 401]);
+    // R1. Every request once, in the order of its last change: req-1 (batch-1), then req-t and req-2 (batch-side), then req-2 (batch-side-2).
+    const all = await feed();
+    assert.equal(all.status, 200, String(all.buf));
+    assert.deepEqual(note('requestFeed.all', all.json.requests.map((r: any) => [r.install === installA.id, r.sessionId, r.turnId, r.requestId])),
+      [[true, 'sess-1', 'turn-1', 'req-1'], [true, 'sess-1', 'turn-1', 'req-t'], [true, 'sess-1', 'turn-1', 'req-2']]);
+    const first = all.json.requests[0];
+    assert.deepEqual([first.seq, first.upstreamRequestId, first.modelServed, first.side, first.startedAt, first.tokensIn], [0, 'up-111', 'open-model-a', false, T0, 120]);
+    // R2. No content: no messages, and no message hash anywhere in the answer.
+    assert.ok(all.json.requests.every((r: any) => !('messages' in r)), 'no messages');
+    assert.deepEqual(note('requestFeed.hashesInAnswer', Object.values(h).filter((x) => all.buf.toString().includes(x))), []);
+    // R1. Nothing new: an empty page, the same cursor. req-1 sent again: it comes back once.
+    const cursor = all.json.nextCursor;
+    const none = await feed(`?cursor=${cursor}`);
+    assert.deepEqual([none.json.requests, none.json.nextCursor, none.json.more], [[], cursor, false]);
+    assert.equal((await call('PUT', '/v1/batches/batch-feed-1', { token: installA.token, body: { schema: 1, requests: [requests[0]] } })).status, 200);
+    const again = await feed(`?cursor=${cursor}`);
+    assert.deepEqual(note('requestFeed.afterResend', again.json.requests.map((r: any) => r.requestId)), ['req-1']);
+    assert.deepEqual((await feed(`?cursor=${again.json.nextCursor}`)).json.requests, []);
+    // R3. The filters, each one that should hold back holding back, each one that should let through letting through.
+    const ids = async (q: string) => (await feed(q)).json.requests.map((r: any) => r.requestId).sort();
+    assert.deepEqual(note('requestFeed.filters', {
+      model: await ids('?model=open-model-a'), otherModel: await ids('?model=other'),
+      harness: await ids('?harness=codex'), otherHarness: await ids('?harness=pi'),
+      install: await ids(`?install=${installA.id}`), otherInstall: await ids(`?install=${installB.id}`),
+      from: await ids(`?from=${T0 + 1}`), to: await ids(`?to=${T0 + 1}`),
+      fromAtItsStart: await ids(`?from=${T0}`), toAtItsStart: await ids(`?to=${T0}`),
+    }), {
+      model: ['req-1'], otherModel: [], harness: ['req-1', 'req-2', 'req-t'], otherHarness: [],
+      install: ['req-1', 'req-2', 'req-t'], otherInstall: [], from: ['req-2', 'req-t'], to: ['req-1'],
+      fromAtItsStart: ['req-1', 'req-2', 'req-t'], toAtItsStart: [],
+    });
+    // R4. The page's bounds.
+    const bad = [];
+    for (const q of ['?limit=0', '?limit=1001', '?limit=x', '?cursor=***', `?install=not-a-uuid`]) bad.push((await feed(q)).status);
+    assert.deepEqual(note('requestFeed.badQueries', bad), [400, 400, 400, 400, 400]);
+    assert.equal((await feed('?limit=1000')).status, 200);
+    const one = await feed('?limit=1');
+    assert.deepEqual([one.json.requests.length, one.json.more], [1, true]);
+    const rest = await feed(`?limit=1000&cursor=${one.json.nextCursor}`);
+    assert.deepEqual(rest.json.requests.map((r: any) => r.requestId), ['req-t', 'req-2', 'req-1'].filter((x) => x !== one.json.requests[0].requestId));
+    // R6. With upstreamRequestId: still the join.
+    const j = await feed('?upstreamRequestId=up-111');
+    assert.deepEqual(j.json.requests.map((r: any) => r.requestId), ['req-1']);
+    assert.ok(!('nextCursor' in j.json), 'the join has no cursor');
+  });
+
   it('takes a session\'s environment and power events and a request\'s live count, reads them back, and refuses them malformed', async () => {
     const detail = async () => (await call('GET', `/v1/read/sessions/${installA.id}/sess-1`, { token: reader.token })).json;
     // E3. Sent without them: null, never absent.
@@ -854,7 +916,7 @@ describe('trace back-office, end to end', () => {
       // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
       const downs = [...MIGRATION_ADDS].reverse();
       const steps = downs.map((_, i) => downs.slice(0, i + 1));
-      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['010', '009', '008', '007', '006', '005', '004', '003', '002']);
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
@@ -893,7 +955,7 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 010, 009, 008, 007, 006, 005, 004, 003, then 002.
+      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
       for (const [i, gone] of steps.entries()) {
         const v = downs[i]!.version;
         note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());

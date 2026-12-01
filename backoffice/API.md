@@ -437,6 +437,36 @@ Every change of an install's training consent, oldest first:
   off and then sends nothing would otherwise never be seen, and its sessions already read would stay eligible.
 - A deleted install's changes go with it; its deletion is in § 6.4.
 
+### 6.7 `GET /v1/read/requests`: the request feed
+
+The same path as § 6.5: with `upstreamRequestId` it is § 6.5's join, unchanged; without it, every request across
+sessions, by cursor, so a reader need not fetch each session to see its requests.
+
+| Query | Meaning |
+|---|---|
+| `cursor` | Opaque; absent for the start |
+| `limit` | 1 to 1,000, default 100 |
+| `from`, `to` | ms, on the request's `startedAt`, `from` included, `to` excluded |
+| `model` | Exact match on `modelServed`, or on `modelRequested` when no model served it |
+| `harness` | Exact match on its session's `harness` |
+| `install` | An install id |
+
+```json
+{ "requests": [ { "install": "...", "sessionId": "...", "turnId": "...", "requestId": "...", "seq": 0,
+                  ...every Request field of § 5 but messages... } ],
+  "nextCursor": "...", "more": false }
+```
+
+- Incremental, with the same cursor rules as § 6.1: every write that adds or changes a request (a batch that sends
+  it, again included) gives it a new place in the change sequence. A reader that keeps `nextCursor` gets each new or
+  changed request once per change, oldest change first.
+- No content: no `messages`, and no message hash. Content stays behind § 6.2 and § 6.3.
+- No consent either: a request carries no `installConsent`, and the feed returns the requests of every install,
+  those whose training consent is off included. A reader that uses requests for training takes each install's
+  consent from § 6.6 (or from a session's `installConsent`, § 6.2), by `install`.
+- Every Request field reads back as § 6.2 reads it, the fields of the waves `null` when the install did not send them.
+- A deleted request leaves the feed with its session; § 6.4 says which.
+
 ## 7. What a client sends, and does not
 
 The server stores what it is given, so privacy is decided on the client:
@@ -484,6 +514,7 @@ before the clients.
 | 01/12/2026 | load window proposals: the proposer token, `/v1/propose/*`, `GET` and `PUT /v1/installs/me/proposals` (§ 9), migration `009_load_proposals` |
 | 01/12/2026 | a load window's sessions: `trigger: "load"`, `loadProposalId` and `loadTaskId` in a session's `start` (§ 5, no migration: `start` is stored whole since 004); the window's start: `startedAt` on a taken answer, read back on every proposal (§ 9), migration `010_proposal_started_at` |
 | 01/12/2026 | a load session's `start.firstInstructionSha256` (§ 5), with `trigger: "load"` only; no migration |
+| 01/12/2026 | the request feed, `GET /v1/read/requests` without `upstreamRequestId` (§ 6.7), migration `011_request_changes` |
 
 ## 9. Load window proposals
 

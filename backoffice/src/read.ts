@@ -51,11 +51,11 @@ export function cursorOf(url: URL): bigint {
   return c;
 }
 
-export function limitOf(url: URL): number {
+export function limitOf(url: URL, max: number = LIMITS.readPage): number {
   const l = url.searchParams.get('limit');
   if (l === null) return 100;
   const n = Number(l);
-  if (!Number.isInteger(n) || n < 1 || n > LIMITS.readPage) throw new HttpError(400, 'bad_request', `limit is 1 to ${LIMITS.readPage}`);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new HttpError(400, 'bad_request', `limit is 1 to ${max}`);
   return n;
 }
 
@@ -64,7 +64,7 @@ export function limitOf(url: URL): number {
  * cursor is the highest change committed when the page was read: under the lock of db.ts, no change
  * numbered at or below it can still be on its way, so a filtered reader never rescans.
  */
-export async function page(ctx: Ctx, table: 'sessions' | 'tombstones' | 'install_consent_changes' | 'load_proposals', seqCol: string, select: string, where: string[], args: unknown[], cursor: bigint, limit: number) {
+export async function page(ctx: Ctx, table: 'sessions' | 'tombstones' | 'install_consent_changes' | 'load_proposals' | 'requests', seqCol: string, select: string, where: string[], args: unknown[], cursor: bigint, limit: number) {
   return inTx(ctx.db, async (tx) => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const top = (await tx.query<{ n: string | null }>(`SELECT max(${seqCol})::text AS n FROM ${table}`)).rows[0]!.n;
@@ -175,12 +175,33 @@ function request(r: QueryResultRow) {
   };
 }
 
+/**
+ * GET /v1/read/requests: with `upstreamRequestId`, the requests carrying it (§ 6.5); without, the request feed (§ 6.7):
+ * every request new or changed since the cursor, across sessions, filtered, never with its messages.
+ */
 export async function findRequests(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   await authReader(ctx, req);
   const up = q(url, 'upstreamRequestId', /^.{1,128}$/);
-  if (!up) throw new HttpError(400, 'bad_request', 'upstreamRequestId is required');
-  const rows = (await ctx.db.query('SELECT * FROM requests WHERE upstream_request_id = $1 ORDER BY started_at LIMIT 100', [up])).rows;
-  json(res, 200, { requests: rows.map((r) => ({ install: r.install_id, ...request(r) })) });
+  if (up) {
+    const rows = (await ctx.db.query('SELECT * FROM requests WHERE upstream_request_id = $1 ORDER BY started_at LIMIT 100', [up])).rows;
+    json(res, 200, { requests: rows.map((r) => ({ install: r.install_id, ...request(r) })) });
+    return;
+  }
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const add = (cond: (n: number) => string, v: unknown) => { args.push(v); where.push(cond(args.length + 1)); };
+  const install = q(url, 'install', UUID);
+  if (install) add((n) => `install_id = $${n}`, install);
+  const model = q(url, 'model', /^.{1,200}$/);
+  if (model) add((n) => `coalesce(model_served, model_requested) = $${n}`, model);
+  const harness = q(url, 'harness', /^.{1,40}$/);
+  if (harness) add((n) => `EXISTS (SELECT 1 FROM sessions s WHERE s.install_id = requests.install_id AND s.session_id = requests.session_id AND s.harness = $${n})`, harness);
+  const from = q(url, 'from', /^\d{1,15}$/);
+  if (from) add((n) => `started_at >= to_timestamp($${n}::float8 / 1000)`, Number(from));
+  const to = q(url, 'to', /^\d{1,15}$/);
+  if (to) add((n) => `started_at < to_timestamp($${n}::float8 / 1000)`, Number(to));
+  const p = await page(ctx, 'requests', 'changed_seq', '*', where, args, cursorOf(url), limitOf(url, LIMITS.readRequestsPage));
+  json(res, 200, { requests: p.rows.map((r) => ({ install: r.install_id, ...request(r) })), nextCursor: p.nextCursor, more: p.more });
 }
 
 export async function getBlob(ctx: Ctx, req: IncomingMessage, res: ServerResponse, hash: string): Promise<void> {

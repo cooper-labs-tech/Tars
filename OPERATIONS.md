@@ -2972,6 +2972,17 @@ The server refuses to start while a migration is pending. Every migration has it
 (`migrate down`, run by hand with `systemd-run` as above). A `down` that drops data says so in
 its first line. Take a backup before an update that carries a migration.
 
+**Migration 011 (the request feed): stop, migrate, start.** It gives every request already stored
+its place in the change sequence, in one transaction, so it rewrites every row of `requests` and
+holds that table for as long. On a big table, plan the window, and time it first on a restored copy
+of the backup:
+
+```bash
+sudo systemctl stop tars-backoffice
+# migrate up, by hand with systemd-run as above
+sudo systemctl start tars-backoffice
+```
+
 ### 9. Day to day
 
 - **Registration** is closed on a fresh deploy: no install can register until the operator opens
