@@ -31,6 +31,11 @@ import {
  *  9. (#715's contract and the orchestrator's note of 01/12, written before the code.) A task_id that is not of the
  *     contract's id form (`^[A-Za-z0-9._:-]{1,128}$`: a space, a slash, a control or bidi character, over 128) is taken:
  *     a load session's upload names its task by it (`loadTaskId`), and the back office refuses the batch.
+ * 10. (The outside project's request of 01/12, written before the code: no text written by Claude in what it trains
+ *     on.) A task's `preamble`, used verbatim in place of Tars's own before its prompt, is dropped as an unknown field,
+ *     or changed (trimmed, joined), or taken when it is not a string, past 4,096 characters, or holding a control
+ *     character but a line feed or a tab (C0, DEL, C1) or a bidi one; or its refusal echoes it. An empty one is kept
+ *     (no preamble at all). A task without one keeps Tars's own.
  */
 
 const BASE = 'a'.repeat(40);
@@ -75,6 +80,19 @@ describe('tasks.jsonl', () => {
       expect(r.refused[0]?.reason, JSON.stringify(id)).not.toContain(id);
     }
     for (const id of ['fix-retry', 'repo:issue.42', 'A_b-c.d:e', 'k'.repeat(128)]) expect(parseTasksJsonl(task({ task_id: id })).tasks.map(t => t.task_id), id).toEqual([id]);
+    // 10: a preamble, verbatim, empty allowed; refused when it is not text, too long, or holds a control or bidi
+    // character but a line feed or a tab, never echoed.
+    const verbatim = '  You work on this repository alone.\n\tBe brief.  ';
+    expect(parseTasksJsonl(task({ preamble: verbatim })).tasks[0]?.preamble).toBe(verbatim);
+    expect(parseTasksJsonl(task({ preamble: '' })).tasks[0]?.preamble).toBe('');
+    expect(parseTasksJsonl(task()).tasks[0]?.preamble).toBeUndefined();
+    expect(parseTasksJsonl(task({ preamble: 'k'.repeat(4096) })).tasks).toHaveLength(1);
+    for (const bad of [3, null, ['x'], 'k'.repeat(4097), ...[0x00, 0x0d, 0x1b, 0x7f, 0x85, 0x9f, 0x61c, 0x200e, 0x2028, 0x202e, 0x2066].map(c => `be${String.fromCodePoint(c)}brief`)]) {
+      const r = parseTasksJsonl(task({ preamble: bad }));
+      expect(r.tasks, JSON.stringify(bad)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(bad)).toContain('preamble');
+      if (typeof bad === 'string') expect(r.refused[0]?.reason).not.toContain(bad);
+    }
     // A task_id seen on an earlier line: the later one is refused, naming the earlier.
     const dup = parseTasksJsonl(`${task()}\n${task()}\n`);
     expect(dup.tasks).toHaveLength(1);

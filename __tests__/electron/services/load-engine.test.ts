@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createLoadEngine, type LoadEngineDeps, type LoadRunPlan } from '../../../electron/services/load-engine';
+import { createLoadEngine, loadPreamble, type LoadEngineDeps, type LoadRunPlan } from '../../../electron/services/load-engine';
 import type { LoadTask } from '../../../electron/services/load-pool';
 import type { StepResult } from '../../../electron/services/load-steps';
 
@@ -79,6 +79,10 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      tasks (the setup's 10 minutes and the work before its clock, then the session, the test's wait for the slot and
  *      the test, each within that cap): a step that outlives its own cap (a sleep, a step that ignores its kill) must
  *      be stopped there, and nothing before it.
+ *  E23. (The outside project's request of 01/12, written before the code: no text written by Claude in what it trains
+ *      on.) A task's own `preamble` is not what its session is sent first: Tars's own is, or the two are joined, or an
+ *      empty one still sends Tars's. With a preamble: it, a blank line, the prompt, byte for byte; with an empty one:
+ *      the prompt alone; with none: Tars's own, as before.
  *  E20. (#715's contract, API.md § 5, and the Audit's L1 on #705, written before the code.) A load window's session goes
  *      up as the owner's own traffic: its trace is not marked, when its session starts, with the proposal's id and the
  *      task's (`trigger: "load"`, `loadProposalId`, `loadTaskId` in its upload's `start`).
@@ -659,6 +663,23 @@ describe('the test (part 3)', () => {
 });
 
 describe('the trace and the stops (part 3)', () => {
+  it('E23: the first instruction is the task\'s own preamble and its prompt, verbatim; the prompt alone when it is empty; Tars\'s own when it has none', async () => {
+    const own = '  Work in this repository only.\n\tKeep it short.  ';
+    for (const [over, want] of [
+      [{ preamble: own }, `${own}\n\nFix the retry header.`],
+      [{ preamble: '' }, 'Fix the retry header.'],
+      [{}, `${loadPreamble('atlas')}\n\nFix the retry header.`],
+    ] as Array<[Partial<LoadTask>, string]>) {
+      f.launches = [];
+      const p = plan([task(over)], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+      const e = createLoadEngine(deps(p));
+      e.start(RUN);
+      await c.advance(T0);
+      expect(f.launches.map(l => l.prompt), JSON.stringify(over)).toEqual([want]);
+      await e.stop(RUN);
+    }
+  });
+
   it('E20: once its session runs, its trace is marked with the proposal\'s id and the task\'s', async () => {
     const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
     const e = createLoadEngine(deps(p));

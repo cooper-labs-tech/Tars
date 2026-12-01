@@ -101,6 +101,9 @@ import { hasPosixModes } from '../setup/platform-limits';
  *     context names a file outside the session's home by its absolute path (a trace recorded before load-session.ts
  *     named each by its root): the owner's account and folder names go up. Only a path relative to its root (`~/…`,
  *     `$CODEX_HOME/…`) goes; any other is masked to its file name, client-side, before the scrubber.
+ * 43. (The outside project's request of 01/12, written before the code.) A load session's `start` does not say the
+ *     SHA-256 of the exact first instruction it was sent (`firstInstructionSha256`, 64 lowercase hex), so a reader
+ *     cannot check byte for byte which text began it; or a malformed one is sent (the batch would be refused).
  */
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: Buffer };
@@ -805,6 +808,17 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect(bo.sessions.get('load')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
     expect(bo.sessions.get('plain')!.start).toBeUndefined();
     expect(bo.sessions.get('bad')!.start).toBeUndefined();
+  });
+
+  it('43: a load session\'s start says the SHA-256 of its first instruction; a malformed one is left out', async () => {
+    const first = 'c'.repeat(64);
+    seed('hashed', 'first');
+    store.mergeLoadOutcome('hashed', { proposalId: 'w-0001', taskId: 'fix-retry', firstInstructionSha256: first });
+    seed('odd', 'first');
+    store.mergeLoadOutcome('odd', { proposalId: 'w-0001', taskId: 'fix-retry', firstInstructionSha256: 'C'.repeat(64) });
+    await uploader().runOnce();
+    expect(bo.sessions.get('hashed')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry', firstInstructionSha256: first });
+    expect(bo.sessions.get('odd')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
   });
 
   it('42: a load session\'s starting context goes up with relative paths only; an absolute one is masked to its file name', async () => {
