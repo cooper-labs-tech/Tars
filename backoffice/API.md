@@ -783,8 +783,10 @@ after a withdrawal; the proposer reads it on the proposal itself (`report`, `nul
   could not count sends none.
 - **Once:** the same report again is `200` and changes nothing; another is `409 report_exists`, the first staying.
 - **Alone,** for a window the proposer withdrew while it ran (it ends without a stop answer, § 9.5):
-  `PUT /v1/installs/me/proposals/{proposalId}/report`, the report as its body. On a proposal the install took (it has a
-  `startedAt`), else `409 proposal_state`; another install's is `404`. Never held back by the free-disk floor.
+  `PUT /v1/installs/me/proposals/{proposalId}/report`, the report as its body. Only on a window withdrawn after it was
+  taken (state `withdrawn`, with a `startedAt`); on any other, a running one included, `409 proposal_state`: a running
+  window's counts are not final, and it sends its report with its stop. Another install's is `404`. Never held back by
+  the free-disk floor.
 - Storing a report is a change: both feeds give the proposal again.
 
 ### 9.7 Deletion
