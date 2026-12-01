@@ -94,6 +94,12 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  S6. A proposal's window ends (its end, a stop, a withdrawal, an error) and the back office is not told, or told
  *      twice, or without why; the back office's withdrawal of a proposal leaves the window it runs running, or stops
  *      another.
+ *  S7. (The Audit's M1 on #705 at 061510027, written before its fix.) A proposal is being decided (its projects'
+ *      check asks gh, the pool's plan asks git: seconds) when the owner stops, withdraws or approves anew, and its
+ *      window starts after that act, on the approval as it was read; or one not open yet is held after the Stop
+ *      refused the held ones. Nothing may start or be held after the act: the proposal is answered `stopped` after a
+ *      Stop, `withdrawn` after a withdrawal or a new approval (the approval it was checked against is gone), its
+ *      refusal kept; and the approval stays after a Stop, so the next proposal is taken.
  */
 
 let dir: string;
@@ -676,5 +682,96 @@ describe('the standing approval (part 4)', () => {
     const c = await w.accept(proposal(shown, { proposalId: 'c' })) as { runId: string };
     w.endRun(c.runId, { reason: 'disk_floor', at: now });
     expect(ended).toEqual([['a', 'window_end'], ['b', 'withdrawn'], ['c', 'disk_floor']]);
+  });
+
+  describe('S7: the owner acts while a proposal is decided', () => {
+    /** gh (the projects' check) or git's cat-file (the pool's plan) held open, while the owner acts. */
+    let held: { at: 'gh' | 'cat-file'; reached: () => void; open: Promise<void> } | undefined;
+    const holding = () => {
+      const plain = deps();
+      return createLoadWindow(sdeps({
+        gh: async (args) => { const h = held; if (h?.at === 'gh') { h.reached(); await h.open; } return plain.gh(args); },
+        git: async (cwd, args) => { const h = held; if (h?.at === 'cat-file' && args[0] === 'cat-file') { h.reached(); await h.open; } return plain.git(cwd, args); },
+      }));
+    };
+    /** The proposal decided with `at` held open until the owner's act is done: the answer. */
+    async function decideWhile(w: ReturnType<typeof createLoadWindow>, at: 'gh' | 'cat-file', raw: unknown, act: () => unknown): Promise<unknown> {
+      let reached!: () => void;
+      let open!: () => void;
+      const there = new Promise<void>(r => { reached = r; });
+      held = { at, reached, open: new Promise<void>(r => { open = r; }) };
+      const deciding = w.accept(raw);
+      await there;
+      // The owner's act asks gh itself (a new approval): never held.
+      held = undefined;
+      await act();
+      open();
+      return deciding;
+    }
+    beforeEach(() => { held = undefined; });
+
+    it('a withdrawal during the projects\' check: no window, answered withdrawn', async () => {
+      const shown = nightly();
+      const w = holding();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(await decideWhile(w, 'gh', proposal(shown), () => w.withdraw())).toMatchObject({ ok: false, code: 'withdrawn', id: 'prop-1' });
+      expect(started).toEqual([]);
+      expect(notified).toEqual([]);
+      const view = await w.windows();
+      expect(view.running).toEqual([]);
+      expect(view.ended).toEqual([]);
+      expect(view.refused).toEqual([expect.objectContaining({ proposalId: 'prop-1', code: 'withdrawn' })]);
+    });
+
+    it('a Stop during the projects\' check: no window, answered stopped; the approval stays and the next proposal is taken', async () => {
+      const shown = nightly();
+      const w = holding();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(await decideWhile(w, 'gh', proposal(shown), () => w.stopAll())).toMatchObject({ ok: false, code: 'stopped', id: 'prop-1' });
+      expect(started).toEqual([]);
+      expect((await w.windows()).running).toEqual([]);
+      expect(JSON.parse(fs.readFileSync(standingFile(), 'utf8')).withdrawnAt).toBeUndefined();
+      const next = await w.accept(proposal(shown, { proposalId: 'prop-2' })) as { runId: string };
+      expect(next).toMatchObject({ ok: true, id: 'prop-2' });
+      expect(started).toEqual([next.runId]);
+    });
+
+    it('a Stop during the pool\'s plan, the last wait before the window: no window, answered stopped', async () => {
+      const shown = nightly();
+      const w = holding();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(await decideWhile(w, 'cat-file', proposal(shown), () => w.stopAll())).toMatchObject({ ok: false, code: 'stopped', id: 'prop-1' });
+      expect(started).toEqual([]);
+      expect((await w.windows()).running).toEqual([]);
+    });
+
+    it('a withdrawal during the pool\'s plan: no window, answered withdrawn', async () => {
+      const shown = nightly();
+      const w = holding();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(await decideWhile(w, 'cat-file', proposal(shown), () => w.withdraw())).toMatchObject({ ok: false, code: 'withdrawn', id: 'prop-1' });
+      expect(started).toEqual([]);
+    });
+
+    it('a Stop during the check of one not open yet: refused stopped, never held after the Stop', async () => {
+      const shown = nightly();
+      const w = holding();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(await decideWhile(w, 'gh', proposal(shown, { notBefore: now + 600_000 }), () => w.stopAll())).toMatchObject({ ok: false, code: 'stopped', id: 'prop-1' });
+      expect((await w.windows()).refused.map(x => x.code)).toEqual(['stopped']);
+    });
+
+    it('a new approval during the check: the one it was checked against is gone, answered withdrawn; the next is checked against the new one', async () => {
+      const shown = nightly();
+      const w = holding();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      // The owner narrows the approval to one project while the proposal is checked against both.
+      const narrowed = () => w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(await decideWhile(w, 'gh', proposal(shown), narrowed)).toMatchObject({ ok: false, code: 'withdrawn', id: 'prop-1' });
+      expect(started).toEqual([]);
+      const next = await w.accept(proposal(shown, { proposalId: 'prop-2' })) as { runId: string };
+      expect(next).toMatchObject({ ok: true });
+      expect(readRun(path.join(dir, 'runs'), next.runId)!.tasks.map(t => t.taskId)).toEqual(['pub-1']);
+    });
   });
 });
