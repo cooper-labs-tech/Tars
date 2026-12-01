@@ -239,6 +239,11 @@ export function resolveCaller(
           + 'An agent speaks as itself.',
       };
     }
+    // A load agent's token opens its own hook routes and nothing else (C3 of the load windows' sandbox plan): its
+    // session runs a task from outside, and the sandbox opens this port to it. Decided here, before any route runs.
+    if (agents.get(agentId)?.load === true && !pathname.startsWith('/api/hooks/')) {
+      return { ok: false, status: 403, error: 'load_agent' };
+    }
     return { ok: true, agentId, terminal: isTerminalToken(presented) };
   }
 
