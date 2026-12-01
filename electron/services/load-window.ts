@@ -12,7 +12,7 @@ import { checkLimits, LOAD_BOUNDS, readStanding, writeStanding, type LoadLimits,
 import { checkProposal, type LoadRefusalCode } from './load-proposals';
 import {
   createRun, newRunId, readRun, readSnapshot, updateRun,
-  LOAD_BLOCK_REASONS, type LoadArrival, type LoadBlockReason, type LoadRunRecord, type LoadSetupResult, type LoadTestResult,
+  LOAD_BLOCK_REASONS, type LoadArrival, type LoadBlockReason, type LoadRunRecord, type LoadSetupResult, type LoadStopReason, type LoadTestResult,
 } from './load-run-record';
 
 export type { LoadSetupResult, LoadTestResult };
@@ -79,6 +79,8 @@ export interface LoadWindowDeps {
   diskFloorGb?(): number;
   /** Part 4: this Tars's install at the back office (trace-upload.ts), whose proposals it reads; none when it registered nowhere. */
   installId?(): string | undefined;
+  /** Part 4: a proposal's window ended, and why: the back office is told (load-proposal-feed.ts). */
+  ended?(proposalId: string, reason: LoadStopReason): void;
   /** Part 4: the owner is told a window started, with a way to stop it (load-handlers.ts: a notification, load:windowStarted). */
   notify?(w: { runId: string; proposalId: string; tasks: number; projects: string[]; endsAt: number }): void;
 }
@@ -514,6 +516,18 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     a.stop = stop;
     writeSecretFileSync(deps.approvedFile, `${JSON.stringify(all, null, 2)}\n`);
     try { updateRun(deps.runsDir, runId, r => ({ ...r, stop })); } catch { /* the log may be gone: the stop holds */ }
+    // A proposal's window: the back office is told it ended, and why (load-proposal-feed.ts), once.
+    if (a.proposalId) deps.ended?.(a.proposalId, stop.reason);
+  }
+
+  /** The back office withdrew a proposal: the window running it, if one does, stops where it is. */
+  function proposalWithdrawn(proposalId: string): { stopped: boolean } {
+    const a = approvals().find(x => x.proposalId === proposalId && !x.stop);
+    if (!a) return { stopped: false };
+    setStop(a.runId, { reason: 'withdrawn', at: deps.now() });
+    deps.stopRun?.(a.runId);
+    deps.emit();
+    return { stopped: true };
   }
 
   const taskRow = (t: LoadTask): LoadRunRecord['tasks'][number] =>
@@ -843,7 +857,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   /** The runs approved and not stopped: at a start, those a quit or a crash cut. */
   const unstoppedRunIds = (): string[] => approvals().filter(a => !a.stop).map(a => a.runId);
 
-  return { refresh, approve, notNow, stop, projects, project, settle, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows };
+  return { refresh, approve, notNow, stop, projects, project, settle, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn };
 }
 
 export type LoadWindow = ReturnType<typeof createLoadWindow>;

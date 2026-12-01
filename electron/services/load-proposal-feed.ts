@@ -1,0 +1,237 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { writeSecretFileSync } from '../utils/secret-file';
+import type { AcceptAnswer } from './load-window';
+import type { LoadStopReason } from './load-run-record';
+
+/**
+ * The load windows' proposal feed (trace feature C3, part 4; the owner's decision of 01/12). Tars reads the proposals
+ * addressed to its install at the back office (backoffice API.md § 9: `GET /v1/installs/me/proposals`, from its cursor),
+ * has each checked against the owner's standing approval and the machine (load-window.ts accept, load-proposals.ts),
+ * and says what it did (`PUT /v1/installs/me/proposals/:id`: taken, refused with its code, stopped with why), with its
+ * install's token and nothing else: the Mac opens no port, and nothing reaches Tars but what it reads. A proposal not
+ * open yet is held, and checked again once it may start; one the back office withdraws stops the window running it.
+ * What it keeps (its cursor, the proposals held, the answers owed) is in the private folder, so a restart goes on where
+ * it was and answers nothing twice.
+ */
+
+export interface ProposalFeedDeps {
+  /** The install registered at the configured address while sharing is consented (trace-upload.ts), or none. */
+  install(): { url: string; installId: string; token: string } | null;
+  /** `~/.tars-private/load-proposal-feed.json`. */
+  stateFile: string;
+  now(): number;
+  fetch?: typeof fetch;
+  /** The check, and the window started when it passes (load-window.ts accept). */
+  accept(proposal: unknown): Promise<AcceptAnswer>;
+  /** The back office withdrew a proposal: the window running it stops (load-window.ts proposalWithdrawn). */
+  withdrawn(proposalId: string): { stopped: boolean };
+  log?(line: string): void;
+}
+
+/** What Tars answers (API.md § 9.3). */
+type Answer = { proposalId: string; state: 'taken' } | { proposalId: string; state: 'refused' | 'stopped'; reason: string };
+
+/** A window's stop as the back office's stop codes say it; its own withdrawal is the back office's, never answered. */
+export const STOP_CODES: Record<LoadStopReason, string | null> = {
+  window_end: 'ended', switch: 'switch', disk_floor: 'disk_floor', error: 'error', approval_withdrawn: 'approval_withdrawn', withdrawn: null,
+};
+
+interface FeedState {
+  version: 1;
+  /** The install this state is of: another install starts from its own feed's start. */
+  installId: string;
+  cursor?: string;
+  held: Array<{ proposal: Record<string, unknown>; at: number }>;
+  outbox: Answer[];
+  /** The proposals decided (taken, refused or held): one read again is not checked again. */
+  seen: string[];
+  /** The proposals Tars has nothing more to say of (refused, stopped, withdrawn, gone). */
+  final: string[];
+}
+
+const KEEP = 1000;
+const PAGES = 10;
+const TIMEOUT_MS = 15_000;
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function createProposalFeed(deps: ProposalFeedDeps) {
+  const http = deps.fetch ?? fetch;
+  const log = deps.log ?? ((line: string) => console.error(`[load] ${line}`));
+  const fresh = (installId: string): FeedState => ({ version: 1, installId, held: [], outbox: [], seen: [], final: [] });
+
+  function load(installId: string | undefined): FeedState {
+    let raw: unknown;
+    try { raw = JSON.parse(fs.readFileSync(deps.stateFile, 'utf8')); } catch { raw = undefined; }
+    const s = raw as Partial<FeedState> | undefined;
+    const ok = !!s && s.version === 1 && typeof s.installId === 'string' && Array.isArray(s.held) && Array.isArray(s.outbox) && Array.isArray(s.seen) && Array.isArray(s.final);
+    if (!ok || (installId !== undefined && s!.installId !== installId)) return fresh(installId ?? '');
+    return s as FeedState;
+  }
+  function save(): void {
+    st.seen = st.seen.slice(-KEEP);
+    st.final = st.final.slice(-KEEP);
+    fs.mkdirSync(path.dirname(deps.stateFile), { recursive: true, mode: 0o700 });
+    writeSecretFileSync(deps.stateFile, `${JSON.stringify(st)}\n`);
+  }
+
+  let st = load(deps.install()?.installId);
+  let running = false;
+
+  const request = (inst: { url: string; token: string }, pathAndQuery: string, init: { method: string; body?: string }) =>
+    http(`${inst.url.replace(/\/+$/, '')}${pathAndQuery}`, {
+      method: init.method,
+      headers: { authorization: `Bearer ${inst.token}`, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+      ...(init.body ? { body: init.body } : {}),
+      // The token goes to this address and no other.
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+
+  /** The answers owed, in order; the first that cannot go now stops the rest, so a stop never goes before its take. */
+  async function flush(inst: { url: string; token: string }): Promise<number> {
+    let posted = 0;
+    while (st.outbox.length) {
+      const a = st.outbox[0];
+      let res: Response;
+      try {
+        res = await request(inst, `/v1/installs/me/proposals/${encodeURIComponent(a.proposalId)}`, { method: 'PUT', body: JSON.stringify(a.state === 'taken' ? { state: 'taken' } : { state: a.state, reason: a.reason }) });
+      } catch (err) {
+        log(`the back office did not take the answer on ${a.proposalId}: ${(err as Error).message}`);
+        return posted;
+      }
+      if (res.status === 200) {
+        posted++;
+      } else if (res.status === 409) {
+        // It moved on meanwhile: withdrawn, its window stops; anything else, the answer goes no more.
+        let moved: unknown;
+        try { moved = ((await res.json()) as { proposal?: { state?: unknown } }).proposal?.state; } catch { moved = undefined; }
+        if (moved === 'withdrawn') deps.withdrawn(a.proposalId);
+        st.final.push(a.proposalId);
+        log(`the answer ${a.state} on ${a.proposalId} came after its ${String(moved ?? 'change')}`);
+      } else if (res.status === 404 || res.status === 422) {
+        st.final.push(a.proposalId);
+        log(`the back office answered ${res.status} to ${a.state} on ${a.proposalId}: not sent again`);
+      } else {
+        // 401 (the install unknown there), a 429 or a 5xx: kept, in order, for a later pass.
+        log(`the back office answered ${res.status} to ${a.state} on ${a.proposalId}: kept for later`);
+        return posted;
+      }
+      st.outbox.shift();
+      save();
+    }
+    return posted;
+  }
+
+  /** One proposal checked: taken, held until it may start, or refused with its code. */
+  async function decide(p: Record<string, unknown>, id: string): Promise<void> {
+    let r: AcceptAnswer;
+    try {
+      r = await deps.accept(p);
+    } catch (err) {
+      // Tars's own check failed, which is no refusal of the proposal: checked again in a minute.
+      log(`${id} could not be checked: ${(err as Error).message}`);
+      st.held.push({ proposal: p, at: deps.now() + 60_000 });
+      return;
+    }
+    if (r.ok === true) st.outbox.push({ proposalId: id, state: 'taken' });
+    else if (r.ok === 'later') st.held.push({ proposal: p, at: r.at });
+    else {
+      st.outbox.push({ proposalId: id, state: 'refused', reason: r.code });
+      st.final.push(id);
+    }
+  }
+
+  /** The feed from the cursor, page by page; a malformed page ends the pass and the cursor stays. */
+  async function read(inst: { url: string; token: string }): Promise<number> {
+    let read = 0;
+    for (let page = 0; page < PAGES; page++) {
+      let body: unknown;
+      try {
+        const res = await request(inst, `/v1/installs/me/proposals${st.cursor ? `?cursor=${encodeURIComponent(st.cursor)}` : ''}`, { method: 'GET' });
+        if (res.status !== 200) { log(`the proposals' feed answered ${res.status}`); return read; }
+        body = JSON.parse(await res.text());
+      } catch (err) {
+        log(`the proposals' feed could not be read: ${(err as Error).message}`);
+        return read;
+      }
+      const next = isObject(body) ? body.nextCursor : undefined;
+      if (!isObject(body) || !Array.isArray(body.proposals) || !body.proposals.every(isObject) || !(typeof next === 'string' || next === null || next === undefined)) {
+        log('the proposals\' feed was not one: the cursor stays');
+        return read;
+      }
+      for (const p of body.proposals as Array<Record<string, unknown>>) {
+        read++;
+        const id = typeof p.proposalId === 'string' ? p.proposalId : undefined;
+        if (!id) continue;
+        if (p.state === 'withdrawn') {
+          st.held = st.held.filter(h => h.proposal.proposalId !== id);
+          st.outbox = st.outbox.filter(a => a.proposalId !== id);
+          if (!st.final.includes(id)) {
+            deps.withdrawn(id);
+            st.final.push(id);
+          }
+        } else if (p.state === 'proposed' && !st.seen.includes(id)) {
+          st.seen.push(id);
+          await decide(p, id);
+        }
+        // Its own answers come back as taken, refused or stopped: nothing to do.
+      }
+      const moved = typeof next === 'string' && next !== st.cursor;
+      if (typeof next === 'string') st.cursor = next;
+      save();
+      if (body.proposals.length === 0 || !moved) return read;
+    }
+    return read;
+  }
+
+  /** The proposals held whose start has come, checked again. */
+  async function due(): Promise<void> {
+    const now = deps.now();
+    const ready = st.held.filter(h => h.at <= now);
+    st.held = st.held.filter(h => h.at > now);
+    for (const h of ready) await decide(h.proposal, String(h.proposal.proposalId));
+  }
+
+  return {
+    /** One pass: the answers owed, the feed, the proposals due, the answers again. A pass under way: nothing. */
+    async runOnce(): Promise<{ read: number; posted: number }> {
+      if (running) return { read: 0, posted: 0 };
+      running = true;
+      try {
+        const inst = deps.install();
+        if (!inst) return { read: 0, posted: 0 };
+        if (st.installId !== inst.installId) st = fresh(inst.installId);
+        let posted = await flush(inst);
+        const n = await read(inst);
+        await due();
+        save();
+        posted += await flush(inst);
+        return { read: n, posted };
+      } finally {
+        running = false;
+      }
+    },
+    /** A proposal's window ended (load-window.ts setStop): `stopped` with why, owed to the back office. */
+    ended(proposalId: string, reason: LoadStopReason): void {
+      const code = STOP_CODES[reason];
+      if (!code || st.final.includes(proposalId)) return;
+      st.outbox.push({ proposalId, state: 'stopped', reason: code });
+      st.final.push(proposalId);
+      save();
+    },
+    /** The owner's Stop or withdrawal: every proposal held is refused. */
+    refuseHeld(code: 'owner_stopped' | 'approval_withdrawn'): void {
+      for (const h of st.held) {
+        const id = String(h.proposal.proposalId);
+        st.outbox.push({ proposalId: id, state: 'refused', reason: code });
+        st.final.push(id);
+      }
+      st.held = [];
+      save();
+    },
+    held: (): Array<{ proposalId: string; at: number }> => st.held.map(h => ({ proposalId: String(h.proposal.proposalId), at: h.at })),
+  };
+}
+
+export type ProposalFeed = ReturnType<typeof createProposalFeed>;
