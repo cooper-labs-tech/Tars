@@ -184,7 +184,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
   const notify: LoadWindowDeps['notify'] = (w) => {
     const win = deps.getMainWindow();
     if (win && !win.isDestroyed()) win.webContents.send('load:windowStarted', w);
-    if (!Notification.isSupported()) return;
+    // A test run shows none on the machine running it (as main.ts's own); a packaged build always does.
+    if ((process.env.DOROTHY_E2E === '1' && !app.isPackaged) || !Notification.isSupported()) return;
     const until = new Date(w.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const n = new Notification({
       title: 'A load window started',
