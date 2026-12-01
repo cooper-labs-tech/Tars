@@ -51,7 +51,10 @@ const ENDPOINT = {
   id: 'ep-0a0b0d', name: 'Local', baseUrl: 'http://127.0.0.1:9/v1', allowTraces: true, models: ['open-coder'],
   approved: true, approvedBaseUrl: 'http://127.0.0.1:9/v1', holdMaxSeconds: 120,
 };
-const agent = { id: 'a1', name: 'Coder', provider: 'qwen-code', model: 'open-coder', endpointId: ENDPOINT.id, projectPath: project, traces: true } as unknown as AgentStatus;
+// One agent per test: a traced session stays open in the runtime between tests, and liveTraceOf would find the last
+// test's (the runtime is module state).
+let agent: AgentStatus;
+let agents = 0;
 let settings: AppSettings;
 let pty: IPty;
 
@@ -77,6 +80,8 @@ const typed = (text: string) => [...text, '\r'];
 
 beforeEach(() => {
   fs.mkdirSync(project, { recursive: true });
+  agents += 1;
+  agent = { id: `a${agents}`, name: 'Coder', provider: 'qwen-code', model: 'open-coder', endpointId: ENDPOINT.id, projectPath: project, traces: true } as unknown as AgentStatus;
   settings = {
     inferenceEndpoints: [ENDPOINT], traces: { projects: [project], pairs: [{ harness: 'qwen-code', models: '*' }] },
   } as unknown as AppSettings;

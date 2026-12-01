@@ -191,6 +191,11 @@ describe('an Esc that cut a turn', () => {
  *  S6. A field the CLI may have refilled with Tars's own message returns only what was typed, as if it were all.
  *  S7. The keys of one chunk (a paste then Enter, two lines sent) lose a line, or the draft after them differs from
  *      feedDraft's.
+ * Added after the code, found by its own chain test (trace-pane-typing.test.ts, C21), before any push:
+ *  S8. After an Enter the model could not vouch for (a slash command such as /clear, which may open a dialog), the
+ *      field is `pending`: emptied as far as anyone can tell, and every key since followed. A line typed there and sent
+ *      is not returned, which is the owner's most common case, /clear then a new task, missed again. (S3's first
+ *      draft asserted the opposite; it is taken out.)
  */
 describe('the lines the model vouches were sent', () => {
   const sent = (draft: ReturnType<typeof emptyDraft>, data: string) => feedDraftSubmitting(draft, data).submitted;
@@ -209,9 +214,6 @@ describe('the lines the model vouches were sent', () => {
     expect(sent(feedDraft(type('salut'), '\x1b[C'), '\r')).toEqual([]);
     expect(sent(feedDraft(type('alpha beta'), '\x1b[<0;4;38M'), '\r')).toEqual([]);
     expect(sent(feedDraft(type('salut'), '\x1b'), '\r')).toEqual([]);
-    // Nor, after such an Enter, the next line, which the hook alone would settle.
-    const after = feedDraftSubmitting(feedDraft(type('salut'), '\x1b[C'), '\r').draft;
-    expect(sent(feedDraft(after, 'next'), '\r')).toEqual([]);
   });
 
   it('S4. a backslash before Enter is a newline, not a submission', () => {
@@ -234,5 +236,15 @@ describe('the lines the model vouches were sent', () => {
     for (const data of ['abc\rde', '/clear\r', 'x\x1b[Cy\r', 'one\\\rtwo']) {
       expect(feedDraftSubmitting(emptyDraft(), data).draft).toEqual(feedDraft(emptyDraft(), data));
     }
+  });
+
+  it('S8. after /clear, or an Enter the model could not vouch for, the next line typed is followed and returned', () => {
+    const afterClear = feedDraftSubmitting(type('/clear'), '\r').draft;
+    expect(afterClear.state).toBe('pending');
+    expect(sent(feedDraft(afterClear, 'Say the word BETA.'), '\r')).toEqual(['Say the word BETA.']);
+    const afterLost = feedDraftSubmitting(feedDraft(type('salut'), '\x1b[C'), '\r').draft;
+    expect(sent(feedDraft(afterLost, 'next'), '\r')).toEqual(['next']);
+    // Lost again on the pending field, it is no one's.
+    expect(sent(feedDraft(feedDraft(afterClear, 'abc'), '\x1b[<0;2;38M'), '\r')).toEqual([]);
   });
 });
