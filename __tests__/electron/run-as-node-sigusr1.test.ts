@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mcpNodeCommand } from '../../electron/utils/mcp-node';
-import { sharedNodeArgs } from '../../electron/services/mcp-shared';
+import { sharedNodeArgs, ensureSharedMcp, stopSharedMcp } from '../../electron/services/mcp-shared';
 
 /**
  * A process Tars runs its own binary as Node for (ELECTRON_RUN_AS_NODE) does not open an inspector on SIGUSR1.
@@ -67,6 +67,29 @@ describe.skipIf(windows)('SIGUSR1 on a Tars run as Node', { timeout: 30_000 }, (
   it('3 and 4. a shared MCP server opens no inspector, and goes on', async () => {
     const r = await signalled(process.execPath, sharedNodeArgs(waiter()), { ELECTRON_RUN_AS_NODE: '1' });
     expect(r).toEqual({ inspector: false, alive: true });
+  });
+
+  // Case 3 above reads the arguments' helper only: a start that bypassed it stayed green (the PR's mutant S4). Here a
+  // shared server is started as Tars starts it, and signals itself before it says its port.
+  it('3. a shared server started by ensureSharedMcp opens no inspector on SIGUSR1', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigusr1-shared-'));
+    const said = path.join(dir, 'inspector-url');
+    const bundle = path.join(dir, 'bundle.cjs');
+    fs.writeFileSync(bundle, [
+      "process.kill(process.pid, 'SIGUSR1');",
+      'setTimeout(() => {',
+      `  require('fs').writeFileSync(${JSON.stringify(said)}, String(require('inspector').url() ?? 'none'));`,
+      "  process.stdout.write('listening 1\\n');",
+      '}, 800);',
+      'setInterval(() => {}, 1000);',
+    ].join('\n'));
+    try {
+      const running = await ensureSharedMcp({ 'claude-mgr-kanban': bundle }, { apiUrl: 'http://127.0.0.1:1', instanceId: 'x' });
+      expect(running).toEqual(['claude-mgr-kanban']);
+      expect(fs.readFileSync(said, 'utf8')).toBe('none');
+    } finally {
+      stopSharedMcp();
+    }
   });
 
   it('the witness: the same Node with no flag opens an inspector on SIGUSR1', async () => {
