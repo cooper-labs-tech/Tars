@@ -9,7 +9,8 @@
  * - the fuse wire, as @electron/fuses reads it;
  * - run as Node (ELECTRON_RUN_AS_NODE=1): does a one-line script run? (Tars needs it: its MCP servers);
  * - NODE_OPTIONS=--require <script>: does that script run inside it? (it must not);
- * - --inspect on a free loopback port: does a debugger port open? (it must not).
+ * - --inspect on a free loopback port, run as Node: said, not failed (the inspect fuse covers the main process only);
+ * - SIGUSR1 on a Tars run as Node as Tars runs its MCP servers (--disable-sigusr1): does an inspector open? (it must not).
  * Library validation is not probed here: a test build is not signed, so it is not enforced. It is the owner's check on
  * his signed build (the PR says how).
  *
@@ -64,13 +65,33 @@ async function probe(exe) {
     execFileSync(exe, ['-e', '0'], { env: { ...baseEnv, ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: `--require=${script}` }, timeout: 20_000 });
   } catch { /* a refusal is fine: what matters is whether the script ran */ }
   out.nodeOptionsRan = fs.existsSync(marker);
+  // Run as Node, --inspect is Node's own flag: the inspect fuse covers Electron's main process only. Said, not failed:
+  // a process an agent starts itself can run any script anyway.
   const port = await freePort();
   const child = spawn(exe, [`--inspect=127.0.0.1:${port}`, '-e', 'setTimeout(() => {}, 3000)'], { env: { ...baseEnv, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
   await new Promise(r => setTimeout(r, 1500));
-  out.inspectPortOpened = await listening(port);
+  out.runAsNodeInspectOpened = await listening(port);
   if (child.exitCode === null) child.kill();
+  // What matters is a process Tars starts: its MCP servers run with --disable-sigusr1, so a signal from another
+  // process of the user opens no inspector on them.
+  out.sigusr1InspectorAsTarsRunsIt = await sigusr1Opens(exe, ['--disable-sigusr1']);
+  out.sigusr1InspectorWithoutFlag = await sigusr1Opens(exe, []);
   fs.rmSync(dir, { recursive: true, force: true });
   return out;
+}
+
+/** Starts `exe` as Node with `flags`, sends it SIGUSR1 once it is up, and says whether an inspector opened. */
+function sigusr1Opens(exe, flags) {
+  return new Promise(resolve => {
+    const child = spawn(exe, [...flags, '-e', 'process.stdout.write("ready"); setTimeout(() => {}, 5000)'], { env: { ...baseEnv, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', d => { stderr += String(d); });
+    child.stdout.on('data', () => {
+      process.kill(child.pid, 'SIGUSR1');
+      setTimeout(() => { const opened = /Debugger listening/.test(stderr); if (child.exitCode === null) child.kill(); resolve(opened); }, 1200);
+    });
+    child.on('error', () => resolve(null));
+  });
 }
 
 async function fusesOf(p) {
@@ -95,10 +116,10 @@ const failures = [];
 for (const [k, v] of Object.entries(want)) if (result.tars.fuses[k] !== v) failures.push(`fuse ${k} is ${result.tars.fuses[k]}, want ${v}`);
 if (!result.tars.probes.runAsNode) failures.push('Tars no longer runs as Node: its MCP servers would not start');
 if (result.tars.probes.nodeOptionsRan) failures.push('NODE_OPTIONS --require ran a script inside Tars');
-if (result.tars.probes.inspectPortOpened) failures.push('--inspect opened a debugger port on Tars');
+if (result.tars.probes.sigusr1InspectorAsTarsRunsIt !== false) failures.push('SIGUSR1 opened an inspector on Tars run as Node as Tars runs its MCP servers');
 // The witness: on stock Electron each probe must see what it looks for, or the probe proves nothing.
 const witness = result.stockElectron.probes;
-if (!witness.nodeOptionsRan || !witness.inspectPortOpened || !witness.runAsNode) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
+if (!witness.nodeOptionsRan || !witness.runAsNode || !witness.sigusr1InspectorWithoutFlag) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
 result.failures = failures;
 console.log(JSON.stringify(result, null, 2));
 if (flag === '--json' && jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2));
