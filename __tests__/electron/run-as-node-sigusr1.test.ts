@@ -16,8 +16,9 @@ import { sharedNodeArgs, ensureSharedMcp, stopSharedMcp } from '../../electron/s
  * How it fails, written before the code:
  *  1. An MCP server started through Tars's launcher (`~/.tars/bin/tars-mcp-node`, the app's branch) opens an
  *     inspector on SIGUSR1.
- *  2. The launcher's fallback, the `node` on the PATH once the app is gone, is given the flag: a Node older than
- *     22.14 refuses it as a bad option, and every server would stop starting.
+ *  2. The launcher's fallback, the `node` on the PATH once the app is gone, is given the flag when that node refuses
+ *     it (older than 22.14: a bad option, and every server would stop starting), or is not given it when it takes it
+ *     (the Audit's I-1 on #729).
  *  3. A shared MCP server (services/mcp-shared.ts) opens an inspector on SIGUSR1.
  *  4. The flag stops the process instead of only the inspector: SIGUSR1 must leave it running.
  *
@@ -58,10 +59,24 @@ describe.skipIf(windows)('SIGUSR1 on a Tars run as Node', { timeout: 30_000 }, (
     expect(r).toEqual({ inspector: false, alive: true });
   });
 
-  it('2. the launcher\'s fallback on the PATH\'s node is given no flag it may not know', () => {
-    const launcher = mcpNodeCommand(process.execPath, 'darwin', true);
-    const fallback = fs.readFileSync(launcher, 'utf8').split('\n').find(l => l.startsWith('exec node'));
-    expect(fallback).toBe('exec node "$@"');
+  // I-1 (the Audit on #729): the fallback, once the app it names is gone, runs the PATH's node with the flag when that
+  // node takes it, and without it when it does not.
+  const fallbackLauncher = () => mcpNodeCommand(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gone-')), 'Tars'), 'darwin', true);
+  const pathWith = (node: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'path-node-'));
+    fs.writeFileSync(path.join(dir, 'node'), node, { mode: 0o755 });
+    return `${dir}:/usr/bin:/bin`;
+  };
+
+  it('2. the fallback on a PATH node that takes the flag opens no inspector, and goes on', async () => {
+    const r = await signalled(fallbackLauncher(), [waiter()], { PATH: pathWith(`#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`) });
+    expect(r).toEqual({ inspector: false, alive: true });
+  });
+
+  it('2. the fallback on a PATH node that refuses the flag still starts the server', async () => {
+    const old = `#!/bin/sh\nfor a in "$@"; do [ "$a" = --disable-sigusr1 ] && { echo "bad option: $a" >&2; exit 9; }; done\nexec ${JSON.stringify(process.execPath)} "$@"\n`;
+    const r = await signalled(fallbackLauncher(), [waiter()], { PATH: pathWith(old) });
+    expect(r.alive).toBe(true);
   });
 
   it('3 and 4. a shared MCP server opens no inspector, and goes on', async () => {
