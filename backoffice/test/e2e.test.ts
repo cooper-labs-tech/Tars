@@ -31,7 +31,7 @@
 // P2. The proposer token is not issued on the owner's own page, shown once and kept as a hash, or it still opens
 //     anything once revoked.
 // P3. A malformed proposal (a fraction, an unknown field, a notAfter more than 24 hours after notBefore) is stored,
-//     or one addressed to an install that does not exist.
+//     or one addressed to an install that does not exist, or (I-1) one whose model holds a control or bidi character.
 // P4. The same proposal sent again is not 200 and unchanged, or another body under the same id is not 409.
 // P5. An install sees, or answers, a proposal addressed to another; or its feed misses one addressed to it, or gives
 //     one change twice.
@@ -942,11 +942,12 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual(note('proposals.wrongTokens', wrong), [401, 401, 401, 401, 401, 401, 401, 401]);
     // P3. Malformed, or to nobody: refused, and nothing stored.
     const bad = [];
-    for (const b of [{ ...W, ratePerHour: 1.5 }, { ...W, project: 'p' }, { ...W, notAfter: W.notBefore + 86_400_001 }, { ...W, notAfter: W.notBefore }]) {
+    for (const b of [{ ...W, ratePerHour: 1.5 }, { ...W, project: 'p' }, { ...W, notAfter: W.notBefore + 86_400_001 }, { ...W, notAfter: W.notBefore },
+      { ...W, model: 'open-model-a‮\n' }]) {
       const r = await propose('w-bad', b);
       bad.push([r.status, r.json?.error]);
     }
-    assert.deepEqual(note('proposals.malformed', bad), Array(4).fill([422, 'invalid_proposal']));
+    assert.deepEqual(note('proposals.malformed', bad), Array(5).fill([422, 'invalid_proposal']));
     assert.equal((await propose('w-bad', { ...W, install: '00000000-0000-4000-8000-000000000000' })).status, 404);
     assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: proposer.token })).json.proposals, []);
     // P4. Stored once; the same body again is a repeat; another body under the id is a conflict.

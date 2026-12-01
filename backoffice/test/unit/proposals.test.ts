@@ -18,6 +18,9 @@
 //    withdrawn from anything but proposed or taken, is allowed; or one of those four is refused.
 // 9. The same answer sent again (same state, same reason) is not told apart from a change, so a retry is
 //    refused as a conflict, or a different reason on the same final state passes as a repeat.
+// 10. (#700's Audit, I-1) `model`, the proposal's one free text, which an install may show its user, takes a C0
+//     control (a newline, a tab, NUL), DEL, a C1 control (U+0080 to U+009F) or a bidi control (U+061C, U+200E,
+//     U+200F, U+202A to U+202E, U+2066 to U+2069); or a model name with spaces, accents or other scripts is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkProposal, checkAnswer, nextState, REFUSE_REASONS, STOP_REASONS } from '../../src/proposals.ts';
@@ -126,4 +129,19 @@ test('9. the same answer again is a repeat; another reason on a final state is a
   assert.equal(nextState({ state: 'stopped', reason: 'ended' }, { state: 'stopped', reason: 'ended' }), 'repeat');
   assert.equal(nextState({ state: 'stopped', reason: 'ended' }, { state: 'stopped', reason: 'error' }), 'conflict');
   assert.equal(nextState({ state: 'withdrawn', reason: null }, { state: 'withdrawn', reason: null }), 'repeat');
+});
+
+test('10. the model holds no control or bidi character, and any other text is taken', () => {
+  const controls = [
+    '\u0000', '\t', '\n', '\r', '\u001b', '\u001f', '\u007f', '\u0080', '\u0085', '\u009f',
+    '؜', '‎', '‏', '‪', '‫', '‬', '‭', '‮', '⁦', '⁧', '⁨', '⁩',
+  ];
+  for (const c of controls) {
+    const code = `U+${c.codePointAt(0)!.toString(16).padStart(4, '0')}`;
+    assert.ok(refused({ ...GOOD, model: `open${c}model` }), `${code} inside`);
+    assert.ok(refused({ ...GOOD, model: c }), `${code} alone`);
+  }
+  for (const ok of ['open model a', 'modèle-ouvert 7b', 'モデル', 'qwen3:32b@q4_K_M', 'a/b.c_d-e']) {
+    assert.ok(!refused({ ...GOOD, model: ok }), ok);
+  }
 });
