@@ -503,7 +503,7 @@ other than this one. The install polls; it is never called.
 |---|---|---|
 | `proposalId` | id | In the path, chosen by the proposer, `^[A-Za-z0-9._:-]{1,128}$`, unique on the instance |
 | `install` | uuid | The install it is addressed to; an unknown one is `404 not_found` |
-| `model` | string | 1 to 200 characters |
+| `model` | string | 1 to 200 characters, none of them a control or bidi character (C0, DEL, C1, U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069): an install may show it to its user |
 | `endpointId` | id | `^[A-Za-z0-9._:-]{1,128}$` |
 | `ratePerHour` | whole number | 1 to 3600: new tasks per hour, on average |
 | `maxConcurrent` | whole number | 1 to 16: tasks running at once, at most |

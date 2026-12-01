@@ -17,7 +17,9 @@ CREATE TABLE load_proposals (
   proposal_id text PRIMARY KEY CHECK (proposal_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
   proposer_id uuid NOT NULL REFERENCES proposers (id),
   install_id uuid NOT NULL REFERENCES installs (id) ON DELETE CASCADE,
-  model text NOT NULL CHECK (length(model) BETWEEN 1 AND 200),
+  -- No C0, DEL, C1 or bidi control (src/proposals.ts, CONTROLS); a text value never holds NUL in Postgres.
+  model text NOT NULL CHECK (length(model) BETWEEN 1 AND 200
+    AND model !~ '[\x01-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]'),
   endpoint_id text NOT NULL CHECK (endpoint_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
   rate_per_hour int NOT NULL CHECK (rate_per_hour BETWEEN 1 AND 3600),
   max_concurrent int NOT NULL CHECK (max_concurrent BETWEEN 1 AND 16),

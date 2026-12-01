@@ -13,6 +13,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
+// C0 and DEL, C1, and the bidi controls (#700's Audit, I-1): an install may show the model to its user, so it holds
+// no line break, no terminal escape and nothing that reorders the text around it. migrations/009 checks the same.
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/;
 /** At most this many proposals per install are open (proposed or taken) at once. */
 export const MAX_OPEN = 20;
 
@@ -35,7 +38,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const whole = (lo: number, hi: number) => (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= lo && v <= hi;
 const FIELDS: Record<keyof Proposal, [(v: unknown) => boolean, string]> = {
   install: [(v) => typeof v === 'string' && UUID.test(v), 'a lowercase uuid'],
-  model: [(v) => typeof v === 'string' && v.length >= 1 && v.length <= 200, '1 to 200 characters'],
+  model: [(v) => typeof v === 'string' && v.length >= 1 && v.length <= 200 && !CONTROLS.test(v), '1 to 200 characters, no control or bidi character'],
   endpointId: [(v) => typeof v === 'string' && ID.test(v), 'an id, ^[A-Za-z0-9._:-]{1,128}$'],
   ratePerHour: [whole(1, 3600), 'a whole number from 1 to 3600'],
   maxConcurrent: [whole(1, 16), 'a whole number from 1 to 16'],
