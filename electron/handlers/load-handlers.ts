@@ -250,6 +250,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     accept: p => window.accept(p),
     withdrawn: id => window.proposalWithdrawn(id),
     notTaken: id => window.notTaken(id),
+    // A window's report (API.md § 9.6), counted from its run's record once nothing of it runs.
+    reportOf: id => window.reportOf(id),
   });
   // Every minute (startLoadWatch), once the owner has set a standing approval: before it, load windows are off and no
   // back office is asked. Withdrawn, the answers it made still go, and the feed is no longer read (API.md § 9.5).

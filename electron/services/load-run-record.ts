@@ -111,6 +111,41 @@ export interface LoadRunRecord {
   stop?: { reason: LoadStopReason; at: number; detail?: string };
 }
 
+/**
+ * A window's report (#705's item 7; the back office's contract, API.md § 9.6, #724): counts only, one per arrival, as
+ * the engine recorded them. Exactly these five keys and the four reasons, each a whole number of 0 or more (the back
+ * office refuses any other with the stop it comes with).
+ */
+export interface LoadReport {
+  /** The arrivals planned before the window's end (its stop, or its endsAt), reached or not. */
+  offered: number;
+  /** Those given an agent: a worktree and a session, or a setup. */
+  started: number;
+  /** Those that could not start, by the engine's reason. */
+  blocked: Record<LoadBlockReason, number>;
+  /** The started ones that ended, however they ended. */
+  ended: number;
+  /** The started ones where something was cut at its cap (a setup, a session, a test), each arrival once. */
+  killedAtCap: number;
+}
+
+/** A run's report, from its record: what load-proposal-feed.ts sends with the window's stop. */
+export function loadReportOf(run: Pick<LoadRunRecord, 'planned' | 'arrivals' | 'endsAt' | 'stop'>): LoadReport {
+  const end = run.stop ? Math.min(run.stop.at, run.endsAt) : run.endsAt;
+  const blocked = Object.fromEntries(LOAD_BLOCK_REASONS.map(r => [r, 0])) as Record<LoadBlockReason, number>;
+  let started = 0;
+  let ended = 0;
+  let killedAtCap = 0;
+  for (const a of run.arrivals) {
+    if (a.blocked) { blocked[a.blocked] += 1; continue; }
+    if (!a.agentId) continue;
+    started += 1;
+    if (a.end) ended += 1;
+    if (a.end === 'at_cap' || a.setup?.result === 'at_cap' || a.test?.atCap === true) killedAtCap += 1;
+  }
+  return { offered: run.planned.filter(p => p.plannedAt < end).length, started, blocked, ended, killedAtCap };
+}
+
 export const SNAPSHOT_FILE = 'tasks.snapshot.jsonl';
 const RECORD_FILE = 'run.json';
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{4}$/;

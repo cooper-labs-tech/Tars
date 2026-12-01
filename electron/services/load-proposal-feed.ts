@@ -5,7 +5,7 @@ import { PROPOSAL_ID, type AcceptAnswer } from './load-proposals';
 
 /** The states the contract gives a proposal (API.md § 9.3): another answer's state is logged as unknown, never raw. */
 const STATES = new Set(['proposed', 'taken', 'refused', 'stopped', 'withdrawn']);
-import type { LoadStopReason } from './load-run-record';
+import type { LoadReport, LoadStopReason } from './load-run-record';
 
 /**
  * The load windows' proposal feed (trace feature C3, part 4; the owner's decision of 01/12). Tars reads the proposals
@@ -31,11 +31,25 @@ export interface ProposalFeedDeps {
   withdrawn(proposalId: string): { stopped: boolean };
   /** The back office refused the taken answer (422): the window stops at once (load-window.ts notTaken). */
   notTaken(proposalId: string): { stopped: boolean };
+  /**
+   * A window's report (API.md § 9.6) and whether its counts are final (load-window.ts reportOf); none when this install
+   * has nothing to count from.
+   */
+  reportOf?(proposalId: string): { final: boolean; report: LoadReport } | undefined;
   log?(line: string): void;
 }
 
-/** What Tars answers (API.md § 9.3, § 9.5): taken says when the window started, by Tars's clock. */
-type Answer = { proposalId: string; state: 'taken'; startedAt: number } | { proposalId: string; state: 'refused' | 'stopped'; reason: string };
+/**
+ * What Tars answers (API.md § 9.3, § 9.5): taken says when the window started, by Tars's clock; a stop, when it was
+ * recorded (`at`: how long it may wait for its report's counts) and whether it goes without its report (`bare`: the
+ * back office refused it with one, § 9.6).
+ */
+type Answer = { proposalId: string; state: 'taken'; startedAt: number }
+  | { proposalId: string; state: 'refused'; reason: string }
+  | { proposalId: string; state: 'stopped'; reason: string; at?: number; bare?: true };
+
+/** How long a stop waits for its window's counts to be final (a session ending after a Stop): then it goes without. */
+const REPORT_WAIT_MS = 10 * 60_000;
 
 /**
  * A window's stop as the back office's closed list says it (API.md § 9.5: ended, stopped, withdrawn, disk_floor,
@@ -57,6 +71,11 @@ interface FeedState {
   seen: string[];
   /** The proposals Tars has nothing more to say of (refused, stopped, withdrawn, gone). */
   final: string[];
+  /**
+   * The reports owed alone (API.md § 9.6): a window the back office withdrew while it ran, which has no stop answer,
+   * since when. Absent in a state kept before reports were owed.
+   */
+  reports?: Array<{ proposalId: string; at: number }>;
 }
 
 /** The ids seen and finished with, kept: the last 1,000 (save). */
@@ -109,9 +128,18 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
     let posted = 0;
     while (st.outbox.length) {
       const a = st.outbox[0];
+      // A stop goes with its window's report once the counts are final, counted now (§ 9.6); while a session still
+      // ends after the stop it waits, and the answers after it with it, at most REPORT_WAIT_MS; then it goes without.
+      let report: LoadReport | undefined;
+      if (a.state === 'stopped' && !a.bare) {
+        const counts = deps.reportOf?.(a.proposalId);
+        if (counts && !counts.final && deps.now() - (a.at ?? 0) < REPORT_WAIT_MS) return posted;
+        if (counts?.final) report = counts.report;
+      }
+      const body = a.state === 'taken' ? { state: 'taken', startedAt: a.startedAt } : { state: a.state, reason: a.reason, ...(report ? { report } : {}) };
       let res: Response;
       try {
-        res = await request(inst, `/v1/installs/me/proposals/${encodeURIComponent(a.proposalId)}`, { method: 'PUT', body: JSON.stringify(a.state === 'taken' ? { state: 'taken', startedAt: a.startedAt } : { state: a.state, reason: a.reason }) });
+        res = await request(inst, `/v1/installs/me/proposals/${encodeURIComponent(a.proposalId)}`, { method: 'PUT', body: JSON.stringify(body) });
       } catch (err) {
         log(`the back office did not take the answer on ${a.proposalId}: ${(err as Error).message}`);
         return posted;
@@ -125,6 +153,12 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
         if (moved === 'withdrawn') deps.withdrawn(a.proposalId);
         st.final.push(a.proposalId);
         log(`the answer ${a.state} on ${a.proposalId} came after its ${typeof moved === 'string' && STATES.has(moved) ? moved : 'change'}`);
+      } else if (res.status === 422 && a.state === 'stopped' && report) {
+        // Refused for its report: the stop is what must be recorded, so it goes again at once without it (§ 9.6).
+        log(`the back office refused the report with the stop of ${a.proposalId}: the stop goes again without it`);
+        st.outbox[0] = { ...a, bare: true };
+        save();
+        continue;
       } else if (res.status === 404 || res.status === 422) {
         st.final.push(a.proposalId);
         log(`the back office answered ${res.status} to ${a.state} on ${a.proposalId}: not sent again`);
@@ -138,6 +172,32 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       }
       st.outbox.shift();
       save();
+    }
+    return posted;
+  }
+
+  /**
+   * The reports owed alone (§ 9.6: a window the back office withdrew while it ran), each once its counts are final:
+   * 200, or a 409 (stored already, or the proposal not in a state that takes one), or a 404 or a 422 ends it; anything
+   * else keeps it for a later pass. Counts never final within REPORT_WAIT_MS, or none at all: nothing is sent.
+   */
+  async function flushReports(inst: { url: string; token: string }): Promise<number> {
+    let posted = 0;
+    for (const owed of [...(st.reports ?? [])]) {
+      const counts = deps.reportOf?.(owed.proposalId);
+      const done = () => { st.reports = (st.reports ?? []).filter(r => r.proposalId !== owed.proposalId); save(); };
+      if (!counts || (!counts.final && deps.now() - owed.at >= REPORT_WAIT_MS)) { done(); continue; }
+      if (!counts.final) continue;
+      let res: Response;
+      try {
+        res = await request(inst, `/v1/installs/me/proposals/${encodeURIComponent(owed.proposalId)}/report`, { method: 'PUT', body: JSON.stringify(counts.report) });
+      } catch (err) {
+        log(`the back office did not take the report of ${owed.proposalId}: ${(err as Error).message}`);
+        continue;
+      }
+      if (res.status === 200) posted++;
+      if ([200, 404, 409, 422].includes(res.status)) done();
+      else log(`the back office answered ${res.status} to the report of ${owed.proposalId}: kept for later`);
     }
     return posted;
   }
@@ -248,11 +308,13 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
         if (!inst) return { read: 0, posted: 0 };
         sync(inst);
         let posted = await flush(inst);
-        if (o.read === false) return { read: 0, posted };
+        // The reports owed alone go once a pass, at its end.
+        if (o.read === false) return { read: 0, posted: posted + await flushReports(inst) };
         const n = await read(inst);
         await due();
         save();
         posted += await flush(inst);
+        posted += await flushReports(inst);
         return { read: n, posted };
       } finally {
         running = false;
@@ -261,8 +323,14 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
     /** A proposal's window ended (load-window.ts setStop): `stopped` with why, owed to the back office. */
     ended(proposalId: string, reason: LoadStopReason): void {
       const code = STOP_CODES[reason];
+      // The back office's own withdrawal is never answered: the window's report goes alone (§ 9.6), once final.
+      if (reason === 'withdrawn') {
+        if (!(st.reports ?? []).some(r => r.proposalId === proposalId)) st.reports = [...(st.reports ?? []), { proposalId, at: deps.now() }];
+        save();
+        return;
+      }
       if (!code || st.final.includes(proposalId)) return;
-      st.outbox.push({ proposalId, state: 'stopped', reason: code });
+      st.outbox.push({ proposalId, state: 'stopped', reason: code, at: deps.now() });
       st.final.push(proposalId);
       save();
     },

@@ -405,7 +405,13 @@ keeps it out of the owner's own traffic. A taken answer the back office refuses 
 out of the proposal's span, a clock off) stops the window at once, its sessions ended, and the window shows the
 refusal in Tars's words; nothing more of it is posted. Its end is answered `stopped`
 with why: `ended`, `stopped` (the owner's Stop), `withdrawn` (the owner's withdrawal), `disk_floor`, `restarted`,
-`error`. A proposal the back office withdraws stops the window running it, and is not answered. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
+`error`. A proposal the back office withdraws stops the window running it, and is not answered. The stop carries the
+window's report (API.md § 9.6), counts only, one per arrival as the run's record has them: `offered` (planned before
+the window's end), `started`, `blocked` by reason (`max_concurrent`, `busy_cap`, `heavy_slot`, `no_harness`), `ended`
+and `killedAtCap` (a setup, a session or a test cut at its cap, each arrival once). It is counted when the stop goes,
+once nothing of the window runs: a stop waits for a session still ending, 10 minutes at most, then goes without it.
+Refused for its report (a 422), the stop goes again at once without it. A window the back office withdrew while it
+ran sends its report alone (`PUT …/report`), once its counts are final, once. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
 `~/.tars-private/load-proposal-feed.json`: a restart answers nothing twice. It stays bounded: at most 20 proposals
 held, the 20 an install may have open (one more is refused `invalid`), and the ids seen and finished with kept to the
 last 1,000. The windows refused are kept, with their
