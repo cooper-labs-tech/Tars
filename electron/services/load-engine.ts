@@ -560,7 +560,10 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     // Named before git makes it: a crash in between leaves nothing the next start does not know of.
     writeState([...readState(), made]);
     try {
-      await deps.git(task.project, ['worktree', 'add', '-b', branch, where, `${task.base_commit}^{commit}`]);
+      // Absolute paths in its gitfile whatever the project's config says (worktree.useRelativePaths, git 2.48 and later,
+      // a key a session can set in the project's shared config): gitRecordOf records an absolute one, never resolves a
+      // relative one. An older git takes the unknown key and does nothing with it.
+      await deps.git(task.project, ['-c', 'worktree.useRelativePaths=false', 'worktree', 'add', '-b', branch, where, `${task.base_commit}^{commit}`]);
     } catch (err) {
       lease?.release();
       open.delete(agent.id);

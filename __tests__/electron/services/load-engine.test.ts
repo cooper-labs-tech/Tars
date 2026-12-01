@@ -110,6 +110,8 @@ let dir: string;
 let project: string;
 let head: string;
 let stateFile: string;
+/** Whether a git call is `worktree add`, wherever its global options put it (`-c worktree.useRelativePaths=false`). */
+const isWorktreeAdd = (args: string[]) => { const at = args.indexOf('worktree'); return at >= 0 && args[at + 1] === 'add'; };
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, {
   cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' },
 }).trim();
@@ -316,7 +318,7 @@ describe('a session', () => {
     let stateWhenGitRan: unknown;
     const e = createLoadEngine(deps(p, {
       git: async (cwd, args) => {
-        if (args[0] === 'worktree' && args[1] === 'add') stateWhenGitRan = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        if (isWorktreeAdd(args)) stateWhenGitRan = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
         return git(cwd, ...args);
       },
     }));
@@ -367,7 +369,7 @@ describe('a session', () => {
     e.start(RUN);
     await c.advance(T0);
     expect(f.log.find(x => x.n === 1)).toMatchObject({ end: 'error' });
-    expect(calls.filter(a => a[0] === 'worktree')).toEqual([]);
+    expect(calls.filter(a => a.includes('worktree'))).toEqual([]);
     expect(f.launches).toEqual([]);
   });
 
@@ -427,7 +429,7 @@ describe('a session', () => {
       git: async (cwd, args) => {
         const out = git(cwd, ...args);
         // While git makes the worktree, the record moves (agents.json, or the window's own edit).
-        if (args[0] === 'worktree' && args[1] === 'add') { f.agents[0].endpointId = null; f.agents[1].endpointId = null; }
+        if (isWorktreeAdd(args)) { f.agents[0].endpointId = null; f.agents[1].endpointId = null; }
         return out;
       },
     }));
@@ -631,6 +633,75 @@ describe('Tars\'s own git on a load worktree (E25, the sandbox plan\'s C2)', () 
     expect(end).toMatchObject({ end: 'error' });
     expect(String(end.endDetail)).toContain('tampered');
     expect(testRan()).toBe(false);
+  });
+
+  // QA at #730's gate: what stayed green under its mutants. G10, the admin folder's gitdir no longer compared; G8, a .git
+  // turned into a link of the same bytes; G2, the diff run without the git dir recorded; G15, the index left behind.
+  it('its admin folder\'s gitdir rewritten: tampered, nothing more run there', async () => {
+    const { end } = await run((wt) => {
+      const admin = fs.readFileSync(path.join(wt, '.git'), 'utf8').replace(/^gitdir: /, '').trim();
+      fs.writeFileSync(path.join(admin, 'gitdir'), `${path.join(dir, 'elsewhere', '.git')}\n`);
+    });
+    expect(end).toMatchObject({ end: 'error' });
+    expect(String(end.endDetail)).toContain('tampered');
+    expect(testRan()).toBe(false);
+  });
+
+  it('a .git turned into a link to a file of the same bytes: tampered, nothing more run there', async () => {
+    const { end } = await run((wt) => {
+      const copy = path.join(dir, 'gitfile-copy');
+      fs.copyFileSync(path.join(wt, '.git'), copy);
+      fs.rmSync(path.join(wt, '.git'));
+      fs.symlinkSync(copy, path.join(wt, '.git'));
+    });
+    expect(end).toMatchObject({ end: 'error' });
+    expect(String(end.endDetail)).toContain('tampered');
+    expect(testRan()).toBe(false);
+  });
+
+  it('a .git rewritten in the instant before the diff: the diff reads the git dir recorded', async () => {
+    const elsewhere = path.join(dir, 'elsewhere-repo');
+    fs.mkdirSync(elsewhere);
+    git(elsewhere, 'init', '-q');
+    const p = plan([task({ setup: ['make files'], test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    f.step = async (o) => { if (o.command === 'make files') fs.writeFileSync(path.join(o.cwd, 'setup-ran.txt'), 'x\n'); return ok(); };
+    let raced = false;
+    const e = createLoadEngine(deps(p, {
+      git: async (cwd, args, o) => {
+        // A process the session left, in the instant after Tars's last check: before the diff of what the session changed.
+        if (!raced && args.includes('diff')) {
+          raced = true;
+          fs.writeFileSync(path.join(WHERE(), '.git'), `gitdir: ${path.join(elsewhere, '.git')}\n`);
+        }
+        return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...(o?.env ?? {}) } }).trim();
+      },
+    }));
+    e.start(RUN);
+    await c.advance(T0);
+    await c.advance(T0 + 1000);
+    fs.writeFileSync(path.join(WHERE(), 'fix.txt'), 'a\nb\n');
+    setStatus('a1', 'running');
+    setStatus('a1', 'waiting');
+    await c.advance(T0 + 1000);
+    await vi.waitFor(() => expect(last(1)?.end).toBeDefined());
+    expect(raced).toBe(true);
+    expect(last(1)!.diffStat).toEqual({ files: 1, insertions: 2, deletions: 0 });
+  });
+
+  it('no throwaway index of Tars\'s is left in the temp folder', async () => {
+    const mine = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith(`tars-load-index-${process.pid}-`));
+    const before = mine();
+    await run();
+    expect(mine()).toEqual(before);
+  });
+
+  // QA at #730's gate, a defect: git 2.48 and later write a worktree's gitfile with a relative path when the project's
+  // config says worktree.useRelativePaths (a session can set it, a worktree's `git config` writing the project's own),
+  // and gitRecordOf records only an absolute one: every arrival of that project then fails.
+  it('a project whose git writes relative worktree paths: the arrival still starts, and its git is recorded', async () => {
+    git(project, 'config', 'worktree.useRelativePaths', 'true');
+    const { end } = await run();
+    expect(end).toMatchObject({ end: 'done', diffStat: { files: 1, insertions: 2, deletions: 0 } });
   });
 });
 
