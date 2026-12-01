@@ -7,10 +7,13 @@ import { checkGrant, readGrants, writeGrant, type LoadGrant } from '../../../ele
 import { createLoadWindow, type LoadWindowDeps } from '../../../electron/services/load-window';
 import { readRun, updateRun, type LoadArrival } from '../../../electron/services/load-run-record';
 import { planArrivals } from '../../../electron/services/load-pool';
+import { seedOf } from '../../../electron/services/load-proposals';
 import { hasPosixModes } from '../../setup/platform-limits';
 
 /**
- * The load window's proposal, approval and run record (trace feature C3, 27/11), and the owner's grants.
+ * The load window's pool, approval and run record (trace feature C3, 27/11), and the owner's grants. Since part 4
+ * (01/12) there is no card: the owner approves a pool once, with limits (S1 to S6), and the back office proposes the
+ * windows; the card's cases that still hold are kept below, reworded where the card was their way in.
  *
  * How it fails, written before the code:
  *
@@ -31,49 +34,47 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      settings as kept, whether it is allowed, its state and the reason line the frames show; the approved endpoints
  *      with their models (an endpoint not approved offered); its load agents with their harness, endpoint, model and
  *      whether a window runs them now.
- *  V2. The view and the proposal decide a project differently: one allows what the other refuses, or they give
- *      another state or reason.
+ *  V2. The view and the pool decide a project differently: one allows what the other refuses, or they give another
+ *      state or reason.
  *
- * The proposal:
- *  P1. The newest pool is not the one proposed; a pool the owner set aside (Not now) comes back unchanged; one already
- *      run unchanged comes back; a symlinked pool or tasks.jsonl is read (a path to anything on the machine).
+ * The pool, as the owner sees it before approving it (`pool`) and as a window runs it:
+ *  P1. A symlinked pool or tasks.jsonl, or a name leading out of the pools folder, is read or approved (a path to
+ *      anything on the machine).
  *  P2. A project is taken without a grant, not opted into traces, with no repository and not allowed by name, with a
  *      repository its remotes do not name, private and not allowed by name, or whose visibility gh could not tell;
  *      a refused project's tasks are not all left out, or its reason is not said.
  *  P3. A task whose base_commit is not in its project is taken (fetching it is never an answer: no network during a
  *      window), or one whose harnesses no load agent of its project runs.
- *  P4. A refused line or value of the file is not in the proposal with its file, line and reason.
+ *  P4. A refused line of the file is not in the pool's view with its line and reason.
  *  P5. The counts by split, the runnable count, the load agents planned (one per granted harness, the existing ones
- *      reused, at most max_concurrent a project, named Load N), the setup and test lines, or the window's values are
- *      not what the card must show.
+ *      reused, at most the window's max_concurrent a project, named Load N) or the setup and test lines are not what
+ *      the owner sees; or the pool's own window.json still decides a window (the back office proposes it now).
  *
- * The approval (only through the window's IPC; load-approval-boundary.test.ts proves nothing else reaches it):
- *  A1. Approve without the hash the card showed, or with a stale one (the file changed since), starts a window: it
- *      must refuse and give the card again (the Audit's I-1). The same when the checks changed what can run.
- *  A2. The owner's window values are taken unchecked (a rate of 0, initial sessions over max concurrent).
+ * The window (the owner's approval through the window's IPC alone, load-approval-boundary.test.ts; the window from a
+ * proposal checked against it):
+ *  A1. A project that cannot run now (its traces off) is approved. (The hash shown and the limits: S1.)
  *  A3. The snapshot is not the bytes approved, its sha256 not theirs, or the run reads the live file after approval:
  *      an edit after it changes the run.
- *  A4. The run record lacks the planned arrivals (from the approved seed, the same as planArrivals gives), the window
- *      as approved, the snapshot's sha256, who approved, the runnable tasks with their split and train_ok, or the
- *      refusals; or a second window is approved while one runs.
- *  A5. Stop records nothing, or its reason is not the switch.
+ *  A4. The run record lacks the planned arrivals (from the window's seed, the same as planArrivals gives), the window
+ *      as proposed, the snapshot's sha256, who approved and which proposal, the runnable tasks with their split and
+ *      train_ok, or the refusals; or a second window runs beside it (S2).
+ *  A5. The Stop records nothing, or its reason is not the switch.
  *  A6. A run record written by anything but the approval (an agent can write ~/.tars) is taken for a window: it shows
  *      as running, blocks the next approval, or would be run. Only a run the owner approved counts, as kept in the
  *      private folder (its id, its snapshot's sha256 and its window); and a snapshot changed after the approval stops
  *      its run with an error, never runs it.
  *  A7. (The Audit's M1 at fdd82ca3d, written before its fix.) A run's state is read from its record under
  *      ~/.tars/load-runs, which any agent can write: a stop removed from a stopped run's record lifts the owner's stop;
- *      a stop an agent writes there stops the run; a `planned` or `tasks` edited there is what the run follows; a
- *      "not now" kept there can be undone or forged. The owner's stop is kept with the approval, in the private folder;
- *      the tasks and the planned arrivals come from the verified snapshot, the approved task lines and the approved
- *      window; a record that disagrees with them stops its run with an error; the set-asides are private too. The
- *      record is a log of the run, read for nothing a decision needs.
- *  A8. (The Audit's Infos on #685 at d43af8072, written before their code.) The card shows the record's arrivals and
+ *      a stop an agent writes there stops the run; a `planned` or `tasks` edited there is what the run follows. The
+ *      owner's stop is kept with the approval, in the private folder; the tasks and the planned arrivals come from the
+ *      verified snapshot, the approved task lines and the approved window; a record that disagrees with them stops its
+ *      run with an error. The record is a log of the run, read for nothing a decision needs.
+ *  A8. (The Audit's Infos on #685 at d43af8072, written before their code.) The windows show the record's arrivals and
  *      agents as any agent wrote them (false progress), or its refusals: the running view takes the progress from the
  *      engine (deps.progress) and the refusals from the approval, and an edited record changes nothing it shows.
- *  A9. (Part 3, written before its code.) The card cannot tell what a running task does (its setup, its session, its
- *      test) or how a finished one went: its setup (passed, failed at a line, at its cap), its session's own time, its
- *      diff stat, its test (passed, failed, at its cap, not run and why, the slot's wait) and why it ended.
+ *  A9. (Part 3, written before its code.) The windows cannot tell what a running task does (its setup, its session,
+ *      its test) or how a finished one went: its setup (passed, failed at a line, at its cap), its session's own time,
+ *      its diff stat, its test (passed, failed, at its cap, not run and why, the slot's wait) and why it ended.
  * Part 4, the owner's decision of 01/12 (one standing approval; the back office proposes windows), written before the
  * code:
  *  S1. The standing approval is set with a project that is not allowed (its repository private, no grant), a pool
@@ -132,10 +133,15 @@ let visibilityOf: Record<string, 'PUBLIC' | 'PRIVATE'>;
 const g = (p: string, harnesses: LoadGrant['harnesses'], allowedByName = false): LoadGrant =>
   ({ path: p, enabled: true, allowedByName, endpointId: 'ep-1', model: 'open-coder-1', harnesses });
 
+const INSTALL_ID = '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b';
+/** The owner's limits for the cases that only need a window to run. */
+const ROOMY = { maxRatePerHour: 60, maxConcurrent: 4, maxWindowsPerDay: 10, maxWindowMin: 120 };
+
 function deps(over: Partial<LoadWindowDeps> = {}): LoadWindowDeps {
   return {
     poolsDir: path.join(dir, 'pools'), runsDir: path.join(dir, 'runs'), approvedFile: path.join(dir, 'private', 'load-approved.json'),
-    setAsideFile: path.join(dir, 'private', 'load-set-aside.json'),
+    standingFile: path.join(dir, 'private', 'load-standing.json'), refusedFile: path.join(dir, 'private', 'load-refused.json'),
+    installId: () => INSTALL_ID, freeDiskGb: () => 120, diskFloorGb: () => 15,
     projects: () => Object.values(projects),
     grants: () => grants, tracedProjects: () => traced, endpoints: () => [ENDPOINT, { ...ENDPOINT, id: 'ep-2', name: 'Not approved', approved: false }],
     loadAgents: () => loadAgents,
@@ -156,6 +162,24 @@ function deps(over: Partial<LoadWindowDeps> = {}): LoadWindowDeps {
     emit: () => {},
     ...over,
   };
+}
+
+/** A proposal as the back office's feed gives it, on the grants' endpoint and model, open now. */
+function proposalOf(sha256: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    proposalId: 'w-1', install: INSTALL_ID, model: 'open-coder-1', endpointId: 'ep-1', ratePerHour: 30, maxConcurrent: 2, lengthMinutes: 60,
+    poolSha256: sha256, notBefore: now - 60_000, notAfter: now + 3_600_000, state: 'proposed', reason: null, ...over,
+  };
+}
+
+/** The owner approves pool `name` for `approved`, and the back office proposes a window on it: its run. */
+async function windowOn(w: ReturnType<typeof createLoadWindow>, name: string, over: Record<string, unknown> = {}, approved = [projects.pub]): Promise<{ runId: string; record: string }> {
+  const sha256 = sha(fs.readFileSync(path.join(dir, 'pools', name, 'tasks.jsonl')));
+  expect(await w.setStanding({ projects: approved, limits: ROOMY, pool: name, sha256 })).toEqual({ ok: true });
+  const r = await w.accept(proposalOf(sha256, { proposalId: `w-${name}`, ...over }));
+  expect(r).toMatchObject({ ok: true });
+  const runId = (r as { runId: string }).runId;
+  return { runId, record: path.join(dir, 'runs', runId, 'run.json') };
 }
 
 beforeEach(() => {
@@ -225,28 +249,22 @@ describe('the owner\'s grants', () => {
   });
 });
 
-describe('the proposal', () => {
-  it('P1: the newest pool, not one set aside or already run unchanged, and never through a link', async () => {
-    writePool('older', [line({ task_id: 'o1' })], undefined, now - 60_000);
-    writePool('newer', [line({ task_id: 'n1' })], undefined, now - 1000);
-    const w = createLoadWindow(deps());
-    expect((await w.refresh()).proposal?.pool).toBe('newer');
-    const shown = (await w.refresh()).proposal!;
-    await w.notNow({ pool: 'newer', sha256: shown.sha256 });
-    expect((await w.refresh()).proposal?.pool).toBe('older');
-    // A pool written again is a new proposal.
-    writePool('newer', [line({ task_id: 'n1' }), line({ task_id: 'n2' })], undefined, now);
-    expect((await w.refresh()).proposal?.pool).toBe('newer');
+describe('the pool the owner approves', () => {
+  it('P1: never read through a link, nor outside the pools folder', async () => {
+    const older = writePool('older', [line({ task_id: 'o1' })]);
     // A link to a pool, and a tasks.jsonl that is a link, are never read.
-    fs.symlinkSync(path.join(dir, 'pools', 'older'), path.join(dir, 'pools', 'linked'));
+    fs.symlinkSync(older, path.join(dir, 'pools', 'linked'));
     fs.mkdirSync(path.join(dir, 'pools', 'filelink'));
-    fs.symlinkSync(path.join(dir, 'pools', 'older', 'tasks.jsonl'), path.join(dir, 'pools', 'filelink', 'tasks.jsonl'));
-    fs.utimesSync(path.join(dir, 'pools', 'older', 'tasks.jsonl'), (now + 5000) / 1000, (now + 5000) / 1000);
-    const pools = (await w.refresh()).proposal?.pool;
-    expect(['linked', 'filelink']).not.toContain(pools);
+    fs.symlinkSync(path.join(older, 'tasks.jsonl'), path.join(dir, 'pools', 'filelink', 'tasks.jsonl'));
+    const w = createLoadWindow(deps());
+    expect((await w.standing()).pools.map(p => p.name)).toEqual(['older']);
+    for (const name of ['linked', 'filelink', '../pools/older', 'older/..']) {
+      expect(await w.pool(name), name).toBeUndefined();
+      expect(await w.setStanding({ projects: [projects.pub], limits: ROOMY, pool: name, sha256: sha(fs.readFileSync(path.join(older, 'tasks.jsonl'))) }), name).toMatchObject({ ok: false });
+    }
   });
 
-  it('P2 to P5: projects refused whole with their reason, tasks refused alone, what the card shows', async () => {
+  it('P2 to P5: projects refused whole with their reason, tasks refused alone, what the owner sees before approving', async () => {
     writePool('mixed', [
       line({ task_id: 'pub-1' }),
       line({ task_id: 'pub-2', harnesses: ['qwen-code'], setup: [], test_cmd: null, split: 'eval', train_ok: false }),
@@ -258,8 +276,8 @@ describe('the proposal', () => {
       line({ task_id: 'nogrant-1', project: path.join(dir, 'p', 'nogrant'), repo: null }),
       line({ task_id: 'wrong-repo', repo: 'example-org/other' }),
       'not json',
-    ], { rate_per_hour: 12, seed: 4711, window_min: 90, max_concurrent: 4, initial_sessions: 2, pick: 'random' });
-    const p = (await createLoadWindow(deps()).refresh()).proposal!;
+    ]);
+    const p = (await createLoadWindow(deps()).pool('mixed'))!;
     expect(p.pool).toBe('mixed');
     expect(p.sha256).toBe(sha(fs.readFileSync(path.join(dir, 'pools', 'mixed', 'tasks.jsonl'))));
     const byName = Object.fromEntries(p.projects.map(x => [x.path, x]));
@@ -275,25 +293,30 @@ describe('the proposal', () => {
     expect(reasons['tasks.jsonl:4']).toContain('harness');
     expect(reasons['tasks.jsonl:9']).toContain('example-org/other');
     expect(reasons['tasks.jsonl:10']).toContain('JSON');
-    expect(p.refused.some(r => r.file === 'window.json' && r.key === 'pick')).toBe(true);
     expect(p.runnable).toBe(3);
     expect(p.tasks.map(t => t.taskId)).toEqual(['pub-1', 'pub-2', 'named-1']);
     expect(p.tasks[0]).toMatchObject({ setup: ['npm ci'], testCmd: 'npm test', split: 'train', capMin: 30 });
     expect(p.tasks[1]).toMatchObject({ setup: [], testCmd: null, split: 'eval' });
     expect(p.counts).toEqual({ train: 1, heldout: 1, eval: 1, tasks: 3 });
-    expect(p.window).toMatchObject({ rate_per_hour: 12, seed: 4711, window_min: 90, max_concurrent: 4, initial_sessions: 2, pick: 'weighted_without_replacement' });
+    // The window is the back office's to propose, within the approval: a pool's own says nothing.
+    expect(p).not.toHaveProperty('window');
     expect(p.agents.map(a => [a.name, a.project, a.harness, a.existing])).toEqual([
       ['Load 1', projects.pub, 'codex', false], ['Load 2', projects.pub, 'qwen-code', false], ['Load 3', projects.named, 'opencode', false],
     ]);
     expect(p.endpoints).toEqual([{ id: 'ep-1', name: 'Shared host', baseUrl: 'http://127.0.0.1:9/v1' }]);
   });
 
-  it('P5: an existing load agent is reused, and a project gets at most max_concurrent', async () => {
+  it('P5: an existing load agent is reused, and a project gets at most the window\'s max_concurrent', async () => {
     loadAgents = [{ id: 'a-7', name: 'Load 7', projectPath: projects.pub, provider: 'qwen-code' }];
     grants[0].harnesses = ['codex', 'qwen-code', 'pi', 'opencode'];
-    writePool('one', [line({ task_id: 'pub-1' })], { max_concurrent: 2 });
-    const p = (await createLoadWindow(deps()).refresh()).proposal!;
+    writePool('one', [line({ task_id: 'pub-1' })]);
+    const p = (await createLoadWindow(deps()).pool('one', 2))!;
     expect(p.agents.map(a => [a.name, a.harness, a.existing])).toEqual([['Load 7', 'qwen-code', true], ['Load 1', 'codex', false]]);
+    // A window's own: the agents its proposal's maxConcurrent allows, a project.
+    const planned: string[][] = [];
+    const w = createLoadWindow(deps({ startRun: (_run, agents) => { planned.push(agents.map(a => a.harness)); } }));
+    await windowOn(w, 'one', { maxConcurrent: 3 });
+    expect(planned).toEqual([['qwen-code', 'codex', 'pi']]);
   });
 });
 
@@ -339,8 +362,7 @@ describe('the Projects view', () => {
     expect(ghCalls.map(a => a[2])).not.toContain('example-org/named');
     // A load agent a window runs now.
     writePool('p', [line({ task_id: 'pub-1' })]);
-    const shown = (await w.refresh()).proposal!;
-    const r = await w.approve({ pool: 'p', sha256: shown.sha256, proposalId: shown.id, window: {} }) as { runId: string };
+    const r = await windowOn(w, 'p');
     // Written into the run's log, it puts no agent in a window; held by the engine, it does.
     updateRun(path.join(dir, 'runs'), r.runId, x => ({ ...x, arrivals: [{ n: 1, taskId: 'pub-1', plannedAt: now, actualAt: now, agentId: 'a-1', harness: 'codex' }] }));
     expect((await w.projects()).projects.find(x => x.path === projects.pub)!.agents[0].inWindow).toBe(false);
@@ -349,7 +371,7 @@ describe('the Projects view', () => {
     expect((await w.projects()).projects.find(x => x.path === projects.pub)!.agents[0].inWindow).toBe(true);
   });
 
-  it('V2: the view and the proposal decide each project alike', async () => {
+  it('V2: the view and the pool decide each project alike', async () => {
     grants = [g(projects.pub, ['codex']), g(projects.priv, ['codex']), { ...g(projects.off, ['codex']), enabled: false }, g(projects.ghfail, ['codex']), g(projects.named, ['opencode'], true)];
     writePool('all', [
       line({ task_id: 'pub-1' }), line({ task_id: 'priv-1', project: projects.priv, repo: 'example-org/priv' }),
@@ -359,7 +381,7 @@ describe('the Projects view', () => {
     ]);
     const w = createLoadWindow(deps());
     const view = Object.fromEntries((await w.projects()).projects.map(x => [x.path, x]));
-    const proposal = (await w.refresh()).proposal!;
+    const proposal = (await w.pool('all'))!;
     for (const p of proposal.projects) {
       expect({ path: p.path, state: p.state, runs: p.visibility !== 'refused' }, p.path).toEqual({ path: p.path, state: view[p.path].state, runs: view[p.path].allowed });
       if (p.visibility === 'refused') expect(p.reason, p.path).toBe(view[p.path].reason);
@@ -369,55 +391,31 @@ describe('the Projects view', () => {
 });
 
 describe('the approval', () => {
-  it('A1 to A4: a stale hash shows the card again; the approved bytes are the run\'s, whatever the file becomes', async () => {
-    const poolDir = writePool('p', [line({ task_id: 'pub-1' }), line({ task_id: 'pub-2' })], { seed: 7, rate_per_hour: 30, window_min: 60 });
+  it('A1 to A5: the approved bytes are the run\'s, whatever the file becomes; one window at a time; the Stop', async () => {
+    const poolDir = writePool('p', [line({ task_id: 'pub-1' }), line({ task_id: 'pub-2' })]);
     const w = createLoadWindow(deps());
-    const shown = (await w.refresh()).proposal!;
     const approved = fs.readFileSync(path.join(poolDir, 'tasks.jsonl'));
-    // No hash, or another one: refused, the card again.
-    expect(await w.approve({ pool: 'p', sha256: '', proposalId: shown.id, window: {} })).toMatchObject({ ok: false, reason: 'stale' });
-    fs.appendFileSync(path.join(poolDir, 'tasks.jsonl'), `${line({ task_id: 'pub-3' })}\n`);
-    const stale = await w.approve({ pool: 'p', sha256: shown.sha256, proposalId: shown.id, window: {} });
-    expect(stale).toMatchObject({ ok: false, reason: 'stale', state: { proposal: { pool: 'p', runnable: 3 } } });
-    // The checks changed what can run since the card was shown: stale too.
-    fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), approved);
-    const again = (await w.refresh()).proposal!;
+    // A1: a project that cannot run now (its traces off) is never approved.
     traced = [];
-    expect(await w.approve({ pool: 'p', sha256: again.sha256, proposalId: again.id, window: {} })).toMatchObject({ ok: false, reason: 'stale' });
+    expect(await w.setStanding({ projects: [projects.pub], limits: ROOMY, pool: 'p', sha256: sha(approved) })).toMatchObject({ ok: false, error: expect.stringContaining('pub') });
     traced = [projects.pub];
-    const fresh = (await w.refresh()).proposal!;
-    // A2: the owner's values are checked.
-    expect(await w.approve({ pool: 'p', sha256: fresh.sha256, proposalId: fresh.id, window: { rate_per_hour: 0 } })).toMatchObject({ ok: false, error: expect.stringContaining('rate_per_hour') });
-    const r = await w.approve({ pool: 'p', sha256: fresh.sha256, proposalId: fresh.id, window: { seed: 99, initial_sessions: 1 } });
-    expect(r).toMatchObject({ ok: true, runId: expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}$/) });
-    const runId = (r as { runId: string }).runId;
+    const { runId } = await windowOn(w, 'p', { proposalId: 'w-1', ratePerHour: 30, lengthMinutes: 60 });
+    expect(runId).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
     // A3: the live file changes; the run does not.
     fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), 'changed\n');
     const run = readRun(path.join(dir, 'runs'), runId)!;
     expect(run.snapshotSha256).toBe(sha(approved));
     expect(fs.readFileSync(path.join(dir, 'runs', runId, 'tasks.snapshot.jsonl'))).toEqual(approved);
-    expect(run).toMatchObject({ pool: 'p', approvedBy: 'owner', approvedAt: now, window: { seed: 99, rate_per_hour: 30, window_min: 60, initial_sessions: 1 }, endsAt: now + 60 * 60_000 });
+    expect(run).toMatchObject({ pool: 'p', approvedBy: 'standing', proposalId: 'w-1', approvedAt: now, window: { seed: seedOf('w-1'), rate_per_hour: 30, window_min: 60 }, endsAt: now + 60 * 60_000 });
     expect(run.tasks.map(t => [t.taskId, t.split, t.train_ok])).toEqual([['pub-1', 'train', true], ['pub-2', 'train', true]]);
     const expected = planArrivals(run.window, (await import('../../../electron/services/load-pool')).parseTasksJsonl(approved.toString()).tasks);
     expect(run.planned).toEqual(expected.map(a => ({ ...a, plannedAt: now + a.offsetMs })));
-    // A4: one window at a time; the state says it runs.
-    const state = await w.refresh();
-    expect(state.running?.runId).toBe(runId);
-    writePool('q', [line({ task_id: 'q-1' })]);
-    const q = (await w.refresh()).proposal;
-    expect(await w.approve({ pool: 'q', sha256: q?.sha256 ?? '', proposalId: q?.id ?? '', window: {} })).toMatchObject({ ok: false, error: expect.stringContaining('runs') });
-    // A5: the switch.
-    expect(await w.stop(runId)).toMatchObject({ ok: true });
+    // A4: one window at a time; the windows say it runs.
+    expect((await w.windows()).running.map(r => r.runId)).toEqual([runId]);
+    // A5: the Stop.
+    expect(w.stopAll()).toEqual({ ok: true });
     expect(readRun(path.join(dir, 'runs'), runId)!.stop).toMatchObject({ reason: 'switch', at: now });
-    // P1: a pool already run, unchanged, is not proposed again; changed, it is (found by the mutation bench: no test
-    // looked past a running window).
-    await w.notNow({ pool: 'q', sha256: sha(fs.readFileSync(path.join(dir, 'pools', 'q', 'tasks.jsonl'))) });
-    fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), approved);
-    const after = await w.refresh();
-    expect(after.proposal).toBeUndefined();
-    expect(after.last?.stop).toMatchObject({ reason: 'switch' });
-    fs.appendFileSync(path.join(poolDir, 'tasks.jsonl'), `${line({ task_id: 'pub-3' })}\n`);
-    expect((await w.refresh()).proposal?.pool).toBe('p');
+    expect((await w.windows()).ended[0]).toMatchObject({ runId, stop: { reason: 'switch' } });
   });
 
   it('A6: a run record nobody approved is no window; a snapshot changed after approval stops its run', async () => {
@@ -431,27 +429,19 @@ describe('the approval', () => {
       version: 1, runId: forged, pool: 'p', poolDir: '', writtenAt: now, snapshotSha256: sha('x\n'), approvedAt: now, approvedBy: 'owner',
       window: { rate_per_hour: 6 }, endsAt: now + 3600_000, tasks: [], refused: [], refusedProjects: [], planned: [], arrivals: [], agents: [], worktrees: [],
     }));
-    const state = await w.refresh();
-    expect(state.running).toBeUndefined();
-    const shown = state.proposal!;
-    const r = await w.approve({ pool: 'p', sha256: shown.sha256, proposalId: shown.id, window: {} });
-    expect(r).toMatchObject({ ok: true });
-    const runId = (r as { runId: string }).runId;
-    expect((await w.refresh()).running?.runId).toBe(runId);
+    expect((await w.windows()).running).toEqual([]);
+    const { runId } = await windowOn(w, 'p');
+    expect((await w.windows()).running.map(r => r.runId)).toEqual([runId]);
     // The snapshot changed under the run: it stops, with an error, and runs no more.
     fs.writeFileSync(path.join(dir, 'runs', runId, 'tasks.snapshot.jsonl'), 'tampered\n');
-    expect((await w.refresh()).running).toBeUndefined();
+    expect((await w.windows()).running).toEqual([]);
     expect(readRun(path.join(dir, 'runs'), runId)!.stop).toMatchObject({ reason: 'error', detail: expect.stringContaining('snapshot') });
   });
 
-  /** Approves pool `name` as shown; its run's id and its record's file. */
+  /** A window on pool `name`, of two tasks of pub: its run's id and its record's file. */
   async function approved(w: ReturnType<typeof createLoadWindow>, name: string): Promise<{ runId: string; record: string }> {
-    writePool(name, [line({ task_id: `${name}-1` }), line({ task_id: `${name}-2` })], { seed: 7, rate_per_hour: 30 });
-    const shown = (await w.refresh()).proposal!;
-    expect(shown.pool).toBe(name);
-    const r = await w.approve({ pool: name, sha256: shown.sha256, proposalId: shown.id, window: {} }) as { ok: boolean; runId: string };
-    expect(r.ok).toBe(true);
-    return { runId: r.runId, record: path.join(dir, 'runs', r.runId, 'run.json') };
+    writePool(name, [line({ task_id: `${name}-1` }), line({ task_id: `${name}-2` })]);
+    return windowOn(w, name);
   }
   const editRecord = (file: string, fn: (r: Record<string, unknown>) => void) => {
     const r = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
@@ -463,36 +453,34 @@ describe('the approval', () => {
     const w = createLoadWindow(deps());
     const { runId, record } = await approved(w, 'p');
     editRecord(record, (r) => { r.stop = { reason: 'switch', at: now }; });
-    expect((await w.refresh()).running?.runId).toBe(runId);
-    expect(await w.stop(runId)).toMatchObject({ ok: true });
+    expect((await w.windows()).running.map(r => r.runId)).toEqual([runId]);
+    expect(w.stopAll()).toEqual({ ok: true });
     editRecord(record, (r) => { delete r.stop; });
-    const after = await w.refresh();
-    expect(after.running).toBeUndefined();
-    expect(after.last).toMatchObject({ runId, stop: { reason: 'switch', at: now } });
-    // Nor can the record undo it through the approval's other fields: the run is not proposed again either.
-    expect(after.proposal).toBeUndefined();
+    const after = await w.windows();
+    expect(after.running).toEqual([]);
+    expect(after.ended[0]).toMatchObject({ runId, stop: { reason: 'switch', at: now } });
   });
 
   it('A7: a record whose planned arrivals or tasks were edited stops its run with an error', async () => {
     const w = createLoadWindow(deps());
     const first = await approved(w, 'p');
     editRecord(first.record, (r) => { (r.planned as Array<Record<string, unknown>>)[0].taskId = 'p-2-forged'; });
-    expect((await w.refresh()).running).toBeUndefined();
-    expect((await w.refresh()).last).toMatchObject({ runId: first.runId, stop: { reason: 'error', detail: expect.stringContaining('record') } });
+    expect((await w.windows()).running).toEqual([]);
+    expect((await w.windows()).ended[0]).toMatchObject({ runId: first.runId, stop: { reason: 'error', detail: expect.stringContaining('record') } });
     const second = await approved(w, 'q');
     editRecord(second.record, (r) => { (r.tasks as Array<Record<string, unknown>>)[0].split = 'eval'; });
-    expect((await w.refresh()).running).toBeUndefined();
-    expect((await w.refresh()).last).toMatchObject({ runId: second.runId, stop: { reason: 'error', detail: expect.stringContaining('record') } });
+    expect((await w.windows()).running).toEqual([]);
+    expect((await w.windows()).ended[0]).toMatchObject({ runId: second.runId, stop: { reason: 'error', detail: expect.stringContaining('record') } });
   });
 
-  it('A8: the card shows the engine\'s progress, and an edited record changes nothing it shows', async () => {
+  it('A8: the windows show the engine\'s progress, and an edited record changes nothing they show', async () => {
     const progress = {
       arrivals: [{ n: 1, taskId: 'p-1', plannedAt: now, actualAt: now, agentId: 'a-1', harness: 'codex' as const }, { n: 2, taskId: 'p-2', plannedAt: now, actualAt: now, blocked: 'max_concurrent' as const }],
       agents: [{ agentId: 'a-1', name: 'Load 1', project: projects.pub, harness: 'codex' as const, created: true }],
     };
     const w = createLoadWindow(deps({ progress: () => progress }));
     const { runId, record } = await approved(w, 'p');
-    const before = (await w.refresh()).running!;
+    const before = (await w.windows()).running[0];
     expect(before).toMatchObject({ runId, started: 1, runningNow: 1, blocked: { max_concurrent: 1 }, agents: [{ agentId: 'a-1', taskId: 'p-1' }] });
     editRecord(record, (r) => {
       r.arrivals = [1, 2, 3].map(n => ({ n, taskId: 'p-1', plannedAt: now, actualAt: now, agentId: 'a-9', end: 'done', endedAt: now }));
@@ -500,10 +488,10 @@ describe('the approval', () => {
       r.refused = [];
       r.refusedProjects = [];
     });
-    expect((await w.refresh()).running).toEqual(before);
+    expect((await w.windows()).running[0]).toEqual(before);
   });
 
-  it('A9: the card reads what a running task does, and how each finished one went', async () => {
+  it('A9: the windows read what a running task does, and how each finished one went', async () => {
     const diffStat = { files: 2, insertions: 14, deletions: 3 };
     const progress = {
       arrivals: [
@@ -521,24 +509,12 @@ describe('the approval', () => {
     };
     const w = createLoadWindow(deps({ progress: () => progress }));
     await approved(w, 'p');
-    const view = (await w.refresh()).running!;
+    const view = (await w.windows()).running[0];
     expect(view.agents.find(a => a.agentId === 'a-1')).toMatchObject({ taskId: 'p-1', phase: 'test' });
     expect(view.finished.find(x => x.n === 2)).toMatchObject({
       end: 'done', setup: { result: 'passed', lines: 2 }, sessionMs: 5000, diffStat, test: { result: 'not_run', reason: 'heavy_slot', slotWaitMs: 600_000 },
     });
     expect(view.finished.find(x => x.n === 3)).toMatchObject({ end: 'error', setup: { result: 'failed', line: 2, exitCode: 1 }, endDetail: 'setup line 2 exited 1' });
-  });
-
-  it('A7: "not now" is kept in the private folder; a set-aside written under ~/.tars hides nothing', async () => {
-    writePool('p', [line({ task_id: 'p-1' })]);
-    const w = createLoadWindow(deps());
-    const shown = (await w.refresh()).proposal!;
-    fs.mkdirSync(path.join(dir, 'runs'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'runs', 'set-aside.json'), JSON.stringify({ p: shown.sha256 }));
-    expect((await createLoadWindow(deps()).refresh()).proposal?.pool).toBe('p');
-    await w.notNow({ pool: 'p', sha256: shown.sha256 });
-    expect(JSON.parse(fs.readFileSync(path.join(dir, 'private', 'load-set-aside.json'), 'utf8'))).toEqual({ p: shown.sha256 });
-    expect((await createLoadWindow(deps()).refresh()).proposal).toBeUndefined();
   });
 });
 
