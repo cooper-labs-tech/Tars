@@ -89,6 +89,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      passed.
  *  S5. The stop button leaves a window running, or a stop that the approval's withdrawal makes leaves one running or
  *      the approval standing; after a withdrawal a proposal is taken.
+ *  S6. A proposal's window ends (its end, a stop, a withdrawal, an error) and the back office is not told, or told
+ *      twice, or without why; the back office's withdrawal of a proposal leaves the window it runs running, or stops
+ *      another.
  */
 
 let dir: string;
@@ -672,5 +675,27 @@ describe('the standing approval (part 4)', () => {
     expect((await w.windows()).ended.find(x => x.runId === second.runId)?.stop).toMatchObject({ reason: 'approval_withdrawn' });
     expect(JSON.parse(fs.readFileSync(standingFile(), 'utf8'))).toMatchObject({ withdrawnAt: now });
     expect(await w.accept(proposal(shown, { proposalId: 'c' }))).toMatchObject({ ok: false, code: 'approval_withdrawn' });
+  });
+
+  it('S6: a proposal\'s window tells its end once, with why; the back office\'s withdrawal stops the window it runs, and no other', async () => {
+    const ended: Array<[string, string]> = [];
+    const shown = nightly();
+    const w = createLoadWindow(sdeps({ ended: (id, reason) => { ended.push([id, reason]); } }));
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: { ...LIMITS, maxWindowsPerDay: 3 }, pool: 'nightly', sha256: shown });
+    await w.accept(proposal(shown, { proposalId: 'a' }));
+    now += 61 * 60_000;
+    await w.windows();
+    await w.windows();
+    expect(ended).toEqual([['a', 'window_end']]);
+    const b = await w.accept(proposal(shown, { proposalId: 'b' })) as { runId: string };
+    expect(w.proposalWithdrawn('elsewhere')).toEqual({ stopped: false });
+    expect(stopped).toEqual([]);
+    expect(w.proposalWithdrawn('b')).toEqual({ stopped: true });
+    expect(stopped).toEqual([b.runId]);
+    expect((await w.windows()).ended.find(x => x.runId === b.runId)?.stop).toMatchObject({ reason: 'withdrawn' });
+    expect(w.proposalWithdrawn('b')).toEqual({ stopped: false });
+    const c = await w.accept(proposal(shown, { proposalId: 'c' })) as { runId: string };
+    w.endRun(c.runId, { reason: 'disk_floor', at: now });
+    expect(ended).toEqual([['a', 'window_end'], ['b', 'withdrawn'], ['c', 'disk_floor']]);
   });
 });

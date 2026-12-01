@@ -1,0 +1,303 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createProposalFeed, type ProposalFeedDeps } from '../../../electron/services/load-proposal-feed';
+import type { AcceptAnswer } from '../../../electron/services/load-window';
+import { hasPosixModes } from '../../setup/platform-limits';
+
+/**
+ * The load windows' proposal feed (trace feature C3, part 4; the owner's decision of 01/12): Tars reads the proposals
+ * addressed to its install at the back office (API.md § 9: GET /v1/installs/me/proposals, its cursor), has each checked
+ * against the standing approval (load-window.ts accept), and says what it did (PUT /v1/installs/me/proposals/:id), with
+ * its install's token: the Mac opens no port, and nothing reaches Tars but what it reads.
+ *
+ * How it fails, written before the code:
+ *  F1. A request goes with no install (sharing off or not consented, nothing registered).
+ *  F2. The install's token goes anywhere but its own address, a redirect is followed, or its secret goes.
+ *  F3. A proposal in the feed starts or is answered without being checked; a taken one is not answered `taken`, a
+ *      refused one not `refused` with its code.
+ *  F4. One not open yet is answered, or forgotten: it is held and checked again once its notBefore has passed.
+ *  F5. The back office's withdrawal does not stop the window running the proposal, or Tars answers it.
+ *  F6. A window's end (its end, the owner's Stop, the disk floor, an error, the approval withdrawn) is not answered
+ *      `stopped` with its reason; its `stopped` goes before its `taken`; the back office's own withdrawal is answered.
+ *  F7. The owner's Stop or withdrawal leaves held proposals waiting, instead of refused (`owner_stopped`,
+ *      `approval_withdrawn`).
+ *  F8. An answer that could not go (the back office down, a 5xx) is lost or sent out of order; one the back office
+ *      says has moved on (409, 404) is sent again for ever; a 409 saying the proposal was withdrawn leaves its window
+ *      running.
+ *  F9. A restart reads the feed from its start and answers twice, or forgets the cursor, the held proposals or the
+ *      answers owed; a new install starts from another install's cursor.
+ *  F10. A malformed feed (not JSON, no proposals list, an item not an object) throws out of the pass or moves the
+ *      cursor.
+ *  F11. Two passes run at once and answer the same proposal twice.
+ *  F12. What it keeps is kept where agents are handed, or readable by others.
+ */
+
+const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
+type State = 'proposed' | 'taken' | 'refused' | 'stopped' | 'withdrawn';
+
+/** A stand-in back office: the install's feed (a change log, its cursor an index) and its answers. */
+class BackOffice {
+  changes: Array<Record<string, unknown>> = [];
+  states = new Map<string, { state: State; reason: string | null; body: Record<string, unknown> }>();
+  answers: Array<{ id: string; state: string; reason?: string }> = [];
+  requests: Array<{ url: string; method: string; auth: string | null; redirect?: string; body?: string }> = [];
+  down = false;
+  feedBody: string | undefined;
+  propose(id: string, over: Record<string, unknown> = {}) {
+    const body = { proposalId: id, install: INSTALL.installId, model: 'm', endpointId: 'ep-1', ratePerHour: 4, maxConcurrent: 2, lengthMinutes: 60, poolSha256: 'a'.repeat(64), notBefore: 0, notAfter: 10 ** 13, ...over };
+    this.states.set(id, { state: 'proposed', reason: null, body });
+    this.changes.push({ ...body, state: 'proposed', reason: null });
+  }
+  withdraw(id: string) {
+    const s = this.states.get(id)!;
+    s.state = 'withdrawn';
+    s.reason = null;
+    this.changes.push({ ...s.body, state: 'withdrawn', reason: null });
+  }
+  fetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const auth = new Headers(init?.headers).get('authorization');
+    this.requests.push({ url, method, auth, redirect: init?.redirect, body: typeof init?.body === 'string' ? init.body : undefined });
+    if (this.down) throw new TypeError('fetch failed');
+    const json = (status: number, b: unknown) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+    if (auth !== `Bearer ${INSTALL.token}`) return json(401, { error: 'unauthorized' });
+    const u = new URL(url);
+    if (method === 'GET' && u.pathname === '/v1/installs/me/proposals') {
+      if (this.feedBody !== undefined) return new Response(this.feedBody, { status: 200 });
+      const from = Number(u.searchParams.get('cursor') ?? '0');
+      return json(200, { proposals: this.changes.slice(from), nextCursor: String(this.changes.length) });
+    }
+    const m = /^\/v1\/installs\/me\/proposals\/([^/]+)$/.exec(u.pathname);
+    if (method === 'PUT' && m) {
+      const id = decodeURIComponent(m[1]);
+      const s = this.states.get(id);
+      if (!s) return json(404, { error: 'not_found' });
+      const a = JSON.parse(String(init?.body)) as { state: State; reason?: string };
+      const allowed = (s.state === 'proposed' && (a.state === 'taken' || a.state === 'refused')) || (s.state === 'taken' && a.state === 'stopped');
+      if (s.state === a.state && (s.reason ?? undefined) === a.reason) return json(200, { ...s.body, state: s.state, reason: s.reason });
+      if (!allowed) return json(409, { error: 'proposal_state', proposal: { ...s.body, state: s.state, reason: s.reason } });
+      s.state = a.state;
+      s.reason = a.reason ?? null;
+      this.answers.push({ id, state: a.state, ...(a.reason ? { reason: a.reason } : {}) });
+      this.changes.push({ ...s.body, state: s.state, reason: s.reason });
+      return json(200, { ...s.body, state: s.state, reason: s.reason });
+    }
+    return json(404, { error: 'not_found' });
+  };
+}
+
+let dir: string;
+let bo: BackOffice;
+let now: number;
+let install: typeof INSTALL | null;
+let decide: (p: Record<string, unknown>) => AcceptAnswer;
+let checked: string[];
+let withdrawn: string[];
+const stateFile = () => path.join(dir, 'private', 'load-proposal-feed.json');
+const feed = (over: Partial<ProposalFeedDeps> = {}) => createProposalFeed({
+  install: () => install, stateFile: stateFile(), now: () => now, fetch: bo.fetch,
+  accept: async (p) => { checked.push(String((p as { proposalId?: unknown }).proposalId)); return decide(p as Record<string, unknown>); },
+  withdrawn: (id) => { withdrawn.push(id); return { stopped: true }; },
+  ...over,
+});
+const taken = (p: Record<string, unknown>): AcceptAnswer => ({ ok: true, runId: `run-${String(p.proposalId)}`, id: String(p.proposalId) });
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'load-feed-'));
+  bo = new BackOffice();
+  now = 1_000_000;
+  install = { ...INSTALL };
+  decide = taken;
+  checked = [];
+  withdrawn = [];
+});
+afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+describe('the proposal feed', () => {
+  it('F1. no install, no request', async () => {
+    install = null;
+    bo.propose('w-1');
+    expect(await feed().runOnce()).toMatchObject({ read: 0 });
+    expect(bo.requests).toEqual([]);
+  });
+
+  it('F2. the token to its own address only, no redirect followed, never the secret', async () => {
+    bo.propose('w-1');
+    await feed().runOnce();
+    expect(bo.requests.length).toBeGreaterThan(1);
+    for (const r of bo.requests) {
+      expect(r.url.startsWith(`${INSTALL.url}/v1/installs/me/proposals`), r.url).toBe(true);
+      expect(r.auth).toBe(`Bearer ${INSTALL.token}`);
+      expect(r.redirect).toBe('error');
+    }
+    expect(JSON.stringify(bo.requests)).not.toContain('secret');
+  });
+
+  it('F3. each proposal checked, then answered taken, or refused with its code', async () => {
+    bo.propose('w-1');
+    bo.propose('w-2');
+    decide = (p) => (p.proposalId === 'w-2' ? { ok: false, code: 'rate_over', detail: 'ratePerHour 7', id: 'w-2' } : taken(p));
+    expect(await feed().runOnce()).toMatchObject({ read: 2, posted: 2 });
+    expect(checked).toEqual(['w-1', 'w-2']);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }, { id: 'w-2', state: 'refused', reason: 'rate_over' }]);
+    // Its own answers come back in the feed: not checked again.
+    await feed().runOnce();
+    expect(checked).toEqual(['w-1', 'w-2']);
+  });
+
+  it('F4. one not open yet is held, then checked again once it may start', async () => {
+    bo.propose('w-1', { notBefore: now + 600_000 });
+    decide = (p) => (now < Number(p.notBefore) ? { ok: 'later', id: 'w-1', at: Number(p.notBefore) } : taken(p));
+    const f = feed();
+    await f.runOnce();
+    expect(bo.answers).toEqual([]);
+    expect(f.held()).toEqual([{ proposalId: 'w-1', at: now + 600_000 }]);
+    await f.runOnce();
+    expect(checked).toEqual(['w-1']);
+    now += 600_000;
+    await f.runOnce();
+    expect(checked).toEqual(['w-1', 'w-1']);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
+    expect(f.held()).toEqual([]);
+  });
+
+  it('F5. the back office\'s withdrawal stops the window, and is not answered', async () => {
+    bo.propose('w-1');
+    const f = feed();
+    await f.runOnce();
+    bo.withdraw('w-1');
+    await f.runOnce();
+    expect(withdrawn).toEqual(['w-1']);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
+    // Its end, told afterwards, is not answered either: the proposal is the back office's now.
+    f.ended('w-1', 'withdrawn');
+    await f.runOnce();
+    expect(bo.requests.filter(r => r.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('F6. a window\'s end answered stopped with its reason, after its taken', async () => {
+    const reasons: Array<[string, string]> = [['window_end', 'ended'], ['switch', 'switch'], ['disk_floor', 'disk_floor'], ['error', 'error'], ['approval_withdrawn', 'approval_withdrawn']];
+    for (const [i] of reasons.entries()) bo.propose(`w-${i}`);
+    const f = feed();
+    bo.down = true;
+    await f.runOnce();
+    expect(checked).toEqual([]);
+    bo.down = false;
+    await f.runOnce();
+    // The back office down while the answers are owed: they go later, each stop after its taken.
+    bo.down = true;
+    for (const [i, [stop]] of reasons.entries()) f.ended(`w-${i}`, stop as never);
+    await f.runOnce();
+    bo.down = false;
+    await f.runOnce();
+    expect(bo.answers.filter(a => a.state === 'stopped')).toEqual(reasons.map(([, code], i) => ({ id: `w-${i}`, state: 'stopped', reason: code })));
+    for (const [i] of reasons.entries()) {
+      const mine = bo.answers.filter(a => a.id === `w-${i}`).map(a => a.state);
+      expect(mine).toEqual(['taken', 'stopped']);
+    }
+  });
+
+  it('F7. the owner\'s Stop or withdrawal refuses what is held', async () => {
+    bo.propose('w-1', { notBefore: now + 600_000 });
+    bo.propose('w-2', { notBefore: now + 600_000 });
+    decide = (p) => ({ ok: 'later', id: String(p.proposalId), at: Number(p.notBefore) });
+    const f = feed();
+    await f.runOnce();
+    f.refuseHeld('owner_stopped');
+    expect(f.held()).toEqual([]);
+    await f.runOnce();
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'refused', reason: 'owner_stopped' }, { id: 'w-2', state: 'refused', reason: 'owner_stopped' }]);
+    bo.propose('w-3', { notBefore: now + 600_000 });
+    await f.runOnce();
+    f.refuseHeld('approval_withdrawn');
+    await f.runOnce();
+    expect(bo.answers.at(-1)).toEqual({ id: 'w-3', state: 'refused', reason: 'approval_withdrawn' });
+  });
+
+  it('F8. an answer the back office says has moved on is dropped; withdrawn in between: the window stops', async () => {
+    bo.propose('w-1');
+    bo.propose('w-2');
+    const f = feed();
+    bo.down = true;
+    await f.runOnce();
+    bo.down = false;
+    // The feed read, the answers owed; the back office withdraws one before they go.
+    decide = taken;
+    await f.runOnce();
+    const before = bo.requests.filter(r => r.method === 'PUT').length;
+    expect(before).toBe(2);
+    bo.propose('w-3');
+    const g = feed({ fetch: async (input, init) => {
+      // w-3's taken answered 409: withdrawn in between.
+      if (init?.method === 'PUT' && String(input).endsWith('/w-3')) bo.withdraw('w-3');
+      return bo.fetch(input, init);
+    } });
+    await g.runOnce();
+    expect(withdrawn).toEqual(['w-3']);
+    await g.runOnce();
+    await g.runOnce();
+    expect(bo.requests.filter(r => r.method === 'PUT' && r.url.endsWith('/w-3'))).toHaveLength(1);
+    // A proposal the back office no longer has (404): dropped too.
+    g.ended('gone', 'window_end');
+    await g.runOnce();
+    await g.runOnce();
+    expect(bo.requests.filter(r => r.method === 'PUT' && r.url.endsWith('/gone'))).toHaveLength(1);
+  });
+
+  it('F9. a restart goes on from its cursor, with what it held and what it owed; a new install starts over', async () => {
+    bo.propose('w-1');
+    bo.propose('w-2', { notBefore: now + 600_000 });
+    decide = (p) => (now < Number(p.notBefore) ? { ok: 'later', id: String(p.proposalId), at: Number(p.notBefore) } : taken(p));
+    const f = feed();
+    await f.runOnce();
+    f.ended('w-1', 'window_end');
+    bo.down = true;
+    await f.runOnce();
+    bo.down = false;
+    // A restart: a new feed on the same file.
+    const g = feed();
+    expect(g.held()).toEqual([{ proposalId: 'w-2', at: now + 600_000 }]);
+    await g.runOnce();
+    // Nothing read twice; w-2 not due yet.
+    expect(checked).toEqual(['w-1', 'w-2']);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }, { id: 'w-1', state: 'stopped', reason: 'ended' }]);
+    // Another install (registered again): its own feed from its start, nothing of the other's.
+    install = { ...INSTALL, installId: '11111111-2222-4333-8444-555555555555', token: 'tbi_other' };
+    const h = feed();
+    expect(h.held()).toEqual([]);
+    await h.runOnce();
+    expect(bo.requests.at(-1)?.url).toBe(`${INSTALL.url}/v1/installs/me/proposals`);
+  });
+
+  it('F10. a malformed feed: the pass ends quietly, the cursor stays', async () => {
+    bo.propose('w-1');
+    const f = feed();
+    for (const body of ['not json', '[]', '{"proposals": 7}', '{"proposals": [7], "nextCursor": "9"}', '{"proposals": [], "nextCursor": 9}']) {
+      bo.feedBody = body;
+      expect(await f.runOnce(), body).toMatchObject({ read: 0 });
+    }
+    expect(checked).toEqual([]);
+    bo.feedBody = undefined;
+    await f.runOnce();
+    expect(checked).toEqual(['w-1']);
+  });
+
+  it('F11. two passes at once: the second waits for nothing and answers nothing', async () => {
+    bo.propose('w-1');
+    const f = feed();
+    const [a, b] = await Promise.all([f.runOnce(), f.runOnce()]);
+    expect([a.read, b.read].sort()).toEqual([0, 1]);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
+  });
+
+  it('F12. kept in the private folder given, 0600', async () => {
+    bo.propose('w-1');
+    await feed().runOnce();
+    expect(fs.existsSync(stateFile())).toBe(true);
+    if (hasPosixModes()) expect(fs.statSync(stateFile()).mode & 0o777).toBe(0o600);
+    expect(fs.readFileSync(stateFile(), 'utf8')).not.toContain(INSTALL.token);
+  });
+});
