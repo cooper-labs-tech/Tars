@@ -8,6 +8,9 @@ any Tars user can point their Tars at their own instance.
   its first draft, with the migration that stores each. A Tars that sends a field this server does not know is
   refused (422), so the server is updated before the Tars that send new fields.
 - `deploy/`: a systemd unit, an nginx site and a backup script for one Linux server behind Cloudflare.
+  At the edge, leave Cloudflare's "Add security headers" managed transform off (it adds a `Referrer-Policy` of its
+  own; the pages' header, `same-origin`, should be the only one) and set no `Referrer-Policy`: `no-referrer` there
+  breaks every form, the sign-in first (`OPERATIONS.md`, "Trace back-office", Cloudflare step 7).
 - The runbook is in the repository's `OPERATIONS.md` ("Trace back-office"), the boundaries in
   `SECURITY.md` (§ 9).
 
@@ -52,6 +55,14 @@ node src/server.ts        # http://127.0.0.1:8787, pages at /admin
 
 ## Tests
 
-`npm test` runs the units and the E2E. The E2E starts a throwaway Postgres (`initdb` into a
+`npm test` runs the units, the E2E and the browser test. The E2E starts a throwaway Postgres (`initdb` into a
 temporary folder, a unix socket only, set `PG_BIN` if `initdb` is not found) and the real server,
 drives them over HTTP, and leaves `.runs/<time>/asserted.json`, `server.log` and `reproduce.txt`.
+
+The browser test (`npm run test:browser`, `test/browser.test.ts`) signs the owner in to the pages with Chromium,
+through the back-office's own `playwright-core` (a devDependency, pinned), and submits one form of each kind: a
+setting, a token created, a token revoked, and a form from another origin, which must be refused. It needs that
+Playwright's browser, installed once here with `npx playwright-core install chromium-headless-shell` (the CI adds
+`--with-deps` for the system's libraries), or `BACKOFFICE_CHROMIUM` set to a Chromium or headless shell already on
+the machine. The E2E's fetch calls set a form's Origin by hand, so they
+cannot see what a browser sends: this test is the one that does.

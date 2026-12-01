@@ -11,9 +11,10 @@
   "scripts": {
     "start": "node src/server.ts",
     "migrate": "node src/cli.ts migrate up",
-    "test": "node --test --test-concurrency=1 test/unit/*.test.ts test/e2e.test.ts",
+    "test": "node --test --test-concurrency=1 test/unit/*.test.ts test/e2e.test.ts test/browser.test.ts",
     "test:unit": "node --test test/unit/*.test.ts",
     "test:e2e": "node --test test/e2e.test.ts",
+    "test:browser": "node --test test/browser.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@types/node": "22.19.1",
     "@types/pg": "8.15.6",
+    "playwright-core": "1.62.1",
     "typescript": "5.9.3"
   }
 }

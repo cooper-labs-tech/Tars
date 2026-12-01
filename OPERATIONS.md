@@ -2927,6 +2927,12 @@ Commands that need the database (`reader create`, `retention run`) run as the se
    readers use their tokens.
 6. **Rate limiting rule** (WAF): `/v1/installs` POST, 20 per 10 minutes per IP, block. This is
    the durable limit in front of the in-process one.
+7. **No `Referrer-Policy` at the edge.** Rules, Settings, Managed Transforms: leave "Add security
+   headers" off, since it adds a `Referrer-Policy` of its own and the pages' header (`same-origin`)
+   should be the only one; and add no Response Header Transform Rule that sets `Referrer-Policy`.
+   An edge that sets `no-referrer` makes the browser post the pages' forms with `Origin: null`,
+   which the server refuses: every form, the sign-in first (#717, measured by its browser test,
+   B6). After any change at the edge, sign in to `/admin` from a browser.
 
 ### 6. nginx and firewall
 

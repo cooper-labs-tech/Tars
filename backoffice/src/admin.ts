@@ -28,7 +28,10 @@ function send(res: ServerResponse, status: number, html: string, headers: Record
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...headers,
+    // same-origin, never no-referrer: under no-referrer a browser posts these pages' own forms with "Origin: null",
+    // which the Origin check below refuses, so the owner could not sign in (found 01/12, test/browser.test.ts B1).
+    // same-origin sends the page's origin to the pages themselves, and nothing to any other site.
+    'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', ...headers,
   });
   res.end(html);
 }
