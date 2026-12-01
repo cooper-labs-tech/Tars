@@ -466,7 +466,8 @@ comes at its time:
   `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_DISABLE_EXTERNAL_SKILLS`). What no switch reaches, codex's
   `$CODEX_HOME/AGENTS.md` or `AGENTS.override.md` and a repository's `.qwen/rules`, ends the arrival before its setup
   (and at its launch), the file named. What the CLI still reads is in the arrival's home, the pool's setup's own. The
-  starting context names those files and their hashes, in the trace and in the upload's `start`;
+  starting context names those files and their hashes, in the trace's outcome (`outcome.load.startContext`), never in
+  its `start`, which carries the trigger, both ids and `firstInstructionSha256` alone;
   A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an
   allowlist, its provider's settings less any secret-named one; its `HOME` is the arrival's own folder beside the
   worktree (`<worktree>.home`, made fresh before the setup, removed with the worktree), gh's config an empty folder

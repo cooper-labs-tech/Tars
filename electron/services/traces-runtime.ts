@@ -629,12 +629,12 @@ export function noteLoadStartContext(agentId: string, startContext: LoadStartCon
   for (const s of sessions.values()) {
     if (s.agentId !== agentId || !s.traced) continue;
     s.load = { startContext };
-    // In the trace at once, both: its upload's `start` carries them from its first batch (trace-upload.ts loadStartOf).
+    if (!firstInstructionSha256) continue;
     try {
-      traceStore().mergeLoadOutcome(s.traceId, { startContext, ...(firstInstructionSha256 ? { firstInstructionSha256 } : {}) });
+      traceStore().mergeLoadOutcome(s.traceId, { firstInstructionSha256 });
       changed();
     } catch (err) {
-      console.error(`[traces] the starting context not kept at the start: ${(err as Error).message}`);
+      console.error(`[traces] the first instruction's hash not kept: ${(err as Error).message}`);
     }
   }
 }
