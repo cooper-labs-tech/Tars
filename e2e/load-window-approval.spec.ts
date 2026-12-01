@@ -26,7 +26,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    window (the window is told, `taken` posted back), from the bytes approved, its seed from its id; the live pool
  *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`.
  * 6. The Stop ends the window (its run's reason `switch`), `stopped` with the code `stopped` posted back.
- * 7. The withdrawal: the approval is withdrawn, and the next proposal refused `withdrawn` (API.md § 9.5's code).
+ * 7. The withdrawal: the approval is withdrawn, and the feed is no longer read (API.md § 9.5, #715): a proposal made
+ *    after it stays `proposed`, and no feed request follows. (Until 36a914db5a, the next proposal was read and refused
+ *    `withdrawn`.)
  * Red on the base (#697 at 2b1d60d1e): there is no standing approval and no proposal is read. Step 5 red on
  * 57d5d7ea22 (#715's contract, the Audit's L1): the taken answer says no `startedAt`, the stand-in answers 422 (as
  * #715 does), and the proposal stays `proposed`.
@@ -242,16 +244,26 @@ process.exit(1);
     expect.soft(after.ended[0]?.stop, 'its reason').toMatchObject({ reason: 'switch' });
     expect.soft(bo.stateOf('w-ok'), 'posted back').toMatchObject({ state: 'stopped', reason: 'stopped' });
 
-    // 7. The withdrawal.
+    // 7. The withdrawal: from then on the feed is not read (API.md § 9.5: an install whose user withdrew its approval
+    // does not read it), so a proposal made after it stays proposed. The pass under way at the click may read once.
     fs.writeFileSync(tasksFile, approvedBytes);
     const withdrawn = await load<Row>('withdraw');
+    const boLog = test.info().outputPath('back-office.jsonl');
+    const feedReads = () => fs.readFileSync(boLog, 'utf8').split('\n').filter(l => l.includes('"method":"GET"')).length;
+    await page.waitForTimeout(1500);
+    const readsAtWithdrawal = feedReads();
     bo.propose('w-after', { ...fields, ratePerHour: 6 });
-    await expect.poll(() => bo.stateOf('w-after')?.state, { timeout: 30_000 }).toBe('refused');
+    // Five of the feed's minutes (a second each here).
+    await page.waitForTimeout(5000);
     const last = await load<Row & { approval?: Row }>('approval');
-    keep({ withdrawn, afterWithdrawal: bo.stateOf('w-after'), withdrawnAt: last.approval?.withdrawnAt ?? null, answers: bo.answers() });
+    keep({
+      withdrawn, afterWithdrawal: bo.stateOf('w-after'), withdrawnAt: last.approval?.withdrawnAt ?? null, answers: bo.answers(),
+      feedReadsAfterWithdrawal: feedReads() - readsAtWithdrawal,
+    });
     expect.soft(withdrawn, 'the withdrawal').toEqual({ ok: true });
     expect.soft(last.approval?.withdrawnAt, 'as kept').toEqual(expect.any(Number));
-    expect.soft(bo.stateOf('w-after'), 'the next proposal').toMatchObject({ state: 'refused', reason: 'withdrawn' });
+    expect.soft(values.feedReadsAfterWithdrawal, 'the feed read after the withdrawal').toBe(0);
+    expect.soft(bo.stateOf('w-after'), 'the next proposal, never read').toMatchObject({ state: 'proposed' });
 
     await page.screenshot({ path: test.info().outputPath('window.png') });
   } finally {
