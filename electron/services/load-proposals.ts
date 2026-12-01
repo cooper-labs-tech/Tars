@@ -80,8 +80,8 @@ const hasControl = (s: string): boolean => [...s].some((ch) => {
 });
 /** What a proposal decides. */
 const DECIDES = ['proposalId', 'install', 'model', 'endpointId', 'ratePerHour', 'maxConcurrent', 'lengthMinutes', 'poolSha256', 'notBefore', 'notAfter'];
-/** What the back office's feed adds to it, which decides nothing. */
-const FEED = new Set(['state', 'reason', 'proposedAt', 'decidedAt', 'endedAt']);
+/** What the back office's feed adds to it, which decides nothing (`startedAt` since #715: null until it is taken). */
+const FEED = new Set(['state', 'reason', 'proposedAt', 'decidedAt', 'startedAt', 'endedAt']);
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const whole = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
