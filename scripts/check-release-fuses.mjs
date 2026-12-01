@@ -77,14 +77,32 @@ async function probe(exe) {
   const port = await freePort();
   const child = spawn(exe, [`--inspect=127.0.0.1:${port}`, '-e', 'setTimeout(() => {}, 3000)'], { env: { ...baseEnv, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
   await new Promise(r => setTimeout(r, 1500));
-  out.runAsNodeInspectOpened = await listening(port);
-  if (child.exitCode === null) child.kill();
+  try {
+    out.runAsNodeInspectOpened = await listening(port);
+  } finally {
+    await stopApp(child);
+  }
   // What matters is a process Tars starts: its MCP servers run with --disable-sigusr1, so a signal from another
   // process of the user opens no inspector on them.
   out.sigusr1InspectorAsTarsRunsIt = await sigusr1Opens(exe, ['--disable-sigusr1']);
   out.sigusr1InspectorWithoutFlag = await sigusr1Opens(exe, []);
   fs.rmSync(dir, { recursive: true, force: true });
   return out;
+}
+
+/**
+ * Stops a probe's app, which it started, by its own pid: TERM, then KILL if it has not ended in 5 s (an app still
+ * starting can leave TERM unanswered: two probes' apps once outlived the check by two hours). Resolves once it has ended.
+ */
+async function stopApp(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const ended = new Promise(resolve => child.once('exit', resolve));
+  child.kill('SIGTERM');
+  const timer = new Promise(resolve => setTimeout(() => resolve('late'), 5000));
+  if (await Promise.race([ended, timer]) === 'late') {
+    child.kill('SIGKILL');
+    await ended;
+  }
 }
 
 /**
@@ -101,23 +119,26 @@ async function remoteDebuggingAnswers(exe, appArgs) {
     stdio: 'ignore',
   });
   let answered = false;
-  const until = Date.now() + 8000;
-  while (Date.now() < until && !answered) {
-    answered = await new Promise(resolve => {
-      const req = http.get({ host: '127.0.0.1', port, path: '/json/version', timeout: 1000 }, res => {
-        let got = '';
-        res.on('data', d => { got += d; });
-        res.on('end', () => resolve(/"Browser"/.test(got)));
+  let exit = 'running';
+  try {
+    const until = Date.now() + 8000;
+    while (Date.now() < until && !answered) {
+      answered = await new Promise(resolve => {
+        const req = http.get({ host: '127.0.0.1', port, path: '/json/version', timeout: 1000 }, res => {
+          let got = '';
+          res.on('data', d => { got += d; });
+          res.on('end', () => resolve(/"Browser"/.test(got)));
+        });
+        req.on('error', () => resolve(false));
+        req.on('timeout', () => { req.destroy(); resolve(false); });
       });
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => { req.destroy(); resolve(false); });
-    });
-    if (!answered) await new Promise(r => setTimeout(r, 200));
+      if (!answered) await new Promise(r => setTimeout(r, 200));
+    }
+    exit = child.exitCode ?? child.signalCode ?? 'running';
+  } finally {
+    await stopApp(child);
+    fs.rmSync(home, { recursive: true, force: true });
   }
-  const exit = child.exitCode ?? child.signalCode ?? 'running';
-  if (child.exitCode === null && child.signalCode === null) child.kill();
-  await new Promise(r => setTimeout(r, 500));
-  fs.rmSync(home, { recursive: true, force: true });
   return { answered, exit };
 }
 
@@ -135,14 +156,16 @@ async function mainInspectorOpens(exe, appArgs) {
     stdio: 'ignore',
   });
   let opened = false;
-  const until = Date.now() + 8000;
-  while (Date.now() < until && !opened) {
-    opened = await listening(port);
-    if (!opened) await new Promise(r => setTimeout(r, 200));
+  try {
+    const until = Date.now() + 8000;
+    while (Date.now() < until && !opened) {
+      opened = await listening(port);
+      if (!opened) await new Promise(r => setTimeout(r, 200));
+    }
+  } finally {
+    await stopApp(child);
+    fs.rmSync(home, { recursive: true, force: true });
   }
-  if (child.exitCode === null && child.signalCode === null) child.kill();
-  await new Promise(r => setTimeout(r, 500));
-  fs.rmSync(home, { recursive: true, force: true });
   return opened;
 }
 
