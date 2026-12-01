@@ -93,6 +93,9 @@ describe('a proposed window', () => {
     // #715's feed adds startedAt to every proposal, null until it is taken (found by the E2E at 36a914db5a: every
     // proposal was refused invalid). It decides nothing either.
     expect(outcome(checkProposal({ ...fromFeed, startedAt: null }, ctx()))).toBe('taken');
+    // #724's feed adds the window's report to every proposal, null until the install sends one (API.md § 9.6; written
+    // before the code): it decides nothing either, and a proposal carrying it is not refused for it.
+    expect(outcome(checkProposal({ ...fromFeed, startedAt: null, report: null }, ctx()))).toBe('taken');
   });
 
   it('Q2. addressed to another install, or with no install of this Tars: invalid, saying so', () => {

@@ -52,10 +52,34 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      runs unseen; or the feed posts a stop for it afterwards (a 409 there), or sends the taken again.
  *  F19. With the approval withdrawn, the feed is still read (the contract: an install whose user withdrew it does not
  *      read it), or the answers still owed (the refusals and stops the withdrawal made) never go.
+ * (A window's report, #705's item 7; the back office's contract, API.md § 9.6, #724; written before the code:)
+ *  F20. A window's stop goes without its report, or with counts that are not final (a session still ending after the
+ *      owner's Stop), or the report is counted when the stop is recorded rather than when it goes.
+ *  F21. A stop waits for its counts forever: 10 minutes after the stop it goes without them; a window with no counts
+ *      at all (no record) has its stop wait at all.
+ *  F22. The back office refuses a stop for its report (422), and the stop is never sent again, so the window stays
+ *      taken there: the stop goes again at once without it (§ 9.6: "sends the stop again without it").
+ *  F23. A window the back office withdrew while it ran gets no report (it has no stop answer): its report goes alone
+ *      (PUT …/report) once its counts are final, once; 200 or 409 ends it, a 5xx keeps it for a later pass; counts
+ *      never final give none.
+ *  F24. A state file kept before this (no list of reports owed) is not read, and the feed starts over: its held
+ *      proposals and its answers owed are lost.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
 type State = 'proposed' | 'taken' | 'refused' | 'stopped' | 'withdrawn';
+
+/** § 9.6's check: exactly the five keys and the four reasons, each a whole number of 0 or more. */
+function validReport(r: unknown): boolean {
+  const whole = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return false;
+  const o = r as Record<string, unknown>;
+  const b = o.blocked as Record<string, unknown> | undefined;
+  return JSON.stringify(Object.keys(o).sort()) === JSON.stringify(['blocked', 'ended', 'killedAtCap', 'offered', 'started'])
+    && whole(o.offered) && whole(o.started) && whole(o.ended) && whole(o.killedAtCap)
+    && !!b && typeof b === 'object' && JSON.stringify(Object.keys(b).sort()) === JSON.stringify(['busy_cap', 'heavy_slot', 'max_concurrent', 'no_harness'])
+    && Object.values(b).every(whole);
+}
 
 /** A stand-in back office: the install's feed (a change log, its cursor an index) and its answers. */
 class BackOffice {
@@ -65,6 +89,12 @@ class BackOffice {
   /** The start each taken answer said (#715: required with taken, within 5 minutes of the proposal's span). */
   startedAt = new Map<string, number>();
   requests: Array<{ url: string; method: string; auth: string | null; redirect?: string; body?: string }> = [];
+  /** § 9.6: the report each window was stored with, once. */
+  reports = new Map<string, unknown>();
+  /** A back office that refuses any report (its check stricter than Tars's: 422), to see the stop go again without. */
+  refuseReports = false;
+  /** A 5xx on the report alone, to see it kept for later. */
+  reportDown = false;
   down = false;
   feedBody: string | undefined;
   propose(id: string, over: Record<string, unknown> = {}) {
@@ -92,12 +122,32 @@ class BackOffice {
       const from = Number(u.searchParams.get('cursor') ?? '0');
       return json(200, { proposals: this.changes.slice(from), nextCursor: String(this.changes.length), more: false });
     }
+    // § 9.6: a window's report alone, on a window withdrawn after it was taken; stored once.
+    const r = /^\/v1\/installs\/me\/proposals\/([^/]+)\/report$/.exec(u.pathname);
+    if (method === 'PUT' && r) {
+      const id = decodeURIComponent(r[1]);
+      const s = this.states.get(id);
+      if (!s) return json(404, { error: 'not_found' });
+      if (this.reportDown) return json(503, { error: 'unavailable' });
+      if (s.state !== 'withdrawn' || !this.startedAt.has(id)) return json(409, { error: 'proposal_state' });
+      const body = JSON.parse(String(init?.body));
+      if (!validReport(body) || this.refuseReports) return json(422, { error: 'invalid_answer' });
+      if (this.reports.has(id)) return JSON.stringify(this.reports.get(id)) === JSON.stringify(body) ? json(200, {}) : json(409, { error: 'report_exists' });
+      this.reports.set(id, body);
+      return json(200, {});
+    }
     const m = /^\/v1\/installs\/me\/proposals\/([^/]+)$/.exec(u.pathname);
     if (method === 'PUT' && m) {
       const id = decodeURIComponent(m[1]);
       const s = this.states.get(id);
       if (!s) return json(404, { error: 'not_found' });
-      const a = JSON.parse(String(init?.body)) as { state: State; reason?: string; startedAt?: unknown };
+      const a = JSON.parse(String(init?.body)) as { state: State; reason?: string; startedAt?: unknown; report?: unknown };
+      // § 9.6: a report with stopped only, every key and no other, whole counts; stored once.
+      if (a.report !== undefined && (a.state !== 'stopped' || !validReport(a.report) || this.refuseReports)) return json(422, { error: 'invalid_answer', details: ['report'] });
+      if (a.report !== undefined) {
+        if (this.reports.has(id) && JSON.stringify(this.reports.get(id)) !== JSON.stringify(a.report)) return json(409, { error: 'report_exists' });
+        this.reports.set(id, a.report);
+      }
       // #715: startedAt with taken only, whole ms within 5 minutes of the proposal's span; another one later is a 409.
       if ((a.state === 'taken') !== (a.startedAt !== undefined)) return json(422, { error: 'invalid_answer', details: ['startedAt'] });
       if (a.state === 'taken') {
@@ -403,6 +453,129 @@ describe('the proposal feed', () => {
     expect(gets()).toBe(before);
     expect(bo.answers).toEqual([{ id: 'w-1', state: 'refused', reason: 'withdrawn' }]);
     expect(checked).toEqual(['w-1']);
+  });
+
+  const REPORT = { offered: 3, started: 2, blocked: { max_concurrent: 1, busy_cap: 0, heavy_slot: 0, no_harness: 0 }, ended: 2, killedAtCap: 0 };
+  const stopBodies = () => bo.requests.filter(r => r.method === 'PUT' && !r.url.endsWith('/report') && r.body?.includes('"stopped"')).map(r => JSON.parse(r.body!));
+  /** A window taken by the feed, then stopped by the owner: its stop owed. */
+  const takenThenStopped = async (f: ReturnType<typeof feed>) => {
+    bo.propose('w-1');
+    await f.runOnce();
+    f.ended('w-1', 'switch');
+  };
+
+  it('F20. the stop goes with the window\'s report once its counts are final, counted when it goes', async () => {
+    let counts: { final: boolean; report: typeof REPORT } = { final: false, report: { ...REPORT, ended: 1 } };
+    const f = feed({ reportOf: () => counts });
+    await takenThenStopped(f);
+    await f.runOnce();
+    // A session still ending: the stop waits, in order.
+    expect(stopBodies()).toEqual([]);
+    expect(bo.states.get('w-1')?.state).toBe('taken');
+    counts = { final: true, report: REPORT };
+    await f.runOnce();
+    expect(stopBodies()).toEqual([{ state: 'stopped', reason: 'stopped', report: REPORT }]);
+    expect(bo.reports.get('w-1')).toEqual(REPORT);
+    await f.runOnce();
+    expect(stopBodies()).toHaveLength(1);
+  });
+
+  it('F21. counts not final 10 minutes after the stop: it goes without them; no counts at all: at once, without', async () => {
+    const f = feed({ reportOf: () => ({ final: false, report: REPORT }) });
+    await takenThenStopped(f);
+    await f.runOnce();
+    now += 9 * 60_000;
+    await f.runOnce();
+    expect(stopBodies()).toEqual([]);
+    now += 61_000;
+    await f.runOnce();
+    expect(stopBodies()).toEqual([{ state: 'stopped', reason: 'stopped' }]);
+    expect(bo.states.get('w-1')?.state).toBe('stopped');
+    // A window with no record to count from.
+    bo = new BackOffice();
+    fs.rmSync(stateFile(), { force: true });
+    const g = feed({ reportOf: () => undefined });
+    await takenThenStopped(g);
+    await g.runOnce();
+    expect(stopBodies()).toEqual([{ state: 'stopped', reason: 'stopped' }]);
+  });
+
+  it('F22. a stop refused for its report (422) goes again at once without it', async () => {
+    bo.refuseReports = true;
+    const f = feed({ reportOf: () => ({ final: true, report: REPORT }) });
+    await takenThenStopped(f);
+    await f.runOnce();
+    expect(stopBodies()).toEqual([{ state: 'stopped', reason: 'stopped', report: REPORT }, { state: 'stopped', reason: 'stopped' }]);
+    expect(bo.states.get('w-1')?.state).toBe('stopped');
+    await f.runOnce();
+    expect(stopBodies()).toHaveLength(2);
+  });
+
+  it('F23. withdrawn while it ran: no stop, its report alone once its counts are final, once; a 5xx keeps it', async () => {
+    let counts: { final: boolean; report: typeof REPORT } | undefined = { final: false, report: REPORT };
+    const f = feed({ reportOf: () => counts });
+    bo.propose('w-1');
+    await f.runOnce();
+    bo.withdraw('w-1');
+    await f.runOnce();
+    expect(withdrawn).toEqual(['w-1']);
+    // The window's own stop, as load-window.ts records it: the back office's withdrawal, never answered.
+    f.ended('w-1', 'withdrawn');
+    const alone = () => bo.requests.filter(r => r.method === 'PUT' && r.url.endsWith('/w-1/report'));
+    await f.runOnce();
+    expect(alone()).toEqual([]);
+    bo.reportDown = true;
+    counts = { final: true, report: REPORT };
+    await f.runOnce();
+    expect(alone()).toHaveLength(1);
+    expect(bo.reports.has('w-1')).toBe(false);
+    bo.reportDown = false;
+    await f.runOnce();
+    expect(alone().map(r => JSON.parse(r.body!))).toEqual([REPORT, REPORT]);
+    expect(bo.reports.get('w-1')).toEqual(REPORT);
+    await f.runOnce();
+    expect(alone()).toHaveLength(2);
+    expect(stopBodies()).toEqual([]);
+    // Counts never final, past the wait: none goes.
+    bo.propose('w-2');
+    counts = { final: false, report: REPORT };
+    await f.runOnce();
+    bo.withdraw('w-2');
+    await f.runOnce();
+    f.ended('w-2', 'withdrawn');
+    now += 11 * 60_000;
+    await f.runOnce();
+    await f.runOnce();
+    expect(bo.requests.filter(r => r.url.endsWith('/w-2/report'))).toEqual([]);
+  });
+
+  // QA at #728's gate: a report alone kept after a 409 (its mutant N9) stayed green, F23 answering it 200 and 5xx only.
+  // The header's "200 or 409 ends it": here the back office holds another report of the window already.
+  it('F23, its 409: a report alone the back office answers 409 is not sent again', async () => {
+    const f = feed({ reportOf: () => ({ final: true, report: REPORT }) });
+    bo.propose('w-1');
+    await f.runOnce();
+    bo.withdraw('w-1');
+    await f.runOnce();
+    bo.reports.set('w-1', { ...REPORT, ended: 0 });
+    f.ended('w-1', 'withdrawn');
+    const alone = () => bo.requests.filter(r => r.method === 'PUT' && r.url.endsWith('/w-1/report'));
+    await f.runOnce();
+    expect(alone()).toHaveLength(1);
+    await f.runOnce();
+    await f.runOnce();
+    expect(alone()).toHaveLength(1);
+  });
+
+  it('F24. a state kept before reports were owed is read as it is: held proposals and answers owed kept', async () => {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+    bo.propose('w-1');
+    bo.states.get('w-1')!.state = 'taken';
+    bo.startedAt.set('w-1', now);
+    fs.writeFileSync(stateFile(), `${JSON.stringify({ version: 1, installId: INSTALL.installId, held: [], outbox: [{ proposalId: 'w-1', state: 'stopped', reason: 'stopped' }], seen: ['w-1'], final: ['w-1'] })}\n`);
+    const f = feed({ reportOf: () => ({ final: true, report: REPORT }) });
+    await f.runOnce({ read: false });
+    expect(stopBodies()).toEqual([{ state: 'stopped', reason: 'stopped', report: REPORT }]);
   });
 
   it('F13. a proposal the feed gives again is neither checked nor answered twice', async () => {

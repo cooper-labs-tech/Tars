@@ -11,8 +11,8 @@ import { writeSecretFileSync } from '../utils/secret-file';
 import { checkLimits, LOAD_BOUNDS, readStanding, writeStanding, type LoadLimits, type StandingApproval } from './load-standing';
 import { checkProposal, type AcceptAnswer, type LoadRefusalCode } from './load-proposals';
 import {
-  createRun, newRunId, readRun, readSnapshot, updateRun, windowBoundAt,
-  LOAD_BLOCK_REASONS, type LoadArrival, type LoadBlockReason, type LoadRunRecord, type LoadSetupResult, type LoadStopReason, type LoadTestResult,
+  createRun, loadReportOf, newRunId, readRun, readSnapshot, updateRun, windowBoundAt,
+  LOAD_BLOCK_REASONS, type LoadArrival, type LoadBlockReason, type LoadReport, type LoadRunRecord, type LoadSetupResult, type LoadStopReason, type LoadTestResult,
 } from './load-run-record';
 
 export type { LoadSetupResult, LoadTestResult };
@@ -779,10 +779,10 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   }
 
   /**
-   * The stop button, or the owner's withdrawal of the approval, or the back office's withdrawal of the proposal a
-   * window runs: every window not stopped ends at once.
+   * The owner's acts, the stop button or the withdrawal of the approval: every window not stopped ends at once, its
+   * stop answered. Never the back office's withdrawal of a proposal (proposalWithdrawn), whose stop goes unanswered.
    */
-  function stopAll(reason: 'switch' | 'approval_withdrawn' | 'withdrawn' = 'switch'): { ok: true } {
+  function stopAll(reason: 'switch' | 'approval_withdrawn' = 'switch'): { ok: true } {
     ownerActs.stopped++;
     current();
     const at = deps.now();
@@ -849,7 +849,20 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   /** The runs approved and not stopped: at a start, those a quit or a crash cut. */
   const unstoppedRunIds = (): string[] => approvals().filter(a => !a.stop).map(a => a.runId);
 
-  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn, notTaken };
+  /**
+   * A proposal's report (API.md § 9.6), counted from its run's record (load-run-record.ts loadReportOf), and whether
+   * it is final: nothing of its run still runs (a session still ending after a Stop is not). None for a proposal no
+   * window of this install ran, or whose record is gone.
+   */
+  function reportOf(proposalId: string): { final: boolean; report: LoadReport } | undefined {
+    const a = approvals().find(x => x.proposalId === proposalId);
+    const run = a ? readRun(deps.runsDir, a.runId) : undefined;
+    if (!a || !run) return undefined;
+    // The stop as kept with the approval: the record's copy of it may have failed to be written.
+    return { final: !(deps.busy?.(a.runId) ?? false), report: loadReportOf({ ...run, ...(a.stop ? { stop: a.stop } : {}) }) };
+  }
+
+  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn, notTaken, reportOf };
 }
 
 export type LoadWindow = ReturnType<typeof createLoadWindow>;

@@ -33,6 +33,8 @@ import * as path from 'node:path';
  *      `model_instructions_file`, at its top level or in a profile, which no switch clears. One of them is not
  *      reported as a file left (so the session starts), or its value is put in the report; an empty config, no
  *      config or a config without them reports one; a config codex may read and TOML cannot parse passes.
+ *      (The Audit's I-2 on #705 at 32705f1c7:) or a config that is there and cannot be read (not a file, no right to
+ *      it) passes, or is refused with no name, where only its absence means none.
  *  I6. The starting context under the option names what the CLI still reads, and only that: codex its $CODEX_HOME's
  *      two (absent, or no session starts), qwen-code its home's rules (~/.qwen/rules, the pool's setup's own), opencode
  *      its home's AGENTS.md (the same), pi none; a session without the option keeps today's list.
@@ -176,6 +178,11 @@ describe('the files the option cannot switch off (I5)', () => {
     fs.rmSync(path.join(owner(), 'AGENTS.md'));
     // A config TOML cannot parse, which codex may still read: reported, so no session starts on it.
     expect(left('developer_instructions = "unterminated\n')).toEqual([at('not readable as TOML')]);
+    // One there that cannot be read at all (a folder in its place): named, so the refusal says why.
+    fs.rmSync(config, { force: true });
+    fs.mkdirSync(config);
+    expect(instructionFilesLeft('codex', where(wt))).toEqual([at('not readable')]);
+    fs.rmSync(config, { recursive: true });
   });
 
   it('qwen-code: each rule file in the worktree\'s .qwen/rules, nested ones too, relative to the worktree', () => {
