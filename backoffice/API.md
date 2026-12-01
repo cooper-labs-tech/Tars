@@ -545,6 +545,10 @@ Percentiles are nearest-rank: a value that occurs. A metric with no row to take 
 - A request is in flight from its `startedAt` to `startedAt` + `totalMs`, its end excluded; one without `totalMs`
   counts for 60 seconds from its start, until a batch sends its `totalMs`. So an end and a start at the same
   millisecond do not count together: two requests back to back count 1, not 2.
+- A request counts as in flight for 2 hours at most, whatever its `totalMs`: one huge value raises nothing past its
+  first 2 hours. And the requests started up to 2 hours before `from`, still in flight at it, count from `from`
+  (while every other metric is over the requests started in `[from, to)`), so the range's first minutes do not
+  undercount.
 - `max` is exact: the most requests in flight at one instant, from every start and end in time order, so a request
   shorter than a minute counts. `p50` and `p95` come from the count at the start of each UTC minute of the range in
   which at least one request is in flight. Every count is within the group's range: what requests did together
@@ -570,7 +574,8 @@ Percentiles are nearest-rank: a value that occurs. A metric with no row to take 
   answer to a query that overlaps an earlier one by less than a group (or noise on every value).
 - **Sharing installs only.** An install whose share switch is off (its consent, § 3: Tars ties training to its one
   share switch, so `false` means it stopped sharing) is left out of every group from then on, its earlier rows
-  included. An install that never shared sent nothing.
+  included. An install that never shared sent nothing. One whose consent was never sent (`null`, a Tars before the
+  field) is counted: it uploads, so it shares.
 - Read with the reader token, under the reader's limits.
 
 ## 7. What a client sends, and does not
