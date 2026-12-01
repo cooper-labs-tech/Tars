@@ -421,6 +421,13 @@ the Stop). The Stop (`load:stop`) ends every window at once (`switch`) and refus
 withdraws it. A proposal still being checked then (its checks ask gh and git) neither starts its window nor is held
 after it: it is refused `stopped`, or `withdrawn` after a withdrawal or a new approval. The
 window's end (`window_end`), the 15 GB disk floor (`disk_floor`) and an error end it too, each kept with the approval.
+At its time (`startedAt` + its length) nothing new starts, and what started finishes within its own caps; it is still
+the window meanwhile (another proposal is refused `window_running`), and its end is kept, and posted `ended` at the
+next pass of the feed, once its last setup, session and test have ended, never while one runs. Its bound is its time
+plus 12 minutes plus 3 times its tasks' longest `time_cap_min` (`windowBoundAt`, `services/load-run-record.ts`: the
+setup's 10 minutes and the work before them, then the session, the test's wait for the heavy-run slot and the test):
+whatever still runs there (after a sleep, a step that outlived its cap) is stopped, by the engine's own timer, which
+fires on waking, and the window ends. A Tars that quit or restarted ends the run `restarted` at its next start.
 The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
 the window, the tasks with their split and train_ok, the planned arrivals, each arrival as it went (blocked and why:
 `max_concurrent`, `busy_cap`, `heavy_slot` or `no_harness`), the agents, the worktrees and a copy of the stop.

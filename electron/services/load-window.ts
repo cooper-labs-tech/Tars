@@ -11,7 +11,7 @@ import { writeSecretFileSync } from '../utils/secret-file';
 import { checkLimits, LOAD_BOUNDS, readStanding, writeStanding, type LoadLimits, type StandingApproval } from './load-standing';
 import { checkProposal, type AcceptAnswer, type LoadRefusalCode } from './load-proposals';
 import {
-  createRun, newRunId, readRun, readSnapshot, updateRun,
+  createRun, newRunId, readRun, readSnapshot, updateRun, windowBoundAt,
   LOAD_BLOCK_REASONS, type LoadArrival, type LoadBlockReason, type LoadRunRecord, type LoadSetupResult, type LoadStopReason, type LoadTestResult,
 } from './load-run-record';
 
@@ -66,6 +66,8 @@ export interface LoadWindowDeps {
   startRun?(run: LoadRunRecord, agents: LoadPoolView['agents']): void;
   /** The engine's stop of a run (its sessions stopped where they are). */
   stopRun?(runId: string): void;
+  /** The engine still has something of the run under way: a setup, a session or a test (load-engine.ts busy). */
+  busy?(runId: string): boolean;
   /** A run's progress as the engine holds it (load-engine.ts): what the windows show, never the run's log. */
   progress?(runId: string): { arrivals: LoadArrival[]; agents: LoadRunRecord['agents'] } | undefined;
   /** Part 4: the owner's standing approval, in the private folder (`~/.tars-private/load-standing.json`). */
@@ -595,7 +597,18 @@ export function createLoadWindow(deps: LoadWindowDeps) {
         continue;
       }
       if (now >= run.endsAt) {
-        setStop(run.runId, { reason: 'window_end', at: run.endsAt });
+        // Its time is over: nothing new starts (isRunning). What started finishes within its caps, and the window's
+        // end (`ended`) is posted once the last of it has ended, never while one runs (API.md § 9.5): until then it
+        // is still the window, and another proposal is refused `window_running`. At its bound, what still runs is
+        // stopped (load-run-record.ts windowBoundAt).
+        const left = deps.busy?.(run.runId) ?? false;
+        if (left && now < windowBoundAt(run.endsAt, run.tasks.map(t => t.time_cap_min))) return run;
+        if (left) {
+          deps.stopRun?.(run.runId);
+          setStop(run.runId, { reason: 'window_end', at: now, detail: 'what still ran at its bound was stopped' });
+          continue;
+        }
+        setStop(run.runId, { reason: 'window_end', at: now });
         continue;
       }
       return run;
@@ -821,7 +834,11 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   }
 
   /** Whether the run is the one under way. */
-  const isRunning = (runId: string): boolean => current()?.runId === runId;
+  const isRunning = (runId: string): boolean => {
+    const run = current();
+    // Past its time it is still the window while its tasks finish, but nothing new starts.
+    return run?.runId === runId && deps.now() < run.endsAt;
+  };
 
   /** The engine ends a run (an error it met), its stop kept with the approval. */
   function endRun(runId: string, stopped: NonNullable<LoadRunRecord['stop']>): void {

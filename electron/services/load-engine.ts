@@ -3,7 +3,7 @@ import * as path from 'path';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { resolveWorktreePath } from '../utils/worktree-path';
 import { LOAD_HARNESSES, type LoadHarness, type LoadTask } from './load-pool';
-import type { LoadArrival, LoadBlockReason, LoadRunAgent, LoadTestResult } from './load-run-record';
+import { windowBoundAt, type LoadArrival, type LoadBlockReason, type LoadRunAgent, type LoadTestResult } from './load-run-record';
 import { loadBranchOf, loadHomeOf, makeLoadHome } from './load-session';
 import type { StepResult } from './load-steps';
 
@@ -40,8 +40,11 @@ import type { StepResult } from './load-steps';
  * - **The trace** of the session is tagged once its test ended (`outcome.load`): `load:<run>`, its task, arrival,
  *   split, train_ok, diff stat and test.
  * - **The disk floor:** checked every quarter of a minute while the run has anything open, and at each arrival; under
- *   it the run ends `disk_floor`, its sessions are stopped and every setup or test in flight killed. The window's end by
- *   time stops nothing: a running session keeps its cap and its test.
+ *   it the run ends `disk_floor`, its sessions are stopped and every setup or test in flight killed.
+ * - **The window's end by time** starts nothing new and stops nothing: a running session keeps its cap and its test,
+ *   and the window posts its end once the run has nothing under way (`busy`, load-window.ts). At its bound
+ *   (load-run-record.ts windowBoundAt: `endsAt` + 12 minutes + 3 times its longest cap) whatever still runs is
+ *   stopped.
  * - A minute is `deps.minuteMs` (60 000; a test build's DOROTHY_E2E_LOAD_MINUTE_MS, load-handlers.ts).
  */
 
@@ -149,6 +152,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
   /** Each run's tasks between their session's end and their cleanup (the test, the tags). */
   const finishing = new Map<string, number>();
   const diskTimers = new Map<string, unknown>();
+  /** Each run's bound (load-run-record.ts windowBoundAt): what still runs there is stopped. */
+  const boundTimers = new Map<string, unknown>();
   const SETUP_CAP_MIN = 10;
 
   const track = (runId: string, ac: AbortController) => {
@@ -554,7 +559,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     if (free === null || free >= floor) return false;
     const detail = `${free} GB free, under the ${floor} GB floor`;
     console.error(`[load] ${runId} stops at the disk floor: ${detail}`);
-    if (deps.isRunning(runId)) deps.endRun(runId, { reason: 'disk_floor', at: deps.now(), detail });
+    // Its window running, or past its time with tasks still finishing: the floor is why it ended.
+    if (deps.isRunning(runId) || busy(runId)) deps.endRun(runId, { reason: 'disk_floor', at: deps.now(), detail });
     await stop(runId);
     return true;
   }
@@ -583,6 +589,17 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     const now = deps.now();
     timers.set(runId, plan.planned.map(p => deps.setTimer(() => { void arrive(runId, p); }, p.plannedAt - now)));
     watchDisk(runId);
+    // Its bound (API.md § 9.5): whatever of it still runs there outlived its caps (a sleep, a step that ignored its
+    // kill), and is stopped. A timer that fires late, after a sleep, stops it on waking.
+    const was = boundTimers.get(runId);
+    if (was !== undefined) deps.clearTimer(was);
+    const bound = windowBoundAt(plan.endsAt, plan.tasks.map(t => t.time_cap_min), deps.minuteMs);
+    boundTimers.set(runId, deps.setTimer(() => {
+      boundTimers.delete(runId);
+      if (!busy(runId)) return;
+      console.error(`[load] ${runId} still runs at its bound: stopped`);
+      void stop(runId);
+    }, bound - now));
   }
 
   /** The run stopped: no more arrivals, every step in flight killed, and every open session ended, stopped, and cleaned. */
@@ -590,6 +607,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     cancel(runId);
     const disk = diskTimers.get(runId);
     if (disk !== undefined) { deps.clearTimer(disk); diskTimers.delete(runId); }
+    const bound = boundTimers.get(runId);
+    if (bound !== undefined) { deps.clearTimer(bound); boundTimers.delete(runId); }
     for (const ac of inFlight.get(runId) ?? []) ac.abort();
     await Promise.all([...open.values()].filter(s => s.runId === runId).map(s => end(s, 'stopped')));
   }
@@ -609,7 +628,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     for (const runId of runningRunIds) deps.endRun(runId, { reason: 'restarted', at: deps.now(), detail: 'Tars restarted during the window' });
   }
 
-  return { start, stop, recover, progress };
+  return { start, stop, recover, progress, busy };
 }
 
 export type LoadEngine = ReturnType<typeof createLoadEngine>;

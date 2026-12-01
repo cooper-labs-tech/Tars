@@ -232,6 +232,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     // The card's live progress: the engine's own, never the log (the Audit's Infos on #685).
     progress: runId => engine.progress(runId),
     stopRun: (runId) => { void engine.stop(runId); },
+    busy: (runId) => engine.busy(runId),
   };
   const window = createLoadWindow(windowDeps);
   // The back office's proposals, read with this Tars's install (never pushed to it), each checked by the window.
