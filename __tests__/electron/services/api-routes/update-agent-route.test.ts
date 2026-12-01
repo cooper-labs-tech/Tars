@@ -57,6 +57,12 @@ import { EventEmitter } from 'events';
  *     (load_agent, 403), nothing typed: it would change the session the trace measures.
  * L3. A load agent's start reads its team or its project: bootstrap for a load agent (a CLI that reads its session
  *     start's context would reopen a memory channel). Refused (403).
+ * (The Audit's M2 on #691 at 21bccb635, written before the code.)
+ * L4. start_agent starts a load agent through the API's start path (spawnAgentSession), which builds its command
+ *     without the load rule: the project's memory in its prompt, its CLI's memories and Tars's servers on, no push
+ *     block, the body's model. Refused (load_agent, 403), nothing spawned.
+ * L5. performDispatch, the path a kanban card claimed for an agent and a held delivery take, starts a load agent at
+ *     rest the same way, or types into its running session. Refused (load_agent, 403): nothing spawned, nothing typed.
  *
  * When it applies (a running turn is never cut)
  * 13. A change of provider or CLI path while a CLI runs, or starts, in the
@@ -109,6 +115,8 @@ vi.mock('../../../../electron/core/pty-manager', () => ({
   writeProgrammaticInput: vi.fn(),
   rememberTerminalOwner: vi.fn(),
   endTerminalTree: vi.fn(async (t: { kill?: () => void }) => { t.kill?.(); }),
+  // The start path's prompt as given (L4, L5: reached only by a start the code lets through).
+  launchPrompt: vi.fn((_sender: unknown, data: string) => data),
 }));
 
 vi.mock('../../../../electron/utils/path-builder', () => ({ buildFullPath: vi.fn(() => '/usr/bin') }));
@@ -385,6 +393,37 @@ describe('a load window\'s agent', () => {
     expect(r.answer.code).toBe('load_agent');
     // A worker's bootstrap as before.
     expect((await agentRoute('GET', 'w1', 'bootstrap', {}, { callerAgentId: 'w1' })).status).toBe(200);
+  });
+
+  it('L4. refuses start_agent: nothing spawned, whoever asks', async () => {
+    load();
+    vi.mocked(pty.spawn).mockClear();
+    for (const caller of [{ callerAgentId: 'lead' }, { internal: true }] as Caller[]) {
+      const r = await agentRoute('POST', 'load1', 'start', { prompt: 'Fix the build.', model: 'gpt-5' }, caller);
+      expect(r.status, JSON.stringify(caller)).toBe(403);
+      expect(r.answer.code, JSON.stringify(caller)).toBe('load_agent');
+    }
+    expect(pty.spawn).not.toHaveBeenCalled();
+    expect(agents.get('load1')!.status).toBe('idle');
+  });
+
+  it('L5. performDispatch (a kanban card, a held delivery) neither starts it at rest nor types into its session', async () => {
+    load();
+    vi.mocked(pty.spawn).mockClear();
+    const { performDispatch } = await import('../../../../electron/services/api-routes/agent-routes');
+    const answered = vi.fn();
+    await performDispatch(agents.get('load1')!, { message: 'kanban task t-1, claimed for it: fix the build', task: true, from: 'Lead' }, ctx, answered);
+    expect(answered).toHaveBeenCalledWith(expect.objectContaining({ code: 'load_agent' }), 403);
+    expect(pty.spawn).not.toHaveBeenCalled();
+    // Its CLI up in its terminal: nothing typed.
+    const terminal = liveCli('pty-load1', 'codex');
+    agents.get('load1')!.ptyId = 'pty-load1';
+    vi.mocked(pty.spawn).mockClear();
+    const again = vi.fn();
+    await performDispatch(agents.get('load1')!, { message: 'and this too', from: 'Lead' }, ctx, again);
+    expect(again).toHaveBeenCalledWith(expect.objectContaining({ code: 'load_agent' }), 403);
+    expect(terminal.write).not.toHaveBeenCalled();
+    expect(pty.spawn).not.toHaveBeenCalled();
   });
 });
 
