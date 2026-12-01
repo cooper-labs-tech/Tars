@@ -1265,6 +1265,14 @@ would be sent.
   `dispatch`, `run-task`), and its start gets neither its team (`bootstrap`) nor its project's memory
   (`/api/memory/context`): 403 `load_agent`. The window's own edit stays the owner's; a load agent it moves off the
   grant is never picked.
+- **A load agent starts for its window alone.** Every other start would build its command without the load rule (the
+  project's memory and Tars's guide in its prompt, its CLI's memories and Tars's servers on, the caller's model). The
+  API's start path (`spawnAgentSession`: `start_agent`, a kanban card, a held delivery) and `performDispatch` refuse a
+  load agent (403 `load_agent`), and so does a kanban claim for one. The window's launcher starts one only with the
+  engine's pass (`launchAgent`'s `loadRun`, given by `handlers/load-handlers.ts` alone), so a start from the window, a
+  restart, a wake and the recovery after a restart are refused. `initAgentPty` opens a load agent's terminal only with
+  that pass, before it shares an open under way: the Slack and Discord bots and the Hermes relay are refused. Stopping
+  or deleting a load agent stays open to its project's orchestrator: it ends a session, it opens no channel into one.
 - **The main window's top frame.** The handlers check the sender's frame as well as its web contents. A subframe
   shares the window's web contents.
 - **What was shown is what is approved.** Approve carries the pool's sha256 and the proposal's id. A pool or a

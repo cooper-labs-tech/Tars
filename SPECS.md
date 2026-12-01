@@ -392,7 +392,9 @@ comes at its time:
   allows every arrival until the busy cap lands), `no_harness` (no load agent of its project free, running a
   harness the task and the grant accept, on the grant's endpoint and model: the private grant decides, read again at
   launch, never the fleet record alone). An admitted one holds its place and its agent at once. Over the API a load
-  agent cannot be changed, typed into or handed its team or its project's memory (403 `load_agent`);
+  agent cannot be changed, typed into or handed its team or its project's memory (403 `load_agent`). It starts for
+  its window's tasks alone, through the engine: `start_agent`, a kanban card, a held delivery, the window's start, a
+  restart, a wake, the bots and the Hermes relay are refused;
 - an admitted one gets a worktree at the task's base_commit, on `load/<run>/<task>-<n>` under the project's
   `.worktrees`, named in `~/.tars-private/load-run-state.json` before git makes it, and a fresh session of its load
   agent there, on a preamble (no push, no pull request, no deploy, no migration, no production) and the task's prompt.
