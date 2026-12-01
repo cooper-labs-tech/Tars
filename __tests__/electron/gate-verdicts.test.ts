@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { TraceStore } from '../../electron/services/trace-store';
+import { TraceStore, gateAsSent } from '../../electron/services/trace-store';
 import { TraceUploader } from '../../electron/services/trace-upload';
 import { parseVerdict, recordVerdict, ciVerdicts, relinkSession, type VerdictDeps } from '../../electron/services/gate-verdicts';
 import { registerVerdictRoutes, type VerdictRouteDeps } from '../../electron/services/api-routes/verdict-routes';
@@ -30,7 +30,8 @@ import { sessionDocument } from '../../electron/services/trace-export';
  * 8. A malformed verdict (an unknown gate or verdict, a pull request that is not a number, a head that is not a hash,
  *    a negative count) is written.
  * 9. A deleted session keeps its links.
- * 10. The upload sends a gate's report path (a local path).
+ * 10. The upload sends a gate's report path (a local path). (Since the Audit's C1 on #723, 02/12: it sends the path as
+ *     25 to 27 keep it, never a path that names the account or the folders above the project.)
  * 11. CI: checks all passed are not a MERGE, one failed not a NO-MERGE; checks still running, none at all, or gh
  *     absent record something.
  * Added before its code, once the code above was written and the back office's limit read (27/11):
@@ -66,6 +67,16 @@ import { sessionDocument } from '../../electron/services/trace-export';
  * 23. The local record (the window, the export the local reader reads) loses the command.
  * 24. Commands shorter than their hash make the uploaded outcome outgrow the back office's 16 KiB while the stored one
  *     fits its budget.
+ * Added before their code, the Audit's C1 on #723 (02/12; backoffice/API.md, Outcome, `gates[].report`: "a path in the
+ * project's reports, relative"); a recorder gives any string up to 1,000 characters, and this project's reports are
+ * absolute paths under the owner's home:
+ * 25. A report under the recorder's folder or its project is recorded with that folder's absolute path (the account's
+ *     name, the folders above it): it must be relative to it, with forward slashes.
+ * 26. A report outside them (another absolute path, `~/…`, one that climbs with `..`, a Windows drive or UNC path)
+ *     keeps its folders: only its file name stays, as `<path>/<name>`, the form the back office masks to itself. A
+ *     relative path that stays inside is kept as given.
+ * 27. The upload leaves the report out (the contract names it), or sends one an older build recorded absolute as it
+ *     is: it goes masked.
  */
 
 let home: string;
@@ -163,7 +174,7 @@ describe('gate verdicts', () => {
     const seq = store.seqOf('s1')!;
     const r = await recordVerdict(deps(), caller(), v());
     expect(r.linked.map(l => `${l.traceId}:${l.turnIndex}`).sort()).toEqual(['s1:0', 's1:1', 's1:2', 's2:0']);
-    expect(gatesOf('s1')).toEqual([{ kind: 'qa', verdict: 'merge', at: T + 1_000_000, pr: 12, head: c2, turns: [[0, 2]], by: 'qa-agent', testCommand: 'npm test', passed: 40, failed: 0, skipped: 2, report: '/home/someone/reports/qa-12.md' }]);
+    expect(gatesOf('s1')).toEqual([{ kind: 'qa', verdict: 'merge', at: T + 1_000_000, pr: 12, head: c2, turns: [[0, 2]], by: 'qa-agent', testCommand: 'npm test', passed: 40, failed: 0, skipped: 2, report: '<path>/qa-12.md' }]);
     expect(store.seqOf('s1')!).toBeGreaterThan(seq);
     expect(gatesOf('s3'), 'another branch').toEqual([]);
     expect(gatesOf('s4'), 'an ancestor on another branch').toEqual([]);
@@ -247,7 +258,7 @@ describe('gate verdicts', () => {
     expect(store.verdictLinksOf('s2').length).toBe(1);
   });
 
-  it('10: the upload carries the gates without their report path', async () => {
+  it('10, 27: the upload carries the gates and each report as recorded, never an absolute path', async () => {
     await recordVerdict(deps(), caller(), v());
     const u = new TraceUploader({
       store, installFile: path.join(home, 'private', 'traces-install.json'), settings: () => ({ url: '' }), setDeletion: () => {},
@@ -256,8 +267,8 @@ describe('gate verdicts', () => {
     });
     const doc = u.preview('s1')!;
     const sessionRow = (doc.document.batches[0].body as { sessions: Array<{ outcome?: { gates?: Array<Record<string, unknown>> } }> }).sessions[0];
-    expect(sessionRow.outcome?.gates?.[0]).toMatchObject({ kind: 'qa', verdict: 'merge', pr: 12, turns: [[0, 2]] });
-    expect(JSON.stringify(doc.document)).not.toContain('qa-12.md');
+    expect(sessionRow.outcome?.gates?.[0]).toMatchObject({ kind: 'qa', verdict: 'merge', pr: 12, turns: [[0, 2]], report: '<path>/qa-12.md' });
+    expect(JSON.stringify(doc.document)).not.toContain('/home/someone');
   });
 
   it('11: CI from the pull request\'s checks: all passed is MERGE, one failed NO-MERGE, running, none or no gh nothing', async () => {
@@ -458,4 +469,34 @@ describe('gate verdicts', () => {
     expect((stored.gates ?? []).length, 'the stored outcome holds many gates').toBeGreaterThan(30);
     expect(Buffer.byteLength(JSON.stringify(uploadedOutcome('short'))), 'the uploaded outcome').toBeLessThanOrEqual(16 * 1024);
   }, 60_000);
+
+  /** Records a gate on pr with this report, from `who` (the recorder's folder may be a worktree of the project), and
+   *  gives the report as the session's outcome keeps it. */
+  async function recordedReport(pr: number, report: string, who = caller()) {
+    await recordVerdict(deps({ now: () => T + 3_000_000 + pr }), who, v({ pr, report }));
+    return gatesOf('s1').find(g => g.pr === pr)?.report;
+  }
+
+  it('25: a report under the recorder\'s folder or its project is kept relative to it', async () => {
+    expect(await recordedReport(251, path.join(repo, 'reports', 'qa-251.md'))).toBe('reports/qa-251.md');
+    const worktree = path.join(repo, '.worktrees', 'gate');
+    expect(await recordedReport(252, path.join(worktree, 'reports', 'qa-252.md'), { ...caller(), folder: worktree })).toBe('reports/qa-252.md');
+    expect(JSON.stringify(sessionDocument(store, 's1')!.trace.outcome), 'the local export').not.toContain(repo);
+  });
+
+  it('26: a report outside them keeps only its file name; a relative one inside is kept as given', async () => {
+    expect(await recordedReport(261, '/home/someone/reports/qa-261.md')).toBe('<path>/qa-261.md');
+    expect(await recordedReport(262, '~/Documents/notes/qa-262.md')).toBe('<path>/qa-262.md');
+    expect(await recordedReport(263, '../elsewhere/qa-263.md')).toBe('<path>/qa-263.md');
+    expect(await recordedReport(264, 'C:\\Users\\someone\\reports\\qa-264.md')).toBe('<path>/qa-264.md');
+    expect(await recordedReport(265, '\\\\server\\share\\qa-265.md')).toBe('<path>/qa-265.md');
+    expect(await recordedReport(266, 'reports/qa-266.md')).toBe('reports/qa-266.md');
+  });
+
+  it('27: the upload masks a report an older build recorded absolute, and keeps a relative one', () => {
+    const gate = { kind: 'qa', verdict: 'merge', pr: 1, head: c2, turns: [[0, 0]], by: 'qa-agent' };
+    expect(gateAsSent({ ...gate, report: '/Users/someone/projects/x/reports/qa-1.md' })).toMatchObject({ report: '<path>/qa-1.md' });
+    expect(gateAsSent({ ...gate, report: 'reports/qa-1.md' })).toMatchObject({ report: 'reports/qa-1.md' });
+    expect(gateAsSent({ ...gate })).not.toHaveProperty('report');
+  });
 });
