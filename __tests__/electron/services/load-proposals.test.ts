@@ -90,6 +90,9 @@ describe('a proposed window', () => {
     }
     const fromFeed = proposal({ state: 'proposed', reason: null, proposedAt: NOW - 1000, decidedAt: null, endedAt: null });
     expect(outcome(checkProposal(fromFeed, ctx()))).toBe('taken');
+    // #715's feed adds startedAt to every proposal, null until it is taken (found by the E2E at 36a914db5a: every
+    // proposal was refused invalid). It decides nothing either.
+    expect(outcome(checkProposal({ ...fromFeed, startedAt: null }, ctx()))).toBe('taken');
   });
 
   it('Q2. addressed to another install, or with no install of this Tars: invalid, saying so', () => {
