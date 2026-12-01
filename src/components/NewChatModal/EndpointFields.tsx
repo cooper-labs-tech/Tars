@@ -119,7 +119,7 @@ export function EndpointFields({ provider, model, onModelChange, projectPath, ch
     // No project picked yet: the gate is not asked (it rules per project), and the row says why it is off.
     if (!projectPath) return { word: 'not offered: pick a project first', tone: 'idle' as StatusTone };
     if (!offer) return null;
-    if (offer.offered) return { word: `allowed: the endpoint allows traces, and ${project} records them`, tone: 'running' as StatusTone };
+    if (offer.offered) return { word: `allowed: the endpoint is approved, and ${project} records traces`, tone: 'running' as StatusTone };
     switch (offer.reason) {
       // Only a session that goes through an endpoint is recorded: an agent on its own account never is, whatever its model.
       case 'own-account': return { word: 'not offered: only an agent on an inference endpoint is recorded', tone: 'idle' as StatusTone };

@@ -148,7 +148,7 @@ export function PairsView() {
           <div className="min-w-0 flex-1 space-y-1">
             <PanelCaption>WHO MAY BE TRACED</PanelCaption>
             <p className="max-w-[760px] text-[11.5px] leading-relaxed text-text-secondary">
-              A session is recorded only for a harness and a model on this list, on an endpoint that allows traces, in a project and for an agent that record them. The list starts empty: nothing is recorded until you add a pair.
+              A session is recorded only for a harness and a model on this list, on an approved endpoint, in a project and for an agent that record them. The list starts empty: nothing is recorded until you add a pair.
             </p>
             <p className="font-mono text-[10.5px] text-muted-foreground">models is a glob: * is any model, qwen3-* every id that starts with qwen3-.</p>
           </div>

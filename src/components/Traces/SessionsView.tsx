@@ -265,9 +265,9 @@ function EmptyTraces({ endpointNames, projectCount, agentCount, onProjects, onEn
       <span className="block w-2.5 h-2.5 bg-primary" />
       <h2 className="font-serif text-xl text-foreground">No traces yet</h2>
       <p className="max-w-[600px] text-xs leading-relaxed text-text-secondary">
-        A session is recorded when its endpoint allows traces, its project records traces, the agent records traces, and its harness and model are among your pairs.
+        A session is recorded when its endpoint is approved, its project records traces, the agent records traces, and its harness and model are among your pairs.
       </p>
-      {line(endpointOn, endpointOn ? `${endpointNames.length} on` : 'none', endpointOn ? `endpoint: ${endpointNames.join(', ')} ${endpointNames.length === 1 ? 'allows' : 'allow'} traces` : 'endpoint: no endpoint allows traces yet', !endpointOn)}
+      {line(endpointOn, endpointOn ? `${endpointNames.length} on` : 'none', endpointOn ? `endpoint: ${endpointNames.join(', ')} approved` : 'endpoint: none approved yet', !endpointOn)}
       {line(projectOn, projectOn ? `${projectCount} on` : 'none', projectOn ? `project: ${projectCount} project${projectCount === 1 ? '' : 's'} record${projectCount === 1 ? 's' : ''} traces` : 'project: no project records traces yet', endpointOn && !projectOn)}
       {line(agentCount > 0, agentCount > 0 ? `${agentCount} on` : 'none', agentCount > 0 ? `agent: ${agentCount} agent${agentCount === 1 ? '' : 's'} record${agentCount === 1 ? 's' : ''} traces` : 'agent: no agent records traces yet', endpointOn && projectOn && agentCount === 0)}
       <div className="flex items-center gap-2 pt-1">
