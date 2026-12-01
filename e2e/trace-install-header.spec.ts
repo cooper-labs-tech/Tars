@@ -133,6 +133,11 @@ test('an endpoint is told the install\'s back-office id only with the owner\'s s
     }
     const launched = (id: string) => lines(fakeLog).some(e => e.launch && e.agent === id);
     await expect.poll(() => launched(Q) && launched(O), { timeout: 30_000 }).toBe(true);
+    // Ready, not merely launched: the stand-in Qwen Code runs its SessionStart hook before it reads its terminal raw
+    // (fake-clis.mjs), and keys typed before that meet a cooked terminal, which turns the Enter into a newline: the
+    // task is never sent (seen under load, qa/traces-stack refresh 3). The stand-in opencode runs no hook: launched,
+    // it reads raw already.
+    await expect.poll(() => lines(fakeLog).some(e => e.hook === 'SessionStart' && e.agent === Q), { timeout: 30_000, message: 'Q ready' }).toBe(true);
 
     // One turn of each agent, and the requests the endpoint got for it, by agent (X-Agent-Id, a session header).
     const steps: Record<string, Record<string, Array<string | null>>> = {};
