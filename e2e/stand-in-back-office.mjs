@@ -2,7 +2,8 @@
  * A stand-in of the trace back office's load proposals (backoffice API.md § 9), loopback only, no network: the feed an
  * install reads (`GET /v1/installs/me/proposals`, from its cursor) and the answers it gives (`PUT
  * /v1/installs/me/proposals/:id`: taken, refused with its code, stopped with why), the states moving as the back
- * office moves them (proposed to taken or refused, taken to stopped; proposed or taken to withdrawn, the proposer's).
+ * office moves them (proposed to taken or refused, taken to stopped; proposed or taken to withdrawn, the proposer's),
+ * and as #715 checks them: a taken answer says when its window started (`startedAt`), or it is refused 422.
  * The specs of the load windows (e2e/load-window-*.spec.ts) propose through it, as the outside project would.
  *
  * Anything else an install asks (the trace uploads) is answered 503 with a Retry-After of an hour: the uploader waits,
@@ -28,7 +29,7 @@ export async function startBackOffice({ log }) {
   const note = (entry) => { if (log) fs.appendFileSync(log, `${JSON.stringify({ at: Date.now(), ...entry })}\n`); };
   const snapshot = (id) => {
     const s = states.get(id);
-    return { ...s.body, state: s.state, reason: s.reason, proposedAt: s.proposedAt, decidedAt: s.decidedAt, endedAt: s.endedAt };
+    return { ...s.body, state: s.state, reason: s.reason, proposedAt: s.proposedAt, decidedAt: s.decidedAt, startedAt: s.startedAt ?? null, endedAt: s.endedAt };
   };
   const json = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -54,11 +55,22 @@ export async function startBackOffice({ log }) {
         let a;
         try { a = JSON.parse(raw); } catch { return json(res, 422, { error: 'invalid_answer' }); }
         const reason = a.reason ?? null;
+        // #715 (API.md § 9.5): startedAt with taken only, whole ms from 5 minutes before notBefore to 5 minutes after
+        // notAfter, else 422; the same taken with another startedAt is a 409.
+        if ((a.state === 'taken') !== (a.startedAt !== undefined)) return json(res, 422, { error: 'invalid_answer', details: ['startedAt'] });
+        if (a.state === 'taken') {
+          const at = a.startedAt;
+          if (typeof at !== 'number' || !Number.isInteger(at) || at < s.body.notBefore - 300_000 || at > s.body.notAfter + 300_000) {
+            return json(res, 422, { error: 'invalid_answer', details: ['startedAt'] });
+          }
+          if (s.state === 'taken' && s.startedAt !== at) return json(res, 409, { error: 'proposal_state', proposal: snapshot(id) });
+        }
         if (s.state === a.state && s.reason === reason) return json(res, 200, snapshot(id));
         const allowed = (s.state === 'proposed' && (a.state === 'taken' || a.state === 'refused')) || (s.state === 'taken' && a.state === 'stopped');
         if (!allowed) return json(res, 409, { error: 'proposal_state', proposal: snapshot(id) });
         s.state = a.state;
         s.reason = reason;
+        if (a.state === 'taken') s.startedAt = a.startedAt;
         if (a.state === 'taken' || a.state === 'refused') s.decidedAt = Date.now();
         if (a.state !== 'taken') s.endedAt = Date.now();
         answers.push({ id, state: a.state, ...(reason ? { reason } : {}) });

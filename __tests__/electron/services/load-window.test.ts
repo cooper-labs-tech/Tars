@@ -100,6 +100,15 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      refused the held ones. Nothing may start or be held after the act: the proposal is answered `stopped` after a
  *      Stop, `withdrawn` after a withdrawal or a new approval (the approval it was checked against is gone), its
  *      refusal kept; and the approval stays after a Stop, so the next proposal is taken.
+ * (#715's contract and the Audit's L1 and I-2 on it, 01/12, written before the code:)
+ *  S10. A pool holding a task whose id is not of the contract's form is approved: a load session's upload would name
+ *      it (`loadTaskId`) and be refused. It must be refused at approval, the line named.
+ *  S11. A taken proposal's answer does not say when its window started (`startedAt`, required with `taken`: the back
+ *      office answers 422 without it), or says another moment than the window's own start; or the engine's plan does
+ *      not carry the proposal's id, which its sessions' traces are marked with.
+ *  S12. The back office refuses Tars's taken answer (a 422: a clock more than 5 minutes off): the window runs on,
+ *      unseen there. It must stop at once, its sessions ended and its stop kept, and the refusal be shown, with a
+ *      reason of Tars's own words, never the back office's text.
  */
 
 let dir: string;
@@ -682,6 +691,44 @@ describe('the standing approval (part 4)', () => {
     const c = await w.accept(proposal(shown, { proposalId: 'c' })) as { runId: string };
     w.endRun(c.runId, { reason: 'disk_floor', at: now });
     expect(ended).toEqual([['a', 'window_end'], ['b', 'withdrawn'], ['c', 'disk_floor']]);
+  });
+
+  it('S10: a pool with a task id outside the contract\'s form is refused at approval, its line named', async () => {
+    const p = writePool('odd-ids', [line({ task_id: 'pub-1' }), line({ task_id: 'fix retry', line: 2 })]);
+    const shown = sha(fs.readFileSync(path.join(p, 'tasks.jsonl')));
+    const w = createLoadWindow(sdeps());
+    const r = await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'odd-ids', sha256: shown });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/line 2/) });
+    expect((r as { error: string }).error).toMatch(/task_id/);
+    expect(fs.existsSync(standingFile())).toBe(false);
+  });
+
+  it('S11: a taken proposal says when its window started, the window\'s own start; the engine\'s plan carries the proposal\'s id', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    now += 5_000;
+    const r = await w.accept(proposal(shown)) as { ok: true; runId: string; startedAt: number };
+    expect(r).toMatchObject({ ok: true, id: 'prop-1', startedAt: now });
+    expect(w.runPlan(r.runId)).toMatchObject({ proposalId: 'prop-1', endsAt: now + 60 * 60_000 });
+  });
+
+  it('S12: the back office refuses the taken answer: the window stops at once, its sessions ended, the refusal shown in Tars\'s words', async () => {
+    const ended: Array<[string, string]> = [];
+    const shown = nightly();
+    const w = createLoadWindow(sdeps({ ended: (id, reason) => { ended.push([id, reason]); } }));
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    const r = await w.accept(proposal(shown)) as { runId: string };
+    expect(w.notTaken('elsewhere')).toEqual({ stopped: false });
+    expect(stopped).toEqual([]);
+    expect(w.notTaken('prop-1')).toEqual({ stopped: true });
+    expect(stopped).toEqual([r.runId]);
+    const view = await w.windows();
+    expect(view.running).toEqual([]);
+    expect(view.ended.find(x => x.runId === r.runId)?.stop).toMatchObject({ reason: 'error', detail: expect.stringMatching(/back office refused/) });
+    expect(view.refused[0]).toMatchObject({ proposalId: 'prop-1', code: 'invalid', detail: expect.stringMatching(/back office refused .*clock/) });
+    // A second time changes nothing.
+    expect(w.notTaken('prop-1')).toEqual({ stopped: false });
   });
 
   describe('S7: the owner acts while a proposal is decided', () => {

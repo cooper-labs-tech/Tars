@@ -28,6 +28,9 @@ import {
  *     planned at or past the window's end; the pick not weighted (a task of weight 3 not about three times as often
  *     as one of weight 1); the plan going on once every run is used.
  *  8. A huge file or line is read whole into memory (the file is 4 MiB at most, a line 64 KiB).
+ *  9. (#715's contract and the orchestrator's note of 01/12, written before the code.) A task_id that is not of the
+ *     contract's id form (`^[A-Za-z0-9._:-]{1,128}$`: a space, a slash, a control or bidi character, over 128) is taken:
+ *     a load session's upload names its task by it (`loadTaskId`), and the back office refuses the batch.
  */
 
 const BASE = 'a'.repeat(40);
@@ -64,6 +67,14 @@ describe('tasks.jsonl', () => {
       expect(r.tasks, JSON.stringify(over)).toEqual([]);
       expect(r.refused[0]?.reason, JSON.stringify(over)).toContain(field);
     }
+    // 9: a task_id outside the id form, refused with its line, never shown raw.
+    for (const id of ['fix retry', 'a/b', `fix${String.fromCodePoint(0x202e)}1`, `t${String.fromCodePoint(0x0a)}1`, 'k'.repeat(129)]) {
+      const r = parseTasksJsonl(task({ task_id: id }));
+      expect(r.tasks, JSON.stringify(id)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(id)).toContain('task_id');
+      expect(r.refused[0]?.reason, JSON.stringify(id)).not.toContain(id);
+    }
+    for (const id of ['fix-retry', 'repo:issue.42', 'A_b-c.d:e', 'k'.repeat(128)]) expect(parseTasksJsonl(task({ task_id: id })).tasks.map(t => t.task_id), id).toEqual([id]);
     // A task_id seen on an earlier line: the later one is refused, naming the earlier.
     const dup = parseTasksJsonl(`${task()}\n${task()}\n`);
     expect(dup.tasks).toHaveLength(1);

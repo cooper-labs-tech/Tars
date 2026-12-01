@@ -44,6 +44,14 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  F16. A back office that sends many proposals, or far-future ones, grows what the feed keeps without bound: the
  *      proposals held go past the 20 an install may have open (API.md § 9: the one past them is refused `invalid`,
  *      the contract broken), or the ids it has seen and finished with past their last 1,000.
+ * (#715's contract, API.md § 9.5, and the Audit's L1 and I-2 on it, 01/12, written before the code:)
+ *  F17. A taken answer goes without `startedAt` (#715 answers 422, which the feed took as final: the window ran while
+ *      the back office kept it proposed), or with another moment than the window's start, or a retry sends another
+ *      one (a 409).
+ *  F18. The back office refuses the taken answer (422: a clock more than 5 minutes off): the window is not told, so it
+ *      runs unseen; or the feed posts a stop for it afterwards (a 409 there), or sends the taken again.
+ *  F19. With the approval withdrawn, the feed is still read (the contract: an install whose user withdrew it does not
+ *      read it), or the answers still owed (the refusals and stops the withdrawal made) never go.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
@@ -54,6 +62,8 @@ class BackOffice {
   changes: Array<Record<string, unknown>> = [];
   states = new Map<string, { state: State; reason: string | null; body: Record<string, unknown> }>();
   answers: Array<{ id: string; state: string; reason?: string }> = [];
+  /** The start each taken answer said (#715: required with taken, within 5 minutes of the proposal's span). */
+  startedAt = new Map<string, number>();
   requests: Array<{ url: string; method: string; auth: string | null; redirect?: string; body?: string }> = [];
   down = false;
   feedBody: string | undefined;
@@ -87,12 +97,22 @@ class BackOffice {
       const id = decodeURIComponent(m[1]);
       const s = this.states.get(id);
       if (!s) return json(404, { error: 'not_found' });
-      const a = JSON.parse(String(init?.body)) as { state: State; reason?: string };
+      const a = JSON.parse(String(init?.body)) as { state: State; reason?: string; startedAt?: unknown };
+      // #715: startedAt with taken only, whole ms within 5 minutes of the proposal's span; another one later is a 409.
+      if ((a.state === 'taken') !== (a.startedAt !== undefined)) return json(422, { error: 'invalid_answer', details: ['startedAt'] });
+      if (a.state === 'taken') {
+        const at = a.startedAt;
+        if (typeof at !== 'number' || !Number.isInteger(at) || at < Number(s.body.notBefore) - 300_000 || at > Number(s.body.notAfter) + 300_000) {
+          return json(422, { error: 'invalid_answer', details: ['startedAt'] });
+        }
+        if (s.state === 'taken' && this.startedAt.get(id) !== at) return json(409, { error: 'proposal_state', proposal: { ...s.body, state: s.state, reason: s.reason } });
+      }
       const allowed = (s.state === 'proposed' && (a.state === 'taken' || a.state === 'refused')) || (s.state === 'taken' && a.state === 'stopped');
       if (s.state === a.state && (s.reason ?? undefined) === a.reason) return json(200, { ...s.body, state: s.state, reason: s.reason });
       if (!allowed) return json(409, { error: 'proposal_state', proposal: { ...s.body, state: s.state, reason: s.reason } });
       s.state = a.state;
       s.reason = a.reason ?? null;
+      if (a.state === 'taken') this.startedAt.set(id, a.startedAt as number);
       this.answers.push({ id, state: a.state, ...(a.reason ? { reason: a.reason } : {}) });
       this.changes.push({ ...s.body, state: s.state, reason: s.reason });
       return json(200, { ...s.body, state: s.state, reason: s.reason });
@@ -108,14 +128,17 @@ let install: typeof INSTALL | null;
 let decide: (p: Record<string, unknown>) => AcceptAnswer;
 let checked: string[];
 let withdrawn: string[];
+let notTaken: string[];
 const stateFile = () => path.join(dir, 'private', 'load-proposal-feed.json');
 const feed = (over: Partial<ProposalFeedDeps> = {}) => createProposalFeed({
   install: () => install, stateFile: stateFile(), now: () => now, fetch: bo.fetch,
   accept: async (p) => { checked.push(String((p as { proposalId?: unknown }).proposalId)); return decide(p as Record<string, unknown>); },
   withdrawn: (id) => { withdrawn.push(id); return { stopped: true }; },
+  notTaken: (id) => { notTaken.push(id); return { stopped: true }; },
   ...over,
 });
-const taken = (p: Record<string, unknown>): AcceptAnswer => ({ ok: true, runId: `run-${String(p.proposalId)}`, id: String(p.proposalId) });
+/** A window started now: the start its taken answer says. */
+const taken = (p: Record<string, unknown>): AcceptAnswer => ({ ok: true, runId: `run-${String(p.proposalId)}`, id: String(p.proposalId), startedAt: now });
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'load-feed-'));
@@ -125,6 +148,7 @@ beforeEach(() => {
   decide = taken;
   checked = [];
   withdrawn = [];
+  notTaken = [];
 });
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -329,6 +353,57 @@ describe('the proposal feed', () => {
     expect(kept.seen.at(-1)).toBe('many-1100');
     // 1,125 proposals, each answered and saved in turn: more than the default 5 s on a busy machine.
   }, 30_000);
+
+  it('F17. taken says when the window started, as accept said; a retry says the same', async () => {
+    bo.propose('w-1', { notBefore: now - 60_000, notAfter: now + 3_600_000 });
+    const startedAt = now + 2_000;
+    decide = (p) => ({ ok: true, runId: 'run-1', id: String(p.proposalId), startedAt });
+    // The answer cannot go at first: it waits in order, then goes with the same start.
+    let fails = 1;
+    const sent: unknown[] = [];
+    const flaky: typeof fetch = async (input, init) => {
+      if (init?.method === 'PUT') sent.push(JSON.parse(String(init.body)));
+      return init?.method === 'PUT' && fails-- > 0 ? new Response('{}', { status: 503 }) : bo.fetch(input, init);
+    };
+    const g = feed({ fetch: flaky });
+    await g.runOnce();
+    expect(bo.answers).toEqual([]);
+    now += 60_000;
+    await g.runOnce();
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
+    expect(bo.startedAt.get('w-1')).toBe(startedAt);
+    expect(sent).toEqual([{ state: 'taken', startedAt }, { state: 'taken', startedAt }]);
+  });
+
+  it('F18. the back office refuses taken (422): the window is told at once, and nothing more is posted of it', async () => {
+    bo.propose('w-1', { notBefore: now - 60_000, notAfter: now + 3_600_000 });
+    // A clock 20 minutes behind: before notBefore by more than the back office's 5 minutes.
+    decide = (p) => ({ ok: true, runId: 'run-1', id: String(p.proposalId), startedAt: now - 20 * 60_000 });
+    const f = feed();
+    await f.runOnce();
+    expect(notTaken).toEqual(['w-1']);
+    // The window's stop that follows is posted nowhere (a 409 there), nor is taken sent again.
+    f.ended('w-1', 'error');
+    await f.runOnce();
+    await f.runOnce();
+    expect(bo.requests.filter(r => r.method === 'PUT')).toHaveLength(1);
+    expect(notTaken).toEqual(['w-1']);
+  });
+
+  it('F19. the approval withdrawn: the answers owed go, the feed is not read', async () => {
+    bo.propose('w-1', { notBefore: now + 600_000 });
+    decide = (p) => ({ ok: 'later', id: String(p.proposalId), at: Number(p.notBefore) });
+    const f = feed();
+    await f.runOnce();
+    f.refuseHeld('withdrawn');
+    bo.propose('w-2');
+    const gets = () => bo.requests.filter(r => r.method === 'GET').length;
+    const before = gets();
+    await f.runOnce({ read: false });
+    expect(gets()).toBe(before);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'refused', reason: 'withdrawn' }]);
+    expect(checked).toEqual(['w-1']);
+  });
 
   it('F13. a proposal the feed gives again is neither checked nor answered twice', async () => {
     bo.propose('w-1');

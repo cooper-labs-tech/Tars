@@ -92,6 +92,11 @@ import { hasPosixModes } from '../setup/platform-limits';
  * 40. A back-office older than the `side` field refuses the batch (422 invalid_batch, it refuses unknown fields), and
  *     the uploader sends it again without the mark, or with a side request marked false; or it marks the session
  *     sent; or it never sends it once the back-office knows the field. The order is the back-office first (SPECS).
+ * Added before its code (#715's contract, API.md § 5 "Start", and the Audit's L1 on #705, 01/12):
+ * 41. A session a load window ran goes up unmarked, so the outside project's join counts it as the owner's traffic: its
+ *     `start` must be `{ trigger: "load", loadProposalId, loadTaskId }`, from what the engine tagged when it opened it.
+ *     An id not of the contract's form (`^[A-Za-z0-9._:-]{1,128}$`) is never sent (the batch would be refused), nor a
+ *     `start` for a session no load window ran.
  */
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: Buffer };
@@ -784,6 +789,18 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect((await uploader().runOnce()).sent).toBe(1);
     const requests = bo.rows.flatMap(b => (b as { requests?: Array<{ side?: unknown }> }).requests ?? []);
     expect(requests.map(r => r.side).sort()).toEqual([false, true]);
+  });
+
+  it('41: a load window\'s session goes up with start { trigger: load, loadProposalId, loadTaskId }; no other does, nor a malformed id', async () => {
+    seed('plain', 'first');
+    seed('load', 'first');
+    store.mergeLoadOutcome('load', { proposalId: 'w-0001', taskId: 'fix-retry' });
+    seed('bad', 'first');
+    store.mergeLoadOutcome('bad', { proposalId: `w${String.fromCodePoint(0x202e)}1`, taskId: 'fix retry' });
+    await uploader().runOnce();
+    expect(bo.sessions.get('load')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
+    expect(bo.sessions.get('plain')!.start).toBeUndefined();
+    expect(bo.sessions.get('bad')!.start).toBeUndefined();
   });
 
   it('40: a back-office that does not know side refuses the batch: nothing is sent without the mark, and it goes once it knows', async () => {

@@ -36,6 +36,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    secret-like variables are the two Tars mints for its terminal (its agent's token, its endpoint's).
  * Red on the base (#685 at d43af8072): nothing runs an approved window. Step 7 red on f19188319..a06579e08: the
  * prompt carries the project's memory block, both markers. Step 8 red on 0950b2eba1.
+ * 9. (#715's contract, API.md § 5, and the Audit's L1 on #705.) Each session's trace is marked, when its session
+ *    starts, with the window's proposal and the pool's task (`trigger: "load"` in its upload's `start`). Red on
+ *    57d5d7ea22: the proposal is never taken (no `startedAt`), and no trace is marked.
  * The artefact: values.json, the run's log, the fake CLI's log, the endpoint's requests, the app's log.
  */
 
@@ -220,9 +223,12 @@ process.exit(1);
     const traces = () => app!.evaluate(({}, { dist, agentId }) => {
       const { traceStore } = process.mainModule!.require(`${dist}/services/traces-runtime.js`);
       return traceStore().list({ agentId }).sessions
-        .map((s: Row) => ({ startedAt: s.startedAt as number, turns: s.turnCount as number, sha256: traceStore().session(s.traceId)?.outcome?.load?.startContext?.sha256 ?? null }))
+        .map((s: Row) => {
+          const load = traceStore().session(s.traceId)?.outcome?.load;
+          return { startedAt: s.startedAt as number, turns: s.turnCount as number, sha256: load?.startContext?.sha256 ?? null, proposalId: load?.proposalId ?? null, taskId: load?.taskId ?? null };
+        })
         .sort((a: Row, b: Row) => (a.startedAt as number) - (b.startedAt as number));
-    }, { dist, agentId: loadId }) as Promise<Array<{ startedAt: number; turns: number; sha256: string | null }>>;
+    }, { dist, agentId: loadId }) as Promise<Array<{ startedAt: number; turns: number; sha256: string | null; proposalId: string | null; taskId: string | null }>>;
     const worked = async () => (await traces()).filter(t => t.turns > 0);
     // Each reported on its own, so a red build shows every one that fails.
     expect.soft((requests.match(/"method":"POST"/g) ?? []).length, 'the sessions reached the endpoint').toBeGreaterThan(0);
@@ -237,6 +243,12 @@ process.exit(1);
       traces: all, bothEnded: ended,
     } });
     expect.soft(hashes, 'two load sessions of the same task, one starting context').toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), hashes[0]]);
+    // 9. Each session's trace is marked with its window's proposal and its task: it goes up as `trigger: "load"`
+    // (trace-upload.test.ts 41), never as the owner's own traffic.
+    expect.soft(all.filter(t => t.turns > 0).map(t => [t.proposalId, t.taskId]), 'each session marked load').toEqual([['runner-1890', 'push-it'], ['runner-1890', 'push-it']]);
+    // And the taken answer said when the window started: its own start, by Tars's clock.
+    keep({ takenStartedAt: bo.stateOf('runner-1890')?.startedAt ?? null });
+    expect.soft(typeof values.takenStartedAt, 'the taken answer\'s startedAt').toBe('number');
 
     // 8. What each session reached: no login of the owner's, a home of its own.
     const blocks = (fs.existsSync(probeOut) ? fs.readFileSync(probeOut, 'utf8') : '').split('---\n').filter(b => b.trim());

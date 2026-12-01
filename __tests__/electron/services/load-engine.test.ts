@@ -71,6 +71,9 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      worktree (its files would count as the session's), or not fresh (an earlier arrival's left in it); not handed
  *      to each step; a link the session puts in its place followed by the test after it, or by the cleanup; left
  *      behind when its worktree goes, after a restart too.
+ *  E20. (#715's contract, API.md § 5, and the Audit's L1 on #705, written before the code.) A load window's session goes
+ *      up as the owner's own traffic: its trace is not marked, when its session starts, with the proposal's id and the
+ *      task's (`trigger: "load"`, `loadProposalId`, `loadTaskId` in its upload's `start`).
  */
 
 let dir: string;
@@ -126,6 +129,8 @@ interface Fakes {
   steps: Array<{ command: string; cwd: string; capMs: number }>;
   /** The home each step was given (E19). */
   stepHomes: string[];
+  /** Each session's trace as marked at its start (E20). */
+  starts: Array<{ traceId: string; proposalId: string; taskId: string }>;
   /** How each step ends (a setup line or a test_cmd), and what it does in its folder. */
   step: (o: { command: string; cwd: string; capMs: number; signal: AbortSignal }) => Promise<StepResult>;
   disk: number | null;
@@ -142,7 +147,7 @@ let c: ReturnType<typeof clock>;
 
 function plan(tasks: LoadTask[], planned: Array<{ n: number; taskId: string; offsetMs: number }>, maxConcurrent = 2): LoadRunPlan {
   return {
-    runId: RUN, endsAt: T0 + 60 * 60_000, window: { max_concurrent: maxConcurrent }, tasks,
+    runId: RUN, proposalId: 'prop-1', endsAt: T0 + 60 * 60_000, window: { max_concurrent: maxConcurrent }, tasks,
     planned: planned.map(p => ({ n: p.n, taskId: p.taskId, plannedAt: T0 + p.offsetMs })),
   };
 }
@@ -182,6 +187,7 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
     diskFloorGb: () => 15,
     traceOf: (agentId) => `tr-${agentId}`,
     tagTrace: (traceId, load) => { f.tags.push({ traceId, load }); },
+    markLoadStart: (traceId: string, mark: { proposalId: string; taskId: string }) => { f.starts.push({ traceId, ...mark }); },
     ...over,
   };
 }
@@ -210,7 +216,7 @@ beforeEach(() => {
       { id: 'a2', name: 'Load 2', projectPath: project, provider: 'qwen-code', status: 'idle', endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
     ],
     grant: { endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
-    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], step: async () => ok(), disk: 200, tags: [],
+    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], starts: [], step: async () => ok(), disk: 200, tags: [],
     launches: [], stops: [], log: [], running: true, cap: { ok: true }, listeners: [],
   };
 });
@@ -645,6 +651,15 @@ describe('the test (part 3)', () => {
 });
 
 describe('the trace and the stops (part 3)', () => {
+  it('E20: once its session runs, its trace is marked with the proposal\'s id and the task\'s', async () => {
+    const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.launches).toHaveLength(1);
+    expect(f.starts).toEqual([{ traceId: 'tr-a1', proposalId: 'prop-1', taskId: 'fix-retry' }]);
+  });
+
   it('E16: the session\'s trace is tagged load:<run>, task, arrival, split, train_ok, diff stat and test, once the test ended', async () => {
     const p = plan([task({ test_cmd: 'npm test', split: 'heldout', train_ok: false })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
     let tagsWhenTested = -1;

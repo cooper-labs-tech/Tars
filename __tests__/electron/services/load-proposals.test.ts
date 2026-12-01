@@ -31,7 +31,9 @@ import type { StandingApproval } from '../../../electron/services/load-standing'
  * (The contract as the back office implements it, API.md § 9.5, 01/12, written before the code.)
  *  Q11. A model holding a control or bidi character (C0, DEL, C1, U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
  *      U+2069) is taken: Tars shows the model to its owner, so it holds no line break, no terminal escape and nothing
- *      that reorders the text around it, as the back office refuses it (`invalid`).
+ *      that reorders the text around it, as the back office refuses it (`invalid`). (The orchestrator's note of 01/12,
+ *      from the Audit's #700 read, written before the code:) nor U+2028 or U+2029, the line and paragraph separators,
+ *      which both sides let through and which break a line in the notification and the banner.
  *  Q12. A code outside the back office's closed list is posted (`wrong_install`, `approval_withdrawn`, `owner_stopped`,
  *      `endpoint_not_granted`, `model_not_granted`): the back office answers 422 and the answer is lost.
  * (The Audit's #700 I-1 as the orchestrator passed it on, 01/12: never show raw text. Written before the code.)
@@ -176,7 +178,7 @@ describe('a proposed window', () => {
   });
 
   it('Q11. a model with a control or bidi character: invalid', () => {
-    for (const c of [0x00, 0x0a, 0x1b, 0x7f, 0x85, 0x9f, 0x61c, 0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069].map(n => String.fromCodePoint(n))) {
+    for (const c of [0x00, 0x0a, 0x1b, 0x7f, 0x85, 0x9f, 0x61c, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a, 0x202e, 0x2066, 0x2069].map(n => String.fromCodePoint(n))) {
       expect(outcome(checkProposal(proposal({ model: `open${c}model-a` }), ctx())), JSON.stringify(c)).toBe('invalid');
     }
     // Other characters a model's name may hold.
@@ -187,9 +189,9 @@ describe('a proposed window', () => {
   it('Q13. an unknown field is refused without its name shown raw; a plain one is still named', () => {
     const raw = (s: string) => [...s].some((ch) => {
       const c = ch.codePointAt(0) ?? 0;
-      return c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x61c || (c >= 0x200e && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+      return c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x61c || (c >= 0x200e && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
     });
-    const hostile = `ask${String.fromCodePoint(0x202e)}gnp.exe${String.fromCodePoint(0x1b)}[31m`;
+    const hostile = `ask${String.fromCodePoint(0x202e)}gnp.exe${String.fromCodePoint(0x1b)}[31m${String.fromCodePoint(0x2028)}`;
     const long = 'k'.repeat(500);
     for (const key of [hostile, long]) {
       const r = checkProposal({ ...proposal(), [key]: 'x' }, ctx());

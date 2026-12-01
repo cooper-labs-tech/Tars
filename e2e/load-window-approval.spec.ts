@@ -27,7 +27,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`.
  * 6. The Stop ends the window (its run's reason `switch`), `stopped` with the code `stopped` posted back.
  * 7. The withdrawal: the approval is withdrawn, and the next proposal refused `withdrawn` (API.md § 9.5's code).
- * Red on the base (#697 at 2b1d60d1e): there is no standing approval and no proposal is read.
+ * Red on the base (#697 at 2b1d60d1e): there is no standing approval and no proposal is read. Step 5 red on
+ * 57d5d7ea22 (#715's contract, the Audit's L1): the taken answer says no `startedAt`, the stand-in answers 422 (as
+ * #715 does), and the proposal stays `proposed`.
  * The artefact: values.json, each view as the window got it, the run record, the back office's log (every request
  * Tars made), the stand-in gh's log, the app's log.
  */
@@ -212,8 +214,11 @@ process.exit(1);
     const poolChanged = ((await load<Row & { approval?: Row }>('approval')).approval ?? {}).poolChanged;
     keep({
       answers: bo.answers(), runId, started, recordSha: record.snapshotSha256, window: record.window, planned: record.planned.length,
-      approvals: approvals.map(a => ({ runId: a.runId, approvedBy: a.approvedBy, proposalId: a.proposalId })), poolChanged,
+      approvals: approvals.map(a => ({ runId: a.runId, approvedBy: a.approvedBy, proposalId: a.proposalId, approvedAt: a.approvedAt })), poolChanged,
+      // #715: the taken answer says when the window started, the window's own start.
+      takenStartedAt: bo.stateOf('w-ok')?.startedAt ?? null,
     });
+    expect.soft(values.takenStartedAt, 'the window\'s start, as the taken answer said it').toBe(approvals.find(a => a.proposalId === 'w-ok')?.approvedAt);
     expect.soft(bo.stateOf('w-over'), 'past the rate').toMatchObject({ state: 'refused', reason: 'rate_over' });
     expect.soft(windows.refused?.[0], 'the refusal as the window shows it').toMatchObject({ proposalId: 'w-over', code: 'rate_over' });
     expect.soft(started, 'the window told it started').toEqual([expect.objectContaining({ runId, proposalId: 'w-ok', tasks: 3, projects: ['public-app'] })]);
