@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as zlib from 'zlib';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import {
   hashOf, instructionText, isStreamed, opensTurn, parseRequest, parseResponse, type Surface,
 } from './trace-wire';
@@ -281,6 +281,20 @@ const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
  * refuses the whole batch past it; the rest of the outcome (branch, head, task, tests) is kept room for.
  */
 const GATES_BUDGET_BYTES = 12 * 1024;
+
+/**
+ * A gate as it goes up (trace-upload.ts): its report path (a file on this computer) stays here, and so does its
+ * recorder's name, as every agent's name does (its id and role go); its test command stays here too, and only the
+ * command's SHA-256 goes, as `testCmdHash` (the Audit's C5 on the back office's read contract, 01/12): the command a
+ * recorder gives may hold paths, arguments and an inline variable. The stored outcome keeps all three for the window.
+ */
+export function gateAsSent(gate: unknown): unknown {
+  if (!gate || typeof gate !== 'object') return gate;
+  const { report: _report, byName: _name, testCommand, ...rest } = gate as Record<string, unknown>;
+  return typeof testCommand === 'string' && testCommand
+    ? { ...rest, testCmdHash: createHash('sha256').update(testCommand).digest('hex') }
+    : rest;
+}
 /** Sorted turn indexes as inclusive ranges: [0, 1, 2, 5] is [[0, 2], [5, 5]]. */
 function ranges(indexes: number[]): Array<[number, number]> {
   const out: Array<[number, number]> = [];
