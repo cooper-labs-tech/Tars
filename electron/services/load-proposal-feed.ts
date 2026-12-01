@@ -57,7 +57,10 @@ interface FeedState {
   final: string[];
 }
 
+/** The ids seen and finished with, kept: the last 1,000 (save). */
 const KEEP = 1000;
+/** The proposals held at most: the 20 an install may have open at the back office (API.md § 9, `too_many_open`). */
+const HELD_MAX = 20;
 const PAGES = 10;
 const TIMEOUT_MS = 15_000;
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -134,6 +137,25 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
     return posted;
   }
 
+  /** A proposal refused with its code, its answer owed. */
+  function refuse(id: string, code: string): void {
+    st.outbox.push({ proposalId: id, state: 'refused', reason: code });
+    st.final.push(id);
+  }
+
+  /**
+   * A proposal held until `at`. Past the 20 an install may have open the back office broke its own limit (the Audit's
+   * I-1 on #705): the one more is refused `invalid`, so what is kept stays bounded whatever it sends.
+   */
+  function hold(p: Record<string, unknown>, id: string, at: number): void {
+    if (st.held.length >= HELD_MAX) {
+      log(`${id} refused: ${HELD_MAX} proposals are held already, the most an install may have open`);
+      refuse(id, 'invalid');
+      return;
+    }
+    st.held.push({ proposal: p, at });
+  }
+
   /** One proposal checked: taken, held until it may start, or refused with its code. */
   async function decide(p: Record<string, unknown>, id: string): Promise<void> {
     let r: AcceptAnswer;
@@ -142,15 +164,12 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
     } catch (err) {
       // Tars's own check failed, which is no refusal of the proposal: checked again in a minute.
       log(`${id} could not be checked: ${(err as Error).message}`);
-      st.held.push({ proposal: p, at: deps.now() + 60_000 });
+      hold(p, id, deps.now() + 60_000);
       return;
     }
     if (r.ok === true) st.outbox.push({ proposalId: id, state: 'taken' });
-    else if (r.ok === 'later') st.held.push({ proposal: p, at: r.at });
-    else {
-      st.outbox.push({ proposalId: id, state: 'refused', reason: r.code });
-      st.final.push(id);
-    }
+    else if (r.ok === 'later') hold(p, id, r.at);
+    else refuse(id, r.code);
   }
 
   /** The feed from the cursor, page by page; a malformed page ends the pass and the cursor stays. */
