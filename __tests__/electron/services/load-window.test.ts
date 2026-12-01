@@ -115,6 +115,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      Its stop must come once its last task has ended (the engine has nothing under way), and not before.
  *  S14. Something of it still runs at its bound, `endsAt` + 12 minutes + 3 times its tasks' longest `time_cap_min`
  *      (after a sleep, a step that outlived its cap): it must be stopped there and the window end, and not before.
+ *  S15. (The Audit's I-1 on #705 at 36a914db5, written before its code.) A sleep through the bound: the wall clock
+ *      wakes past it while the engine's timer has not fired (its clock stopped with the machine), and the task is
+ *      still under way. The window's first read after waking (its 5 s watch, or the wake itself, B9) must stop it and
+ *      end the window, on the wall clock alone.
  */
 
 let dir: string;
@@ -776,6 +780,24 @@ describe('the standing approval (part 4)', () => {
     await w.windows();
     expect(stopped).toEqual([r.runId]);
     expect(ended).toEqual([['prop-1', 'window_end']]);
+  });
+
+  it('S15: a sleep through the bound: on the wall clock alone, the first read after waking stops what still runs and ends the window', async () => {
+    const shown = nightly();
+    const ended: Array<[string, string]> = [];
+    // The engine's bound timer has not fired: its run still has its task under way.
+    const w = createLoadWindow(sdeps({ busy: () => true, ended: (id, reason) => { ended.push([id, reason]); } }));
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    const r = await w.accept(proposal(shown)) as { runId: string; startedAt: number };
+    // Asleep from a minute after the start until two hours past the bound: nothing read the window meanwhile.
+    now = r.startedAt + 60_000;
+    expect((await w.windows()).running.map(x => x.runId)).toEqual([r.runId]);
+    now = r.startedAt + 60 * 60_000 + (12 + 3 * 30) * 60_000 + 2 * 3_600_000;
+    const woke = await w.windows();
+    expect(stopped).toEqual([r.runId]);
+    expect(ended).toEqual([['prop-1', 'window_end']]);
+    expect(woke.running).toEqual([]);
+    expect(woke.ended.find(x => x.runId === r.runId)?.stop).toMatchObject({ reason: 'window_end', at: now });
   });
 
   describe('S7: the owner acts while a proposal is decided', () => {

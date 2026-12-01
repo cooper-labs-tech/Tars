@@ -22,6 +22,10 @@ import * as path from 'node:path';
  *      (`load:approve`, `load:withdraw`, `load:stop`); or a withdrawal from elsewhere changes the approval on file.
  *  B7. The card's channels (`load:state`, `load:notNow`) are still answered.
  *  B8. The standing approval or the proposals refused are kept where agents are handed, not in the private folder.
+ *  B9. (The Audit's I-1 on #705 at 36a914db5, written before the code.) After a sleep, a window past its bound runs on
+ *      until the watch's next tick: the engine's timers run on a clock that stops during the sleep, so they fire late
+ *      by its length. Waking (powerMonitor's `resume`) must read the windows at once, where one past its bound is
+ *      stopped, and the feed after it.
  */
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -65,10 +69,18 @@ describe('nothing but the window reaches the approval or the grants', () => {
   });
 });
 
-// B4 and B5: the handlers themselves, with Electron's ipcMain stood in for.
+// B4 and B5: the handlers themselves, with Electron's ipcMain stood in for (and its powerMonitor, B9).
 const handlers = new Map<string, (e: { sender: unknown }, ...args: unknown[]) => unknown>();
+const powerListeners: Record<string, Array<() => void>> = {};
+const power = {
+  on: (event: string, fn: () => void) => { (powerListeners[event] ??= []).push(fn); },
+  removeListener: (event: string, fn: () => void) => { powerListeners[event] = (powerListeners[event] ?? []).filter(f => f !== fn); },
+  emit: (event: string) => { for (const fn of powerListeners[event] ?? []) fn(); },
+  count: (event: string) => (powerListeners[event] ?? []).length,
+};
 vi.mock('electron', () => ({
   app: { isPackaged: false },
+  powerMonitor: power,
   ipcMain: {
     handle: (channel: string, fn: (e: { sender: unknown }, ...args: unknown[]) => unknown) => { handlers.set(channel, fn); },
     removeHandler: (channel: string) => { handlers.delete(channel); },
@@ -144,5 +156,20 @@ describe('the handlers take the main window\'s calls only', () => {
     expect(handlersText).toMatch(/approved: privatePath\('load-approved\.json'\)/);
     expect(handlersText).toMatch(/standing: privatePath\('load-standing\.json'\)/);
     expect(handlersText).toMatch(/refused: privatePath\('load-refused\.json'\)/);
+  });
+
+  it('B9: on waking from a sleep, the windows are read at once (where one past its bound is stopped), not at the watch\'s next tick', async () => {
+    const { startLoadWatch } = await import('../../electron/handlers/load-handlers');
+    const stopWatch = startLoadWatch();
+    try {
+      expect(power.count('resume')).toBe(1);
+      W.send.mockClear();
+      power.emit('resume');
+      // Well within the watch's 5 s: only the resume can have read them.
+      await vi.waitFor(() => expect(W.send).toHaveBeenCalledWith('load:changed', expect.objectContaining({ windows: expect.anything() })), { timeout: 2000 });
+    } finally {
+      stopWatch();
+    }
+    expect(power.count('resume')).toBe(0);
   });
 });
