@@ -665,7 +665,7 @@ app.whenReady().then(async () => {
   registerTemplateHandlers();
   registerTeamTemplateHandlers();
   registerHermesHandlers();
-  registerKanbanHandlers();
+  registerKanbanHandlers(id => agents.get(id));
   registerDiscordHandlers({ getAppSettings: () => appSettings });
   const claudeAccounts = registerClaudeAccountsHandlers({
     getAppSettings: () => appSettings,

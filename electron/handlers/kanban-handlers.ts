@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { kanbanProvider, kanbanProviders } from '../services/kanban';
 import type { KanbanCard, KanbanProvider, KanbanReply } from '../services/kanban/provider';
+import { samePath } from '../platform/path-compare';
 
 /**
  * The window's kanban channels, over whichever provider is in use (services/kanban). The Kanban page still calls
@@ -51,10 +52,34 @@ function priority(a: Args): KanbanCard['priority'] | undefined {
   return v as KanbanCard['priority'] | undefined;
 }
 
+/** Tars's agents by id, as far as giving them a card goes: the project each works on. */
+export type AgentLookup = (agentId: string) => { projectPath: string } | undefined;
+
+/**
+ * Giving a card to an agent: only to an agent Tars has, of the card's own project (the Audit's I-1 on #718). The
+ * provider then writes it under the card's lock, as a claim does.
+ */
+async function giveToAgent(board: KanbanProvider['board'], agentOf: AgentLookup, id: string, agentId: string | null): Promise<KanbanReply<unknown>> {
+  if (agentId) {
+    const agent = agentOf(agentId);
+    if (!agent) return { ok: false, status: 409, error: `No agent ${agentId} in Tars: a card goes to an agent Tars has.` };
+    const card = await board.getCard(id);
+    if (!card.ok) return card;
+    if (!card.value.project || !samePath(card.value.project, agent.projectPath)) {
+      return {
+        ok: false, status: 409,
+        error: `Agent ${agentId} works on ${agent.projectPath}, and card ${id} belongs to ${card.value.project ?? 'no project'}: a card goes to an agent of its own project.`,
+      };
+    }
+  }
+  return board.setAgent(id, agentId);
+}
+
 /** Each channel, by name. A function of the provider in use, so tests stand a fake Hermes behind it. */
 export function kanbanChannels(
   provider: () => KanbanProvider = kanbanProvider,
   providers: typeof kanbanProviders = kanbanProviders,
+  agentOf: AgentLookup = () => undefined,
 ): Record<string, Channel> {
   const board = () => provider().board;
   const defs: Record<string, (a: Args) => Promise<KanbanReply<unknown>>> = {
@@ -72,7 +97,7 @@ export function kanbanChannels(
     }),
     'kanban:moveCard': a => board().moveCard(text(a, 'id'), text(a, 'column')),
     'kanban:assign': a => board().assign(text(a, 'id'), textOrNull(a, 'assignee')),
-    'kanban:setAgent': a => board().setAgent(text(a, 'id'), textOrNull(a, 'agentId')),
+    'kanban:setAgent': a => giveToAgent(board(), agentOf, text(a, 'id'), textOrNull(a, 'agentId')),
     'kanban:comment': a => board().comment(text(a, 'id'), text(a, 'body')),
     'kanban:removeCard': a => board().remove(text(a, 'id')),
   };
@@ -86,8 +111,8 @@ export function kanbanChannels(
   }]));
 }
 
-export function registerKanbanHandlers(): void {
-  for (const [name, fn] of Object.entries(kanbanChannels())) {
+export function registerKanbanHandlers(agentOf: AgentLookup): void {
+  for (const [name, fn] of Object.entries(kanbanChannels(kanbanProvider, kanbanProviders, agentOf))) {
     ipcMain.handle(name, (_event, args: unknown) => fn(args));
   }
 }

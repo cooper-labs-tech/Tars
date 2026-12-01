@@ -317,7 +317,7 @@ async function withHermes<T>(h: Conn, fn: (h: KanbanHermes) => Promise<KanbanRes
 const taskLocks = new Map<string, Promise<unknown>>();
 
 /** Everything that reads a task and then writes it, for that task, one after another. */
-function underTaskLock<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
+export function underTaskLock<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
   const prior = taskLocks.get(taskId) ?? Promise.resolve();
   const run = prior.then(fn, fn);
   const settled = run.catch(() => undefined);
