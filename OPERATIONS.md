@@ -565,7 +565,9 @@ agents, settings, tokens, bots and port. Start it with `scripts/sandbox.sh`. It 
 updates either. `e2e/sandbox-build.packed.spec.ts` checks a packed build:
 `TARS_PACKED_APP="release/mac-arm64/Tars Sandbox.app" npx playwright test e2e/sandbox-build.packed.spec.ts`.
 
-Note `electron:pack` does **not** run `next build`: it packages whatever is already in `out/`.
+Note `electron:pack` does **not** run `next build`: it packages whatever is already in `out/`. It never signs
+either (`-c.mac.identity=null`): a test build does not reach the keychain for a Developer ID, and is not signed as the
+release is.
 Run `npm run build:renderer` first if the renderer changed.
 
 ### Build the renderer for packaging
