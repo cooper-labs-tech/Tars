@@ -31,7 +31,7 @@ const base: TraceGateInput = {
 };
 
 describe('trace gate', () => {
-  it('traces an open harness on an open model of an approved endpoint that allows traces, both switches on', () => {
+  it('traces an open harness on an open model of an approved endpoint, both switches on', () => {
     expect(traceDecision(base)).toEqual({ traced: true, code: 'traced', reason: 'traced' });
   });
 

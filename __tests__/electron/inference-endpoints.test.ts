@@ -107,10 +107,11 @@ describe('saving endpoints', () => {
   });
 
   it('2: what an agent adds or re-points waits for the owner; what else it changes keeps the approval', () => {
-    // An agent cannot add one with traces on: that is the owner's.
-    expect(saveEndpoint(base(), { name: 'x', baseUrl: 'https://h.example/v1', allowTraces: true }, AGENT, NOW).ok).toBe(false);
-    const byAgent = added(base(), AGENT);
-    expect(byAgent.endpoint).toMatchObject({ approved: false, allowTraces: false, changedBy: { agentId: 'agent-remote' } });
+    // An agent cannot turn traces on: they come with the owner's approval alone (since the one switch, 01/12), and
+    // what an agent adds waits for it. A trace setting in its save is kept nowhere.
+    const byAgent = added(base(), AGENT, { allowTraces: true });
+    expect(byAgent.endpoint).toMatchObject({ approved: false, changedBy: { agentId: 'agent-remote' } });
+    expect(byAgent.endpoint).not.toHaveProperty('allowTraces');
     expect('refused' in endpointTarget(byAgent.settings, byAgent.endpoint.id)).toBe(true);
 
     const approved = approveEndpoint(byAgent.settings, byAgent.endpoint.id, seenOf(byAgent.settings, byAgent.endpoint.id));
@@ -135,7 +136,7 @@ describe('saving endpoints', () => {
 
   it('3: what the owner saves in the window is approved by that act', () => {
     const r = added(base(), OWNER, { allowTraces: true });
-    expect(r.endpoint).toMatchObject({ approved: true, approvedBaseUrl: 'http://192.168.50.10:9000/v1', allowTraces: true });
+    expect(r.endpoint).toMatchObject({ approved: true, approvedBaseUrl: 'http://192.168.50.10:9000/v1' });
     const target = endpointTarget(r.settings, r.endpoint.id);
     expect(target).toMatchObject({ baseUrl: 'http://192.168.50.10:9000/v1', holdMaxSeconds: 120, sendSessionHeaders: false });
     // The session headers follow the one share switch, for an endpoint with traces allowed (the owner's decision of 01/12).
@@ -286,8 +287,8 @@ describe('saving endpoints', () => {
     for (const [what, change] of [['the address', { baseUrl: 'https://x.example/v1' }], ['the headers', { extraHeaders: { 'X-Route': 'x' } }]] as const) {
       const x = saveEndpoint(y.settings, { id: r.endpoint.id, ...change }, AGENT, NOW);
       if (!x.ok) throw new Error(x.error);
-      // 4. The owner toggles traces; the form sends back what it showed.
-      const toggled = saveEndpoint(x.settings, { id: r.endpoint.id, ...shown, allowTraces: false, shown } as Parameters<typeof saveEndpoint>[1], OWNER, NOW);
+      // 4. The owner changes the hold; the form sends back what it showed.
+      const toggled = saveEndpoint(x.settings, { id: r.endpoint.id, ...shown, holdMaxSeconds: 60, shown } as Parameters<typeof saveEndpoint>[1], OWNER, NOW);
       expect(toggled.ok, what).toBe(false);
       if (!toggled.ok) expect(toggled.error, what).toMatch(/changed since it was shown/);
     }
@@ -295,14 +296,14 @@ describe('saving endpoints', () => {
 
   it('26: a save of an endpoint that exists names what the form showed; a fresh form behaves as before', () => {
     const p = pendingAfterAgent();
-    const noShown = saveEndpoint(p.settings, { id: p.id, ...seenOf(p.settings, p.id), allowTraces: false }, OWNER, NOW);
+    const noShown = saveEndpoint(p.settings, { id: p.id, ...seenOf(p.settings, p.id), holdMaxSeconds: 60 }, OWNER, NOW);
     expect(noShown.ok).toBe(false);
     // A new endpoint has nothing shown before it.
     expect(added(base(), OWNER).endpoint.approved).toBe(true);
     const shown = seenOf(p.settings, p.id);
-    const toggled = saveEndpoint(p.settings, { id: p.id, ...shown, allowTraces: false, shown } as Parameters<typeof saveEndpoint>[1], OWNER, NOW);
+    const toggled = saveEndpoint(p.settings, { id: p.id, ...shown, holdMaxSeconds: 60, shown } as Parameters<typeof saveEndpoint>[1], OWNER, NOW);
     if (!toggled.ok) throw new Error(toggled.error);
-    expect(toggled.endpoint).toMatchObject({ approved: false, allowTraces: false, approvedBaseUrl: 'https://h.example/v1' });
+    expect(toggled.endpoint).toMatchObject({ approved: false, holdMaxSeconds: 60, approvedBaseUrl: 'https://h.example/v1' });
     const own = saveEndpoint(p.settings, { id: p.id, baseUrl: 'https://owner.example/v1', extraHeaders: {}, shown } as Parameters<typeof saveEndpoint>[1], OWNER, NOW);
     if (!own.ok) throw new Error(own.error);
     expect(own.endpoint).toMatchObject({ approved: true, approvedBaseUrl: 'https://owner.example/v1' });
@@ -313,7 +314,7 @@ describe('saving endpoints', () => {
     const shown = seenOf(p.settings, p.id);
     const again = saveEndpoint(p.settings, { id: p.id, baseUrl: 'https://again.example/v1' }, AGENT, NOW);
     if (!again.ok) throw new Error(again.error);
-    const save = saveEndpoint(again.settings, { id: p.id, ...shown, allowTraces: false, shown }, OWNER, NOW);
+    const save = saveEndpoint(again.settings, { id: p.id, ...shown, holdMaxSeconds: 60, shown }, OWNER, NOW);
     const approve = approveEndpoint(again.settings, p.id, shown);
     for (const [what, r] of [['save', save], ['approve', approve]] as const) {
       expect(r.ok, what).toBe(false);
@@ -570,15 +571,15 @@ describe('models and health', () => {
 describe('the install header (trace feature A4)', () => {
   const ID = '3b9f6a52-1c0e-4d8a-9f1e-7a2b4c6d8e01';
   // Since the one switch (01/12) an endpoint has no header switch of its own: tests 28, 29 and 31, which checked those
-  // switches' save rules and view, went with them. The headers follow sharing and the endpoint's traces
+  // switches' save rules and view, went with them. The headers follow sharing, to every approved endpoint
   // (traces-one-switch.test.ts, S7 and S8).
 
-  it('30: the target carries the id only while sharing, to an endpoint with traces allowed, and an id given', () => {
-    const r = added(base(), OWNER, { allowTraces: true });
+  it('30: the target carries the id only while sharing, to an approved endpoint, and an id given', () => {
+    const r = added(base(), OWNER);
     expect(endpointTarget(r.settings, r.endpoint.id, ID, true)).toMatchObject({ sendSessionHeaders: true, installId: ID });
     expect((endpointTarget(r.settings, r.endpoint.id, null, true) as { installId?: string }).installId).toBeUndefined();
     expect((endpointTarget(r.settings, r.endpoint.id, ID) as { installId?: string }).installId, 'sharing off').toBeUndefined();
-    const tracesOff = added(base(), OWNER, { allowTraces: false });
-    expect((endpointTarget(tracesOff.settings, tracesOff.endpoint.id, ID, true) as { installId?: string }).installId, 'traces off').toBeUndefined();
+    const byAgent = added(base(), AGENT);
+    expect('refused' in endpointTarget(byAgent.settings, byAgent.endpoint.id, ID, true), 'an endpoint not approved is reached by nothing').toBe(true);
   });
 });

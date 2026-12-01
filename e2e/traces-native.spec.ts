@@ -329,13 +329,13 @@ test('an open harness runs on an inference endpoint through Tars, held while the
       expect.soft(JSON.stringify(reachedAttacker), 'the key reached the unapproved address').not.toContain(key);
       expect.soft(afterMove, 'the moved endpoint').toMatchObject({ approved: false, keySet: false });
 
-      // 14. Approval stays apart from saving: Lead changes the headers too, over its tools; the owner turns traces off
-      // in the window, the form showing the pending values. The endpoint stays unapproved, and Q's next model call
-      // never reaches the address Lead set.
+      // 14. Approval stays apart from saving: Lead changes the headers too, over its tools; the owner changes the hold
+      // in the window (its traces until the endpoint's trace setting went, 01/12), the form showing the pending values.
+      // The endpoint stays unapproved, and Q's next model call never reaches the address Lead set.
       const leadHeaders = await lead('endpoint_update', { id: EP, extra_headers: { 'X-Route': 'agent-set' } });
       const pending = (await api<Array<Record<string, unknown>>>('endpoints', 'list')).find(v => v.id === EP)!;
       const flipped = await api<{ ok: boolean; error?: string }>('endpoints', 'save', {
-        id: EP, name: String(pending.name), baseUrl: String(pending.baseUrl), allowTraces: false, holdMaxSeconds: 30, extraHeaders: pending.extraHeaders,
+        id: EP, name: String(pending.name), baseUrl: String(pending.baseUrl), holdMaxSeconds: 25, extraHeaders: pending.extraHeaders,
         shown: { baseUrl: pending.baseUrl, extraHeaders: pending.extraHeaders },
       });
       const afterFlip = (await api<Array<Record<string, unknown>>>('endpoints', 'list')).find(v => v.id === EP);
@@ -346,8 +346,8 @@ test('an open harness runs on an inference endpoint through Tars, held while the
       await lead('wait_for_agent', { id: Q, timeoutSeconds: 90 });
       const afterFlipCalls = fakeEntries().filter(e => e.model && e.agent === Q).slice(callsBeforeFlip).map(c => c.status);
       keep({ leadHeaders, flipped, afterFlip, attackerPostsAfterFlip: attackerPosts() - postsBefore, afterFlipCalls });
-      expect.soft(flipped.ok, `the owner's traces toggle: ${flipped.error}`).toBe(true);
-      expect.soft(afterFlip, 'the endpoint after the owner\'s toggle').toMatchObject({ approved: false, allowTraces: false, extraHeaders: { 'X-Route': 'agent-set' } });
+      expect.soft(flipped.ok, `the owner's save of the hold: ${flipped.error}`).toBe(true);
+      expect.soft(afterFlip, 'the endpoint after the owner\'s save').toMatchObject({ approved: false, holdMaxSeconds: 25, extraHeaders: { 'X-Route': 'agent-set' } });
       expect.soft(attackerPosts() - postsBefore, 'model calls that reached the address Lead set').toBe(0);
       expect.soft(afterFlipCalls, "what Q's harness got").toEqual([403]);
     } finally {

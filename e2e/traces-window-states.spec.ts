@@ -26,8 +26,7 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    stays once main has written it.
  * f. An endpoint main refuses to remove for a reason of its own is not said in its notice, or the plain question
  *    comes back ([data-endpoint-remove-refused]).
- * g. A grant main could not write (traces turned on for an endpoint) is not said under its row
- *    ([data-endpoint-row-error]), or reads as a revoke held.
+ * (g, a grant of traces for an endpoint, went with the endpoint's trace setting: the owner's ruling of 01/12.)
  * h. After a deletion the upload says the sessions sent before it ([data-upload-status], "nothing sent since the
  *    deletion" once sharing is on again), or still says "since the deletion" once a session went after it.
  * i. A deletion Tars took at a start is not said as such after a restart ([data-deletion-owed-why]), or one the user
@@ -40,8 +39,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    and as a failed call when the call itself failed ([data-token-refused]).
  * m. A back-office address main refuses, or a save whose call fails, is not said on its line ([data-backoffice-error]).
  * n. A revoke main holds but could not write is not said beside the control that asked it, in main's words, until
- *    main writes it: a project's switch, a pair removed, closed models left out, traces turned off for each of two
- *    endpoints (one note under each row), an endpoint removed.
+ *    main writes it: a project's switch, a pair removed, closed models left out, an endpoint removed. (Traces turned
+ *    off for an endpoint went with its trace setting, 01/12.)
  * o. Main's note under the share switch ([data-upload-unsaved]) is missing or said twice, for each kind ('owed',
  *    'revoke-comes-back', 'consent-held'); the switch reads on while main holds the consent back ('consent-held'),
  *    reads off while the consent's file still holds it ('revoke-comes-back'), or is not on again once main has written
@@ -83,7 +82,6 @@ type UnsavedKind = 'consent-held' | 'revoke-comes-back' | 'owed';
 type UploadState = { unsaved?: string; unsavedKind?: UnsavedKind; consentAt?: string; deletionOwed?: boolean; deletionBy?: 'you' | 'start'; registered?: boolean; sentSessions?: number; lastUploadAt?: number };
 type Settings = { uploadUrl?: string; uploadConsentAt?: string; uploadDeletedAt?: number; uploadDeletionBy?: string; projects?: string[]; excludeClosedModels?: boolean };
 type Answer = { ok?: boolean; error?: string; unsaved?: string; token?: string; at?: string };
-type EndpointView = { id: string; name: string; baseUrl: string; allowTraces: boolean; holdMaxSeconds?: number; allowPlainHttp?: boolean };
 type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
 
 /** A window call, as the page makes it. */
@@ -706,7 +704,8 @@ test('a revoke main holds but could not write is said beside the control that as
         notes.pair = await page.locator('[data-pairs-unsaved]').innerText();
         await stepShot(page, 'n2-pair-removed');
 
-        // n3 to n5, and g, in Settings: closed models left out, traces off for two endpoints, one removed, one granted.
+        // n3 and n5 in Settings: closed models left out, an endpoint removed. (Traces turned off for two endpoints, n4,
+        // and turned on for one, g, went with the endpoint's trace setting: the owner's ruling of 01/12.)
         await openEndpoints(page);
         const closed = page.getByRole('switch', { name: 'Never record closed models', exact: true });
         await expect(closed).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
@@ -714,30 +713,7 @@ test('a revoke main holds but could not write is said beside the control that as
         state = await upload(page);
         await expect(page.locator('[data-closed-models-unsaved]')).toHaveText(String(state.unsaved), { timeout: 15_000 });
         await expect(closed, 'the switch as main holds it').toHaveAttribute('aria-checked', 'true');
-
-        for (const name of ['Alpha', 'Beta']) {
-          await endpointRow(page, name).getByRole('switch', { name: `${name} allows traces`, exact: true }).click();
-          state = await upload(page);
-          await expect(endpointRow(page, name).locator('[data-endpoint-unsaved]'), `${name}'s note under its row`).toHaveText(String(state.unsaved), { timeout: 15_000 });
-        }
-        await expect(endpointRow(page, 'Alpha').locator('[data-endpoint-unsaved]'), "Alpha's note, once Beta's came").toHaveCount(1);
-        await expect(page.locator('[data-endpoint-unsaved]'), 'one note under each of the two rows').toHaveCount(2);
-
-        // g. A grant (traces turned on for Gamma) is written first: on this folder main refuses it, under its row.
-        const gammaView = (await call<EndpointView[]>(page, 'endpoints', 'list')).find(e => e.name === 'Gamma')!;
-        await endpointRow(page, 'Gamma').getByRole('switch', { name: 'Gamma allows traces', exact: true }).click();
-        await expect(endpointRow(page, 'Gamma').locator('[data-endpoint-row-error]')).toBeVisible({ timeout: 15_000 });
-        // As the window sends it: what the row showed goes as `shown` (#596 at 7a651ed95), so main reaches the write.
-        const granted = await call<Answer>(page, 'endpoints', 'save', {
-          id: gammaView.id, name: gammaView.name, baseUrl: gammaView.baseUrl, allowTraces: true,
-          holdMaxSeconds: gammaView.holdMaxSeconds, allowPlainHttp: gammaView.allowPlainHttp,
-          shown: { baseUrl: gammaView.baseUrl, extraHeaders: (gammaView as { extraHeaders?: Record<string, string> }).extraHeaders ?? {} },
-        });
-        expect(granted, JSON.stringify(granted)).toMatchObject({ ok: false });
-        await expect(endpointRow(page, 'Gamma').locator('[data-endpoint-row-error]'), "main's refusal, word for word").toHaveText(String(granted.error));
-        await expect(endpointRow(page, 'Gamma').locator('[data-endpoint-unsaved]'), 'a grant refused, said as a revoke held').toHaveCount(0);
-        await expect(endpointRow(page, 'Gamma').getByRole('switch', { name: 'Gamma allows traces', exact: true }), 'not granted').toHaveAttribute('aria-checked', 'false');
-        notes.granted = String(granted.error);
+        notes.closed = await page.locator('[data-closed-models-unsaved]').innerText();
 
         // n5. An endpoint removed: its row is gone, main's note goes above the list.
         const delta = endpointRow(page, 'Delta');
@@ -746,7 +722,7 @@ test('a revoke main holds but could not write is said beside the control that as
         await expect(delta, 'removed at once').toHaveCount(0, { timeout: 15_000 });
         state = await upload(page);
         await expect(page.locator('[data-endpoint-remove-unsaved]')).toHaveText(String(state.unsaved), { timeout: 15_000 });
-        notes.endpoints = await page.locator('[data-endpoint-unsaved]').first().innerText();
+        notes.endpoints = await page.locator('[data-endpoint-remove-unsaved]').innerText();
         await stepShot(page, 'n3-settings-notes');
       } finally {
         fs.chmodSync(s.privateDir, 0o700);

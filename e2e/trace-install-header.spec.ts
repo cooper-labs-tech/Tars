@@ -32,8 +32,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 5b. (Added after the code of af510050a, and shown red on the code before it.) Deleted and shared again with a
  *     back-office that issues an id the upload takes but that is no canonical uuid (install.3): the session headers,
  *     no X-Install-Id, and the app's log says why once, in a line that names no id.
- * 6. Traces turned off for the endpoint, sharing on: no header.
- * 7. Traces on again and sharing turned off (`traces:stopSharing`): no header.
+ * 6. (The owner's ruling of 01/12: his approval turns an endpoint's traces on.) A save that still says traces off, as
+ *    a form of an older Tars sends it, sharing on: the headers stop, or the setting is kept.
+ * 7. Sharing turned off (`traces:stopSharing`): a header goes.
  * The artefact: values.json (each step's headers as the endpoint saw them, per agent), the endpoint's request log,
  * the back-office's request log, the fakes' log, the app's log.
  */
@@ -206,14 +207,15 @@ test('an endpoint is told the install\'s back-office id only with the owner\'s s
     expect.soft(said, 'step 5b: the log says why, once').toHaveLength(1);
     expect.soft(said.join('\n'), 'step 5b: the line names no id').not.toContain('install.3');
 
-    // 6. Traces turned off for the endpoint, sharing on: no header.
+    // 6. A save that still says traces off (a form of an older Tars), sharing on: it decides nothing, the headers go
+    // (the owner's ruling of 01/12: his approval turns an endpoint's traces on).
     const tracesOff = await api<{ ok: boolean; error?: string }>('endpoints', 'save', { ...owned, allowTraces: false });
-    keep({ tracesOff });
-    expect.soft(tracesOff.ok, `step 6: traces off for the endpoint: ${tracesOff.error}`).toBe(true);
-    noHeader(await turn('6-endpoint-traces-off'), 'step 6: no header to an endpoint with traces off');
+    keep({ tracesOff, afterTracesOff: await view() });
+    expect.soft(tracesOff.ok, `step 6: the save: ${tracesOff.error}`).toBe(true);
+    expect.soft(await view(), 'step 6: no trace setting kept').not.toHaveProperty('allowTraces');
+    withHeaders(await turn('6-old-traces-off'), null);
 
-    // 7. Traces on again, then sharing turned off (the one switch): no header.
-    expect.soft((await api<{ ok: boolean }>('endpoints', 'save', { ...owned, allowTraces: true })).ok, 'step 7: traces on again').toBe(true);
+    // 7. Sharing turned off (the one switch): no header.
     const off = await api<{ ok: boolean }>('traces', 'stopSharing');
     expect.soft(off.ok, 'step 7: sharing off').toBe(true);
     noHeader(await turn('7-sharing-off'), 'step 7: sharing off, no header');

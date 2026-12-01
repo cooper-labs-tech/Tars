@@ -20,7 +20,8 @@ import { assertThrowaway } from '../../setup/throwaway-dirs';
  * V1. A project opted out on settings that cannot be written: its sessions are still among those a pass would send.
  * V2. A pair removed: the same, whether or not the settings were written.
  * V3. Closed models left out: the same for a session on a closed model.
- * V4. An endpoint's traces turned off: the same for its sessions.
+ * (V4, an endpoint's traces turned off, went with the endpoint's trace setting: since the owner's ruling of 01/12 his
+ * approval turns an endpoint's traces on, and the share switch decides what leaves.)
  * V5. An endpoint removed: the same.
  * V6. The answer is ok:false "nothing was changed", though the revoke must have applied.
  * V7. A restart after a revoke whose write never held reads the old settings, and shares again what it stopped.
@@ -36,8 +37,9 @@ import { assertThrowaway } from '../../setup/throwaway-dirs';
  * V11. (Its L3.) A revoke whose write failed, then the settings written by another save once the disk writes again,
  *      then Tars quits before the next try: the next start finds the consent in the settings and not in its file,
  *      and takes it for a deletion.
- * V12. (Its L4.) An endpoint's address moved in the same save that turns its traces off, on settings that cannot be
- *      written: the new address, approved by the act, applies before it is written, and the answer is ok.
+ * V12. (Its L4.) An endpoint's address moved by the owner, on settings that cannot be written: the new address,
+ *      approved by the act, applies before it is written, and the answer is ok. (It turned traces off in the same
+ *      save until the endpoint's trace setting went, 01/12.)
  * V13. (The orchestrator's note for #599, which shows these words as they are.) While a revoke holds the consent
  *      back, the note says only that sharing is stopped and Tars tries again: not that Tars tries once more as it
  *      quits, nor that a start before a write holds takes the consent as withdrawn.
@@ -46,8 +48,8 @@ import { assertThrowaway } from '../../setup/throwaway-dirs';
  *      reason, beside an unrelated owed write, is shown as held back by a revoke. One case per kind, and none once
  *      the write holds.
  * V15. (The Audit's M-b at c31811361, a stale form, on the path that writes a grant first.) An agent moves the
- *      endpoint to Y, the owner's form opens on Y, the agent moves it to X, and the owner's save turns traces off,
- *      sending Y back: Y is approved and written, and the proxy sends there.
+ *      endpoint to Y, the owner's form opens on Y, the agent moves it to X, and the owner's save sends Y back: Y is
+ *      approved and written, and the proxy sends there.
  * (V16, the install header turned on as a grant, went with the endpoints' header switches: since the one switch of
  * 01/12 the headers follow sharing and the endpoint's traces, traces-one-switch.test.ts.)
  */
@@ -149,15 +151,6 @@ describe('a revoke of sharing on settings that cannot be written applies at once
     expect(answer).toMatchObject({ ok: true });
   });
 
-  it('V4. an endpoint\'s traces turned off: none of its sessions would be sent', () => {
-    record('s-endpoint');
-    expect(pending()).toBe(1);
-    failWith = full();
-    const answer = call('endpoints:save', { id: EP, allowTraces: false, shown: { baseUrl: BASE, extraHeaders: {} } });
-    expect(pending()).toBe(0);
-    expect(answer).toMatchObject({ ok: true });
-  });
-
   it('V5. an endpoint removed: none of its sessions would be sent', () => {
     record('s-removed');
     expect(pending()).toBe(1);
@@ -232,11 +225,10 @@ describe('a revoke of sharing on settings that cannot be written applies at once
     expect(runtime.uploadConsentAt()).toBe(AT);
   });
 
-  it('V12. an address moved with traces turned off, on settings that cannot be written: the move is not applied, and the answer says so', () => {
+  it('V12. an address moved, on settings that cannot be written: the move is not applied, and the answer says so', () => {
     failWith = full();
-    const answer = call('endpoints:save', { id: EP, baseUrl: 'http://127.0.0.1:10/v1', allowTraces: false, shown: { baseUrl: BASE, extraHeaders: {} } }) as { ok: boolean };
+    const answer = call('endpoints:save', { id: EP, baseUrl: 'http://127.0.0.1:10/v1', shown: { baseUrl: BASE, extraHeaders: {} } }) as { ok: boolean };
     const ep = (memory.inferenceEndpoints ?? []).find(e => e.id === EP);
-    expect(ep?.allowTraces).toBe(false);
     expect(ep?.baseUrl).toBe(BASE);
     expect(answer.ok).toBe(false);
   });
@@ -258,7 +250,7 @@ describe('a revoke of sharing on settings that cannot be written applies at once
     const shown = { baseUrl: Y, extraHeaders: {} };
     step(ie.saveEndpoint(memory, { id: EP, baseUrl: 'http://127.0.0.1:12/v1' }, agentActor));
     const before = structuredClone(memory);
-    const answer = call('endpoints:save', { id: EP, baseUrl: Y, allowTraces: false, shown }) as { ok: boolean; error?: string };
+    const answer = call('endpoints:save', { id: EP, baseUrl: Y, shown }) as { ok: boolean; error?: string };
     expect(answer.ok).toBe(false);
     expect(String(answer.error)).toMatch(/changed since it was shown/);
     expect(memory).toEqual(before);

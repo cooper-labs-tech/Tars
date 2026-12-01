@@ -60,7 +60,7 @@ const WORKER = 'eeee5555-0000-4000-8000-0000000000a2';
 const ENDPOINT = 'Remote host';
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 type Reply = { result?: { content?: Array<{ text?: string }>; isError?: boolean }; error?: unknown };
-type View = { id: string; name: string; baseUrl: string; keySet: boolean; approved: boolean; approvedBaseUrl?: string; allowPlainHttp?: boolean; allowTraces: boolean; plainHttp: boolean; models: string[] };
+type View = { id: string; name: string; baseUrl: string; keySet: boolean; approved: boolean; approvedBaseUrl?: string; allowPlainHttp?: boolean; plainHttp: boolean; models: string[] };
 type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) as Array<{ method?: string; url?: string; headers?: Record<string, string> }>;
 
@@ -157,7 +157,8 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     await form.getByLabel('Endpoint name').fill(ENDPOINT);
     await form.getByLabel('Base URL').fill(standin.baseUrl);
     await form.getByLabel('Key').fill(key);
-    await form.getByRole('switch', { name: 'Allows traces', exact: true }).click();
+    // No traces switch: the owner's approval, which this save gives, turns the endpoint's traces on (01/12).
+    await expect.soft(form.getByRole('switch', { name: 'Allows traces', exact: true }), 'an endpoint trace switch').toHaveCount(0);
     const plainOnLoopback = await form.getByRole('switch', { name: 'Allow plain http to this address', exact: true }).getAttribute('aria-checked');
     await stepShot(page, '2-adding-on-loopback');
     await form.getByRole('button', { name: 'Add the endpoint', exact: true }).click();
@@ -167,7 +168,8 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     const added = (await views()).find(v => v.name === ENDPOINT)!;
     keep({ plainOnLoopback, added, addedRow: await row(ENDPOINT).innerText(), endpointSawOnAdd: lines(endpointLog).map(r => ({ method: r.method, url: r.url, keyed: r.headers?.authorization === `Bearer ${key}` })) });
     expect.soft(plainOnLoopback, 'the plain http switch on loopback').toBe('false');
-    expect.soft(added, 'the endpoint added').toMatchObject({ approved: true, keySet: true, allowTraces: true, plainHttp: true, allowPlainHttp: false, models: [MODEL_ID] });
+    expect.soft(added, 'the endpoint added').toMatchObject({ approved: true, keySet: true, plainHttp: true, allowPlainHttp: false, models: [MODEL_ID] });
+    expect.soft(added, 'a trace setting in the view').not.toHaveProperty('allowTraces');
     expect.soft(await row(ENDPOINT).innerText(), 'its row').toContain(`${standin.baseUrl} · unencrypted`);
     expect.soft(lines(endpointLog).some(r => r.method === 'GET' && /\/v1\/models$/.test(String(r.url)) && r.headers?.authorization === `Bearer ${key}`), 'its models read with its key').toBe(true);
 

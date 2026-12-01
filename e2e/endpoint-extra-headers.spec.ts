@@ -23,14 +23,14 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    4b. (found at be9ec24ad) the waiting row says what a change of headers is not: its key gone with an old address,
  *        or recording stopped for an endpoint whose traces were already off.
  *    (main's explicit approval, #596 at c31811361, the Audit's gap on #599, written before the window's part)
- *    4c. The owner turns traces on for a row whose headers wait: the save approves them, the notice goes, or a
- *        request is sent to the endpoint.
+ *    4c. The owner saves another field of a row whose headers wait (its hold; its traces switch until the endpoint's
+ *        trace setting went, 01/12): the save approves them, the notice goes, or a request is sent to the endpoint.
  *    4d. An agent changes them again while the notice shows the last ones: approve goes through on what the owner
  *        never saw, or main's refusal is not said, or the notice keeps the old lists.
  *    4e. Approve on what the notice shows now does not approve it, or the next request does not carry it.
  * 5. Put back the approved ones does not restore them, or leaves the endpoint waiting.
  * 6. (the Audit's M-b on #596, #596 at 7a651ed95, written before the window's part) An editor opened before an
- *    agent moved the address saves over it: the save is taken, or approves the move, or turns traces off, or sends a
+ *    agent moved the address saves over it: the save is taken, or approves the move, or changes its hold, or sends a
  *    request; or main's refusal is not said under the row, or says an ISO time, or the move is not shown waiting.
  * 7. (the Audit's L-c on #599, written before the window's part) An endpoint an agent added with extra headers offers
  *    approve with only their count: approve would approve header values the owner never saw.
@@ -42,7 +42,7 @@ const LEAD = 'dddd4444-0000-4000-8000-0000000000b1';
 /** main keeps an endpoint whose id is `ep-` and six hex digits only. */
 const EP = 'ep-0e2e5a';
 const ENDPOINT = 'Remote host';
-type View = { id: string; approved: boolean; allowTraces: boolean; baseUrl: string; approvedBaseUrl?: string; extraHeaders: Record<string, string>; approvedExtraHeaders?: Record<string, string> };
+type View = { id: string; approved: boolean; holdMaxSeconds?: number; baseUrl: string; approvedBaseUrl?: string; extraHeaders: Record<string, string>; approvedExtraHeaders?: Record<string, string> };
 type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) as Array<{ method?: string; url?: string; headers?: Record<string, string> }>;
 
@@ -157,14 +157,17 @@ test('an endpoint\'s extra headers: added by the owner and sent, a credential\'s
     expect.soft(waiting.row, 'the key line: the address did not move').not.toContain('key to set again');
     expect.soft(waiting.row, 'no traces note: traces were already off').not.toContain('Recording stopped');
 
-    // 4c. The owner turns traces on for the row while the headers wait: a save of another field approves nothing.
+    // 4c. The owner saves another field of the row while the headers wait (its hold, through the window's own save,
+    // sending back what the row showed): a save of another field approves nothing. (The row's traces switch did it
+    // until the endpoint's trace setting went, 01/12.)
     const sentBeforeFlip = lines(endpointLog).length;
-    await row.getByRole('switch', { name: `${ENDPOINT} allows traces`, exact: true }).click();
-    await expect.poll(async () => (await view()).allowTraces, { timeout: 15_000 }).toBe(true);
+    const shownAt4c = await view();
+    await page.evaluate((e) => ((window as unknown as Api).electronAPI.endpoints.save)(e), { id: EP, holdMaxSeconds: 45, shown: { baseUrl: shownAt4c.baseUrl, extraHeaders: shownAt4c.extraHeaders } });
+    await expect.poll(async () => (await view()).holdMaxSeconds, { timeout: 15_000 }).toBe(45);
     await page.waitForTimeout(1_500);
     const flipped = { view: await view(), noticeShown: await notice.count(), sentAfterFlip: lines(endpointLog).length - sentBeforeFlip };
     keep({ flipped });
-    expect.soft(flipped.view, 'still waiting after the switch').toMatchObject({ approved: false, approvedExtraHeaders: { 'X-Route': 'blue-pool' } });
+    expect.soft(flipped.view, 'still waiting after the save').toMatchObject({ approved: false, approvedExtraHeaders: { 'X-Route': 'blue-pool' } });
     expect.soft(flipped.noticeShown, 'the notice still shown').toBe(1);
     expect.soft(flipped.sentAfterFlip, 'nothing sent to the endpoint').toBe(0);
 
@@ -216,7 +219,7 @@ test('an endpoint\'s extra headers: added by the owner and sent, a credential\'s
     await stepShot(page, '4-put-back');
     expect.soft(putBack, 'put back').toMatchObject({ approved: true, extraHeaders: { 'X-Route': 'amber-pool', 'X-Batch': 'nightly' } });
 
-    // 6. The owner opens the editor; Lead moves the address meanwhile; the owner turns traces off in the editor and
+    // 6. The owner opens the editor; Lead moves the address meanwhile; the owner changes the hold in the editor and
     // saves. The save names what the editor showed (`shown`), so main refuses it in its words and approves nothing,
     // the editor closes, the row says main's sentence and shows Lead's move waiting, and no request leaves.
     // It is also the Audit's "blindShown" case (L-b on #596): the editor's address field still holds the old address,
@@ -228,7 +231,7 @@ test('an endpoint\'s extra headers: added by the owner and sent, a credential\'s
     const moved = await leadPosts({ baseUrl: 'http://127.0.0.1:9/v1' });
     await expect(row).toContainText('new base URL waiting for your approval', { timeout: 15_000 });
     const sentBeforeSave = lines(endpointLog).length;
-    await form.getByRole('switch', { name: 'Allows traces', exact: true }).click();
+    await form.getByLabel('Hold, in seconds').fill('20');
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     const raceRefusal = row.locator('[data-endpoint-row-error]');
     await expect(raceRefusal).toContainText('changed since it was shown', { timeout: 15_000 });
@@ -239,7 +242,7 @@ test('an endpoint\'s extra headers: added by the owner and sent, a credential\'s
     await stepShot(page, '5-stale-editor-refused');
     expect.soft(race.moved, 'Lead\'s move').toMatchObject({ status: 200, body: { needsApproval: true } });
     expect.soft(race.refused, 'main\'s sentence, its time in two zones').toMatch(/^The endpoint "Remote host" changed since it was shown \(Lead, \d\d:\d\d UTC \(\d\d:\d\d [+-]\d\d(:?\d\d)?\)\): look at it again before you save\.$/);
-    expect.soft(race.view, 'nothing approved, traces as they were').toMatchObject({ approved: false, approvedBaseUrl: beforeRace.approvedBaseUrl, allowTraces: beforeRace.allowTraces });
+    expect.soft(race.view, 'nothing approved, the hold as it was').toMatchObject({ approved: false, approvedBaseUrl: beforeRace.approvedBaseUrl, holdMaxSeconds: beforeRace.holdMaxSeconds });
     // The notice's address lines do not keep their spaces in innerText: any run of them between the word and the URL.
     expect.soft(race.row, 'the move shown, waiting').toMatch(new RegExp(`approved\\s+${String(beforeRace.approvedBaseUrl).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\s+new\\s+http://127\\.0\\.0\\.1:9/v1`));
     expect.soft(race.sent, 'no request sent').toBe(0);
