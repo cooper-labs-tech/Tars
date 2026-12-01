@@ -27,7 +27,7 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *  E5. A run that is no longer running (stopped, ended) still starts arrivals.
  *  E6. After a crash or a quit: worktrees the private state names are not removed, or one the run's log names (any
  *      agent can write it) is; a run without a stop runs on, when Tars cannot know what its sessions did ("Tars
- *      restarted during the window", an error).
+ *      restarted during the window", its reason `restarted`: the back office's own code for it, part 4).
  *  E7. A worktree path the guard refuses still reaches git.
  *  E8. (Found by the E2E's first runs, written before its fix.) Two arrivals due at once (the agents' creation took
  *      longer than their gap) are both admitted past max_concurrent, or take one agent, the second's admission running
@@ -431,7 +431,7 @@ describe('after a crash or a quit', () => {
     await after.recover([RUN]);
     expect(worktrees().map(w => fs.realpathSync(w))).toEqual([fs.realpathSync(other)]);
     expect(branches()).toEqual([]);
-    expect(f.log.find(x => x.stop)).toMatchObject({ stop: { reason: 'error', detail: 'Tars restarted during the window' } });
+    expect(f.log.find(x => x.stop)).toMatchObject({ stop: { reason: 'restarted', detail: 'Tars restarted during the window' } });
     // The progress, kept privately: the session the restart cut reads stopped.
     expect(after.progress(RUN)?.arrivals).toMatchObject([{ n: 1, agentId: 'a1', end: 'stopped' }]);
   });

@@ -21,8 +21,7 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  F5. The back office's withdrawal does not stop the window running the proposal, or Tars answers it.
  *  F6. A window's end (its end, the owner's Stop, the disk floor, an error, the approval withdrawn) is not answered
  *      `stopped` with its reason; its `stopped` goes before its `taken`; the back office's own withdrawal is answered.
- *  F7. The owner's Stop or withdrawal leaves held proposals waiting, instead of refused (`owner_stopped`,
- *      `approval_withdrawn`).
+ *  F7. The owner's Stop or withdrawal leaves held proposals waiting, instead of refused (`stopped`, `withdrawn`).
  *  F8. An answer that could not go (the back office down, a 5xx) is lost or sent out of order; one the back office
  *      says has moved on (409, 404) is sent again for ever; a 409 saying the proposal was withdrawn leaves its window
  *      running.
@@ -34,6 +33,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  F12. What it keeps is kept where agents are handed, or readable by others.
  *  F13. (Added for a mutant that lived, 01/12.) A proposal the feed gives again (a back office that replays its
  *      cursor) is checked, or answered, twice.
+ * (The contract as the back office implements it, API.md § 9.5, 01/12, written before the code.)
+ *  F6b. A window's end is answered with a code outside the back office's stop list (`switch`, `approval_withdrawn`),
+ *      which it answers 422, or a window cut by a restart of Tars is answered `error` rather than `restarted`.
+ *  F14. A page that says there is no more (`more: false`) is followed by another request in the same pass.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
@@ -70,7 +73,7 @@ class BackOffice {
     if (method === 'GET' && u.pathname === '/v1/installs/me/proposals') {
       if (this.feedBody !== undefined) return new Response(this.feedBody, { status: 200 });
       const from = Number(u.searchParams.get('cursor') ?? '0');
-      return json(200, { proposals: this.changes.slice(from), nextCursor: String(this.changes.length) });
+      return json(200, { proposals: this.changes.slice(from), nextCursor: String(this.changes.length), more: false });
     }
     const m = /^\/v1\/installs\/me\/proposals\/([^/]+)$/.exec(u.pathname);
     if (method === 'PUT' && m) {
@@ -181,7 +184,11 @@ describe('the proposal feed', () => {
   });
 
   it('F6. a window\'s end answered stopped with its reason, after its taken', async () => {
-    const reasons: Array<[string, string]> = [['window_end', 'ended'], ['switch', 'switch'], ['disk_floor', 'disk_floor'], ['error', 'error'], ['approval_withdrawn', 'approval_withdrawn']];
+    // The run's reason, and the back office's stop code for it (API.md § 9.5: ended, stopped, withdrawn, disk_floor,
+    // restarted, error).
+    const reasons: Array<[string, string]> = [
+      ['window_end', 'ended'], ['switch', 'stopped'], ['disk_floor', 'disk_floor'], ['error', 'error'], ['approval_withdrawn', 'withdrawn'], ['restarted', 'restarted'],
+    ];
     for (const [i] of reasons.entries()) bo.propose(`w-${i}`);
     const f = feed();
     bo.down = true;
@@ -208,15 +215,15 @@ describe('the proposal feed', () => {
     decide = (p) => ({ ok: 'later', id: String(p.proposalId), at: Number(p.notBefore) });
     const f = feed();
     await f.runOnce();
-    f.refuseHeld('owner_stopped');
+    f.refuseHeld('stopped');
     expect(f.held()).toEqual([]);
     await f.runOnce();
-    expect(bo.answers).toEqual([{ id: 'w-1', state: 'refused', reason: 'owner_stopped' }, { id: 'w-2', state: 'refused', reason: 'owner_stopped' }]);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'refused', reason: 'stopped' }, { id: 'w-2', state: 'refused', reason: 'stopped' }]);
     bo.propose('w-3', { notBefore: now + 600_000 });
     await f.runOnce();
-    f.refuseHeld('approval_withdrawn');
+    f.refuseHeld('withdrawn');
     await f.runOnce();
-    expect(bo.answers.at(-1)).toEqual({ id: 'w-3', state: 'refused', reason: 'approval_withdrawn' });
+    expect(bo.answers.at(-1)).toEqual({ id: 'w-3', state: 'refused', reason: 'withdrawn' });
   });
 
   it('F8. an answer the back office says has moved on is dropped; withdrawn in between: the window stops', async () => {
@@ -308,6 +315,13 @@ describe('the proposal feed', () => {
     await f.runOnce();
     expect(checked).toEqual(['w-1']);
     expect(bo.requests.filter(r => r.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('F14. a page that says there is no more ends the read', async () => {
+    bo.propose('w-1');
+    bo.propose('w-2');
+    await feed().runOnce();
+    expect(bo.requests.filter(r => r.method === 'GET')).toHaveLength(1);
   });
 
   it('F12. kept in the private folder given, 0600', async () => {

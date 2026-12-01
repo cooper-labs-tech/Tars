@@ -579,7 +579,7 @@ describe('the standing approval (part 4)', () => {
     expect((await createLoadWindow(sdeps()).standing()).approval).toBeUndefined();
     expect(await createLoadWindow(sdeps()).accept(proposal(shown))).toMatchObject({ ok: false, code: 'no_approval' });
     // No install of this Tars (nothing registered with a back office): nothing addressed to it.
-    expect(await createLoadWindow(sdeps({ installId: () => undefined })).accept(proposal(shown))).toMatchObject({ ok: false, code: 'wrong_install' });
+    expect(await createLoadWindow(sdeps({ installId: () => undefined })).accept(proposal(shown))).toMatchObject({ ok: false, code: 'invalid' });
   });
 
   it('S2 and S3: a proposal within the approval runs the approved tasks of its projects, approved standing, the engine armed, the owner told', async () => {
@@ -609,8 +609,8 @@ describe('the standing approval (part 4)', () => {
     const w = createLoadWindow(sdeps());
     await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: shown });
     expect(await w.accept(proposal(shown, { notBefore: now + 600_000 }))).toEqual({ ok: 'later', id: 'prop-1', at: now + 600_000 });
-    expect(await w.accept(proposal(shown, { model: 'another-model' }))).toMatchObject({ ok: false, code: 'model_not_granted' });
-    expect(await w.accept(proposal(shown, { install: '00000000-0000-4000-8000-000000000000' }))).toMatchObject({ ok: false, code: 'wrong_install' });
+    expect(await w.accept(proposal(shown, { model: 'another-model' }))).toMatchObject({ ok: false, code: 'model_not_allowed' });
+    expect(await w.accept(proposal(shown, { install: '00000000-0000-4000-8000-000000000000' }))).toMatchObject({ ok: false, code: 'invalid' });
     fs.appendFileSync(path.join(dir, 'pools', 'nightly', 'tasks.jsonl'), `${line({ task_id: 'pub-2', line: 3 })}\n`);
     expect(await w.accept(proposal(shown))).toMatchObject({ ok: false, code: 'pool_changed' });
     expect((await w.standing()).approval).toMatchObject({ poolChanged: true });
@@ -619,7 +619,7 @@ describe('the standing approval (part 4)', () => {
     expect(await w.accept(proposal(shown))).toMatchObject({ ok: false, code: 'project_not_ready' });
     expect(started).toEqual([]);
     // Held is not refused: no refusal kept for it.
-    expect((await w.windows()).refused.map(x => x.code)).toEqual(['project_not_ready', 'pool_changed', 'wrong_install', 'model_not_granted']);
+    expect((await w.windows()).refused.map(x => x.code)).toEqual(['project_not_ready', 'pool_changed', 'invalid', 'model_not_allowed']);
   });
 
   it('S4: the windows of the last 24 hours count against the day\'s limit, from the private approvals', async () => {
@@ -653,7 +653,7 @@ describe('the standing approval (part 4)', () => {
     expect(stopped).toEqual([first.runId, second.runId]);
     expect((await w.windows()).ended.find(x => x.runId === second.runId)?.stop).toMatchObject({ reason: 'approval_withdrawn' });
     expect(JSON.parse(fs.readFileSync(standingFile(), 'utf8'))).toMatchObject({ withdrawnAt: now });
-    expect(await w.accept(proposal(shown, { proposalId: 'c' }))).toMatchObject({ ok: false, code: 'approval_withdrawn' });
+    expect(await w.accept(proposal(shown, { proposalId: 'c' }))).toMatchObject({ ok: false, code: 'withdrawn' });
   });
 
   it('S6: a proposal\'s window tells its end once, with why; the back office\'s withdrawal stops the window it runs, and no other', async () => {

@@ -25,8 +25,8 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  * 5. The back office proposes: one past the approval's rate is refused, its code posted back; one within it starts a
  *    window (the window is told, `taken` posted back), from the bytes approved, its seed from its id; the live pool
  *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`.
- * 6. The Stop ends the window, `stopped` with `switch` posted back.
- * 7. The withdrawal: the approval is withdrawn, and the next proposal refused `approval_withdrawn`.
+ * 6. The Stop ends the window (its run's reason `switch`), `stopped` with the code `stopped` posted back.
+ * 7. The withdrawal: the approval is withdrawn, and the next proposal refused `withdrawn` (API.md § 9.5's code).
  * Red on the base (#697 at 2b1d60d1e): there is no standing approval and no proposal is read.
  * The artefact: values.json, each view as the window got it, the run record, the back office's log (every request
  * Tars made), the stand-in gh's log, the app's log.
@@ -235,7 +235,7 @@ process.exit(1);
     expect.soft(stopped, 'the Stop').toEqual({ ok: true });
     expect.soft(after.running, 'nothing runs').toEqual([]);
     expect.soft(after.ended[0]?.stop, 'its reason').toMatchObject({ reason: 'switch' });
-    expect.soft(bo.stateOf('w-ok'), 'posted back').toMatchObject({ state: 'stopped', reason: 'switch' });
+    expect.soft(bo.stateOf('w-ok'), 'posted back').toMatchObject({ state: 'stopped', reason: 'stopped' });
 
     // 7. The withdrawal.
     fs.writeFileSync(tasksFile, approvedBytes);
@@ -246,7 +246,7 @@ process.exit(1);
     keep({ withdrawn, afterWithdrawal: bo.stateOf('w-after'), withdrawnAt: last.approval?.withdrawnAt ?? null, answers: bo.answers() });
     expect.soft(withdrawn, 'the withdrawal').toEqual({ ok: true });
     expect.soft(last.approval?.withdrawnAt, 'as kept').toEqual(expect.any(Number));
-    expect.soft(bo.stateOf('w-after'), 'the next proposal').toMatchObject({ state: 'refused', reason: 'approval_withdrawn' });
+    expect.soft(bo.stateOf('w-after'), 'the next proposal').toMatchObject({ state: 'refused', reason: 'withdrawn' });
 
     await page.screenshot({ path: test.info().outputPath('window.png') });
   } finally {

@@ -13,11 +13,11 @@ import type { StandingApproval } from '../../../electron/services/load-standing'
  *      endpoint or hash not of its shape, notAfter not after notBefore or more than 24 hours after it; or one carrying
  *      what a proposal never decides (a project, a task, a command, a prompt, a harness, a token): refused `invalid`.
  *      A feed's own fields (its state, reason and times) are not decisions and do not refuse it.
- *  Q2. One addressed to another install is taken (`wrong_install`).
- *  Q3. One is taken with no approval (`no_approval`) or after the owner withdrew it (`approval_withdrawn`).
+ *  Q2. One addressed to another install is taken: it is no proposal this install can read as its own (`invalid`).
+ *  Q3. One is taken with no approval (`no_approval`) or after the owner withdrew it (`withdrawn`).
  *  Q4. One names another pool than the approved one, or the pool changed on disk since the approval (`pool_changed`).
- *  Q5. One runs on an endpoint or a model no approved project's grant runs (`endpoint_not_granted`,
- *      `model_not_granted`), or in an approved project that is no longer allowed (its repository private, its traces
+ *  Q5. One runs on an endpoint or a model no approved project's grant runs (`endpoint_not_allowed`,
+ *      `model_not_allowed`), or in an approved project that is no longer allowed (its repository private, its traces
  *      off, its endpoint no longer approved: `project_not_ready`); or it runs in a project whose grant runs another
  *      endpoint or model ("endpoint agents only": the proposal's endpoint and model choose the projects).
  *  Q6. One past a limit is taken: its rate (`rate_over`), its concurrency (`concurrent_over`), its length
@@ -28,6 +28,12 @@ import type { StandingApproval } from '../../../electron/services/load-standing'
  *  Q9. A taken one does not say the window it runs (its seed the same for the same proposal, so a window can be run
  *      again) and the projects it runs in.
  *  Q10. A refusal has no code from the closed list, or no detail saying why.
+ * (The contract as the back office implements it, API.md § 9.5, 01/12, written before the code.)
+ *  Q11. A model holding a control or bidi character (C0, DEL, C1, U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
+ *      U+2069) is taken: Tars shows the model to its owner, so it holds no line break, no terminal escape and nothing
+ *      that reorders the text around it, as the back office refuses it (`invalid`).
+ *  Q12. A code outside the back office's closed list is posted (`wrong_install`, `approval_withdrawn`, `owner_stopped`,
+ *      `endpoint_not_granted`, `model_not_granted`): the back office answers 422 and the answer is lost.
  */
 
 const SHA = 'a'.repeat(64);
@@ -81,13 +87,16 @@ describe('a proposed window', () => {
     expect(outcome(checkProposal(fromFeed, ctx()))).toBe('taken');
   });
 
-  it('Q2. addressed to another install: wrong_install', () => {
-    expect(outcome(checkProposal(proposal({ install: '00000000-0000-4000-8000-000000000000' }), ctx()))).toBe('wrong_install');
+  it('Q2. addressed to another install, or with no install of this Tars: invalid, saying so', () => {
+    const other = checkProposal(proposal({ install: '00000000-0000-4000-8000-000000000000' }), ctx());
+    expect(outcome(other)).toBe('invalid');
+    expect(other.ok === false ? other.detail : '').toContain('another install');
+    expect(outcome(checkProposal(proposal(), ctx({ installId: undefined })))).toBe('invalid');
   });
 
-  it('Q3. with no approval, or one withdrawn: no_approval, approval_withdrawn', () => {
+  it('Q3. with no approval, or one withdrawn: no_approval, withdrawn', () => {
     expect(outcome(checkProposal(proposal(), ctx({ standing: undefined })))).toBe('no_approval');
-    expect(outcome(checkProposal(proposal(), ctx({ standing: standing({ withdrawnAt: NOW - 1 }) })))).toBe('approval_withdrawn');
+    expect(outcome(checkProposal(proposal(), ctx({ standing: standing({ withdrawnAt: NOW - 1 }) })))).toBe('withdrawn');
   });
 
   it('Q4. another pool, or the approved pool changed since: pool_changed', () => {
@@ -97,10 +106,10 @@ describe('a proposed window', () => {
   });
 
   it('Q5. an endpoint or model no grant runs; a project no longer allowed; only the projects of its endpoint and model', () => {
-    expect(outcome(checkProposal(proposal({ endpointId: 'ep-9' }), ctx()))).toBe('endpoint_not_granted');
-    expect(outcome(checkProposal(proposal({ model: 'open-model-b' }), ctx()))).toBe('model_not_granted');
+    expect(outcome(checkProposal(proposal({ endpointId: 'ep-9' }), ctx()))).toBe('endpoint_not_allowed');
+    expect(outcome(checkProposal(proposal({ model: 'open-model-b' }), ctx()))).toBe('model_not_allowed');
     // A grant outside the approval is no grant here.
-    expect(outcome(checkProposal(proposal({ endpointId: 'ep-2', model: 'open-model-b' }), ctx({ standing: standing({ projects: ['/work/pub'] }) })))).toBe('endpoint_not_granted');
+    expect(outcome(checkProposal(proposal({ endpointId: 'ep-2', model: 'open-model-b' }), ctx({ standing: standing({ projects: ['/work/pub'] }) })))).toBe('endpoint_not_allowed');
     const notReady = ctx({ projects: [{ path: '/work/pub', allowed: false, reason: 'its repository is private', endpointId: 'ep-1', model: 'open-model-a' }, ...ctx().projects.slice(1)] });
     const r = checkProposal(proposal(), notReady);
     expect(outcome(r)).toBe('project_not_ready');
@@ -158,5 +167,32 @@ describe('a proposed window', () => {
       expect(LOAD_REFUSAL_CODES).toContain(r.code);
       expect(r.detail.length).toBeGreaterThan(0);
     }
+  });
+
+  it('Q11. a model with a control or bidi character: invalid', () => {
+    for (const c of ['\u0000', '\n', '\u001b', '\u007f', '\u0085', '\u009f', '؜', '‎', '‏', '‪', '‮', '⁦', '⁩']) {
+      expect(outcome(checkProposal(proposal({ model: `open${c}model-a` }), ctx())), JSON.stringify(c)).toBe('invalid');
+    }
+    // Other characters a model's name may hold.
+    expect(outcome(checkProposal(proposal({ model: 'open-model-a' }), ctx()))).toBe('taken');
+    expect(outcome(checkProposal(proposal({ model: 'modèle/ünï:7b' }), ctx({ projects: [{ path: '/work/pub', allowed: true, endpointId: 'ep-1', model: 'modèle/ünï:7b' }] })))).toBe('taken');
+  });
+
+  it('Q12. every code the check gives on each of its paths is one the back office takes (API.md § 9.5)', () => {
+    // backoffice/src/proposals.ts REFUSE_REASONS, as API.md § 9.5 lists them.
+    const BACK_OFFICE = ['invalid', 'no_approval', 'withdrawn', 'stopped', 'pool_changed', 'project_not_allowed', 'project_not_ready',
+      'model_not_allowed', 'endpoint_not_allowed', 'rate_over', 'concurrent_over', 'window_too_long', 'windows_per_day',
+      'window_running', 'disk_floor', 'too_late'];
+    const paths: Array<[unknown, ProposalContext]> = [
+      [null, ctx()], [proposal({ install: '00000000-0000-4000-8000-000000000000' }), ctx()], [proposal({ notBefore: NOW - 7_200_000, notAfter: NOW }), ctx()],
+      [proposal(), ctx({ standing: undefined })], [proposal(), ctx({ standing: standing({ withdrawnAt: NOW - 1 }) })], [proposal({ poolSha256: 'b'.repeat(64) }), ctx()],
+      [proposal({ endpointId: 'ep-9' }), ctx()], [proposal({ model: 'open-model-b' }), ctx()],
+      [proposal(), ctx({ projects: [{ path: '/work/pub', allowed: false, endpointId: 'ep-1', model: 'open-model-a' }] })],
+      [proposal({ ratePerHour: 7 }), ctx()], [proposal({ maxConcurrent: 3 }), ctx()], [proposal({ lengthMinutes: 121 }), ctx()],
+      [proposal(), ctx({ windowsInLastDay: 3 })], [proposal(), ctx({ windowRunning: true })], [proposal(), ctx({ freeDiskGb: 1 })],
+    ];
+    const given = paths.map(([p, c]) => outcome(checkProposal(p, c)));
+    expect(given.filter(code => !BACK_OFFICE.includes(code))).toEqual([]);
+    expect(new Set(given).size).toBe(paths.length - 1);
   });
 });
