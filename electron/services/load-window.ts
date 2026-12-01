@@ -625,6 +625,17 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return { path: project, name: c.name, state: c.state, repo: c.repo ?? null, allowed, ...(reason ? { reason } : {}) };
   }
   const windowsInLastDay = (now: number) => approvals().filter(x => x.approvedBy === 'standing' && x.approvedAt > now - DAY_MS).length;
+  /**
+   * The owner's acts, counted: a proposal's decision waits on gh and git (seconds), and one begun before a Stop, a
+   * withdrawal or a new approval neither starts its window nor is held after it (the Audit's M1 on #705).
+   */
+  const ownerActs = { stopped: 0, withdrawn: 0, approved: 0 };
+  function actedSince(before: typeof ownerActs): { code: 'withdrawn' | 'stopped'; detail: string } | undefined {
+    if (ownerActs.withdrawn !== before.withdrawn) return { code: 'withdrawn', detail: 'the approval was withdrawn while the proposal was checked' };
+    if (ownerActs.approved !== before.approved) return { code: 'withdrawn', detail: 'the approval changed while the proposal was checked: propose it again' };
+    if (ownerActs.stopped !== before.stopped) return { code: 'stopped', detail: 'the owner stopped the windows while the proposal was checked' };
+    return undefined;
+  }
 
   /** The standing approval as it stands now, each project checked again, and the pools the owner may approve. */
   async function standing(): Promise<LoadApprovalView> {
@@ -663,6 +674,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     const pool = typeof input.pool === 'string' ? readPool(input.pool) : undefined;
     if (!pool || typeof input.sha256 !== 'string' || pool.sha256 !== input.sha256) return { ok: false, error: 'the pool changed since it was shown: look at it again' };
     writeStanding(deps.standingFile, { version: 1, projects: asked, limits, pool: { name: pool.name, sha256: pool.sha256 }, approvedAt: deps.now() });
+    ownerActs.approved++;
     deps.emit();
     return { ok: true };
   }
@@ -689,6 +701,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
    * code kept for the window and the back office.
    */
   async function accept(raw: unknown): Promise<AcceptAnswer> {
+    const before = { ...ownerActs };
     // Each repository's visibility asked again, never the 10 minutes' cache: a repository made private since is
     // never run (a few gh calls a proposal, at most 20 open at once at the back office).
     ghSeen.clear();
@@ -713,14 +726,20 @@ export function createLoadWindow(deps: LoadWindowDeps) {
       standing: a, poolSha256Now: live?.sha256, projects: projectsNow, windowRunning: !!current(), windowsInLastDay: windowsInLastDay(now),
       freeDiskGb: deps.freeDiskGb ? deps.freeDiskGb() : null, diskFloorGb: deps.diskFloorGb ? deps.diskFloorGb() : 15,
     });
+    if (checked.ok === false) return refuse(checked.code, checked.detail, checked.id);
+    // The owner's Stop, withdrawal or new approval while the projects were checked: neither held nor taken.
+    let acted = actedSince(before);
+    if (acted) return refuse(acted.code, acted.detail, checked.id);
     // Held until it may start: not refused, and nothing kept.
     if (checked.ok === 'later') return checked;
-    if (checked.ok === false) return refuse(checked.code, checked.detail, checked.id);
     // The pool as it runs now, its load agents at most the proposal's max_concurrent a project.
     const plan = await planPool(live!, checked.window.max_concurrent);
     const tasks = runnableOf(live!, plan).filter(t => checked.projects.includes(t.project));
     if (tasks.length === 0) return refuse('project_not_ready', 'no task of the approved pool can run in these projects', checked.id);
     const agents = plan.agents.filter(x => checked.projects.includes(x.project));
+    // Again after the plan's wait; nothing is awaited from here to the window's start.
+    acted = actedSince(before);
+    if (acted) return refuse(acted.code, acted.detail, checked.id);
     const record = startWindow(live!, plan, checked.window, tasks, agents, { approvedBy: 'standing', proposalId: checked.id });
     deps.notify?.({ runId: record.runId, proposalId: checked.id, tasks: tasks.length, projects: [...new Set(tasks.map(t => path.basename(t.project)))], endsAt: record.endsAt });
     return { ok: true, runId: record.runId, id: checked.id };
@@ -731,6 +750,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
    * window runs: every window not stopped ends at once.
    */
   function stopAll(reason: 'switch' | 'approval_withdrawn' | 'withdrawn' = 'switch'): { ok: true } {
+    ownerActs.stopped++;
     current();
     const at = deps.now();
     for (const x of approvals().filter(y => !y.stop)) {
@@ -743,6 +763,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
 
   /** The owner withdraws the standing approval: every window ends, and nothing runs until a new approval. */
   function withdraw(): { ok: true } {
+    ownerActs.withdrawn++;
     stopAll('approval_withdrawn');
     const a = standingNow();
     if (a && deps.standingFile && a.withdrawnAt === undefined) writeStanding(deps.standingFile, { ...a, withdrawnAt: deps.now() });

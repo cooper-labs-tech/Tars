@@ -408,7 +408,8 @@ stops its run with an error. One window runs at a time. When one starts, the own
 (`load:windowStarted`) and a notification with a Stop button (on macOS; elsewhere a click opens Tars, whose banner has
 the Stop). The Stop (`load:stop`) ends every window at once (`switch`) and refuses every proposal held
 (`stopped`), the approval standing; the withdrawal does the same (`approval_withdrawn`, refused `withdrawn`) and
-withdraws it. The
+withdraws it. A proposal still being checked then (its checks ask gh and git) neither starts its window nor is held
+after it: it is refused `stopped`, or `withdrawn` after a withdrawal or a new approval. The
 window's end (`window_end`), the 15 GB disk floor (`disk_floor`) and an error end it too, each kept with the approval.
 The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
 the window, the tasks with their split and train_ok, the planned arrivals, each arrival as it went (blocked and why:
