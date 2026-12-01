@@ -10,6 +10,7 @@ import { maskCountsOf, maskSessionFrom, maskSessionRows, scrubValue, SCRUB_VERSI
 import { MAX_VERSION_CHARS } from './harness-version';
 import { MAX_SESSION_ID_CHARS } from './endpoint-proxy';
 import { TOOL_CALLS_PER_REQUEST_MAX, type ToolCallRecord } from './tool-calls';
+import { endpointClassOf } from './endpoint-class';
 
 /**
  * A request's tool calls as they leave: those whose id is one TOOL_CALL_ID leaves, the first
@@ -624,10 +625,14 @@ export class TraceUploader {
     // A string over what the back-office takes is left out, never cut (a cut version or session id is another one):
     // the whole batch would be refused for it. A store written before the limits were read may hold one.
     const within = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.length <= max ? v : undefined);
+    // Who serves the model, comparable across installs: the class of the address approved when the session was
+    // traced, and the host only of a public API on Tars's list (endpoint-class.ts). Neither when no address was kept.
+    const endpointClass = endpointClassOf(this.deps.store.endpointBaseUrlOf(traceId));
 
     const session = {
       sessionId: traceId, agentId: opt(t.agent_id as string), projectKey: key(projectPath),
       harness: String(t.client), harnessVersion: within(t.client_version, MAX_VERSION_CHARS), endpointKey: key(String(t.endpoint_id)),
+      endpointProvider: endpointClass?.provider, endpointHost: endpointClass?.host,
       model: String(t.model), startedAt: Number(t.started_at), endedAt: opt(t.ended_at as number),
       finalStatus: String(t.final_status), turnCount: Number(t.turn_count), requestCount: Number(t.request_count),
       tokensIn: Number(t.tokens_in), tokensCached: Number(t.tokens_cached), tokensOut: Number(t.tokens_out),
