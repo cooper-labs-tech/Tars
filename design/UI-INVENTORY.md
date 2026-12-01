@@ -4,7 +4,7 @@ Every surface the app can render today. A frame must exist for each line here;
 `npm run e2e:guard` checks the routed ones are covered by the visual suite too.
 
 The frames live in two Pencil documents, and the second is a fork of the first
-rather than a companion to it. `design/tars-redesign.pen` holds 392 root frames since 2.1.0 (the 32 of every page in NewShell and the note of the retired classic frames added to the 359 before), 83 of them drawn and not built yet: the 72 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
+rather than a companion to it. `design/tars-redesign.pen` holds 423 root frames since 2.1.0 (the 32 of every page in NewShell and the note of the retired classic frames added to the 359 before, then the 31 of the owner's pass of 01/12), 114 of them drawn and not built yet: the 103 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
 `design/chat-design.pen` holds 72 of those, the other two hundred and eighty-seven being newer than the
 fork; the two panel history frames this document dropped with the history view;
 and the eleven frames of the Chat
@@ -288,6 +288,19 @@ Frames of `design/tars-redesign.pen` for what the app does not render yet, in to
 dark and light, the narrowest window (1200 by 800), its states, and a notes frame saying what the Backend must
 provide. Once a feature is built, its frames join the line of its page above, and a new section joins
 `e2e/surfaces.mjs`.
+
+The owner's pass of 01/12 (new interface only, each dark and light; Shell · owner's pass of 01/12 · notes says
+what each answers):
+- Shell · Welcome (and · projects and phone open): the first launch, one screen; agents found, projects to import
+  from the CLIs' history, the phone, one button.
+- Shell · Home (and · More open, · a load window started): the page the app opens on; the new navigation (Home,
+  Chats with Tars first, Projects; Terminals, Kanban, Schedules); More with Analytics and Changelog; the load window's
+  banner with Stop.
+- Shell · Projects · none yet; Shell · Kanban · not connected; Shell · Schedules · not connected.
+- Shell · Analytics card (Usage and Resources, one page).
+- Shell · Settings card · Agents (Providers and CLI paths, one page); · Permissions; · Load windows, approved and
+  not approved.
+- Shell · Traces card · off, and · on: one switch.
 
 For 2.0.4:
 - Memory, one picture (Brain links to the Vault): Memory · one picture · Settings, Memory Backends, · Brain, Backends
