@@ -39,7 +39,8 @@
 //     applied instead of 409 with the proposal as it stands; a malformed answer is not 422; a repeat is not 200.
 // P7. The proposer's feed does not show each answer with its reason and times, or a withdrawal of a running
 //     window does not reach the install's feed.
-// P8. A 21st open proposal on one install is taken, or a final one still counts as open.
+// P8. A 21st open proposal on one install is taken, or a final one still counts as open, or a taken (running) one
+//     no longer counts.
 // P9. An install's proposals outlive its deletion.
 // P10. (#700's Audit, M1) Proposers are not kept apart: a second proposer token reads another's proposal, finds it in
 //      its feed, withdraws it, or learns from a PUT under its id that the id is taken (409 where an unknown is 404).
@@ -1012,6 +1013,9 @@ describe('trace back-office, end to end', () => {
     assert.equal((await propose('w-23', { ...W, install: installB.id })).json.error, 'too_many_open');
     assert.equal((await answer(installB, 'w-3', { state: 'refused', reason: 'window_running' })).status, 200);
     assert.equal((await propose('w-23', { ...W, install: installB.id })).status, 201);
+    // A taken window is still open: it keeps its place among the twenty.
+    assert.equal((await answer(installB, 'w-4', { state: 'taken' })).status, 200);
+    assert.equal((await propose('w-24', { ...W, install: installB.id })).status, 429, 'a taken window still counts');
     // P10. A second proposer, made from the shell, sees nothing of the first's and touches nothing of it.
     const second = /^token (tbp_[A-Za-z0-9_-]{43})$/m.exec(runCli(['proposer', 'create', 'second proposer'], env))?.[1] ?? '';
     assert.ok(second, 'the CLI shows the new token');
