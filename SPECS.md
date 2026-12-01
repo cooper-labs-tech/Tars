@@ -329,7 +329,9 @@ the back office proposes the windows, and Tars takes each one within the approva
 **The pool.** `~/.tars/load-pools/<pool>/tasks.jsonl`, one task a line. Agents write it; Tars only reads it, never
 through a link. Every line is checked, and a line that breaks a rule is listed as `tasks.jsonl:<line>` with its
 reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
-- task_id, project, repo (`owner/name`, or null), base_commit (40 hex characters) and prompt;
+- task_id (1 to 128 letters, digits, `.`, `_`, `:` or `-`, the back office's id form: a load session's upload names
+  its task by it; a standing approval of a pool with another one is refused, its line named), project, repo
+  (`owner/name`, or null), base_commit (40 hex characters) and prompt;
 - language, setup (a list of commands), test_cmd (or null) and time_cap_min (10 to 120);
 - expected_tools, harnesses (null for any), weight and max_runs;
 - split (train, heldout or eval), train_ok, source and licence.
@@ -378,20 +380,26 @@ owner's click alone and kept in `~/.tars-private/load-standing.json` (0600):
 Withdrawn, it stays on file with the moment, and nothing runs until a new one.
 
 **The proposals** (`services/load-proposal-feed.ts`, `load-proposals.ts`). The back office of the traces (backoffice
-API.md § 9) holds the windows the outside project proposes. Tars reads those addressed to its install, every minute
-and only once a standing approval is on file, with the install's own token (the one the trace upload registered, only
-while sharing is consented): `GET /v1/installs/me/proposals`, from its cursor. The Mac opens no port. A proposal says
+API.md § 9) holds the windows the outside project proposes. Tars reads those addressed to its install every 60
+seconds while a standing approval stands, and never without one, with the install's own token (the one the trace
+upload registered, only while sharing is consented): `GET /v1/installs/me/proposals`, from its cursor. Once the
+approval is withdrawn, the answers it made still go, and the feed is no longer read. The Mac opens no port. A proposal says
 when (notBefore to notAfter, 24 hours at most), how hard (ratePerHour, maxConcurrent, lengthMinutes), on which endpoint
 and model, and for which pool's sha256; nothing else, and a proposal carrying anything else (a project, a task, a
-command) is refused, and so is a model holding a control or bidi character. Its endpoint and model choose, among the
+command) is refused, and so is a model holding a control or bidi character, or a line or paragraph separator. Its endpoint and model choose, among the
 approved projects, those whose grant runs them. Every field is checked against the approval and the machine, and a
 refusal is posted back (`PUT /v1/installs/me/proposals/:id`) with the back office's own code (API.md § 9.5):
 `invalid` (one this install cannot read as its own, another install's included), `no_approval`, `withdrawn` and
 `stopped` (the owner's withdrawal and Stop, for the proposals held then), `pool_changed`, `project_not_ready`,
 `model_not_allowed`, `endpoint_not_allowed`, `rate_over`, `concurrent_over`, `window_too_long`, `windows_per_day`,
-`window_running`, `disk_floor`, `too_late`. One before its notBefore is held, and checked again then. Taken, it is
-answered `taken` and starts a window: the approved pool's runnable tasks of its projects, at its rate and size, for
-its length, its seed from its id (`seedOf`: the same proposal plans the same arrivals). Its end is answered `stopped`
+`window_running`, `disk_floor`, `too_late`. One before its notBefore is held, and checked again then. Taken, it
+starts a window and is answered `taken` with `startedAt`, the window's start by Tars's clock: the approved pool's
+runnable tasks of its projects, at its rate and size, for its length, its seed from its id (`seedOf`: the same
+proposal plans the same arrivals). Each session of the window has its trace marked, when it starts, with the
+proposal's id and its task's: its upload's `start` is `{ trigger: "load", loadProposalId, loadTaskId }`, so a reader
+keeps it out of the owner's own traffic. A taken answer the back office refuses (a 422: a start more than 5 minutes
+out of the proposal's span, a clock off) stops the window at once, its sessions ended, and the window shows the
+refusal in Tars's words; nothing more of it is posted. Its end is answered `stopped`
 with why: `ended`, `stopped` (the owner's Stop), `withdrawn` (the owner's withdrawal), `disk_floor`, `restarted`,
 `error`. A proposal the back office withdraws stops the window running it, and is not answered. What the feed keeps (its cursor, the proposals held, the answers owed, in order) is in
 `~/.tars-private/load-proposal-feed.json`: a restart answers nothing twice. It stays bounded: at most 20 proposals

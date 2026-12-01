@@ -5,7 +5,8 @@
  * window's arrivals planned from its seed, so the same seed and pool give the same schedule.
  *
  * The format, one task a line:
- * - task_id (string, unique in the pool); project (an absolute path); repo (`owner/name`, or null for a project the
+ * - task_id (1 to 128 of letters, digits, `.`, `_`, `:` and `-`, the contract's id form; unique in the pool); project (an
+ *   absolute path); repo (`owner/name`, or null for a project the
  *   owner allowed by name); base_commit (40 hex, which must already exist in the project: load-window.ts checks it);
  * - prompt (string, the first instruction); language (string or null); setup (strings, none by default); test_cmd
  *   (string or null); time_cap_min (whole, 10 to 120); expected_tools (strings, informational, none by default);
@@ -68,10 +69,13 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const strOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+/** A task's id, as the back office holds it (`loadTaskId`, `^[A-Za-z0-9._:-]{1,128}$`). */
+export const TASK_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** A task from one parsed line, or the reason it is refused, naming the field. */
 function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
-  if (typeof o.task_id !== 'string' || !o.task_id.trim()) return 'task_id: a string that is not empty';
+  // The contract's id form (API.md § 5): a load session's upload names its task by it (`loadTaskId`). Never echoed.
+  if (typeof o.task_id !== 'string' || !TASK_ID.test(o.task_id)) return 'task_id: 1 to 128 letters, digits, ".", "_", ":" or "-"';
   if (typeof o.project !== 'string' || !(o.project.startsWith('/') || /^[A-Za-z]:[\\/]/.test(o.project))) return 'project: an absolute path';
   if (!(o.repo === null || (typeof o.repo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(o.repo)))) return 'repo: owner/name, or null';
   if (typeof o.base_commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.base_commit)) return 'base_commit: 40 hex characters';

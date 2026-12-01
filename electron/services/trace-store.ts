@@ -114,6 +114,8 @@ export interface TraceOutcome {
    */
   load?: {
     startContext?: { sha256: string; files: Array<{ path: string; sha256: string | null }> };
+    /** The back office's proposal the window ran, marked when the session started (with `taskId`): its upload's start. */
+    proposalId?: string;
     /** Part 3's tags, once its test ended: `load:<run>`, its task and arrival, split, train_ok, diff stat and test. */
     tag?: string; runId?: string; taskId?: string; n?: number; split?: string; trainOk?: boolean;
     diffStat?: { files: number; insertions: number; deletions: number };

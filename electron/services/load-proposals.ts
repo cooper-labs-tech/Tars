@@ -47,9 +47,12 @@ export type ProposalCheck =
   | { ok: 'later'; id: string; at: number }
   | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
-/** A proposal taken (its window started), held until it may start, or refused with its code (load-window.ts accept). */
+/**
+ * A proposal taken (its window started, `startedAt` by Tars's clock: the taken answer says it, API.md § 9.5), held until
+ * it may start, or refused with its code (load-window.ts accept).
+ */
 export type AcceptAnswer =
-  | { ok: true; runId: string; id: string }
+  | { ok: true; runId: string; id: string; startedAt: number }
   | { ok: 'later'; id: string; at: number }
   | { ok: false; code: LoadRefusalCode; detail: string; id?: string };
 
@@ -65,9 +68,11 @@ const DAY_MS = 86_400_000;
  * C0 and DEL, C1, and the bidi controls, as the back office refuses them in a model (its proposals.ts CONTROLS, #700's
  * Audit I-1): Tars shows the model to its owner, so it holds no line break, no terminal escape and nothing that
  * reorders the text around it. As code points, so the source holds none of them (source-invisible-characters.test.ts).
+ * And the line and paragraph separators (U+2028, U+2029), which both sides let through and which break a line in the
+ * notification and the banner (the orchestrator's note of 01/12, from the Audit's #700 read).
  */
 const CONTROL_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x00, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069],
+  [0x00, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2066, 0x2069],
 ];
 const hasControl = (s: string): boolean => [...s].some((ch) => {
   const c = ch.codePointAt(0) ?? 0;

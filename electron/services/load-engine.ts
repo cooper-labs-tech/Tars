@@ -47,6 +47,8 @@ import type { StepResult } from './load-steps';
 
 export interface LoadRunPlan {
   runId: string;
+  /** The back office's proposal the window runs: its sessions' traces are marked with it (markLoadStart). */
+  proposalId?: string;
   endsAt: number;
   window: { max_concurrent: number };
   /** The approved tasks, whole, from the verified snapshot. */
@@ -97,6 +99,11 @@ export interface LoadEngineDeps {
   /** The free disk, in GB (health/machine.ts), and the floor under which the run stops (the heavy runs' floor). */
   freeDiskGb(): number | null;
   diskFloorGb(): number;
+  /**
+   * A session's trace marked as a load window's when its session starts, with the proposal's id and the task's: its
+   * upload's `start` is then `{ trigger: "load", loadProposalId, loadTaskId }` (trace-upload.ts, API.md § 5).
+   */
+  markLoadStart?(traceId: string, mark: { proposalId: string; taskId: string }): void;
   /** The trace the agent's current terminal records (traces-runtime.ts liveTraceOf). */
   traceOf(agentId: string): string | undefined;
   /** Merges a load session's tags into its trace's outcome (trace-store.ts mergeLoadOutcome). */
@@ -515,6 +522,14 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     if (open.get(agent.id) !== s) return;
     s.launchedAt = deps.now();
     const traceId = deps.traceOf(agent.id);
+    // Its trace marked as this window's from its start, so its upload never counts as the owner's own traffic.
+    if (traceId && plan.proposalId) {
+      try {
+        deps.markLoadStart?.(traceId, { proposalId: plan.proposalId, taskId: task.task_id });
+      } catch (err) {
+        console.error(`[load] the trace ${traceId} was not marked: ${(err as Error).message}`);
+      }
+    }
     const after = withoutPhase(s.arrival);
     s.arrival = { ...after, phase: 'session', ...(traceId ? { traceId } : {}) };
     note(runId, s.arrival);

@@ -516,6 +516,22 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return { stopped: true };
   }
 
+  /**
+   * The back office refused the window's taken answer (a 422: its start more than 5 minutes out of the proposal's span,
+   * a clock off): the window must not run unseen there (the Audit's I-2 on #715). It stops at once, its sessions ended,
+   * its stop kept, and the refusal is shown in Tars's own words, never the back office's text.
+   */
+  function notTaken(proposalId: string): { stopped: boolean } {
+    const a = approvals().find(x => x.proposalId === proposalId && !x.stop);
+    if (!a) return { stopped: false };
+    const at = deps.now();
+    setStop(a.runId, { reason: 'error', at, detail: 'the back office refused its start' });
+    deps.stopRun?.(a.runId);
+    noteRefused({ proposalId, at, code: 'invalid', detail: 'the back office refused the window\'s start: this Mac\'s clock may be more than 5 minutes off' });
+    deps.emit();
+    return { stopped: true };
+  }
+
   const taskRow = (t: LoadTask): LoadRunRecord['tasks'][number] =>
     ({ taskId: t.task_id, line: t.line, project: t.project, split: t.split, train_ok: t.train_ok, harnesses: t.harnesses, time_cap_min: t.time_cap_min });
 
@@ -673,6 +689,9 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     // The bytes shown, else nothing: a pool changed since it was shown is never approved unseen.
     const pool = typeof input.pool === 'string' ? readPool(input.pool) : undefined;
     if (!pool || typeof input.sha256 !== 'string' || pool.sha256 !== input.sha256) return { ok: false, error: 'the pool changed since it was shown: look at it again' };
+    // A task whose id is not of the contract's form: its sessions' uploads would be refused (`loadTaskId`, API.md § 5).
+    const badId = parseTasksJsonl(pool.bytes.toString('utf8')).refused.find(r => r.reason.startsWith('task_id:'));
+    if (badId) return { ok: false, error: `line ${badId.line}: ${badId.reason}` };
     writeStanding(deps.standingFile, { version: 1, projects: asked, limits, pool: { name: pool.name, sha256: pool.sha256 }, approvedAt: deps.now() });
     ownerActs.approved++;
     deps.emit();
@@ -742,7 +761,8 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     if (acted) return refuse(acted.code, acted.detail, checked.id);
     const record = startWindow(live!, plan, checked.window, tasks, agents, { approvedBy: 'standing', proposalId: checked.id });
     deps.notify?.({ runId: record.runId, proposalId: checked.id, tasks: tasks.length, projects: [...new Set(tasks.map(t => path.basename(t.project)))], endsAt: record.endsAt });
-    return { ok: true, runId: record.runId, id: checked.id };
+    // When the window started, by Tars's clock: the taken answer says it (API.md § 9.5).
+    return { ok: true, runId: record.runId, id: checked.id, startedAt: record.approvedAt };
   }
 
   /**
@@ -793,7 +813,8 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     if (!a || !snapshot || sha256(snapshot) !== a.snapshotSha256) return undefined;
     const lines = new Set(a.lines);
     return {
-      runId: a.runId, endsAt: a.approvedAt + a.window.window_min * 60_000, window: { max_concurrent: a.window.max_concurrent },
+      runId: a.runId, ...(a.proposalId ? { proposalId: a.proposalId } : {}),
+      endsAt: a.approvedAt + a.window.window_min * 60_000, window: { max_concurrent: a.window.max_concurrent },
       tasks: parseTasksJsonl(snapshot.toString('utf8')).tasks.filter(t => lines.has(t.line)),
       planned: derivedOf(a, snapshot).planned.map(p => ({ n: p.n, taskId: p.taskId, plannedAt: p.plannedAt })),
     };
@@ -811,7 +832,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   /** The runs approved and not stopped: at a start, those a quit or a crash cut. */
   const unstoppedRunIds = (): string[] => approvals().filter(a => !a.stop).map(a => a.runId);
 
-  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn };
+  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn, notTaken };
 }
 
 export type LoadWindow = ReturnType<typeof createLoadWindow>;

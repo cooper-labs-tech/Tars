@@ -98,6 +98,22 @@ class HttpError extends Error {
   }
 }
 
+/** The contract's id form for a load window's proposal and task (API.md § 5: `loadProposalId`, `loadTaskId`). */
+const LOAD_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+/**
+ * A load window's session, its trace marked when it started (load-engine.ts markLoadStart): its `start` says so, so a
+ * reader keeps it out of its owner's own traffic (API.md § 5). Only with both ids of the contract's form, else none,
+ * since the back office would refuse the whole batch; and none for any other session.
+ */
+function loadStartOf(outcome: unknown): { trigger: 'load'; loadProposalId: string; loadTaskId: string } | undefined {
+  const load = outcome && typeof outcome === 'object' ? (outcome as { load?: { proposalId?: unknown; taskId?: unknown } }).load : undefined;
+  const proposalId = load?.proposalId;
+  const taskId = load?.taskId;
+  if (typeof proposalId !== 'string' || typeof taskId !== 'string' || !LOAD_ID.test(proposalId) || !LOAD_ID.test(taskId)) return undefined;
+  return { trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId };
+}
+
 const zstd = zlib as unknown as { zstdCompressSync?: (b: Buffer) => Buffer };
 function compress(body: Buffer): { body: Buffer; encoding: string } {
   return typeof zstd.zstdCompressSync === 'function' ? { body: zstd.zstdCompressSync(body), encoding: 'zstd' } : { body: zlib.gzipSync(body), encoding: 'gzip' };
@@ -399,6 +415,7 @@ export class TraceUploader {
       finalStatus: String(t.final_status), turnCount: Number(t.turn_count), requestCount: Number(t.request_count),
       tokensIn: Number(t.tokens_in), tokensCached: Number(t.tokens_cached), tokensOut: Number(t.tokens_out),
       mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(t.outcome) : undefined,
+      start: loadStartOf(t.outcome),
     };
     const turns = doc.turns.map(x => ({
       turnId: String(x.turn_id), sessionId: traceId, index: Number(x.turn_index), startedAt: Number(x.started_at), endedAt: opt(x.ended_at as number),

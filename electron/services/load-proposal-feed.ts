@@ -29,11 +29,13 @@ export interface ProposalFeedDeps {
   accept(proposal: unknown): Promise<AcceptAnswer>;
   /** The back office withdrew a proposal: the window running it stops (load-window.ts proposalWithdrawn). */
   withdrawn(proposalId: string): { stopped: boolean };
+  /** The back office refused the taken answer (422): the window stops at once (load-window.ts notTaken). */
+  notTaken(proposalId: string): { stopped: boolean };
   log?(line: string): void;
 }
 
-/** What Tars answers (API.md § 9.3). */
-type Answer = { proposalId: string; state: 'taken' } | { proposalId: string; state: 'refused' | 'stopped'; reason: string };
+/** What Tars answers (API.md § 9.3, § 9.5): taken says when the window started, by Tars's clock. */
+type Answer = { proposalId: string; state: 'taken'; startedAt: number } | { proposalId: string; state: 'refused' | 'stopped'; reason: string };
 
 /**
  * A window's stop as the back office's closed list says it (API.md § 9.5: ended, stopped, withdrawn, disk_floor,
@@ -109,7 +111,7 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       const a = st.outbox[0];
       let res: Response;
       try {
-        res = await request(inst, `/v1/installs/me/proposals/${encodeURIComponent(a.proposalId)}`, { method: 'PUT', body: JSON.stringify(a.state === 'taken' ? { state: 'taken' } : { state: a.state, reason: a.reason }) });
+        res = await request(inst, `/v1/installs/me/proposals/${encodeURIComponent(a.proposalId)}`, { method: 'PUT', body: JSON.stringify(a.state === 'taken' ? { state: 'taken', startedAt: a.startedAt } : { state: a.state, reason: a.reason }) });
       } catch (err) {
         log(`the back office did not take the answer on ${a.proposalId}: ${(err as Error).message}`);
         return posted;
@@ -126,6 +128,9 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       } else if (res.status === 404 || res.status === 422) {
         st.final.push(a.proposalId);
         log(`the back office answered ${res.status} to ${a.state} on ${a.proposalId}: not sent again`);
+        // A start it refused (its startedAt out of the proposal's span: a clock off): the window must not run unseen
+        // there, so it stops now (the Audit's I-2 on #715). Final first, so its stop is posted nowhere.
+        if (a.state === 'taken') deps.notTaken(a.proposalId);
       } else {
         // 401 (the install unknown there), a 429 or a 5xx: kept, in order, for a later pass.
         log(`the back office answered ${res.status} to ${a.state} on ${a.proposalId}: kept for later`);
@@ -167,7 +172,7 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       hold(p, id, deps.now() + 60_000);
       return;
     }
-    if (r.ok === true) st.outbox.push({ proposalId: id, state: 'taken' });
+    if (r.ok === true) st.outbox.push({ proposalId: id, state: 'taken', startedAt: r.startedAt });
     else if (r.ok === 'later') hold(p, id, r.at);
     else refuse(id, r.code);
   }
@@ -230,8 +235,12 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
   }
 
   return {
-    /** One pass: the answers owed, the feed, the proposals due, the answers again. A pass under way: nothing. */
-    async runOnce(): Promise<{ read: number; posted: number }> {
+    /**
+     * One pass: the answers owed, the feed, the proposals due, the answers again. A pass under way: nothing. With the
+     * approval withdrawn (`read: false`), the answers owed only: an install whose user withdrew it reads no feed
+     * (API.md § 9.5), and the refusals and stops the withdrawal made still go.
+     */
+    async runOnce(o: { read?: boolean } = {}): Promise<{ read: number; posted: number }> {
       if (running) return { read: 0, posted: 0 };
       running = true;
       try {
@@ -239,6 +248,7 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
         if (!inst) return { read: 0, posted: 0 };
         sync(inst);
         let posted = await flush(inst);
+        if (o.read === false) return { read: 0, posted };
         const n = await read(inst);
         await due();
         save();

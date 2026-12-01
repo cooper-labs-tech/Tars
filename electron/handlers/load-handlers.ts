@@ -241,11 +241,14 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     now: deps.now ?? Date.now,
     accept: p => window.accept(p),
     withdrawn: id => window.proposalWithdrawn(id),
+    notTaken: id => window.notTaken(id),
   });
-  // Only once the owner has set a standing approval: before it, load windows are off and no back office is asked.
+  // Every minute (startLoadWatch), once the owner has set a standing approval: before it, load windows are off and no
+  // back office is asked. Withdrawn, the answers it made still go, and the feed is no longer read (API.md § 9.5).
   readProposals = () => {
-    if (!readStanding(standingFile)) return;
-    feed.runOnce().catch(err => console.error(`[load] the proposals' pass failed: ${(err as Error).message}`));
+    const standing = readStanding(standingFile);
+    if (!standing) return;
+    feed.runOnce({ read: standing.withdrawnAt === undefined }).catch(err => console.error(`[load] the proposals' pass failed: ${(err as Error).message}`));
   };
   /** The Stop, from the window or the notification: every window ends, and every proposal held is refused. */
   function stopEverything(): { ok: true } {
@@ -315,6 +318,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     diskFloorGb: () => Number(deps.getAppSettings().heavySlotMinDiskGb ?? 15),
     traceOf: agentId => liveTraceOf(agentId),
     tagTrace: (traceId, load) => traceStore().mergeLoadOutcome(traceId, load),
+    markLoadStart: (traceId, mark) => traceStore().mergeLoadOutcome(traceId, mark),
   });
 
   /** An approved run: the load agents its proposal planned made where missing, through the one creation, then armed. */
