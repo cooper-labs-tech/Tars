@@ -87,6 +87,11 @@ export async function authInstall(ctx: Ctx, req: IncomingMessage): Promise<Insta
   return { id: row.id, storedBytes: row.stored_bytes, maxStoredBytes: row.max_stored_bytes };
 }
 
+/** What a reader's or a proposer's token may ask, per token; told to the reader by GET /v1/read/me (API.md § 2). */
+export const TOKEN_RATE = { perMinute: 600, burst: 200 } as const;
+/** GET /v1/health, per source address: it reaches the database without a token. */
+export const HEALTH_RATE = { perMinute: 60, burst: 20 } as const;
+
 export async function authReader(ctx: Ctx, req: IncomingMessage): Promise<string> {
   const hash = bearerHash(req.headers.authorization, 'reader');
   if (!hash) throw new HttpError(401, 'unauthorized');
@@ -95,7 +100,7 @@ export async function authReader(ctx: Ctx, req: IncomingMessage): Promise<string
        FROM readers WHERE token_hash = $1 AND revoked_at IS NULL`, [hash]);
   const row = r.rows[0];
   if (!row) throw new HttpError(401, 'unauthorized');
-  const t = ctx.limiter.take(`r:${row.id}`, { perMinute: 600, burst: 200 });
+  const t = ctx.limiter.take(`r:${row.id}`, TOKEN_RATE);
   if (!t.ok) throw new HttpError(429, 'rate_limited', undefined, { retryAfter: t.retryAfter });
   if (row.stale) await ctx.db.query('UPDATE readers SET last_used_at = now() WHERE id = $1', [row.id]);
   return row.id;
@@ -110,7 +115,7 @@ export async function authProposer(ctx: Ctx, req: IncomingMessage): Promise<stri
        FROM proposers WHERE token_hash = $1 AND revoked_at IS NULL`, [hash]);
   const row = r.rows[0];
   if (!row) throw new HttpError(401, 'unauthorized');
-  const t = ctx.limiter.take(`p:${row.id}`, { perMinute: 600, burst: 200 });
+  const t = ctx.limiter.take(`p:${row.id}`, TOKEN_RATE);
   if (!t.ok) throw new HttpError(429, 'rate_limited', undefined, { retryAfter: t.retryAfter });
   if (row.stale) await ctx.db.query('UPDATE proposers SET last_used_at = now() WHERE id = $1', [row.id]);
   return row.id;

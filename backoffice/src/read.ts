@@ -1,7 +1,8 @@
 // The readers' side (API.md § 6): read only, by cursor, for any reader the operator trusts.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { zstdDecompressSync } from 'node:zlib';
-import { type Ctx, json, authReader, ms } from './http.ts';
+import { type Ctx, json, authReader, ms, clientAddr, TOKEN_RATE, HEALTH_RATE } from './http.ts';
 import { HttpError } from './body.ts';
 import { encodeCursor, decodeCursor } from './cursor.ts';
 import { LIMITS } from './config.ts';
@@ -109,6 +110,35 @@ export async function listDeletions(ctx: Ctx, req: IncomingMessage, res: ServerR
  * Every change of an install's training consent, oldest first, by the same cursor as the deletions: a reader learns
  * of an install that turned training off and then sent nothing more. A deleted install's changes go with it.
  */
+/** The back-office's own version, told to a reader (GET /v1/read/me) and to nobody without a token. */
+const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+/** GET /v1/read/me (API.md § 6.8): the reader's own record, the back-office's version and schema, its limits. */
+export async function readMe(ctx: Ctx, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const id = await authReader(ctx, req);
+  const r = (await ctx.db.query('SELECT name, created_at, last_used_at FROM readers WHERE id = $1', [id])).rows[0]!;
+  json(res, 200, {
+    name: r.name, createdAt: ms(r.created_at), lastUsedAt: ms(r.last_used_at) ?? null, version: VERSION, schema: 1,
+    limits: { ratePerMinute: TOKEN_RATE.perMinute, burst: TOKEN_RATE.burst, maxPage: LIMITS.readPage, maxRequestsPage: LIMITS.readRequestsPage },
+  });
+}
+
+/**
+ * GET /v1/health (API.md § 1): no token, so it says that the server and its database answer, and nothing else: no
+ * version (it would tell a scanner which flaws apply), no count, no host. Limited per source address.
+ */
+export async function health(ctx: Ctx, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const t = ctx.limiter.take(`h:${clientAddr(ctx, req)}`, HEALTH_RATE);
+  if (!t.ok) throw new HttpError(429, 'rate_limited', undefined, { retryAfter: t.retryAfter });
+  try {
+    await ctx.db.query('SELECT 1');
+  } catch {
+    json(res, 503, { ok: false });
+    return;
+  }
+  json(res, 200, { ok: true });
+}
+
 export async function listConsentChanges(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   await authReader(ctx, req);
   const p = await page(ctx, 'install_consent_changes', 'seq', 'install_id, training, at', [], [], cursorOf(url), limitOf(url));
