@@ -432,6 +432,11 @@ consent, opted-in sessions are uploaded:
   (kept with the session in the local store), and the session carries `maskingVersion` and `maskCounts` by type. The
   back-office takes both fields before a Tars that sends them ships;
 - projects and endpoints as HMAC keys;
+- who serves the model, comparable across installs (`endpoint-class.ts`, backoffice/API.md § 5): each session's
+  `endpointProvider`, the class of the address approved when it was traced (`openai`, `anthropic`, `openrouter`,
+  `google`, `deepseek` for a public API host on Tars's list, `local` for loopback and private networks, `other` for the
+  rest), and `endpointHost` only for a host on that list, compared lowercase and whole. Never the address, nor any
+  other host; neither field when no address was kept;
 - blobs by the hash of their scrubbed content, sent once;
 - one idempotent batch per session state;
 - each request marked `side: true` or `false` (a title or memory call is a side request, as in the export), so a side
