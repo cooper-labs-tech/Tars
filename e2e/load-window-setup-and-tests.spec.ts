@@ -21,7 +21,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  * hour):
  * 1. A setup line (writes a file, and the environment it saw, outside the worktree) and a test that passes on that
  *    file: the setup passed, the session's diff stat counts what the model wrote and not the setup's file, the test
- *    passed, and the setup saw neither the planted token nor anything of Tars's.
+ *    passed, and the setup saw neither the planted token nor anything of Tars's; nor (the Audit's I-1 on #697) the
+ *    owner's GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN or SSH agent planted in Tars's environment, its HOME its arrival's own
+ *    beside its worktree, gh's config an empty folder there, git without its system config. Red on 0950b2eba1.
  * 2. A test that exits 3: failed, exit code 3.
  * 3. The slot held by the spec through the session: the test waits its cap (10 s) and is not run, `heavy_slot`; the
  *    window goes on to its end, no failure.
@@ -94,6 +96,8 @@ process.exit(1);
         DOROTHY_E2E_LOAD_MINUTE_MS: '1000',
         // As when Tars runs inside an agent's terminal: no step may see it.
         CLAUDE_MGR_API_TOKEN: 'planted-load-token',
+        // And what the owner's own shell hands Tars (the Audit's I-1 on #697): no step may see them either.
+        GH_TOKEN: 'planted-gh-token', GITHUB_TOKEN: 'planted-github-token', NPM_TOKEN: 'planted-npm-token', SSH_AUTH_SOCK: path.join(home, 'planted-agent.sock'),
       },
     });
     const appLog = test.info().outputPath('app.log');
@@ -149,11 +153,22 @@ process.exit(1);
     await expect.poll(() => arrival(run1)?.test ?? null, { timeout: 90_000 }).not.toBeNull();
     const first = arrival(run1)!;
     const seen = fs.existsSync(setupEnv) ? fs.readFileSync(setupEnv, 'utf8') : '';
-    keep({ first, setupSawTarsToken: seen.includes('planted-load-token'), setupSawTarsVars: seen.split('\n').filter(l => /^(CLAUDE_MGR_|TARS_|DOROTHY_)/.test(l)).map(l => l.split('=')[0]) });
+    const setupVar = (name: string) => seen.split('\n').find(l => l.startsWith(`${name}=`))?.slice(name.length + 1);
+    keep({
+      first, setupSawTarsToken: seen.includes('planted-load-token'), setupSawTarsVars: seen.split('\n').filter(l => /^(CLAUDE_MGR_|TARS_|DOROTHY_)/.test(l)).map(l => l.split('=')[0]),
+      // The Audit's I-1 on #697: no login of the owner's in a step, and a home of its own.
+      setupSawOwnersLogins: seen.split('\n').map(l => l.split('=')[0]).filter(n => /^(GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|SSH_AUTH_SOCK)$/.test(n)),
+      setupHome: setupVar('HOME') ?? null, setupGhConfigDir: setupVar('GH_CONFIG_DIR') ?? null, setupGitNoSystem: setupVar('GIT_CONFIG_NOSYSTEM') ?? null,
+    });
     expect.soft(first, 'the first task').toMatchObject({ end: 'done', setup: { result: 'passed', lines: 1 }, test: { result: 'passed', exitCode: 0 }, diffStat: { files: 1, insertions: 1, deletions: 0 } });
     expect.soft(seen, 'the setup ran').toContain('CI=1');
     expect.soft(values.setupSawTarsToken, 'the planted token in the setup').toBe(false);
     expect.soft(values.setupSawTarsVars, 'Tars\'s variables in the setup').toEqual([]);
+    expect.soft(values.setupSawOwnersLogins, 'the owner\'s tokens or SSH agent in the setup').toEqual([]);
+    expect.soft(values.setupHome, 'the setup\'s HOME').not.toBe(home);
+    expect.soft(String(values.setupHome), 'the setup\'s HOME, its arrival\'s own').toMatch(/\.worktrees[\\/]load[\\/][^\\/]+[\\/][^\\/]+\.home$/);
+    expect.soft(values.setupGhConfigDir, 'gh\'s config in the setup').toBe(path.join(String(values.setupHome), '.config', 'gh'));
+    expect.soft(values.setupGitNoSystem, 'git\'s system config in the setup').toBe('1');
     expect(await load<Row>('stop')).toMatchObject({ ok: true });
 
     // 2. A test that fails.

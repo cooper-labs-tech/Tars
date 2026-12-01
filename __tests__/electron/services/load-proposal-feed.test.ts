@@ -40,6 +40,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
  * (The Audit's #700 I-1 as the orchestrator passed it on, 01/12: never show raw text. Written before the code.)
  *  F15. An item whose proposalId is not of the contract's shape (a control or bidi character, any length) is
  *      checked, answered, or written raw into the log; or a state the back office answers on a 409 is logged raw.
+ * (The Audit's I-1 on #705, written before the code.)
+ *  F16. A back office that sends many proposals, or far-future ones, grows what the feed keeps without bound: the
+ *      proposals held go past the 20 an install may have open (API.md § 9: the one past them is refused `invalid`,
+ *      the contract broken), or the ids it has seen and finished with past their last 1,000.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
@@ -304,6 +308,27 @@ describe('the proposal feed', () => {
     expect([a.read, b.read].sort()).toEqual([0, 1]);
     expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
   });
+
+  it('F16. at most 20 held, the one past them refused invalid; the ids seen and finished kept to the last 1,000', async () => {
+    // A back office past its own limit of 20 open proposals, all far in the future.
+    for (let i = 1; i <= 25; i++) bo.propose(`far-${i}`, { notBefore: now + 20 * 3_600_000 });
+    decide = (p) => ({ ok: 'later', id: String(p.proposalId), at: Number(p.notBefore) });
+    const f = feed();
+    await f.runOnce();
+    expect(f.held().map(h => h.proposalId)).toEqual(Array.from({ length: 20 }, (_, i) => `far-${i + 1}`));
+    expect(bo.answers).toEqual(Array.from({ length: 5 }, (_, i) => ({ id: `far-${i + 21}`, state: 'refused', reason: 'invalid' })));
+    // Many, each refused: what the feed keeps of them stays bounded.
+    decide = (p) => ({ ok: false, code: 'rate_over', detail: 'over', id: String(p.proposalId) });
+    for (let i = 1; i <= 1_100; i++) bo.propose(`many-${i}`);
+    await f.runOnce();
+    await f.runOnce();
+    const kept = JSON.parse(fs.readFileSync(stateFile(), 'utf8')) as { seen: string[]; final: string[]; held: unknown[] };
+    expect(kept.seen.length).toBeLessThanOrEqual(1_000);
+    expect(kept.final.length).toBeLessThanOrEqual(1_000);
+    expect(kept.held.length).toBe(20);
+    expect(kept.seen.at(-1)).toBe('many-1100');
+    // 1,125 proposals, each answered and saved in turn: more than the default 5 s on a busy machine.
+  }, 30_000);
 
   it('F13. a proposal the feed gives again is neither checked nor answered twice', async () => {
     bo.propose('w-1');

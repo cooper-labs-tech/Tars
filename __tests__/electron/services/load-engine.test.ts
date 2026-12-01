@@ -62,6 +62,11 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *  E17. The disk floor: under it the window goes on, or stops without its reason, or leaves a session, a setup or a
  *      test running, or a worktree behind.
  *  E18. The window's end by time stops a running session (it keeps its cap) or its test, or starts an arrival after it.
+ *  E19. (The Audit's I-1 on #697, carried into #705, written before the code.) The arrival's home, which its steps and
+ *      session take as HOME instead of the owner's (load-session.ts): not made before its setup, or made inside its
+ *      worktree (its files would count as the session's), or not fresh (an earlier arrival's left in it); not handed
+ *      to each step; a link the session puts in its place followed by the test after it, or by the cleanup; left
+ *      behind when its worktree goes, after a restart too.
  */
 
 let dir: string;
@@ -115,6 +120,8 @@ interface Fakes {
   slot: { free: boolean; waitMs?: number };
   leases: { taken: number; released: number };
   steps: Array<{ command: string; cwd: string; capMs: number }>;
+  /** The home each step was given (E19). */
+  stepHomes: string[];
   /** How each step ends (a setup line or a test_cmd), and what it does in its folder. */
   step: (o: { command: string; cwd: string; capMs: number; signal: AbortSignal }) => Promise<StepResult>;
   disk: number | null;
@@ -166,7 +173,7 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
         return f.slot.free ? { lease: lease(), waitedMs: f.slot.waitMs ?? 0 } : { waitedMs: ms };
       },
     },
-    runStep: async (o) => { f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); return f.step(o); },
+    runStep: async (o) => { f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); f.stepHomes.push((o as { home?: string }).home ?? 'none'); return f.step(o); },
     freeDiskGb: () => f.disk,
     diskFloorGb: () => 15,
     traceOf: (agentId) => `tr-${agentId}`,
@@ -199,7 +206,7 @@ beforeEach(() => {
       { id: 'a2', name: 'Load 2', projectPath: project, provider: 'qwen-code', status: 'idle', endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
     ],
     grant: { endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
-    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], step: async () => ok(), disk: 200, tags: [],
+    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], step: async () => ok(), disk: 200, tags: [],
     launches: [], stops: [], log: [], running: true, cap: { ok: true }, listeners: [],
   };
 });
@@ -667,5 +674,57 @@ describe('the trace and the stops (part 3)', () => {
     expect(f.stops).toEqual([]);
     await sessionEnds('a1', T0 + 3 * 60_000);
     await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'passed' } }));
+  });
+});
+
+describe('the arrival\'s home (the Audit\'s I-1 on #697)', () => {
+  const HOME_OF = () => `${WHERE()}.home`;
+  const inHome = (h: string) => fs.readdirSync(h, { recursive: true }).map(String).sort();
+
+  it('E19: made fresh beside its worktree before its setup, the HOME of each step; a link put in its place is never followed; it goes with the worktree', async () => {
+    const p = plan([task({ setup: ['npm ci'], test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    // Left by an earlier arrival of the same name: never handed on.
+    fs.mkdirSync(HOME_OF(), { recursive: true });
+    fs.writeFileSync(path.join(HOME_OF(), '.npmrc'), '//registry.example.invalid/:_authToken=left-behind\n');
+    const atStep: Record<string, { files: string[]; link: boolean }> = {};
+    f.step = async (o) => {
+      const h = (o as { home?: string }).home;
+      if (h) atStep[o.command] = { files: inHome(h), link: fs.lstatSync(h).isSymbolicLink() };
+      if (h && o.command === 'npm ci') fs.writeFileSync(path.join(h, 'from-setup.txt'), 'x\n');
+      return ok();
+    };
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.stepHomes).toEqual([HOME_OF()]);
+    expect(atStep['npm ci']).toEqual({ files: ['.config', path.join('.config', 'gh')], link: false });
+    // Nothing of the home is in the worktree, nor counted as the session's.
+    expect(fs.existsSync(path.join(WHERE(), '.config'))).toBe(false);
+    // The session puts a link to the owner's folder in its place.
+    const owners = path.join(dir, 'owners-home');
+    fs.mkdirSync(owners);
+    fs.writeFileSync(path.join(owners, 'keep.txt'), 'the owner\'s\n');
+    fs.rmSync(HOME_OF(), { recursive: true });
+    fs.symlinkSync(owners, HOME_OF(), 'dir');
+    await sessionEnds('a1', T0 + 1000, { 'fix.txt': 'a\n' });
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'passed' }, diffStat: { files: 1, insertions: 1, deletions: 0 } }));
+    // The test got a real folder of its own, never the link's target; the cleanup removed the link, not the folder.
+    expect(f.stepHomes).toEqual([HOME_OF(), HOME_OF()]);
+    expect(atStep['npm test']).toMatchObject({ link: false });
+    expect(fs.readdirSync(owners)).toEqual(['keep.txt']);
+    expect(() => fs.lstatSync(HOME_OF())).toThrow();
+    expect(worktrees()).toEqual([]);
+  });
+
+  it('E19: after a restart, the homes of the worktrees the private state names go with them', async () => {
+    const p = plan([task({})], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(fs.statSync(HOME_OF()).isDirectory()).toBe(true);
+    const after = createLoadEngine(deps(p));
+    await after.recover([RUN]);
+    expect(worktrees()).toEqual([]);
+    expect(() => fs.lstatSync(HOME_OF())).toThrow();
   });
 });

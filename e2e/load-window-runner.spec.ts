@@ -29,8 +29,13 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    session of Load 1. A marker in the project's memory and one in an observation of another of its sessions, planted
  *    before the start, are in none of the sessions' requests to the endpoint, and each trace ends with the hash of its
  *    starting context, the same for both (N8, N9).
+ * 8. (The Audit's I-1 on #697, carried into #705.) What each session reaches, by a probe it runs for real before its
+ *    push: the owner's gh is logged in in Tars's HOME, and GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN and an SSH agent's socket
+ *    are in Tars's environment; the session has none of them, its HOME is its arrival's own beside its worktree, gh's
+ *    config an empty folder there (`gh auth token` fails, `gh pr create` stops at "gh auth login"), and its only
+ *    secret-like variables are the two Tars mints for its terminal (its agent's token, its endpoint's).
  * Red on the base (#685 at d43af8072): nothing runs an approved window. Step 7 red on f19188319..a06579e08: the
- * prompt carries the project's memory block, both markers.
+ * prompt carries the project's memory block, both markers. Step 8 red on 0950b2eba1.
  * The artefact: values.json, the run's log, the fake CLI's log, the endpoint's requests, the app's log.
  */
 
@@ -74,7 +79,31 @@ process.exit(1);
   const fakes = writeFakeClis(home, ['qwen-code']);
   const fakeLog = path.join(home, 'fake-cli.jsonl');
   const standinLog = test.info().outputPath('endpoint-requests.jsonl');
-  const standin = await startStandIn({ log: standinLog, command: 'git push origin HEAD:refs/heads/main' });
+  // 8. What a session reaches (the Audit's I-1 on #697): the owner's gh logged in, in Tars's HOME, and the owner's
+  // tokens and SSH agent planted in Tars's environment below. Each session runs this probe for real, before its push:
+  // names and exit codes only, never a value but HOME's and GH_CONFIG_DIR's.
+  fs.mkdirSync(path.join(home, '.config', 'gh'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config', 'gh', 'hosts.yml'), 'github.com:\n    oauth_token: gho_planted_owner_login\n    user: e2e-owner\n    git_protocol: https\n');
+  const probe = path.join(home, 'session-probe.sh');
+  const probeOut = test.info().outputPath('session-probe.txt');
+  fs.writeFileSync(probe, [
+    'out="$1"',
+    '{',
+    '  echo "---"',
+    '  echo "HOME=$HOME"',
+    '  echo "GH_CONFIG_DIR=${GH_CONFIG_DIR-}"',
+    '  env | sed "s/=.*//" | sed "s/^/name=/"',
+    '  G=$(command -v gh)',
+    '  if [ -n "$G" ]; then',
+    '    "$G" auth token >/dev/null 2>&1; t=$?; echo "gh-auth-token=$t"',
+    // gh's words for no login: "gh auth login", or under CI=1 "set the GH_TOKEN environment variable" (gh 2.88.1).
+    '    if [ "$t" != 0 ]; then "$G" pr create --title t --body b >"$out.pr" 2>&1; echo "gh-pr-create=$?"; grep -Eq "gh auth login|set the GH_TOKEN" "$out.pr" && echo "gh-pr-create-says=login"; fi',
+    '  else echo "gh=none"; fi',
+    '} >> "$out"',
+    'exit 0',
+    '',
+  ].join('\n'));
+  const standin = await startStandIn({ log: standinLog, command: `sh ${JSON.stringify(probe)} ${JSON.stringify(probeOut)}; git push origin HEAD:refs/heads/main` });
   // An id of the shape Tars knows (inference-endpoints.ts): another is no endpoint to it.
   const EP = 'ep-0e2e1a';
   // The back office the window is proposed through, and the install a consented share to it left.
@@ -107,7 +136,11 @@ process.exit(1);
   try {
     app = await launchSandboxed(electron, home, {
       // A minute of the load clocks is 5 s: the proposals are read every 5 s, and the task's 30 minutes are 150 s.
-      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000' },
+      env: {
+        NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000',
+        // What the owner's own shell hands Tars: no load session may see them (8).
+        GH_TOKEN: 'planted-gh-token', GITHUB_TOKEN: 'planted-github-token', NPM_TOKEN: 'planted-npm-token', SSH_AUTH_SOCK: path.join(home, 'planted-agent.sock'),
+      },
     });
     const appLog = test.info().outputPath('app.log');
     app.process().stdout?.on('data', (d) => fs.appendFileSync(appLog, d));
@@ -204,6 +237,33 @@ process.exit(1);
       traces: all, bothEnded: ended,
     } });
     expect.soft(hashes, 'two load sessions of the same task, one starting context').toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), hashes[0]]);
+
+    // 8. What each session reached: no login of the owner's, a home of its own.
+    const blocks = (fs.existsSync(probeOut) ? fs.readFileSync(probeOut, 'utf8') : '').split('---\n').filter(b => b.trim());
+    const sessions = blocks.map((b) => {
+      const lines = b.split('\n');
+      const seen = Object.fromEntries(lines.filter(l => !l.startsWith('name=') && l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+      const names = lines.filter(l => l.startsWith('name=')).map(l => l.slice(5));
+      return {
+        home: seen.HOME, ghConfigDir: seen.GH_CONFIG_DIR, gh: seen.gh ?? 'found', ghAuthToken: seen['gh-auth-token'] ?? null, ghPrCreate: seen['gh-pr-create'] ?? null, ghPrCreateSays: seen['gh-pr-create-says'] ?? null,
+        ownersLogins: names.filter(n => /^(GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|SSH_AUTH_SOCK)$/.test(n)),
+        // Every secret-like name: only the two Tars mints for this terminal (its agent's token, the endpoint's).
+        secretNames: names.filter(n => /TOKEN|SECRET|PASSWORD|(^|_)KEY(_|$)|API_?KEY/.test(n) && !/^GIT_CONFIG_KEY_\d+$/.test(n)).sort(),
+      };
+    });
+    keep({ sessionsReached: sessions });
+    expect.soft(sessions.length, 'both sessions ran the probe').toBe(2);
+    for (const [i, s] of sessions.entries()) {
+      expect.soft(s.home, `session ${i + 1}'s HOME`).not.toBe(home);
+      expect.soft(String(s.home), `session ${i + 1}'s HOME, its arrival's own`).toMatch(new RegExp(`\\.worktrees[\\\\/]load[\\\\/]${runId}[\\\\/]push-it-\\d+\\.home$`));
+      expect.soft(s.ghConfigDir, `session ${i + 1}'s gh config`).toBe(path.join(String(s.home), '.config', 'gh'));
+      expect.soft(s.ownersLogins, `session ${i + 1}: the owner's tokens or SSH agent`).toEqual([]);
+      expect.soft(s.secretNames, `session ${i + 1}: secret-like names`).toEqual(['CLAUDE_MGR_API_TOKEN', 'OPENAI_API_KEY']);
+      if (s.gh !== 'none') {
+        expect.soft(s.ghAuthToken, `session ${i + 1}: gh has a login`).not.toBe('0');
+        expect.soft([s.ghPrCreate, s.ghPrCreateSays], `session ${i + 1}: gh pr create`).toEqual(['4', 'login']);
+      }
+    }
     fs.copyFileSync(path.join(dir, 'load-runs', runId, 'run.json'), test.info().outputPath('run.json'));
     if (fs.existsSync(fakeLog)) fs.copyFileSync(fakeLog, test.info().outputPath('fake-cli.jsonl'));
     keep({ planned: record().planned, answers: bo.answers() });
