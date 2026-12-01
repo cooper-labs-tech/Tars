@@ -13,6 +13,9 @@
 // B4. Revoking that token from its page is refused, or the token still opens the read API.
 // B5. A form on another origin, posting to the pages with the owner's own session, is taken: the cross-origin
 //     refusal must hold for a real foreign Origin while the pages' own forms pass.
+// B6. (QA's gate at ec3cc2e8d, a case added after the fix, which already met it.) A form posted with `Origin: null`
+//     is taken: a foreign page whose own Referrer-Policy is no-referrer makes the browser send exactly that, and
+//     letting null through is the other way to make B1 pass.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server as HttpServer } from 'node:http';
@@ -42,8 +45,9 @@ describe('the owner\'s pages in a real browser', () => {
     runCli(['migrate', 'up'], env);
     srv = await startServer(env);
     // Another origin (another port of the same host): a page whose only content is a form aimed at the pages.
-    foreign = createServer((_req, res) => {
-      res.writeHead(200, { 'content-type': 'text/html' });
+    // At /no-referrer the same form, from a page whose Referrer-Policy makes the browser post it with Origin: null.
+    foreign = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', ...(req.url === '/no-referrer' ? { 'referrer-policy': 'no-referrer' } : {}) });
       res.end(`<form method="post" action="${srv.base}/admin/settings"><input name="retentionDays" value="1"><button>Go</button></form>`);
     });
     await new Promise<void>((ok) => foreign.listen(0, '127.0.0.1', ok));
@@ -109,5 +113,13 @@ describe('the owner\'s pages in a real browser', () => {
     assert.match(r.text, /cross-origin form/);
     await page.goto(`${srv.base}/admin/settings`);
     assert.equal(await page.inputValue('input[name=retentionDays]'), '45', 'the foreign form changed nothing');
+  });
+
+  it('B6. refuses a form the browser posts with Origin: null', async () => {
+    await page.goto(`${foreignBase}/no-referrer`);
+    const r = await submit('form');
+    assert.match(r.text, /cross-origin form/);
+    await page.goto(`${srv.base}/admin/settings`);
+    assert.equal(await page.inputValue('input[name=retentionDays]'), '45', 'the null-origin form changed nothing');
   });
 });
