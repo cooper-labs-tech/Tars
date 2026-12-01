@@ -40,6 +40,9 @@ import { createHash } from 'node:crypto';
  *  N12. A load session finds what the session before it left in its TMPDIR (agent-tmp.test.ts).
  *  N13. The project's memory or its observations reach the endpoint in a load session's requests
  *       (e2e/load-window-runner.spec.ts).
+ *  N14. (The sandbox plan's I-8, written before the code.) Tars runs git in a load agent's worktree when its trace
+ *       ends (the outcome's branch and head), following the `.git` the session can rewrite; the window's record
+ *       already names its branch and base. Another agent's trace still reads them.
  */
 
 // The endpoint proxy listens on a port of a real Tars (API_PORT + 2): never started here.
@@ -230,6 +233,37 @@ describe('the starting context in the trace (N9)', () => {
   const project = '/work/demo';
   const endpoint = { id: 'ep-0a0b0c', name: 'Stand-in', baseUrl: 'http://127.0.0.1:1/v1', approved: true, approvedBaseUrl: 'http://127.0.0.1:1/v1', allowTraces: true, models: ['open-coder-1'] };
   const agentOf = (id: string, load: boolean) => ({ id, name: id, projectPath: project, provider: 'codex', model: 'open-coder-1', endpointId: endpoint.id, traces: true, ...(load ? { load: true } : {}), status: 'running' });
+
+  it('N14: a load session\'s trace ends with no git read in its worktree; another agent\'s on the same folder with its branch', async () => {
+    const runtime = await import('../../../electron/services/traces-runtime');
+    const { execFileSync } = await import('node:child_process');
+    // A worktree whose .git the session pointed at another repository, on a branch of its own.
+    const repo = path.join(dir, 'other');
+    fs.mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.invalid' } });
+    git('init', '-q', '-b', 'not-the-load-branch');
+    git('commit', '-q', '--allow-empty', '-m', 'x');
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt);
+    fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git')}\n`);
+    const agents = new Map([
+      ['load-1', { ...agentOf('load-1', true), worktreePath: wt }],
+      ['work-1', { ...agentOf('work-1', false), worktreePath: wt }],
+    ]);
+    let settings = { inferenceEndpoints: [endpoint], traces: { projects: [project], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: 'codex', models: '*' }] } } as never;
+    runtime.configureTraces({ getSettings: () => settings, setSettings: (s) => { settings = s as never; }, writeSettings: () => {}, getAgent: (id) => agents.get(id) as never, emit: () => {} });
+    const load = runtime.openEndpointSession('load-1');
+    const work = runtime.openEndpointSession('work-1');
+    const loadTrace = runtime.liveTraceOf('load-1')!;
+    const workTrace = runtime.liveTraceOf('work-1')!;
+    runtime.closeEndpointSession(load.token);
+    runtime.closeEndpointSession(work.token);
+    const outcome = (traceId: string) => runtime.traceStore().session(traceId)?.outcome as Record<string, unknown> | undefined;
+    await vi.waitFor(() => { expect(outcome(loadTrace)).toBeDefined(); expect(outcome(workTrace)).toBeDefined(); });
+    expect(outcome(workTrace)?.branch).toBe('not-the-load-branch');
+    expect(outcome(loadTrace)?.branch).toBeUndefined();
+    expect(outcome(loadTrace)?.head).toBeUndefined();
+  });
 
   it('a load session\'s trace ends with its starting context; another session\'s with none', async () => {
     const runtime = await import('../../../electron/services/traces-runtime');
