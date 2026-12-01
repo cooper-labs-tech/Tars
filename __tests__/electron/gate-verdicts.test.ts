@@ -61,7 +61,8 @@ import { sessionDocument } from '../../electron/services/trace-export';
  * `gates[].testCmdHash`):
  * 22. The upload sends a gate's test command as the recorder gave it (paths, arguments, an inline variable), or does
  *     not send `testCmdHash`, the SHA-256 of that command in 64 lowercase hex, exactly (scrubbing must not touch it);
- *     or a gate with no command is given a hash.
+ *     or a gate with no command is given a hash. (QA's gate at 57df67976, after the code, which already met it:) or
+ *     the hash is of another text than the command as given: trimmed, it would not match the same command elsewhere.
  * 23. The local record (the window, the export the local reader reads) loses the command.
  * 24. Commands shorter than their hash make the uploaded outcome outgrow the back office's 16 KiB while the stored one
  *     fits its budget.
@@ -430,7 +431,8 @@ describe('gate verdicts', () => {
   });
 
   it('22, 23: the command stays here, its SHA-256 goes; a gate with no command gets no hash', async () => {
-    const command = 'API_SEED=4711 npx vitest run __tests__/x.test.ts --reporter=dot';
+    // With the spaces and the line end a recorder may leave around it: hashed as given, never trimmed.
+    const command = '  API_SEED=4711 npx vitest run __tests__/x.test.ts --reporter=dot\n';
     await recordVerdict(deps(), caller(), v({ testCommand: command }));
     await recordVerdict(deps({ now: () => T + 1_000_001 }), caller(), v({ pr: 13, testCommand: undefined }));
     const up = uploadedOutcome('s1')!.gates!;
