@@ -24,7 +24,7 @@
       template. Failure it caused: with that entitlement, DYLD_INSERT_LIBRARIES
       still works against the signed, hardened app, so anyone with plain
       user-level code execution (a malicious npm postinstall in a project the
-      user opens, an agent spawned with --dangerously-skip-permissions) could
+      user opens, an agent spawned with the skip-permissions flag) could
       drop an unsigned dylib and have it loaded into the Tars process — which
       then runs with Tars's bundle identity and whatever TCC grants the user has
       approved for it. Nothing in this app reads or sets any DYLD_* variable
@@ -50,7 +50,7 @@
       hardening win.
 
       TODO: once a real Developer ID identity and the notarize step are wired
-      into the release build, do a `--dir` build with this key removed and
+      into the release build, do a dir-target build with this key removed and
       confirm better-sqlite3 and node-pty still load. If a nested binary fails,
       fix that binary's signature rather than restoring this entitlement.
     -->
