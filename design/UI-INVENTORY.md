@@ -4,7 +4,7 @@ Every surface the app can render today. A frame must exist for each line here;
 `npm run e2e:guard` checks the routed ones are covered by the visual suite too.
 
 The frames live in two Pencil documents, and the second is a fork of the first
-rather than a companion to it. `design/tars-redesign.pen` holds 423 root frames since 2.1.0 (the 32 of every page in NewShell and the note of the retired classic frames added to the 359 before, then the 31 of the owner's pass of 01/12), 114 of them drawn and not built yet: the 103 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
+rather than a companion to it. `design/tars-redesign.pen` holds 434 root frames since 2.1.0 (the 32 of every page in NewShell and the note of the retired classic frames added to the 359 before, then the 31 of the owner's pass of 01/12 and the 11 of the agent inbox), 125 of them drawn and not built yet: the 114 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
 `design/chat-design.pen` holds 72 of those, the other two hundred and eighty-seven being newer than the
 fork; the two panel history frames this document dropped with the history view;
 and the eleven frames of the Chat
@@ -301,6 +301,12 @@ what each answers):
 - Shell · Settings card · Agents (Providers and CLI paths, one page); · Permissions; · Load windows, approved and
   not approved.
 - Shell · Traces card · off, and · on: one switch.
+
+The agent inbox (PLAN.md §5 of the agent inbox, each dark and light; Shell · agent inbox · notes says what each shows):
+- Shell · Agents card · inbox on the cards: how many messages wait, and why, in one line of the card.
+- Shell · Agents card · an agent's inbox (and · empty, · error): the panel, newest first, each message's sender,
+  kind, task, state, delivery and read.
+- Shell · chat thread · an agent's inbox: the same messages inline in an agent's thread.
 
 For 2.0.4:
 - Memory, one picture (Brain links to the Vault): Memory · one picture · Settings, Memory Backends, · Brain, Backends
