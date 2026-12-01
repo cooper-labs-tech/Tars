@@ -46,7 +46,7 @@ export interface LoadHandlerDeps {
   /** Writes the fleet to disk (agents.json): a load agent's worktree is set and cleared through it. */
   saveAgents?(): void;
   /** Tests only: where the pools, runs, grants, approvals, the standing approval, the refusals, the feed's and the engine's state live, and the clock. */
-  dirs?: { pools: string; runs: string; grants: string; approved: string; setAside?: string; standing?: string; refused?: string; feed?: string; state?: string };
+  dirs?: { pools: string; runs: string; grants: string; approved: string; standing?: string; refused?: string; feed?: string; state?: string };
   now?: () => number;
 }
 
@@ -204,7 +204,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     notice.show();
   };
   const windowDeps: LoadWindowDeps = {
-    poolsDir: dirs.pools, runsDir: dirs.runs, approvedFile: dirs.approved, setAsideFile: dirs.setAside ?? privatePath('load-set-aside.json'),
+    poolsDir: dirs.pools, runsDir: dirs.runs, approvedFile: dirs.approved,
     standingFile, refusedFile: dirs.refused ?? privatePath('load-refused.json'),
     // The install the proposals are addressed to, as the trace uploader holds it (read when a proposal is checked).
     installId: () => traceUploader().proposalInstall()?.installId,
@@ -343,6 +343,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
   const refused = { ok: false as const, error: 'only your click in Tars\'s window does this' };
 
   ipcMain.handle('load:approval', () => window.standing());
+  // A pool as the owner reads it before approving it: its projects, the tasks that would run, the lines refused.
+  ipcMain.handle('load:pool', (_e, name: unknown, maxConcurrent: unknown) => window.pool(name, maxConcurrent));
   ipcMain.handle('load:windows', () => window.windows());
   ipcMain.handle('load:approve', (e, input: unknown) => (fromWindow(e) ? window.setStanding((input ?? {}) as Record<string, unknown>) : refused));
   ipcMain.handle('load:withdraw', (e) => {
@@ -379,7 +381,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     dispose: () => {
       if (tellWindow === tell) tellWindow = undefined;
       readProposals = undefined;
-      for (const channel of ['load:approval', 'load:windows', 'load:approve', 'load:withdraw', 'load:stop', 'load:projects', 'load:grant']) ipcMain.removeHandler(channel);
+      for (const channel of ['load:approval', 'load:pool', 'load:windows', 'load:approve', 'load:withdraw', 'load:stop', 'load:projects', 'load:grant']) ipcMain.removeHandler(channel);
     },
   };
 }

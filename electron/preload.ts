@@ -1099,6 +1099,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // taken from this window alone: no API route, tool or message reaches them.
   load: {
     approval: () => ipcRenderer.invoke('load:approval'),
+    pool: (name: string, maxConcurrent?: number) => ipcRenderer.invoke('load:pool', name, maxConcurrent),
     approve: (input: { projects: string[]; limits: { maxRatePerHour: number; maxConcurrent: number; maxWindowsPerDay: number; maxWindowMin: number }; pool: string; sha256: string }) => ipcRenderer.invoke('load:approve', input),
     withdraw: () => ipcRenderer.invoke('load:withdraw'),
     windows: () => ipcRenderer.invoke('load:windows'),

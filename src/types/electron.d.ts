@@ -2922,6 +2922,11 @@ export interface ElectronAPI {
     /** The standing approval as it stands (each project checked again, `poolChanged` once its pool is not the bytes
      *  approved), the pools the owner may approve, and the limits' hard bounds. */
     approval: () => Promise<LoadApprovalView>;
+    /** A pool as the owner reads it before approving it: each project decided now (refused whole, with why), the
+     *  tasks that would run with their setup and test lines, the lines refused, and the load agents a window of
+     *  `maxConcurrent` sessions (the approval's limit; 3 when not given) would run. Undefined when there is no such
+     *  pool (a link, a name out of the pools folder). */
+    pool: (name: string, maxConcurrent?: number) => Promise<LoadPoolView | undefined>;
     /** Sets the standing approval: every project allowed now (a public repository, traces on, its grant's endpoint
      *  approved), the pool's sha256 as shown, the limits within `bounds`; else ok:false with why. */
     approve: (input: { projects: string[]; limits: LoadLimits; pool: string; sha256: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -3155,6 +3160,30 @@ export interface LoadWindowParams {
   max_concurrent: number;
   initial_sessions: number;
   pick: 'weighted_without_replacement';
+}
+
+/** A line of the pool's tasks.jsonl refused (line 0: the file whole), and why. */
+export interface LoadRefusedLine { file: 'tasks.jsonl'; line: number; reason: string }
+
+export interface LoadPoolView {
+  pool: string;
+  /** Its folder, and when its tasks.jsonl was written. */
+  dir: string;
+  writtenAt: number;
+  /** The sha256 of its tasks.jsonl: what approve carries back. */
+  sha256: string;
+  /** Lines with a task in the file, valid or not. */
+  total: number;
+  runnable: number;
+  counts: { train: number; heldout: number; eval: number; tasks: number };
+  /** Each project of the pool, decided as the Projects view decides it: a refused one with its reason, its tasks left out. */
+  projects: Array<{ path: string; name: string; repo: string | null; visibility: 'public' | 'allowed_by_name' | 'refused'; state: LoadProjectState; reason?: string; tasks: number }>;
+  /** The tasks that would run, in file order, with every setup line and test command as they would run. */
+  tasks: Array<{ n: number; line: number; taskId: string; project: string; split: LoadSplit; capMin: number; setup: string[]; testCmd: string | null; harnesses: LoadHarness[] | null }>;
+  refused: LoadRefusedLine[];
+  endpoints: Array<{ id: string; name: string; baseUrl: string }>;
+  harnesses: LoadHarness[];
+  agents: Array<{ name: string; project: string; harness: LoadHarness; existing: boolean; agentId?: string }>;
 }
 
 /** A task's test: passed, failed (its exit code, or at its cap), or not run and why; the slot's wait apart. */

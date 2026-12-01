@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import {
-  checkWindow, expectedArrivals, parseTasksJsonl, parseWindowJson, planArrivals,
+  DEFAULT_WINDOW, parseTasksJsonl, planArrivals,
   type LoadHarness, type LoadSplit, type LoadTask, type LoadWindowParams, type RefusedLine,
 } from './load-pool';
 import { approvedEndpoint, type LoadGrant } from './load-grants';
@@ -47,8 +47,6 @@ export interface LoadWindowDeps {
    * write, is a record, never an approval.
    */
   approvedFile: string;
-  /** The pools the owner set aside ("not now"), in the private folder (`~/.tars-private/load-set-aside.json`). */
-  setAsideFile: string;
   /** Tars's projects: the Projects view lists them, and a pool's project must be one. */
   projects(): string[];
   grants(): LoadGrant[];
@@ -64,11 +62,11 @@ export interface LoadWindowDeps {
   now(): number;
   /** Tells the window the state changed (load:changed). */
   emit(): void;
-  /** The engine's start of an approved run (the scheduler); none in this part. */
-  startRun?(run: LoadRunRecord, agents: LoadProposal['agents']): void;
+  /** The engine's start of a window's run (the scheduler): the load agents its pool planned made where missing. */
+  startRun?(run: LoadRunRecord, agents: LoadPoolView['agents']): void;
   /** The engine's stop of a run (its sessions stopped where they are). */
   stopRun?(runId: string): void;
-  /** A run's progress as the engine holds it (load-engine.ts): what the card shows, never the run's log. */
+  /** A run's progress as the engine holds it (load-engine.ts): what the windows show, never the run's log. */
   progress?(runId: string): { arrivals: LoadArrival[]; agents: LoadRunRecord['agents'] } | undefined;
   /** Part 4: the owner's standing approval, in the private folder (`~/.tars-private/load-standing.json`). */
   standingFile?: string;
@@ -124,9 +122,11 @@ export interface LoadProjectsView {
   endpoints: Array<{ id: string; name: string; models: string[] }>;
 }
 
-export interface LoadProposal {
-  /** What the card shows, digested: approve carries it back, and another one is stale. */
-  id: string;
+/**
+ * A pool as a window would run it, decided now: what the owner reads before approving it (`pool`), and what a window
+ * the back office proposes takes its tasks and load agents from. Its window is the proposal's, never the pool's.
+ */
+export interface LoadPoolView {
   pool: string;
   dir: string;
   writtenAt: number;
@@ -142,10 +142,8 @@ export interface LoadProposal {
   refused: RefusedLine[];
   endpoints: Array<{ id: string; name: string; baseUrl: string }>;
   harnesses: LoadHarness[];
+  /** The load agents a window of `maxConcurrent` sessions would run: the project's own first, then one per harness. */
   agents: Array<{ name: string; project: string; harness: LoadHarness; existing: boolean; agentId?: string }>;
-  window: LoadWindowParams;
-  plannedArrivals: number;
-  expectedArrivals: number;
 }
 
 export interface LoadRunView {
@@ -174,9 +172,6 @@ export interface LoadRunView {
   stop?: LoadRunRecord['stop'];
 }
 
-/** What the card shows: the window running, else the proposal; and the last window that ended. */
-export interface LoadWindowState { running?: LoadRunView; proposal?: LoadProposal; last?: LoadRunView }
-
 /** Part 4: a proposal of the back office refused, with its code, kept privately for the window. */
 export interface LoadRefusal { proposalId: string; at: number; code: LoadRefusalCode; detail: string }
 
@@ -204,16 +199,11 @@ export interface LoadWindowsView {
   today: { windows: number; max: number };
 }
 
-export type ApproveAnswer =
-  | { ok: true; runId: string }
-  | { ok: false; reason: 'stale'; state: LoadWindowState }
-  | { ok: false; error: string };
-
 const POOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const GH_TTL_MS = 10 * 60_000;
 const sha256 = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
 
-interface PoolFile { name: string; dir: string; bytes: Buffer; sha256: string; writtenAt: number; windowText?: string }
+interface PoolFile { name: string; dir: string; bytes: Buffer; sha256: string; writtenAt: number }
 
 /** The GitHub repository of a git remote URL, as `owner/name` (github-watch.ts githubRepoOf), lower-cased. */
 function githubRepo(url: string): string | undefined {
@@ -233,10 +223,6 @@ function regularFile(p: string): fs.Stats | undefined {
 
 export function createLoadWindow(deps: LoadWindowDeps) {
   const ghSeen = new Map<string, { at: number; visibility?: string; error?: string }>();
-  // The pools set aside ("not now"), in the private folder: an agent can neither hide a proposal nor show one again.
-  const dismissed = new Map<string, string>(Object.entries((() => {
-    try { return JSON.parse(fs.readFileSync(deps.setAsideFile, 'utf8')) as Record<string, string>; } catch { return {}; }
-  })()));
 
   /** The pools, newest written first: real folders, each with a tasks.jsonl that is a regular file. */
   function pools(): Array<{ name: string; writtenAt: number }> {
@@ -260,8 +246,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     if (!st) return undefined;
     let bytes: Buffer;
     try { bytes = fs.readFileSync(path.join(dir, 'tasks.jsonl')); } catch { return undefined; }
-    const windowText = regularFile(path.join(dir, 'window.json')) ? (() => { try { return fs.readFileSync(path.join(dir, 'window.json'), 'utf8'); } catch { return undefined; } })() : undefined;
-    return { name, dir, bytes, sha256: sha256(bytes), writtenAt: st.mtimeMs, windowText };
+    return { name, dir, bytes, sha256: sha256(bytes), writtenAt: st.mtimeMs };
   }
 
   async function visibilityOf(repo: string): Promise<{ visibility?: string; error?: string }> {
@@ -366,16 +351,16 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return view;
   }
 
-  async function buildProposal(pool: PoolFile): Promise<LoadProposal> {
+  /** A pool as a window of `maxConcurrent` sessions would run it, every project and task decided now. */
+  async function planPool(pool: PoolFile, maxConcurrent: number): Promise<LoadPoolView> {
     const parsed = parseTasksJsonl(pool.bytes.toString('utf8'));
-    const win = parseWindowJson(pool.windowText);
     const grants = deps.grants();
     const taskRefused: RefusedLine[] = [];
     const refuseTask = (t: LoadTask, reason: string) => taskRefused.push({ file: 'tasks.jsonl', line: t.line, reason });
     const byProject = new Map<string, LoadTask[]>();
     for (const t of parsed.tasks) byProject.set(t.project, [...(byProject.get(t.project) ?? []), t]);
 
-    const projects: LoadProposal['projects'] = [];
+    const projects: LoadPoolView['projects'] = [];
     const runnable: LoadTask[] = [];
     const busy = agentsInWindow();
     for (const [project, tasks] of byProject) {
@@ -415,33 +400,39 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     const existing = deps.loadAgents();
     const used = new Set(existing.map(a => /^Load (\d+)$/.exec(a.name)?.[1]).filter(Boolean).map(Number));
     const nextName = () => { let n = 1; while (used.has(n)) n++; used.add(n); return `Load ${n}`; };
-    const agents: LoadProposal['agents'] = [];
+    const agents: LoadPoolView['agents'] = [];
     const endpoints = new Map<string, { id: string; name: string; baseUrl: string }>();
     for (const project of [...new Set(runnable.map(t => t.project))]) {
       const grant = grants.find(g => g.path === project)!;
       const mine = existing.filter(a => a.projectPath === project && grant.harnesses.includes(a.provider as LoadHarness));
-      const planned: LoadProposal['agents'] = mine.map(a => ({ name: a.name, project, harness: a.provider as LoadHarness, existing: true, agentId: a.id }));
+      const planned: LoadPoolView['agents'] = mine.map(a => ({ name: a.name, project, harness: a.provider as LoadHarness, existing: true, agentId: a.id }));
       for (const h of grant.harnesses) if (!planned.some(a => a.harness === h)) planned.push({ name: '', project, harness: h, existing: false });
-      for (const a of planned.slice(0, win.window.max_concurrent)) agents.push(a.existing ? a : { ...a, name: nextName() });
+      for (const a of planned.slice(0, maxConcurrent)) agents.push(a.existing ? a : { ...a, name: nextName() });
       const e = approvedEndpoint(deps.endpoints(), grant.endpointId);
       if (e) endpoints.set(e.id, { id: e.id, name: e.name, baseUrl: e.approvedBaseUrl ?? e.baseUrl });
     }
 
-    const refused = [...parsed.refused, ...taskRefused, ...win.refused].sort((a, b) => (a.file === b.file ? a.line - b.line : a.file === 'tasks.jsonl' ? -1 : 1));
+    const refused = [...parsed.refused, ...taskRefused].sort((a, b) => a.line - b.line);
     const counts = { train: 0, heldout: 0, eval: 0, tasks: runnable.length };
     for (const t of runnable) counts[t.split]++;
-    const view = {
+    return {
       pool: pool.name, dir: pool.dir, writtenAt: pool.writtenAt, sha256: pool.sha256,
       total: parsed.tasks.length + parsed.refused.filter(r => r.line > 0).length, runnable: runnable.length, counts, projects,
       tasks: runnable.map((t, i) => ({ n: i + 1, line: t.line, taskId: t.task_id, project: t.project, split: t.split, capMin: t.time_cap_min, setup: t.setup, testCmd: t.test_cmd, harnesses: t.harnesses })),
-      refused, endpoints: [...endpoints.values()], harnesses: [...new Set(agents.map(a => a.harness))], agents, window: win.window,
-      plannedArrivals: planArrivals(win.window, runnable).length, expectedArrivals: expectedArrivals(win.window),
+      refused, endpoints: [...endpoints.values()], harnesses: [...new Set(agents.map(a => a.harness))], agents,
     };
-    return { id: sha256(JSON.stringify(view)), ...view };
   }
 
-  /** The tasks a proposal lets run, from the pool's bytes: what the run takes. */
-  function runnableOf(pool: PoolFile, p: LoadProposal): LoadTask[] {
+  /** A pool as the owner reads it before approving it, or none (no such pool, or not one: a link, a name out of the folder). */
+  async function pool(name: unknown, maxConcurrent: unknown = DEFAULT_WINDOW.max_concurrent): Promise<LoadPoolView | undefined> {
+    const p = typeof name === 'string' ? readPool(name) : undefined;
+    if (!p) return undefined;
+    const n = typeof maxConcurrent === 'number' && Number.isInteger(maxConcurrent) && maxConcurrent >= 1 && maxConcurrent <= LOAD_BOUNDS.maxConcurrent ? maxConcurrent : DEFAULT_WINDOW.max_concurrent;
+    return planPool(p, n);
+  }
+
+  /** The tasks a pool's view lets run, from the pool's bytes: what the run takes. */
+  function runnableOf(pool: PoolFile, p: LoadPoolView): LoadTask[] {
     const lines = new Set(p.tasks.map(t => t.line));
     return parseTasksJsonl(pool.bytes.toString('utf8')).tasks.filter(t => lines.has(t.line));
   }
@@ -596,43 +587,12 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return undefined;
   }
 
-  async function refresh(): Promise<LoadWindowState> {
-    const running = current();
-    const runs = approvedRuns().map(x => x.run);
-    const lastEnded = runs.find(r => r.stop);
-    const last = lastEnded ? runView(lastEnded) : undefined;
-    if (running) return { running: runView(running), ...(last ? { last } : {}) };
-    for (const { name } of pools()) {
-      const pool = readPool(name);
-      if (!pool) continue;
-      if (dismissed.get(name) === pool.sha256) continue;
-      if (runs.some(r => r.pool === name && r.snapshotSha256 === pool.sha256)) continue;
-      return { proposal: await buildProposal(pool), ...(last ? { last } : {}) };
-    }
-    return last ? { last } : {};
-  }
-
-  async function approve(input: { pool?: unknown; sha256?: unknown; proposalId?: unknown; window?: unknown }): Promise<ApproveAnswer> {
-    if (current()) return { ok: false, error: 'a window runs: stop it before approving another' };
-    const pool = typeof input.pool === 'string' ? readPool(input.pool) : undefined;
-    // The card's hash, else the card again: a file changed since it was shown is never approved unseen.
-    if (!pool || typeof input.sha256 !== 'string' || pool.sha256 !== input.sha256) return { ok: false, reason: 'stale', state: await refresh() };
-    const proposal = await buildProposal(pool);
-    if (proposal.id !== input.proposalId) return { ok: false, reason: 'stale', state: await refresh() };
-    const asked = input.window && typeof input.window === 'object' ? input.window as Record<string, unknown> : {};
-    const checked = checkWindow({ ...proposal.window, ...asked });
-    if (checked.refused.length) return { ok: false, error: checked.refused.map(r => r.reason).join('; ') };
-    if (proposal.runnable === 0) return { ok: false, error: 'no task of this pool can run' };
-    const record = startWindow(pool, proposal, checked.window, runnableOf(pool, proposal), proposal.agents, { approvedBy: 'owner' });
-    return { ok: true, runId: record.runId };
-  }
-
   /** A window started: its private approval, its record and snapshot, the engine armed. */
-  function startWindow(pool: PoolFile, proposal: LoadProposal, window: LoadWindowParams, tasks: LoadTask[], agents: LoadProposal['agents'], by: { approvedBy: 'owner' | 'standing'; proposalId?: string }): LoadRunRecord {
+  function startWindow(pool: PoolFile, proposal: LoadPoolView, window: LoadWindowParams, tasks: LoadTask[], agents: LoadPoolView['agents'], by: { approvedBy: 'standing'; proposalId: string }): LoadRunRecord {
     const now = deps.now();
     const record: LoadRunRecord = {
       version: 1, runId: newRunId(now), pool: pool.name, poolDir: pool.dir, writtenAt: pool.writtenAt, snapshotSha256: pool.sha256,
-      approvedAt: now, approvedBy: by.approvedBy, ...(by.proposalId ? { proposalId: by.proposalId } : {}), window, endsAt: now + window.window_min * 60_000,
+      approvedAt: now, approvedBy: by.approvedBy, proposalId: by.proposalId, window, endsAt: now + window.window_min * 60_000,
       tasks: tasks.map(taskRow),
       refused: proposal.refused,
       refusedProjects: proposal.projects.filter(p => p.visibility === 'refused').map(p => ({ path: p.path, reason: p.reason ?? '', tasks: p.tasks })),
@@ -643,7 +603,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     // log) and the snapshot.
     const approval: Approval = {
       runId: record.runId, pool: record.pool, snapshotSha256: record.snapshotSha256, window: record.window, approvedAt: now, lines: tasks.map(t => t.line),
-      refused: record.refused, refusedProjects: record.refusedProjects, approvedBy: by.approvedBy, ...(by.proposalId ? { proposalId: by.proposalId } : {}),
+      refused: record.refused, refusedProjects: record.refusedProjects, approvedBy: by.approvedBy, proposalId: by.proposalId,
     };
     writeSecretFileSync(deps.approvedFile, `${JSON.stringify([...approvals(), approval], null, 2)}\n`);
     createRun(deps.runsDir, record, pool.bytes);
@@ -756,12 +716,12 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     // Held until it may start: not refused, and nothing kept.
     if (checked.ok === 'later') return checked;
     if (checked.ok === false) return refuse(checked.code, checked.detail, checked.id);
-    const proposal = await buildProposal(live!);
-    const tasks = runnableOf(live!, proposal).filter(t => checked.projects.includes(t.project));
+    // The pool as it runs now, its load agents at most the proposal's max_concurrent a project.
+    const plan = await planPool(live!, checked.window.max_concurrent);
+    const tasks = runnableOf(live!, plan).filter(t => checked.projects.includes(t.project));
     if (tasks.length === 0) return refuse('project_not_ready', 'no task of the approved pool can run in these projects', checked.id);
-    // Its load agents: the proposal's, for its projects, at most its max_concurrent a project.
-    const agents = checked.projects.flatMap(p => proposal.agents.filter(x => x.project === p).slice(0, checked.window.max_concurrent));
-    const record = startWindow(live!, proposal, checked.window, tasks, agents, { approvedBy: 'standing', proposalId: checked.id });
+    const agents = plan.agents.filter(x => checked.projects.includes(x.project));
+    const record = startWindow(live!, plan, checked.window, tasks, agents, { approvedBy: 'standing', proposalId: checked.id });
     deps.notify?.({ runId: record.runId, proposalId: checked.id, tasks: tasks.length, projects: [...new Set(tasks.map(t => path.basename(t.project)))], endsAt: record.endsAt });
     return { ok: true, runId: record.runId, id: checked.id };
   }
@@ -802,28 +762,6 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     };
   }
 
-  async function notNow(input: { pool?: unknown; sha256?: unknown }): Promise<{ ok: boolean }> {
-    if (typeof input.pool !== 'string' || typeof input.sha256 !== 'string') return { ok: false };
-    dismissed.set(input.pool, input.sha256);
-    try {
-      writeSecretFileSync(deps.setAsideFile, `${JSON.stringify(Object.fromEntries(dismissed))}\n`);
-    } catch (err) {
-      console.error(`[load] the pool set aside is not remembered past this run: ${(err as Error).message}`);
-    }
-    deps.emit();
-    return { ok: true };
-  }
-
-  async function stop(runId: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
-    const a = typeof runId === 'string' ? approvals().find(x => x.runId === runId) : undefined;
-    if (!a) return { ok: false, error: 'no such window' };
-    if (a.stop) return { ok: false, error: 'this window has stopped already' };
-    setStop(a.runId, { reason: 'switch', at: deps.now() });
-    deps.stopRun?.(a.runId);
-    deps.emit();
-    return { ok: true };
-  }
-
   /**
    * What the engine runs (load-engine.ts): the run's window, its approved tasks whole and its planned arrivals, from
    * the private approval and the verified snapshot alone; none for a run not approved or whose snapshot changed.
@@ -852,7 +790,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
   /** The runs approved and not stopped: at a start, those a quit or a crash cut. */
   const unstoppedRunIds = (): string[] => approvals().filter(a => !a.stop).map(a => a.runId);
 
-  return { refresh, approve, notNow, stop, projects, project, settle, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn };
+  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn };
 }
 
 export type LoadWindow = ReturnType<typeof createLoadWindow>;
