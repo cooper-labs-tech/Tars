@@ -11,6 +11,7 @@
  * - NODE_OPTIONS=--require <script>: does that script run inside it? (it must not);
  * - --inspect on a free loopback port, run as Node: said, not failed (the inspect fuse covers the main process only);
  * - SIGUSR1 on a Tars run as Node as Tars runs its MCP servers (--disable-sigusr1): does an inspector open? (it must not).
+ * - started as an app with --inspect: does the main process's inspector port open? (it must not: the inspect fuse);
  * - started as an app with Chromium's --remote-debugging-port (no fuse covers it): does /json/version answer? (it must
  *   not: a packaged Tars quits on that switch, core/debugging-guard.ts). The Tars run uses a throwaway HOME, profile
  *   and API port.
@@ -120,6 +121,31 @@ async function remoteDebuggingAnswers(exe, appArgs) {
   return { answered, exit };
 }
 
+/**
+ * Starts `exe` as an app (the main process, not run as Node) with `--inspect` on a free loopback port, on a throwaway
+ * HOME, profile and API port, and says whether that port ever listened within 8 s. The inspect fuse is what must keep
+ * it shut on a release; the fuse's byte alone is not the proof.
+ */
+async function mainInspectorOpens(exe, appArgs) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-inspect-'));
+  const port = await freePort();
+  const apiPort = await freePort();
+  const child = spawn(exe, [...appArgs, `--inspect=127.0.0.1:${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
+    env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
+    stdio: 'ignore',
+  });
+  let opened = false;
+  const until = Date.now() + 8000;
+  while (Date.now() < until && !opened) {
+    opened = await listening(port);
+    if (!opened) await new Promise(r => setTimeout(r, 200));
+  }
+  if (child.exitCode === null && child.signalCode === null) child.kill();
+  await new Promise(r => setTimeout(r, 500));
+  fs.rmSync(home, { recursive: true, force: true });
+  return opened;
+}
+
 /** Starts `exe` as Node with `flags`, sends it SIGUSR1 once it is up, and says whether an inspector opened. */
 function sigusr1Opens(exe, flags) {
   return new Promise(resolve => {
@@ -176,8 +202,8 @@ const emptyApp = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-empty-app-'));
 fs.writeFileSync(path.join(emptyApp, 'package.json'), JSON.stringify({ name: 'fuse-witness', main: 'main.js' }));
 fs.writeFileSync(path.join(emptyApp, 'main.js'), '');
 const result = {
-  tars: { path: target, fuses: await fusesOf(target), probes: { ...await probe(tarsExe), remoteDebugging: await remoteDebuggingAnswers(tarsExe, []) }, nativePackages: nativeBinaries(target) },
-  stockElectron: { path: stockExe, fuses: await fusesOf(stockExe), probes: { ...await probe(stockExe), remoteDebugging: await remoteDebuggingAnswers(stockExe, [emptyApp]) } },
+  tars: { path: target, fuses: await fusesOf(target), probes: { ...await probe(tarsExe), remoteDebugging: await remoteDebuggingAnswers(tarsExe, []), mainInspectorOpened: await mainInspectorOpens(tarsExe, []) }, nativePackages: nativeBinaries(target) },
+  stockElectron: { path: stockExe, fuses: await fusesOf(stockExe), probes: { ...await probe(stockExe), remoteDebugging: await remoteDebuggingAnswers(stockExe, [emptyApp]), mainInspectorOpened: await mainInspectorOpens(stockExe, [emptyApp]) } },
 };
 fs.rmSync(emptyApp, { recursive: true, force: true });
 const want = { RunAsNode: 'on', EnableNodeOptionsEnvironmentVariable: 'off', EnableNodeCliInspectArguments: 'off', EnableEmbeddedAsarIntegrityValidation: 'on', OnlyLoadAppFromAsar: 'on' };
@@ -192,7 +218,8 @@ if (result.tars.probes.sigusr1InspectorAsTarsRunsIt !== false) failures.push('SI
 // The witness: on stock Electron each probe must see what it looks for, or the probe proves nothing.
 const witness = result.stockElectron.probes;
 if (result.tars.probes.remoteDebugging.answered) failures.push('--remote-debugging-port served DevTools on Tars');
-if (!witness.nodeOptionsRan || !witness.runAsNode || !witness.sigusr1InspectorWithoutFlag || !witness.remoteDebugging.answered) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
+if (result.tars.probes.mainInspectorOpened) failures.push('--inspect opened an inspector on Tars\'s main process');
+if (!witness.nodeOptionsRan || !witness.runAsNode || !witness.sigusr1InspectorWithoutFlag || !witness.remoteDebugging.answered || !witness.mainInspectorOpened) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
 result.failures = failures;
 console.log(JSON.stringify(result, null, 2));
 if (flag === '--json' && jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2));
