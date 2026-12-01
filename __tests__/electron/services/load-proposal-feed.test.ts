@@ -37,6 +37,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  F6b. A window's end is answered with a code outside the back office's stop list (`switch`, `approval_withdrawn`),
  *      which it answers 422, or a window cut by a restart of Tars is answered `error` rather than `restarted`.
  *  F14. A page that says there is no more (`more: false`) is followed by another request in the same pass.
+ * (The Audit's #700 I-1 as the orchestrator passed it on, 01/12: never show raw text. Written before the code.)
+ *  F15. An item whose proposalId is not of the contract's shape (a control or bidi character, any length) is
+ *      checked, answered, or written raw into the log; or a state the back office answers on a 409 is logged raw.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
@@ -315,6 +318,32 @@ describe('the proposal feed', () => {
     await f.runOnce();
     expect(checked).toEqual(['w-1']);
     expect(bo.requests.filter(r => r.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('F15. an id not of the contract\'s shape is neither checked, answered nor logged raw; nor is a 409\'s state', async () => {
+    const raw = (s: string) => [...s].some((ch) => {
+      const c = ch.codePointAt(0) ?? 0;
+      return c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x61c || (c >= 0x200e && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+    });
+    const hostile = `w-1${String.fromCodePoint(0x1b)}[2J${String.fromCodePoint(0x202e)}`;
+    bo.propose(hostile);
+    bo.propose('x'.repeat(300));
+    bo.propose('w-ok');
+    const logged: string[] = [];
+    const f = feed({ log: (line) => { logged.push(line); } });
+    await f.runOnce();
+    expect(checked).toEqual(['w-ok']);
+    expect(bo.requests.filter(r => r.method === 'PUT').map(r => decodeURIComponent(r.url.split('/').at(-1)!))).toEqual(['w-ok']);
+    // A 409 whose proposal state is not one of the contract's: logged without it.
+    f.ended('w-ok', 'window_end');
+    const odd = `taken${String.fromCodePoint(0x202e)}`;
+    const g = feed({ log: (line) => { logged.push(line); }, fetch: async (input, init) => (init?.method === 'PUT'
+      ? new Response(JSON.stringify({ error: 'proposal_state', proposal: { state: odd } }), { status: 409 })
+      : bo.fetch(input, init)) });
+    await g.runOnce();
+    expect(logged.length).toBeGreaterThan(0);
+    expect(logged.filter(raw)).toEqual([]);
+    expect(logged.join('\n')).not.toContain('x'.repeat(300));
   });
 
   it('F14. a page that says there is no more ends the read', async () => {

@@ -34,6 +34,9 @@ import type { StandingApproval } from '../../../electron/services/load-standing'
  *      that reorders the text around it, as the back office refuses it (`invalid`).
  *  Q12. A code outside the back office's closed list is posted (`wrong_install`, `approval_withdrawn`, `owner_stopped`,
  *      `endpoint_not_granted`, `model_not_granted`): the back office answers 422 and the answer is lost.
+ * (The Audit's #700 I-1 as the orchestrator passed it on, 01/12: never show raw text. Written before the code.)
+ *  Q13. A refusal's detail, which the window shows and the log keeps, echoes a field's name as sent: a key holding a
+ *      control or bidi character, or one of any length, reaches the owner raw.
  */
 
 const SHA = 'a'.repeat(64);
@@ -179,6 +182,25 @@ describe('a proposed window', () => {
     // Other characters a model's name may hold.
     expect(outcome(checkProposal(proposal({ model: 'open-model-a' }), ctx()))).toBe('taken');
     expect(outcome(checkProposal(proposal({ model: 'modèle/ünï:7b' }), ctx({ projects: [{ path: '/work/pub', allowed: true, endpointId: 'ep-1', model: 'modèle/ünï:7b' }] })))).toBe('taken');
+  });
+
+  it('Q13. an unknown field is refused without its name shown raw; a plain one is still named', () => {
+    const raw = (s: string) => [...s].some((ch) => {
+      const c = ch.codePointAt(0) ?? 0;
+      return c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x61c || (c >= 0x200e && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+    });
+    const hostile = `ask${String.fromCodePoint(0x202e)}gnp.exe${String.fromCodePoint(0x1b)}[31m`;
+    const long = 'k'.repeat(500);
+    for (const key of [hostile, long]) {
+      const r = checkProposal({ ...proposal(), [key]: 'x' }, ctx());
+      expect(outcome(r)).toBe('invalid');
+      const detail = r.ok === false ? r.detail : '';
+      expect(raw(detail), JSON.stringify(detail)).toBe(false);
+      expect(detail).not.toContain(key);
+      expect(detail.length).toBeLessThan(300);
+    }
+    const plain = checkProposal({ ...proposal(), project: 'x' }, ctx());
+    expect(plain.ok === false ? plain.detail : '').toContain('project');
   });
 
   it('Q12. every code the check gives on each of its paths is one the back office takes (API.md § 9.5)', () => {
