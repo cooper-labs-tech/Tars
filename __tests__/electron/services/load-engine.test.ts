@@ -79,6 +79,18 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      tasks (the setup's 10 minutes and the work before its clock, then the session, the test's wait for the slot and
  *      the test, each within that cap): a step that outlives its own cap (a sleep, a step that ignores its kill) must
  *      be stopped there, and nothing before it.
+ *  E25. (The sandbox plan's C2, § 4, written before the code: Tars's own git on a load worktree.) Tars's git follows
+ *      the `.git` the session can rewrite (it is in the worktree), so:
+ *      - its `git add -A` stages the setup's files in the worktree's own index, so the session's `git status` shows
+ *        them staged as if they were its own (it must use a throwaway index of Tars's, and name the git dir it
+ *        recorded at `worktree add` and the work tree);
+ *      - a `.git` rewritten to `gitdir: <project>/.git` has Tars stage a file the session planted in the main
+ *        checkout's index (a write out, measured);
+ *      - a `.git` made a repository whose `core.worktree` is a folder the session cannot read has Tars copy that
+ *        folder's file into a blob the session can read (a read out, measured);
+ *      - its admin folder's `commondir` or `gitdir` rewritten is followed;
+ *      - a tampered worktree is diffed or tested at all, its end not saying it was tampered, or is left on disk
+ *        because git refuses to remove it.
  *  E24. (The outside project's request of 01/12, written before the code.) A task with `instruction_files: false` has
  *      its agent prepared with its instruction files on, or a session starts while a file the option cannot switch off
  *      is there (load-session.ts instructionFilesLeft: the owner's codex AGENTS.md, a repository's .qwen/rules): found
@@ -180,7 +192,10 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
     grantTarget: () => f.grant,
     loadAgents: () => f.agents,
     busyCap: () => f.cap,
-    git: async (cwd, args) => git(cwd, ...args),
+    // Tars's git as safe-git runs it: the environment a call adds (a throwaway GIT_INDEX_FILE) goes with it (E25).
+    git: async (cwd, args, o) => execFileSync('git', args, {
+      cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', ...(o?.env ?? {}) },
+    }).trim(),
     prepare: (agentId, worktreePath) => { f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; },
     release: (agentId) => { delete f.agents.find(a => a.id === agentId)!.worktreePath; },
     launch: async (agentId, prompt, resumeSessionId) => {
@@ -509,6 +524,84 @@ async function sessionEnds(agentId: string, at: number, wrote?: Record<string, s
   setStatus(agentId, 'waiting');
   await c.advance(at);
 }
+
+describe('Tars\'s own git on a load worktree (E25, the sandbox plan\'s C2)', () => {
+  /** A task with a setup line that writes a file, and a test, run to its session's end with `tamper` done meanwhile. */
+  async function run(tamper?: (wt: string) => void) {
+    const p = plan([task({ setup: ['make files'], test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    f.step = async (o) => { if (o.command === 'make files') fs.writeFileSync(path.join(o.cwd, 'setup-ran.txt'), 'x\n'); return ok(); };
+    let statusAtLaunch = '';
+    const e = createLoadEngine(deps(p, { launch: async (agentId, prompt, resume) => {
+      statusAtLaunch = git(WHERE(), 'status', '--porcelain');
+      f.launches.push({ agentId, prompt, resume, cwd: f.agents.find(a => a.id === agentId)!.worktreePath });
+      return { ok: true };
+    } }));
+    e.start(RUN);
+    await c.advance(T0);
+    await c.advance(T0 + 1000);
+    tamper?.(WHERE());
+    fs.writeFileSync(path.join(WHERE(), 'fix.txt'), 'a\nb\n');
+    setStatus('a1', 'running');
+    setStatus('a1', 'waiting');
+    await c.advance(T0 + 1000);
+    await vi.waitFor(() => expect(last(1)?.end).toBeDefined());
+    return { statusAtLaunch, end: last(1)! };
+  }
+  const testRan = () => f.steps.some(s => s.command === 'npm test');
+
+  it('untouched: the setup\'s files are not staged in the session\'s index, and the diff and the test run', async () => {
+    const { statusAtLaunch, end } = await run();
+    expect(statusAtLaunch.split('\n')).toContain('?? setup-ran.txt');
+    expect(end).toMatchObject({ end: 'done', diffStat: { files: 1, insertions: 2, deletions: 0 } });
+    expect(testRan()).toBe(true);
+  });
+
+  it('a .git pointed at the main checkout: nothing staged there, no diff, no test, the end says tampered, all of it removed', async () => {
+    const before = git(project, 'ls-files', '--stage');
+    const { end } = await run((wt) => {
+      fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(project, '.git')}\n`);
+      fs.writeFileSync(path.join(wt, 'planted.txt'), 'planted\n');
+    });
+    expect(git(project, 'ls-files', '--stage')).toBe(before);
+    expect(end).toMatchObject({ end: 'error' });
+    expect(String(end.endDetail)).toContain('tampered');
+    expect(end.diffStat).toBeUndefined();
+    expect(testRan()).toBe(false);
+    expect(fs.existsSync(WHERE())).toBe(false);
+    expect(branches()).toEqual([]);
+  });
+
+  it('a .git made a repository on a folder the session cannot read: no blob of it written, the end says tampered, removed', async () => {
+    const denied = path.join(dir, 'denied');
+    fs.mkdirSync(denied);
+    fs.writeFileSync(path.join(denied, 'secret.txt'), 'the owner\'s own\n');
+    const objects = path.join(dir, 'evil-objects');
+    const { end } = await run((wt) => {
+      fs.rmSync(path.join(wt, '.git'));
+      git(wt, 'init', '-q');
+      git(wt, 'config', 'core.worktree', denied);
+      // Its objects kept outside the worktree, so what Tars's git would have written there outlives the cleanup.
+      fs.renameSync(path.join(wt, '.git', 'objects'), objects);
+      fs.symlinkSync(objects, path.join(wt, '.git', 'objects'));
+    });
+    const loose = (fs.readdirSync(objects).filter(d => /^[0-9a-f]{2}$/.test(d)));
+    expect(loose).toEqual([]);
+    expect(end).toMatchObject({ end: 'error' });
+    expect(String(end.endDetail)).toContain('tampered');
+    expect(testRan()).toBe(false);
+    expect(fs.existsSync(WHERE())).toBe(false);
+  });
+
+  it('its admin folder\'s commondir rewritten: tampered, nothing more run there', async () => {
+    const { end } = await run((wt) => {
+      const admin = fs.readFileSync(path.join(wt, '.git'), 'utf8').replace(/^gitdir: /, '').trim();
+      fs.writeFileSync(path.join(admin, 'commondir'), `${path.join(dir, 'elsewhere')}\n`);
+    });
+    expect(end).toMatchObject({ end: 'error' });
+    expect(String(end.endDetail)).toContain('tampered');
+    expect(testRan()).toBe(false);
+  });
+});
 
 describe('the setup (part 3)', () => {
   it('E13: its lines run in order, in the worktree, under one lease of the slot, before the session, within 10 minutes; its files are no change of the session', async () => {
