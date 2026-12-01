@@ -64,6 +64,8 @@ const API_ID = { t: 're', re: /^[A-Za-z0-9._:-]{1,128}$/, desc: '^[A-Za-z0-9._:-
 const START: Shape = {
   trigger: r(enumOf('owner', 'task', 'channel', 'restart', 'start', 'wake', 'redelegation', 'load', 'unknown')),
   loadProposalId: API_ID, loadTaskId: API_ID,
+  // The SHA-256 of the exact text a load session was sent first (#705): absent when Tars did not see its launch.
+  firstInstructionSha256: hash,
   via: enumOf('window', 'chat', 'api', 'telegram', 'slack', 'discord', 'hermes', 'relay', 'settings', 'asked', 'tars'),
   taskRef: TASK_REF, taskId: str(200), requesterAgentId: str(200), queuedAt: int, handedAt: int, firstRequestAt: int,
   commit: COMMIT, branch: str(4096), redelegatedFrom: str(64),
@@ -192,11 +194,14 @@ function checkValue(s: Spec, v: unknown): string | null {
     case 'start': {
       const e = checkShape(v, START);
       if (e) return e;
-      const st = v as { trigger: string; loadProposalId?: string | null; loadTaskId?: string | null };
-      // null is "absent" in a shape: a load session names both ids, with a value.
-      const ids = [st.loadProposalId, st.loadTaskId].filter((x) => x !== undefined && x !== null).length;
+      const st = v as { trigger: string; loadProposalId?: string | null; loadTaskId?: string | null; firstInstructionSha256?: string | null };
+      const has = (x: unknown) => x !== undefined && x !== null;
+      // null is "absent" in a shape: a load session names both ids, with a value, and may carry its first instruction's
+      // hash; none of the three goes with another trigger.
+      const ids = [st.loadProposalId, st.loadTaskId].filter(has).length;
       if (st.trigger === 'load') return ids === 2 ? null : 'a load session has loadProposalId and loadTaskId';
-      return ids === 0 ? null : 'loadProposalId and loadTaskId go with trigger "load" only';
+      return ids === 0 && !has(st.firstInstructionSha256)
+        ? null : 'loadProposalId, loadTaskId and firstInstructionSha256 go with trigger "load" only';
     }
     case 'shape': return checkShape(v, s.shape);
     case 'list': {
