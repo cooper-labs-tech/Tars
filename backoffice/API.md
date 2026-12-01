@@ -612,9 +612,11 @@ to plan by. The caps are the pool's, the one `poolSha256` names: each task of it
   runs within its `time_cap_min` again.
 - The install posts its stop, `ended`, within a minute of the window's last task ending, and never while a task of
   the window still runs.
-- The bound a proposer can rely on: `startedAt` + `lengthMinutes` + 10 minutes + 3 times the longest `time_cap_min`
+- The bound a proposer can rely on: `startedAt` + `lengthMinutes` + 12 minutes + 3 times the longest `time_cap_min`
   among the pool's tasks. Past it, nothing of the window runs on the install, whatever it has posted. With the pool's
-  largest cap of 120 minutes, that is `lengthMinutes` + 370 minutes at most.
+  largest cap of 120 minutes, that is `lengthMinutes` + 372 minutes at most. The 2 minutes beyond the setup's 10 are
+  what the caps' clocks do not count: the task's worktree and its home made before the setup's clock starts (about a
+  minute), and its session started and stopped around its own cap.
 - An install that sleeps, goes offline or quits during a window posts nothing meanwhile. When it comes back, it ends
   whatever is past its caps and posts its stop at its first read (`restarted` when it quit or restarted). A proposer
   need not wait for that post: it may close its side of the window at the bound.
