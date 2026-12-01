@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
-import { sealedStore, type SealBackend } from '../../../electron/services/sealed-store';
+import Module from 'node:module';
+import { sealedStore, safeStorageBackend, sealBackend, type SealBackend } from '../../../electron/services/sealed-store';
 
 /**
  * A secret kept sealed by the system's own store (Electron's safeStorage: the macOS keychain, DPAPI, libsecret), for
@@ -20,6 +21,9 @@ import { sealedStore, type SealBackend } from '../../../electron/services/sealed
  *  6. A file that is not sealed (planted in clear, or by an older Tars) is read as the secret.
  *  7. A damaged file throws, instead of answering that the secret cannot be read.
  *  8. Removing the secret leaves the file.
+ *  9. (QA's gate at 04797cb5f, written after the code, which already met it.) The backends Tars really uses: Linux's
+ *     `basic_text` taken as a seal by safeStorageBackend itself (item 4's case holds a stand-in that refuses it on its
+ *     own), or the E2E suite's test key chosen in a packaged build, where it would sit beside the tokens it seals.
  */
 
 let dir: string;
@@ -115,5 +119,56 @@ describe('sealed store', () => {
     s.remove();
     expect(fs.existsSync(file)).toBe(false);
     expect(s.read()).toEqual({ ok: true, value: null });
+  });
+});
+
+describe('9. the backends Tars really uses', () => {
+  // sealed-store.ts loads Electron with require() at call time, which vi.mock does not reach: the loader is asked for
+  // a stand-in of `electron` for the length of each case, and given back after.
+  const electron = { backend: 'gnome_libsecret', packaged: false };
+  const standIn = {
+    safeStorage: {
+      isEncryptionAvailable: () => true, getSelectedStorageBackend: () => electron.backend,
+      encryptString: (s: string) => Buffer.from(s), decryptString: (b: Buffer) => b.toString(),
+    },
+    app: { get isPackaged() { return electron.packaged; } },
+  };
+  const realPlatform = process.platform;
+  const realE2e = process.env.DOROTHY_E2E;
+  let realLoad: unknown;
+  beforeEach(() => {
+    const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
+    realLoad = loader._load;
+    const load = loader._load;
+    loader._load = function (this: unknown, request: string, ...rest: unknown[]) {
+      return request === 'electron' ? standIn : load.call(this, request, ...rest);
+    };
+    Object.assign(electron, { backend: 'gnome_libsecret', packaged: false });
+  });
+  afterEach(() => {
+    (Module as unknown as { _load: unknown })._load = realLoad;
+    Object.defineProperty(process, 'platform', { value: realPlatform });
+    if (realE2e === undefined) delete process.env.DOROTHY_E2E; else process.env.DOROTHY_E2E = realE2e;
+  });
+
+  it('safeStorage on Linux with basic_text: refused with why; with a secret service: taken', () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    electron.backend = 'basic_text';
+    const refused = safeStorageBackend().available();
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? '' : refused.why).toMatch(/secret service/);
+    electron.backend = 'gnome_libsecret';
+    expect(safeStorageBackend().available()).toEqual({ ok: true });
+  });
+
+  it('the E2E test key only in a build that is not packaged', () => {
+    process.env.DOROTHY_E2E = '1';
+    const keyFile = path.join(dir, 'e2e-seal-key');
+    sealBackend(dir).encrypt('x');
+    expect(fs.existsSync(keyFile)).toBe(true);
+    fs.rmSync(keyFile);
+    electron.packaged = true;
+    expect(sealBackend(dir).encrypt('x').toString()).toBe('x');
+    expect(fs.existsSync(keyFile)).toBe(false);
   });
 });

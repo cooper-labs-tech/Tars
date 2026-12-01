@@ -12,7 +12,8 @@ import type { KanbanCaller } from '../../../../electron/services/kanban-board';
  * How it fails, written before the code:
  *  1. A task an agent files is not in the team's backlog state, or does not say who filed it.
  *  2. A task is filed in another project than the caller's.
- *  3. Two agents claim the same card and both are told they hold it.
+ *  3. Two agents claim the same card and both are told they hold it. (QA's gate at 04797cb5f, after the code, which
+ *     already met it:) or a claim handed to an agent of another project gives it the card.
  *  4. (S3) A `tars:<id>` label Tars did not write is taken as that agent's claim: the agent lists it as its own, and a
  *     claim for it (by itself, or handed by another agent, which is what types the task into it) succeeds, so a
  *     person or an automation adding a label could hand an agent work. It must show as claimed outside Tars, and a
@@ -76,6 +77,14 @@ describe('claims', () => {
     const handed = await p.agents.claimTask(b, i.id, a);
     expect(!handed.ok && handed.status).toBe(409);
     expect(fake.issues.get(i.id)!.stateId).toBe('st-backlog');
+  });
+
+  it('3. (QA\'s gate at 04797cb5f) a claim handed to an agent of another project is refused, the card left as it was', async () => {
+    const i = fake.seedIssue({ title: 't' });
+    const elsewhere: KanbanCaller = { agentId: 'agent-cccc', name: 'Elsewhere', projectPath: '/work/beta' };
+    const handed = await p.agents.claimTask(a, i.id, elsewhere);
+    expect(!handed.ok && handed.status).toBe(403);
+    expect([fake.issues.get(i.id)!.stateId, fake.issues.get(i.id)!.labelIds]).toEqual(['st-backlog', []]);
   });
 });
 
