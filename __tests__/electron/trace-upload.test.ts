@@ -97,6 +97,10 @@ import { hasPosixModes } from '../setup/platform-limits';
  *     `start` must be `{ trigger: "load", loadProposalId, loadTaskId }`, from what the engine tagged when it opened it.
  *     An id not of the contract's form (`^[A-Za-z0-9._:-]{1,128}$`) is never sent (the batch would be refused), nor a
  *     `start` for a session no load window ran.
+ * 42. (The Audit's I-2 on the back office's read API, 01/12, written before the code.) A load session's starting
+ *     context names a file outside the session's home by its absolute path (a trace recorded before load-session.ts
+ *     named each by its root): the owner's account and folder names go up. Only a path relative to its root (`~/…`,
+ *     `$CODEX_HOME/…`) goes; any other is masked to its file name, client-side, before the scrubber.
  */
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: Buffer };
@@ -801,6 +805,25 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect(bo.sessions.get('load')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
     expect(bo.sessions.get('plain')!.start).toBeUndefined();
     expect(bo.sessions.get('bad')!.start).toBeUndefined();
+  });
+
+  it('42: a load session\'s starting context goes up with relative paths only; an absolute one is masked to its file name', async () => {
+    seed('ctx', 'first');
+    const sha = 'a'.repeat(64);
+    store.mergeLoadOutcome('ctx', {
+      proposalId: 'w-0001', taskId: 'fix-retry',
+      startContext: { sha256: sha, files: [
+        { path: '~/.qwen/QWEN.md', sha256: null },
+        { path: '$CODEX_HOME/AGENTS.md', sha256: sha },
+        { path: '/Volumes/ClientWork/codex-home/AGENTS.md', sha256: sha },
+        { path: 'C:\\Users\\someone\\.pi\\agent\\SYSTEM.md', sha256: null },
+      ] },
+    });
+    await uploader().runOnce();
+    const files = (bo.sessions.get('ctx')!.outcome as { load: { startContext: { files: Array<{ path: string; sha256: string | null }> } } }).load.startContext.files;
+    expect(files.map(f => f.path)).toEqual(['~/.qwen/QWEN.md', '$CODEX_HOME/AGENTS.md', '<path>/AGENTS.md', '<path>/SYSTEM.md']);
+    expect(files.map(f => f.sha256)).toEqual([null, sha, sha, null]);
+    expect(JSON.stringify(bo.sessions.get('ctx'))).not.toMatch(/ClientWork|someone/);
   });
 
   it('40: a back-office that does not know side refuses the batch: nothing is sent without the mark, and it goes once it knows', async () => {

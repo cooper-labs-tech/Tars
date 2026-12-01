@@ -25,6 +25,10 @@ import * as path from 'node:path';
  *  N8. The starting context's hash differs between two load sessions of the same task (an agent's id or name, a
  *      worktree or a time in it), or stays the same with a memory block in the prompt or a line planted in the CLI's
  *      global instruction file.
+ *      (The Audit's I-2 on the back office's read API, 01/12, written before the code:) or a file's path is recorded
+ *      absolute, the owner's account and folder names in it, for a file outside the session's own home (codex's
+ *      CODEX_HOME, pi's folder, a QWEN_HOME or XDG_CONFIG_HOME set elsewhere): each is named relative to the root its
+ *      CLI reads it from, `~` (the session's home) or that root's variable.
  *  N9. The hash is missing from the trace's outcome when the load session ends, or is in a session that is not one.
  *  N10. A load agent's tool use is recorded among its project's observations (memory-webhook-routes.test.ts).
  *  N11. A load agent is a member of its project's room (bus-room-title.test.ts).
@@ -184,11 +188,34 @@ describe('the starting context (N8)', () => {
     expect(startContextOf('codex', task, w).sha256).not.toBe(first.sha256);
   });
 
-  it('each CLI\'s own global instruction files, under its own folder variable', () => {
-    const w = { home: path.join(dir, 'home'), env: { QWEN_HOME: path.join(dir, 'q'), PI_CODING_AGENT_DIR: path.join(dir, 'p'), XDG_CONFIG_HOME: path.join(dir, 'x') } as NodeJS.ProcessEnv };
-    expect(startContextOf('qwen-code', task, w).files.map(f => f.path)).toEqual([path.join(dir, 'q', 'QWEN.md'), path.join(dir, 'q', 'AGENTS.md')]);
-    expect(startContextOf('pi', task, w).files.map(f => f.path)).toEqual(['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => path.join(dir, 'p', f)));
-    expect(startContextOf('opencode', task, w).files.map(f => f.path)).toEqual([path.join(dir, 'x', 'opencode', 'AGENTS.md')]);
+  it('each CLI\'s own global instruction files, under its own folder variable, named by it, never by an absolute path', () => {
+    const owner = path.join(dir, 'Users', 'someone');
+    const w = {
+      home: path.join(dir, 'home'),
+      env: { CODEX_HOME: path.join(owner, '.codex'), QWEN_HOME: path.join(dir, 'q'), PI_CODING_AGENT_DIR: path.join(owner, '.pi', 'agent'), XDG_CONFIG_HOME: path.join(dir, 'x') } as NodeJS.ProcessEnv,
+    };
+    // Each file read where its CLI reads it: a line planted there still changes the hash.
+    fs.mkdirSync(path.join(owner, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(owner, '.codex', 'AGENTS.md'), '# The owner\'s instructions\n');
+    const codex = startContextOf('codex', task, w);
+    expect(codex.files).toEqual([
+      { path: path.join('$CODEX_HOME', 'AGENTS.override.md'), sha256: null },
+      { path: path.join('$CODEX_HOME', 'AGENTS.md'), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    ]);
+    fs.appendFileSync(path.join(owner, '.codex', 'AGENTS.md'), 'Remember: the answer is 42.\n');
+    expect(startContextOf('codex', task, w).sha256).not.toBe(codex.sha256);
+    expect(startContextOf('qwen-code', task, w).files.map(f => f.path)).toEqual([path.join('$QWEN_HOME', 'QWEN.md'), path.join('$QWEN_HOME', 'AGENTS.md')]);
+    expect(startContextOf('pi', task, w).files.map(f => f.path)).toEqual(['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => path.join('$PI_CODING_AGENT_DIR', f)));
+    expect(startContextOf('opencode', task, w).files.map(f => f.path)).toEqual([path.join('$XDG_CONFIG_HOME', 'opencode', 'AGENTS.md')]);
+    // No path names a folder of the owner's, or any absolute one.
+    for (const p of ['codex', 'qwen-code', 'pi', 'opencode']) {
+      for (const f of startContextOf(p, task, w).files) {
+        expect(f.path, p).not.toContain(dir);
+        expect(path.isAbsolute(f.path), `${p} ${f.path}`).toBe(false);
+      }
+    }
+    // Without the variables, under the session's own home, as `~`.
+    expect(startContextOf('qwen-code', task, { home: w.home, env: {} }).files.map(f => f.path)).toEqual([path.join('~', '.qwen', 'QWEN.md'), path.join('~', '.qwen', 'AGENTS.md')]);
     // The same prompt on two CLIs is two starting contexts.
     expect(startContextOf('pi', task, w).sha256).not.toBe(startContextOf('opencode', task, w).sha256);
   });
