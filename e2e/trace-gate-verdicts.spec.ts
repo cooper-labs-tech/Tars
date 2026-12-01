@@ -151,14 +151,20 @@ test('a gate records its verdict through the tool, and the session shows it on t
       }
     }, { resources, dist });
 
+    // Words typed as a person types them into a pane: the words, then Enter on its own.
+    const say = async (id: string, words: string) => {
+      await api('agent', 'sendInput', { id, input: words });
+      await api('agent', 'sendInput', { id, input: '\r' });
+    };
+
     // Q's three turns: c1, c2, then nothing.
     await api('agent', 'start', { id: Q, prompt: `turn one ${files({ write: { 'a.txt': 'a1\na2\n' }, commit: 'c1' })}` });
     await until(() => answers().length, n => n >= 1, 60_000, 'the first turn');
     const c1 = git('rev-parse', 'HEAD');
-    await api('agent', 'sendInput', { id: Q, input: `turn two ${files({ write: { 'b.txt': 'b1\n' }, commit: 'c2' })}\r` });
+    await say(Q, `turn two ${files({ write: { 'b.txt': 'b1\n' }, commit: 'c2' })}`);
     await until(() => answers().length, n => n >= 2, 60_000, 'the second turn');
     const c2 = git('rev-parse', 'HEAD');
-    await api('agent', 'sendInput', { id: Q, input: 'turn three, no change\r' });
+    await say(Q, 'turn three, no change');
     await until(() => answers().length, n => n >= 3, 60_000, 'the third turn');
     // Q keeps running: its last turn's end comes with its session's end.
     const sessions = await until(() => read('/api/traces/sessions'), s => (s.sessions as unknown[] ?? []).length > 0, 20_000, 'the session');
@@ -192,7 +198,7 @@ test('a gate records its verdict through the tool, and the session shows it on t
     expect(afterEnd.trace.outcome, 'the end\'s own outcome kept beside the gate').toMatchObject({ branch: 'feat/x', head: c2 });
 
     // 5. The Audit's NO-MERGE on c1, no branch: the first turn only.
-    await api('agent', 'sendInput', { id: G, input: `${verdict({ gate: 'audit', pr: 7, head: c1, verdict: 'no_merge' })}\r` });
+    await say(G, verdict({ gate: 'audit', pr: 7, head: c1, verdict: 'no_merge' }));
     await until(() => answers('record_verdict'), a => a.length >= 2, 90_000, 'the gate\'s second call');
     const afterAudit = await until(doc, d => (d.trace.outcome?.gates ?? []).length === 2, 20_000, 'the second gate');
     const gates = afterAudit.trace.outcome?.gates ?? [];
@@ -202,7 +208,7 @@ test('a gate records its verdict through the tool, and the session shows it on t
     await stepShot(page, '02-gates-recorded');
 
     // 6. ci is Tars's alone: the tool offers none. The shared token names no agent: refused.
-    await api('agent', 'sendInput', { id: G, input: `${verdict({ gate: 'ci', pr: 7, head: c2, verdict: 'no_merge' })}\r` });
+    await say(G, verdict({ gate: 'ci', pr: 7, head: c2, verdict: 'no_merge' }));
     const ciAnswer = (await until(() => answers('record_verdict'), a => a.length >= 3, 90_000, 'the gate\'s ci call'))[2];
     keep({ ciAnswer });
     expect(ciAnswer, 'an agent\'s ci').toMatch(/^record_verdict refused/);
