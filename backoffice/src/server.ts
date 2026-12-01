@@ -7,6 +7,7 @@ import { makeCtx, json, type Ctx } from './http.ts';
 import { HttpError } from './body.ts';
 import { register, me, deleteMe, deleteOneSession, missingBlobs, putBlob, putBatch, putConsent } from './ingest.ts';
 import { listSessions, listDeletions, listConsentChanges, getSession, findRequests, getBlob, readMe, health } from './read.ts';
+import { stats } from './stats.ts';
 import { putProposal, withdrawProposal, getProposal, listProposals, listMyProposals, answerProposal, answerReport } from './proposals.ts';
 import { admin } from './admin.ts';
 import { sweep } from './purge.ts';
@@ -22,6 +23,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse): Promi
   }
   if (p === '/v1/health' && m === 'GET') return health(ctx, req, res);
   if (p === '/v1/read/me' && m === 'GET') return readMe(ctx, req, res);
+  if (p === '/v1/read/stats' && m === 'GET') return stats(ctx, req, res, url);
   if (p === '/admin' || p.startsWith('/admin/')) return admin(ctx, req, res, url);
   if (p === '/v1/installs' && m === 'POST') return register(ctx, req, res);
   if (p === '/v1/installs/me' && m === 'GET') return me(ctx, req, res);

@@ -47,7 +47,7 @@ test('3. from and to: whole ms, in order, 93 days at most, 7 for the concurrency
     `from=${T}&to=${T + 93 * DAY + 1}`]) {
     refused(s);
   }
-  ok(`from=${T}&to=${T + 93 * DAY}`);
+  ok(`from=${T}&to=${T + 93 * DAY}&metrics=tokens,requests`);
   ok(`from=${T}&to=${T + 7 * DAY}&metrics=concurrency`);
   refused(`from=${T}&to=${T + 7 * DAY + 1}&metrics=concurrency`);
   refused(`from=${T}&to=${T + 8 * DAY}`);

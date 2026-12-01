@@ -506,6 +506,66 @@ The reader's own record, the back-office's version and schema, and the limits th
 - `lastUsedAt` is updated at most once a minute; `null` before the token's first use.
 - It counts against the reader's rate like any read. A reader that gets `429` waits for `Retry-After`.
 
+### 6.9 `GET /v1/read/stats`: aggregates
+
+Over the requests started in `[from, to)`, with their sessions' values:
+
+| Query | Meaning |
+|---|---|
+| `from`, `to` | ms, required, on the request's `startedAt`, `from` included, `to` excluded; 93 days apart at most (7 when `concurrency` is asked, below) |
+| `groupBy` | One to three of `day`, `hour` (UTC), `model` (the request's, served else requested, else its session's), `harness`, `harnessVersion`, `endpointProvider`, `surface`, `trigger` (`start.trigger`); comma separated. Absent: one group of all |
+| `metrics` | Any of the names below, comma separated; all of them when absent |
+
+```json
+{ "groups": [ { "key": { "day": "2026-12-14", "model": "..." }, "installs": 12, "sessions": 340, "requests": 9100, ... } ],
+  "suppressed": 3, "minInstalls": 5, "generatedAt": 1766000000000 }
+```
+
+| Metric | What, over the group's requests |
+|---|---|
+| `installs`, `sessions`, `requests` | Counts: distinct installs (always given), distinct sessions with a request in the group, requests |
+| `tokens` | `{ in, cached, out }`, sums |
+| `context` | `{ p50, p90, p99 }` of `tokensIn` |
+| `ttft` | `{ p50, p95 }` of `ttftMs` |
+| `decode` | `{ p50 }` of `tokensOut / (totalMs - ttftMs)`, tokens per second, over requests with both and some `tokensOut` |
+| `errors` | Requests by `status`, every status of 400 or more, and `0` for a request with none |
+| `cancels` | Requests cut, `{ <by>: { <cause>: n } }` |
+| `toolCalls` | `{ calls, errors }`, sums over the group's turns (`toolCallCount`, `toolErrorCount`) |
+| `outcomes` | Sessions `{ finalStatus: { <status>: n }, tests: { <outcome.tests.status>: n } }` |
+| `interventions` | Turns with each `interventions` key, `{ <key>: n }` |
+| `liveSessions` | `{ p95, max }` of a request's `liveSessions`, each install's own count |
+| `concurrency` | `{ p50, p95, max }` of the requests in flight at once across the group's installs (below) |
+
+Percentiles are nearest-rank: a value that occurs. A metric with no row to take it from is `null`.
+
+**`concurrency`, exactly:**
+- A request is in flight from its `startedAt` to `startedAt` + `totalMs`; one without `totalMs` counts for 60 seconds
+  from its start, until a batch sends its `totalMs`.
+- `max` is exact: the most requests in flight at one instant, from every start and end in time order, so a request
+  shorter than a minute counts. `p50` and `p95` come from the count at the start of each UTC minute of the range in
+  which at least one request is in flight. A `day` or `hour` group is sampled within its own day or hour, and a
+  request counts in the group of its start.
+- `startedAt` is each install's own clock, so a count across installs carries their skew. It is for sizing, not for
+  timing one request against another.
+- Asked with `from` and `to` 7 days apart at most: `400 bad_request` past that, naming the metric. Every other metric
+  takes the route's 93 days; leave `concurrency` out of `metrics` to ask for more.
+
+**Rules:**
+- **Aggregates only.** No content, no hash, no id of an install, a session, a project or an agent, in any key or
+  value. `groupBy` refuses `install`, `project`, `agent` and anything not listed (`400 bad_request`).
+- **At least 5 distinct installs per group.** A group with fewer is left out whole and counted in `suppressed`;
+  `groups` holds no total row.
+- **That threshold is a courtesy, not anonymity.** The route serves readers, who already read every session (§ 6.1
+  to § 6.3), so it tells them nothing new. It does not make a group anonymous: two queries that overlap (two ranges an
+  hour apart, `model` against `model` and `hour`) can be subtracted to show a smaller group. Stats for an audience
+  that does not read sessions are not built here; they would need, as their condition, a token kind of their own that
+  opens the stats and nothing else, `from` and `to` on whole UTC days only, `hour` only over a week or more, and no
+  answer to a query that overlaps an earlier one by less than a group (or noise on every value).
+- **Sharing installs only.** An install whose share switch is off (its consent, § 3: Tars ties training to its one
+  share switch, so `false` means it stopped sharing) is left out of every group from then on, its earlier rows
+  included. An install that never shared sent nothing.
+- Read with the reader token, under the reader's limits.
+
 ## 7. What a client sends, and does not
 
 The server stores what it is given, so privacy is decided on the client:
@@ -558,6 +618,7 @@ before the clients.
 | 01/12/2026 | `endpointProvider` and `endpointHost` on a session (§ 5), read back on every session, migration `012_endpoint_class` |
 | 01/12/2026 | `outcome` documented (§ 5): its named keys held to their types, every other key kept as sent; nothing Tars already sends is refused; no migration |
 | 01/12/2026 | a load window's report on a stop, or alone (§ 9.6), read back as `report` on every proposal, migration `013_proposal_report` |
+| 01/12/2026 | `GET /v1/read/stats` (§ 6.9): aggregates for readers, groups of at least 5 installs, sharing installs only; no migration |
 
 ## 9. Load window proposals
 
