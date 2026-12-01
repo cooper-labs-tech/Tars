@@ -43,7 +43,7 @@ vi.mock('../../../electron/services/session-environment', async (orig) => {
   };
 });
 
-import { resetTerminalInput, writeHumanInput } from '../../../electron/core/pty-manager';
+import { rememberTerminalOwner, resetTerminalInput, writeHumanInput } from '../../../electron/core/pty-manager';
 import { liveTraceOf, openEndpointSession, startTracesRuntime, stopTracesRuntime, traceStore } from '../../../electron/services/traces-runtime';
 
 const project = path.join(DATA_DIR, '..', 'work', 'project-q');
@@ -71,8 +71,8 @@ function rec(traceId: string, at: number, history: unknown[], promptTokens: numb
   };
 }
 
-/** Keys as the pane sends them, one at a time, into the agent's terminal. */
-const keys = (data: string[]) => { for (const k of data) writeHumanInput(pty, k, agent.id); };
+/** Keys as the pane sends them, one at a time, into the agent's terminal (agent:input). */
+const keys = (data: string[]) => { for (const k of data) writeHumanInput(pty, k); };
 const typed = (text: string) => [...text, '\r'];
 
 beforeEach(() => {
@@ -85,6 +85,8 @@ beforeEach(() => {
     getAgent: (id) => (id === agent.id ? agent : undefined), emit: () => {},
   });
   pty = { write: () => {} } as unknown as IPty;
+  // As the one function that spawns an agent's terminal does (agent-pty.ts).
+  rememberTerminalOwner(pty, agent.id);
 });
 afterEach(() => {
   resetTerminalInput(pty);
