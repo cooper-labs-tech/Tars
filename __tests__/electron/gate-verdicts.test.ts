@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { TraceStore } from '../../electron/services/trace-store';
 import { TraceUploader } from '../../electron/services/trace-upload';
 import { parseVerdict, recordVerdict, ciVerdicts, relinkSession, type VerdictDeps } from '../../electron/services/gate-verdicts';
@@ -56,6 +57,14 @@ import { sessionDocument } from '../../electron/services/trace-export';
  *     is refused.
  * 21. The check of the recorder's own work, bounded by the same deadline, records the verdict when it could not
  *     finish (it must refuse, and the route say why, 503).
+ * Added before their code, the Audit's C5 on the back office's read contract (01/12; backoffice/API.md, Outcome,
+ * `gates[].testCmdHash`):
+ * 22. The upload sends a gate's test command as the recorder gave it (paths, arguments, an inline variable), or does
+ *     not send `testCmdHash`, the SHA-256 of that command in 64 lowercase hex, exactly (scrubbing must not touch it);
+ *     or a gate with no command is given a hash.
+ * 23. The local record (the window, the export the local reader reads) loses the command.
+ * 24. Commands shorter than their hash make the uploaded outcome outgrow the back office's 16 KiB while the stored one
+ *     fits its budget.
  */
 
 let home: string;
@@ -419,4 +428,32 @@ describe('gate verdicts', () => {
     const out = await call({ body: { gate: 'qa', pr: 75, head: c2, verdict: 'merge' }, callerAgentId: 'qa-agent' });
     expect(out.status).toBe(503);
   });
+
+  it('22, 23: the command stays here, its SHA-256 goes; a gate with no command gets no hash', async () => {
+    const command = 'API_SEED=4711 npx vitest run __tests__/x.test.ts --reporter=dot';
+    await recordVerdict(deps(), caller(), v({ testCommand: command }));
+    await recordVerdict(deps({ now: () => T + 1_000_001 }), caller(), v({ pr: 13, testCommand: undefined }));
+    const up = uploadedOutcome('s1')!.gates!;
+    const withCommand = up.find(g => g.pr === 12)!;
+    expect(withCommand.testCmdHash).toBe(createHash('sha256').update(command).digest('hex'));
+    expect(withCommand.testCmdHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(up.some(g => 'testCommand' in g), 'a command in the upload').toBe(false);
+    expect(up.find(g => g.pr === 13), 'no command, no hash').not.toHaveProperty('testCmdHash');
+    expect(JSON.stringify(uploadedOutcome('s1')), 'the command\'s words in the upload').not.toContain('API_SEED');
+    // 23. Here, it stays: the stored outcome the window reads, and the export the local reader reads.
+    expect(gatesOf('s1').find(g => g.pr === 12)?.testCommand).toBe(command);
+    expect((sessionDocument(store, 's1')!.trace.outcome as { gates: Array<Record<string, unknown>> }).gates.find(g => g.pr === 12)?.testCommand).toBe(command);
+  });
+
+  it('24: commands shorter than their hash keep the uploaded outcome under the back office\'s 16 KiB', async () => {
+    const heads = Array.from({ length: 40 }, () => c2);
+    session('short', repo, 'feat/x', heads, T + 500_000);
+    // Gates as small as a recorder makes them: a one-character command, no report, no counts.
+    for (let pr = 1; pr <= 150; pr++) {
+      await recordVerdict(deps({ now: () => T + 2_000_000 + pr }), caller(), v({ pr, testCommand: 't', report: undefined, passed: undefined, failed: undefined, skipped: undefined, branch: undefined }));
+    }
+    const stored = store.session('short')!.outcome as { gates?: unknown[] };
+    expect((stored.gates ?? []).length, 'the stored outcome holds many gates').toBeGreaterThan(30);
+    expect(Buffer.byteLength(JSON.stringify(uploadedOutcome('short'))), 'the uploaded outcome').toBeLessThanOrEqual(16 * 1024);
+  }, 60_000);
 });
