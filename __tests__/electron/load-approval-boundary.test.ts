@@ -17,6 +17,11 @@ import * as path from 'node:path';
  *      a subframe of the main window, which shares its web contents (the Audit's I-1 at fdd82ca3d), approves, grants,
  *      sets a pool aside or stops a window.
  *  B5. The grants or the approvals are kept where agents are handed (~/.tars), not in the private folder.
+ * Part 4 (the owner's decision of 01/12: one standing approval, no card), written before the code:
+ *  B6. The standing approval is set or withdrawn, or the windows stopped, by anything but the main window's top frame
+ *      (`load:approve`, `load:withdraw`, `load:stop`); or a withdrawal from elsewhere changes the approval on file.
+ *  B7. The card's channels (`load:state`, `load:notNow`) are still answered.
+ *  B8. The standing approval or the proposals refused are kept where agents are handed, not in the private folder.
  */
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -55,7 +60,7 @@ describe('nothing but the window reaches the approval or the grants', () => {
     expect(holders).toEqual([path.join('electron', 'handlers', 'load-handlers.ts')]);
     const writers = main.filter(f => /\bwriteGrant\b/.test(f.text)).map(f => f.file).sort();
     expect(writers).toEqual([path.join('electron', 'handlers', 'load-handlers.ts'), path.join('electron', 'services', 'load-grants.ts')].sort());
-    const channels = main.filter(f => /['"]load:(approve|grant|stop|notNow)['"]/.test(f.text)).map(f => f.file).sort();
+    const channels = main.filter(f => /['"]load:(approve|grant|stop|withdraw)['"]/.test(f.text)).map(f => f.file).sort();
     expect(channels).toEqual([path.join('electron', 'handlers', 'load-handlers.ts'), path.join('electron', 'preload.ts')].sort());
   });
 });
@@ -87,35 +92,57 @@ describe('the handlers take the main window\'s calls only', () => {
       projects: () => [project],
       dirs: {
         pools: path.join(dir, 'pools'), runs: path.join(dir, 'runs'), grants: path.join(dir, 'private', 'load-grants.json'),
-        approved: path.join(dir, 'private', 'load-approved.json'), setAside: path.join(dir, 'private', 'load-set-aside.json'),
+        approved: path.join(dir, 'private', 'load-approved.json'), standing: path.join(dir, 'private', 'load-standing.json'),
+        refused: path.join(dir, 'private', 'load-refused.json'),
       },
     }).dispose;
   });
   afterEach(() => { dispose(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-  it('B4: another web contents is refused on every channel that changes anything', async () => {
+  it('B4 and B6: another web contents is refused on every channel that changes anything', async () => {
     const other = { sender: { send: vi.fn() } };
     // A subframe of the main window shares its web contents, not its main frame (the Audit's I-1 at fdd82ca3d).
     const subframe = { sender: W, senderFrame: { url: 'about:blank' } };
     const grant = { path: project, enabled: true, allowedByName: false, endpointId: 'ep-00b001', model: 'm', harnesses: ['codex'] };
-    for (const [channel, arg] of [['load:approve', { pool: 'p', sha256: 'x', proposalId: 'y', window: {} }], ['load:grant', grant], ['load:notNow', { pool: 'p', sha256: 'x' }], ['load:stop', 'r']] as const) {
+    const limits = { maxRatePerHour: 6, maxConcurrent: 2, maxWindowsPerDay: 2, maxWindowMin: 60 };
+    // An approval on file, as the owner set it: a withdrawal from elsewhere must leave it as it is.
+    const standingFile = path.join(dir, 'private', 'load-standing.json');
+    fs.mkdirSync(path.dirname(standingFile), { recursive: true });
+    const kept = JSON.stringify({ version: 1, projects: [project], limits, pool: { name: 'p', sha256: 'a'.repeat(64) }, approvedAt: 1 });
+    fs.writeFileSync(standingFile, kept);
+    for (const [channel, arg] of [
+      ['load:approve', { projects: [project], limits, pool: 'p', sha256: 'x' }], ['load:grant', grant], ['load:withdraw', undefined], ['load:stop', undefined],
+    ] as const) {
       expect(await handlers.get(channel)!(other, arg), channel).toMatchObject({ ok: false, error: expect.stringContaining('click') });
       expect(await handlers.get(channel)!(subframe, arg), `${channel} from a subframe`).toMatchObject({ ok: false, error: expect.stringContaining('click') });
     }
     expect(fs.existsSync(path.join(dir, 'private', 'load-grants.json'))).toBe(false);
+    expect(fs.readFileSync(standingFile, 'utf8')).toBe(kept);
     // The main window's own call reaches them: the settings kept, the switch off (/work/atlas is no git work tree),
     // and the project as the Projects view shows it.
     const main = { sender: W, senderFrame: W.mainFrame };
     expect(await handlers.get('load:grant')!(main, grant)).toMatchObject({ ok: true, project: { path: project, allowed: false, state: 'no_repo' } });
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'private', 'load-grants.json'), 'utf8')).projects).toEqual([{ ...grant, enabled: false }]);
-    expect(await handlers.get('load:approve')!(main, { pool: 'none', sha256: 'x', proposalId: 'y', window: {} })).toMatchObject({ ok: false, reason: 'stale' });
+    // A project that cannot run is never approved; the owner's withdrawal is kept.
+    expect(await handlers.get('load:approve')!(main, { projects: [project], limits, pool: 'p', sha256: 'x' })).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(fs.readFileSync(standingFile, 'utf8')).toBe(kept);
+    expect(await handlers.get('load:withdraw')!(main)).toEqual({ ok: true });
+    expect(JSON.parse(fs.readFileSync(standingFile, 'utf8'))).toMatchObject({ withdrawnAt: expect.any(Number) });
   });
 
-  it('B5: the grants and the approvals live in the private folder', async () => {
+  it('B7: the card\'s channels are gone', () => {
+    expect([...handlers.keys()].filter(c => c === 'load:state' || c === 'load:notNow')).toEqual([]);
+    const preload = fs.readFileSync(path.join(ROOT, 'electron/preload.ts'), 'utf8');
+    expect(preload).not.toMatch(/load:(state|notNow)/);
+  });
+
+  it('B5 and B8: the grants, the approvals, the standing approval and the refusals live in the private folder', async () => {
     const { LOAD_GRANTS_FILE } = await import('../../electron/services/load-grants');
     const { PRIVATE_DIR } = await import('../../electron/constants');
     expect(path.dirname(LOAD_GRANTS_FILE)).toBe(PRIVATE_DIR);
     const handlersText = fs.readFileSync(path.join(ROOT, 'electron/handlers/load-handlers.ts'), 'utf8');
     expect(handlersText).toMatch(/approved: privatePath\('load-approved\.json'\)/);
+    expect(handlersText).toMatch(/standing: privatePath\('load-standing\.json'\)/);
+    expect(handlersText).toMatch(/refused: privatePath\('load-refused\.json'\)/);
   });
 });
