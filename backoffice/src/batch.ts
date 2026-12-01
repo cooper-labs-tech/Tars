@@ -71,6 +71,12 @@ export const PUBLIC_API_HOSTS: readonly string[] = ['api.openai.com', 'api.anthr
 // The forms of a load session's start-context path (#705): under the session's home, under a root's variable, or
 // already masked; / or \ after it.
 const CONTEXT_PATH = /^(~|\$[A-Z_]+|<path>)[\\/]/;
+// An absolute path: from the root (/ or \, a UNC path included) or a drive letter.
+const ABSOLUTE_PATH = /^([\\/]|[A-Za-z]:[\\/])/;
+/** Whether a path climbs out of where it starts: a ".." segment anywhere. */
+const climbs = (p: string) => p.split(/[\\/]/).includes('..');
+/** A path as the back-office stores one it will not keep: `<path>/` and its last segment. */
+const masked = (p: string) => `<path>/${p.split(/[\\/]/).pop()}`;
 type Typed = 'str' | 'int' | 'bool' | 'hash' | 'pair' | { one: readonly string[] } | { arr: Typed } | { obj: { [k: string]: Typed }; req?: string[] };
 const TASK: Typed = { obj: { id: 'str', status: 'str' } };
 const OUTCOME: Typed = { obj: {
@@ -351,12 +357,19 @@ export function validateBatch(body: unknown): Batch | { errors: string[] } {
     const e = s as { endpointProvider?: string | null; endpointHost?: string | null };
     if (typeof e.endpointProvider === 'string') e.endpointProvider = PROVIDERS.includes(e.endpointProvider) ? e.endpointProvider : 'other';
     if (typeof e.endpointHost === 'string') e.endpointHost = PUBLIC_API_HOSTS.includes(e.endpointHost.toLowerCase()) ? e.endpointHost.toLowerCase() : null;
-    // A load session's start context: a path not under ~, a root's variable or <path> is stored masked, never as sent
-    // (an absolute path names an account and its folders) and never refused (the orchestrator's decision, 01/12).
-    const files = (s.outcome as { load?: { startContext?: { files?: unknown } } } | null | undefined)?.load?.startContext?.files;
+    // Paths an outcome carries are stored masked, never as sent (an absolute one names an account and its folders) and
+    // never refused: a load session's start-context path off its forms or climbing with "..", the orchestrator's
+    // decision of 01/12 and #723's Audit (I-1); a gate's report that is absolute or climbs (#723's Audit, C1).
+    const o = s.outcome as { load?: { startContext?: { files?: unknown } }; gates?: unknown } | null | undefined;
+    const files = o?.load?.startContext?.files;
     if (Array.isArray(files)) {
       for (const f of files) {
-        if (isObj(f) && typeof f.path === 'string' && !CONTEXT_PATH.test(f.path)) f.path = `<path>/${f.path.split(/[\\/]/).pop()}`;
+        if (isObj(f) && typeof f.path === 'string' && (!CONTEXT_PATH.test(f.path) || climbs(f.path))) f.path = masked(f.path);
+      }
+    }
+    if (Array.isArray(o?.gates)) {
+      for (const g of o.gates) {
+        if (isObj(g) && typeof g.report === 'string' && (ABSOLUTE_PATH.test(g.report) || climbs(g.report))) g.report = masked(g.report);
       }
     }
   }
