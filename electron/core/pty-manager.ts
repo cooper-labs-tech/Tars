@@ -12,7 +12,7 @@ import { killTree } from '../platform/kill-tree';
 import { v4 as uuidv4 } from 'uuid';
 import * as os from 'os';
 import { app, BrowserWindow } from 'electron';
-import { Draft, confirmSubmitted, emptyDraft, feedDraftSubmitting, isKeystroke } from './input-draft';
+import { Draft, confirmSubmitted, emptyDraft, feedDraft, feedDraftSubmitting, isKeystroke } from './input-draft';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { envelopeValue } from '../utils/envelope-value';
 import { twoZones } from '../utils/two-zones';
@@ -617,7 +617,8 @@ export function rememberTerminalOwner(ptyProcess: pty.IPty, agentId: string): vo
 /**
  * The person's keys into the field, and the lines they sent from the pane that the draft model vouches for: in a
  * traced session, the turn each opens is theirs (the Audit's M1 on #687). A line it is not sure of is noted by no one,
- * and a turn it might open stays unattributed, as before.
+ * and a turn it might open stays unattributed, as before; so are the keys held while Tars owns the field, replayed
+ * after its message (they go through feedDraft alone).
  */
 function feedHumanKeys(ptyProcess: pty.IPty, state: TerminalInput, data: string): void {
   const fed = feedDraftSubmitting(state.draft, data);
@@ -1008,7 +1009,7 @@ function takeField(ptyProcess: pty.IPty, state: TerminalInput, item: Waiting): v
     state.held = null;
     state.lastWriteAt = Date.now();
     for (const data of held) {
-      feedHumanKeys(ptyProcess, state, data);
+      state.draft = feedDraft(state.draft, data);
       write(ptyProcess, state, data);
     }
     pump(ptyProcess);
