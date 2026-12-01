@@ -57,6 +57,10 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      the time it waited for the slot is counted in the session's; a slot not free within the cap is a failure, or
  *      stops the window (the next arrival does not start); passed, failed, at its cap, not run (none, heavy_slot, a
  *      stop) are not told apart; the diff stat counts the setup's files, or what the test wrote.
+ *      (QA's gate at 2b1d60d1e, a case added after the code, which already met it, and shown to bite on QA's mutant
+ *      that gives the lease back only when the wait was not stopped.) A stop while the test waits for the slot, the
+ *      slot granting its lease once the stop came, keeps that lease: the machine's heavy-run slot stays held, for
+ *      every project's runs, until Tars quits.
  *  E16. The trace: the session's trace is not tagged `load:<run>` with its task, arrival, split, train_ok, diff stat
  *      and test result, or the tags are written before the test ended.
  *  E17. The disk floor: under it the window goes on, or stops without its reason, or leaves a session, a setup or a
@@ -614,6 +618,29 @@ describe('the test (part 3)', () => {
     expect(aborted).toBe(true);
     expect(f.leases.taken).toBe(f.leases.released);
     expect(worktrees()).toEqual([]);
+  });
+
+  it('E15: a stop while the test waits for the slot, the lease granted after the stop: the lease given back, no step run', async () => {
+    const p = plan([task({ test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    let waiting = false;
+    const e = createLoadEngine(deps(p, {
+      slot: {
+        takeNow: async () => lease(),
+        takeWithin: (_ask, _ms, signal) => new Promise((resolve) => {
+          waiting = true;
+          signal.addEventListener('abort', () => resolve({ lease: lease(), waitedMs: 2000 }));
+        }),
+      },
+    }));
+    e.start(RUN);
+    await c.advance(T0);
+    await sessionEnds('a1', T0 + 1000);
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    f.running = false;
+    await e.stop(RUN);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ test: { result: 'not_run', reason: 'stopped' } }));
+    expect(f.steps).toEqual([]);
+    expect(f.leases).toEqual({ taken: 1, released: 1 });
   });
 });
 
