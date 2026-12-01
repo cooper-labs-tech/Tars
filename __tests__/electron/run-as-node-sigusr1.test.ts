@@ -1,0 +1,76 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mcpNodeCommand } from '../../electron/utils/mcp-node';
+import { sharedNodeArgs } from '../../electron/services/mcp-shared';
+
+/**
+ * A process Tars runs its own binary as Node for (ELECTRON_RUN_AS_NODE) does not open an inspector on SIGUSR1.
+ *
+ * The inspect fuse covers Electron's main process only, so Tars starts its MCP servers with `--disable-sigusr1`, which
+ * the Node inside Tars (24) takes: measured on the fuses PR's packed app, the signal then opens nothing and the process
+ * goes on.
+ *
+ * How it fails, written before the code:
+ *  1. An MCP server started through Tars's launcher (`~/.tars/bin/tars-mcp-node`, the app's branch) opens an
+ *     inspector on SIGUSR1.
+ *  2. The launcher's fallback, the `node` on the PATH once the app is gone, is given the flag: a Node older than
+ *     22.14 refuses it as a bad option, and every server would stop starting.
+ *  3. A shared MCP server (services/mcp-shared.ts) opens an inspector on SIGUSR1.
+ *  4. The flag stops the process instead of only the inspector: SIGUSR1 must leave it running.
+ *
+ * Here the app binary is the test's own Node (22.14 or later takes the flag), which plays the Node inside Tars.
+ */
+
+const windows = process.platform === 'win32';
+const children: ChildProcess[] = [];
+afterEach(() => { for (const c of children.splice(0)) if (c.exitCode === null && c.pid) process.kill(c.pid); });
+
+/** A script that says when it is up, then waits. */
+function waiter(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigusr1-'));
+  const file = path.join(dir, 'wait.cjs');
+  fs.writeFileSync(file, 'process.stdout.write("ready\\n"); setTimeout(() => {}, 6000);');
+  return file;
+}
+
+/** Starts it, sends SIGUSR1 once it is up, and says what it printed and whether it still runs. */
+async function signalled(command: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ inspector: boolean; alive: boolean }> {
+  const child = spawn(command, args, { env: { PATH: process.env.PATH ?? '', HOME: os.tmpdir(), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  children.push(child);
+  let stderr = '';
+  child.stderr!.on('data', d => { stderr += String(d); });
+  await new Promise<void>((resolve, reject) => {
+    child.stdout!.on('data', d => { if (String(d).includes('ready')) resolve(); });
+    child.on('exit', code => reject(new Error(`exited ${code} before it was up: ${stderr}`)));
+  });
+  process.kill(child.pid!, 'SIGUSR1');
+  await new Promise(r => setTimeout(r, 1200));
+  return { inspector: /Debugger listening/.test(stderr), alive: child.exitCode === null && child.signalCode === null };
+}
+
+describe.skipIf(windows)('SIGUSR1 on a Tars run as Node', { timeout: 30_000 }, () => {
+  it('1 and 4. an MCP server through the launcher opens no inspector, and goes on', async () => {
+    const launcher = mcpNodeCommand(process.execPath, 'darwin', true);
+    const r = await signalled(launcher, [waiter()]);
+    expect(r).toEqual({ inspector: false, alive: true });
+  });
+
+  it('2. the launcher\'s fallback on the PATH\'s node is given no flag it may not know', () => {
+    const launcher = mcpNodeCommand(process.execPath, 'darwin', true);
+    const fallback = fs.readFileSync(launcher, 'utf8').split('\n').find(l => l.startsWith('exec node'));
+    expect(fallback).toBe('exec node "$@"');
+  });
+
+  it('3 and 4. a shared MCP server opens no inspector, and goes on', async () => {
+    const r = await signalled(process.execPath, sharedNodeArgs(waiter()), { ELECTRON_RUN_AS_NODE: '1' });
+    expect(r).toEqual({ inspector: false, alive: true });
+  });
+
+  it('the witness: the same Node with no flag opens an inspector on SIGUSR1', async () => {
+    const r = await signalled(process.execPath, [waiter()]);
+    expect(r.inspector).toBe(true);
+  });
+});
