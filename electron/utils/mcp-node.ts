@@ -63,9 +63,10 @@ export function mcpNodeCommand(
     '# or on the node on the PATH once that app is gone.',
     `APP=${quoted}`,
     // Tars runs its MCP servers with SIGUSR1's inspector off (--disable-sigusr1): the inspect fuse covers Electron's
-    // main process only. The app's Node (24) takes the flag; the PATH's node, of a version Tars does not know, is not
-    // given it.
+    // main process only. The app's Node (24) takes the flag. The PATH's node gets it when it takes it (22.14 or later;
+    // `-e 0` asks it), and runs without it otherwise rather than not start. Windows has no launcher (above).
     '[ -x "$APP" ] && ELECTRON_RUN_AS_NODE=1 exec "$APP" --disable-sigusr1 "$@"',
+    'node --disable-sigusr1 -e 0 >/dev/null 2>&1 && exec node --disable-sigusr1 "$@"',
     'exec node "$@"',
     '',
   ].join('\n');

@@ -353,7 +353,8 @@ describe('the gate of #201', { timeout: 30_000 }, () => {
 
     const out = execFileSync(launcher(), ['/some/bundle.js'], { env: { PATH: `${bin}:/usr/bin:/bin` } }).toString();
 
-    expect(out.trim()).toBe("the PATH's node: /some/bundle.js");
+    // This stand-in answers 0 to `--disable-sigusr1 -e 0`, as a Node that takes the flag does (run-as-node-sigusr1.test.ts).
+    expect(out.trim()).toBe("the PATH's node: --disable-sigusr1 /some/bundle.js");
   });
 
   it('14. names the AppImage file, not its mount point, on Linux', () => {
