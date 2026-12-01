@@ -55,7 +55,8 @@
 // R1. A request is missing from the feed, or comes twice with nothing new; a request sent again does not come back
 //     once after the reader's cursor.
 // R2. It hands out content: the messages, or any message hash.
-// R3. A filter (from, to, model, harness, install) lets through a request it should not, or holds back one it should.
+// R3. A filter (from, to, model, harness, install) lets through a request it should not, or holds back one it should;
+//     at a request's own start, `from` holds it back or `to` lets it through (§ 6.7: from included, to excluded).
 // R4. A limit of 0 or over 1,000, or a malformed cursor, is not a 400; a page of `limit` does not say there is more.
 // R5. An install's token, or no token, reads it.
 // R6. With `upstreamRequestId` it is no longer § 6.5's join.
@@ -572,9 +573,11 @@ describe('trace back-office, end to end', () => {
       harness: await ids('?harness=codex'), otherHarness: await ids('?harness=pi'),
       install: await ids(`?install=${installA.id}`), otherInstall: await ids(`?install=${installB.id}`),
       from: await ids(`?from=${T0 + 1}`), to: await ids(`?to=${T0 + 1}`),
+      fromAtItsStart: await ids(`?from=${T0}`), toAtItsStart: await ids(`?to=${T0}`),
     }), {
       model: ['req-1'], otherModel: [], harness: ['req-1', 'req-2', 'req-t'], otherHarness: [],
       install: ['req-1', 'req-2', 'req-t'], otherInstall: [], from: ['req-2', 'req-t'], to: ['req-1'],
+      fromAtItsStart: ['req-1', 'req-2', 'req-t'], toAtItsStart: [],
     });
     // R4. The page's bounds.
     const bad = [];
