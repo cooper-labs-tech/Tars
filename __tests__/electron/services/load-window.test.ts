@@ -119,6 +119,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      wakes past it while the engine's timer has not fired (its clock stopped with the machine), and the task is
  *      still under way. The window's first read after waking (its 5 s watch, or the wake itself, B9) must stop it and
  *      end the window, on the wall clock alone.
+ *  S16. (A window's report, #705's item 7, API.md § 9.6; written before the code.) A proposal's counts are said final
+ *      while something of its run still runs (a session ending after a Stop), or not counted from its run record's
+ *      arrivals; or a proposal no window ran is given counts.
  */
 
 let dir: string;
@@ -762,6 +765,36 @@ describe('the standing approval (part 4)', () => {
     expect(ended).toEqual([['prop-1', 'window_end']]);
     expect((await w.windows()).ended.find(x => x.runId === r.runId)?.stop).toMatchObject({ reason: 'window_end', at: now });
     expect(stopped).toEqual([]);
+  });
+
+  it('S16: a proposal\'s report, counted from its run\'s arrivals, final only once nothing of its run still runs', async () => {
+    let busy = true;
+    const shown = nightly();
+    const w = createLoadWindow(sdeps({ busy: () => busy }));
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    const r = await w.accept(proposal(shown)) as { runId: string };
+    const at = (n: number) => readRun(path.join(dir, 'runs'), r.runId)!.planned.find(p => p.n === n)!.plannedAt;
+    updateRun(path.join(dir, 'runs'), r.runId, run => ({
+      ...run,
+      arrivals: [
+        { n: 1, taskId: run.planned[0].taskId, plannedAt: at(1), agentId: 'load-1', end: 'done' },
+        { n: 2, taskId: run.planned[1].taskId, plannedAt: at(2), blocked: 'max_concurrent' },
+        { n: 3, taskId: run.planned[2].taskId, plannedAt: at(3), agentId: 'load-1' },
+      ],
+    }));
+    now = at(3) + 1000;
+    w.stopAll();
+    const stopAt = now;
+    const want = (ended: number) => ({
+      offered: readRun(path.join(dir, 'runs'), r.runId)!.planned.filter(p => p.plannedAt < stopAt).length,
+      started: 2, blocked: { max_concurrent: 1, busy_cap: 0, heavy_slot: 0, no_harness: 0 }, ended, killedAtCap: 0,
+    });
+    // Its third session still ending after the Stop: counted, not final.
+    expect(w.reportOf('prop-1')).toEqual({ final: false, report: want(1) });
+    updateRun(path.join(dir, 'runs'), r.runId, run => ({ ...run, arrivals: run.arrivals.map(x => (x.n === 3 ? { ...x, end: 'stopped' as const } : x)) }));
+    busy = false;
+    expect(w.reportOf('prop-1')).toEqual({ final: true, report: want(2) });
+    expect(w.reportOf('prop-never')).toBeUndefined();
   });
 
   it('S14: at its bound, endsAt + 12 minutes + 3 times its longest cap, what still runs is stopped and the window ends; not before', async () => {

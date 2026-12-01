@@ -29,7 +29,23 @@ export async function startBackOffice({ log }) {
   const note = (entry) => { if (log) fs.appendFileSync(log, `${JSON.stringify({ at: Date.now(), ...entry })}\n`); };
   const snapshot = (id) => {
     const s = states.get(id);
-    return { ...s.body, state: s.state, reason: s.reason, proposedAt: s.proposedAt, decidedAt: s.decidedAt, startedAt: s.startedAt ?? null, endedAt: s.endedAt };
+    return { ...s.body, state: s.state, reason: s.reason, proposedAt: s.proposedAt, decidedAt: s.decidedAt, startedAt: s.startedAt ?? null, endedAt: s.endedAt, report: s.report ?? null };
+  };
+  /** § 9.6 (#724): exactly the five keys and the four reasons, each a whole number of 0 or more. */
+  const validReport = (r) => {
+    const whole = (v) => Number.isSafeInteger(v) && v >= 0;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return false;
+    const b = r.blocked;
+    return JSON.stringify(Object.keys(r).sort()) === JSON.stringify(['blocked', 'ended', 'killedAtCap', 'offered', 'started'])
+      && whole(r.offered) && whole(r.started) && whole(r.ended) && whole(r.killedAtCap)
+      && !!b && typeof b === 'object' && JSON.stringify(Object.keys(b).sort()) === JSON.stringify(['busy_cap', 'heavy_slot', 'max_concurrent', 'no_harness'])
+      && Object.values(b).every(whole);
+  };
+  /** Stored once: the same again changes nothing, another is refused (409 report_exists). */
+  const storeReport = (s, r) => {
+    if (s.report && JSON.stringify(s.report) !== JSON.stringify(r)) return false;
+    s.report = r;
+    return true;
   };
   const json = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -47,6 +63,19 @@ export async function startBackOffice({ log }) {
         const from = Number(url.searchParams.get('cursor') ?? '0');
         return json(res, 200, { proposals: changes.slice(from), nextCursor: String(changes.length) });
       }
+      // § 9.6: a window's report alone, on a window withdrawn after it was taken; any other is 409 proposal_state.
+      const r = /^\/v1\/installs\/me\/proposals\/([^/]+)\/report$/.exec(url.pathname);
+      if (req.method === 'PUT' && r) {
+        const s = states.get(decodeURIComponent(r[1]));
+        if (!s) return json(res, 404, { error: 'not_found' });
+        if (s.state !== 'withdrawn' || s.startedAt === undefined) return json(res, 409, { error: 'proposal_state' });
+        let body;
+        try { body = JSON.parse(raw); } catch { return json(res, 422, { error: 'invalid_answer' }); }
+        if (!validReport(body)) return json(res, 422, { error: 'invalid_answer', details: ['report'] });
+        if (!storeReport(s, body)) return json(res, 409, { error: 'report_exists' });
+        changes.push(snapshot(decodeURIComponent(r[1])));
+        return json(res, 200, snapshot(decodeURIComponent(r[1])));
+      }
       const m = /^\/v1\/installs\/me\/proposals\/([^/]+)$/.exec(url.pathname);
       if (req.method === 'PUT' && m) {
         const id = decodeURIComponent(m[1]);
@@ -55,6 +84,9 @@ export async function startBackOffice({ log }) {
         let a;
         try { a = JSON.parse(raw); } catch { return json(res, 422, { error: 'invalid_answer' }); }
         const reason = a.reason ?? null;
+        // § 9.6: a report with stopped only, strictly checked, stored once.
+        if (a.report !== undefined && (a.state !== 'stopped' || !validReport(a.report))) return json(res, 422, { error: 'invalid_answer', details: ['report'] });
+        const keepReport = () => a.report === undefined || storeReport(s, a.report);
         // #715 (API.md § 9.5): startedAt with taken only, whole ms from 5 minutes before notBefore to 5 minutes after
         // notAfter, else 422; the same taken with another startedAt is a 409.
         if ((a.state === 'taken') !== (a.startedAt !== undefined)) return json(res, 422, { error: 'invalid_answer', details: ['startedAt'] });
@@ -65,9 +97,10 @@ export async function startBackOffice({ log }) {
           }
           if (s.state === 'taken' && s.startedAt !== at) return json(res, 409, { error: 'proposal_state', proposal: snapshot(id) });
         }
-        if (s.state === a.state && s.reason === reason) return json(res, 200, snapshot(id));
+        if (s.state === a.state && s.reason === reason) return keepReport() ? json(res, 200, snapshot(id)) : json(res, 409, { error: 'report_exists' });
         const allowed = (s.state === 'proposed' && (a.state === 'taken' || a.state === 'refused')) || (s.state === 'taken' && a.state === 'stopped');
         if (!allowed) return json(res, 409, { error: 'proposal_state', proposal: snapshot(id) });
+        if (!keepReport()) return json(res, 409, { error: 'report_exists' });
         s.state = a.state;
         s.reason = reason;
         if (a.state === 'taken') s.startedAt = a.startedAt;

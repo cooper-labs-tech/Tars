@@ -25,7 +25,10 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  * 5. The back office proposes: one past the approval's rate is refused, its code posted back; one within it starts a
  *    window (the window is told, `taken` posted back), from the bytes approved, its seed from its id; the live pool
  *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`.
- * 6. The Stop ends the window (its run's reason `switch`), `stopped` with the code `stopped` posted back.
+ * 6. The Stop ends the window (its run's reason `switch`), `stopped` with the code `stopped` posted back, with the
+ *    window's report (API.md § 9.6, #724): the run record's counts, as the stand-in stored them after checking every key.
+ *    Red on 32705f1c79: the stand-in's feed now carries `report` on every proposal, which Tars refused as unknown, and
+ *    no stop carried a report.
  * 7. The withdrawal: the approval is withdrawn, and the feed is no longer read (API.md § 9.5, #715): a proposal made
  *    after it stays `proposed`, and no feed request follows. (Until 36a914db5a, the next proposal was read and refused
  *    `withdrawn`.)
@@ -243,6 +246,14 @@ process.exit(1);
     expect.soft(after.running, 'nothing runs').toEqual([]);
     expect.soft(after.ended[0]?.stop, 'its reason').toMatchObject({ reason: 'switch' });
     expect.soft(bo.stateOf('w-ok'), 'posted back').toMatchObject({ state: 'stopped', reason: 'stopped' });
+    // The stop carries the window's report (API.md § 9.6, #724): the run record's counts once nothing of it runs, as
+    // the stand-in, which checks every key, stored them; offered, the arrivals planned before the stop.
+    const finalRecord = JSON.parse(fs.readFileSync(path.join(dir, 'load-runs', runId, 'run.json'), 'utf8')) as Row & { planned: Array<Row & { plannedAt: number }>; stop: { at: number } };
+    const wantReport = await evaluate<Row>(`return req(dist + '/services/load-run-record.js').loadReportOf(arg);`, finalRecord);
+    const stoppedReport = (bo.stateOf('w-ok')?.report ?? null) as (Row & { offered?: number }) | null;
+    keep({ report: stoppedReport, wantReport });
+    expect.soft(stoppedReport, 'the stop\'s report, as stored').toEqual(wantReport);
+    expect.soft(stoppedReport?.offered, 'offered: planned before the stop').toBe(finalRecord.planned.filter(p => p.plannedAt < finalRecord.stop.at).length);
 
     // 7. The withdrawal: from then on the feed is not read (API.md § 9.5: an install whose user withdrew its approval
     // does not read it), so a proposal made after it stays proposed. The pass under way at the click may read once.
