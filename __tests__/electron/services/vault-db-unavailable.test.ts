@@ -187,18 +187,22 @@ describe('a vault whose binding cannot load (1)', () => {
   it('is logged once, as an Error the error reports take, and not again on each call (6)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const reported: Error[] = [];
+    const atBoot: Error[] = [];
     const unhook = watchLoggedErrors(console, error => reported.push(error), new Set());
     try {
       opening.refuse = bindingError();
       initVaultDb();
+      // At boot, before anything calls the vault: a vault nobody opens that day is reported too.
+      atBoot.push(...reported);
       registerVaultHandlers({ getMainWindow: () => null });
       for (const [channel, ...args] of CALLS) await call(channel, ...args);
     } finally {
       unhook();
     }
-    expect(reported).toHaveLength(1);
-    expect(reported[0].message).toMatch(UNAVAILABLE);
-    expect(reported[0].message).toMatch(NAMES_THE_BINDING);
+    expect(atBoot).toHaveLength(1);
+    expect(atBoot[0].message).toMatch(UNAVAILABLE);
+    expect(atBoot[0].message).toMatch(NAMES_THE_BINDING);
+    expect(reported).toEqual(atBoot);
   });
 });
 
