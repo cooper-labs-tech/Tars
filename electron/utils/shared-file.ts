@@ -120,10 +120,83 @@ export function writeSharedJsonSync(filePath: string, value: unknown, { createMo
 }
 
 /**
- * The loop both share. `next` reads the file's text (undefined: there is none) and says what to write, or that
- * nothing is to be; it runs again from the file as it is now if the file changed while the new one was written.
+ * The name of the file Claude Code saves under a lock of its own: `~/.claude.json`, and each Claude account's
+ * (CLAUDE_CONFIG_DIR/.claude.json).
+ */
+const CLAUDE_CONFIG_FILE = '.claude.json';
+/** How long Tars waits for Claude Code's lock: under Claude Code's own wait (about 1.7 s, measured), so both get on. */
+export const CLAUDE_CONFIG_LOCK_WAIT_MS = 1000;
+/** proper-lockfile's staleness, which Claude Code keeps: a lock this old was left by a process that ended holding it. */
+const CLAUDE_CONFIG_LOCK_STALE_MS = 10_000;
+const LOCK_BACKOFF_MS = [5, 10, 20, 40, 80, 160];
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Claude Code's own lock on a `.claude.json` (01/12, read in claude 2.1.333 and measured, bench-b4/fix-665): it saves
+ * the file under the folder `<file>.lock` (proper-lockfile's, `lockfilePath` the file's path as given, not its real
+ * path), reading the file, changing it and renaming over it while it holds the lock; it waits for a holder it finds
+ * there, and after about 1.7 s writes without it. Tars wrote the same file without that lock, so a Tars write landing
+ * between Claude Code's locked read and its rename was lost: measured with 6 real claude processes saving the file,
+ * 5 of 900 Tars writes lost, and once in 20 starts under load the trust a claude agent's first start needs, which
+ * stopped it on Claude Code's trust question. Taken the same way here, atomically (mkdir), waited for with a short
+ * backoff, a lock older than proper-lockfile's staleness taken over. Past the wait, the write goes as it did before
+ * the lock (read again, then renamed), and the holder's lock is left where it is. The release; a no-op when none was
+ * taken.
+ */
+function takeClaudeConfigLock(filePath: string): () => void {
+  const lock = `${filePath}.lock`;
+  const end = Date.now() + CLAUDE_CONFIG_LOCK_WAIT_MS;
+  for (let attempt = 0; Date.now() <= end; attempt++) {
+    try {
+      fs.mkdirSync(lock);
+      return () => {
+        try { fs.rmdirSync(lock); } catch { /* already gone */ }
+      };
+    } catch (err) {
+      // No folder to make it in, or no right to: as before the lock.
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return () => {};
+    }
+    try {
+      if (Date.now() - fs.statSync(lock).mtimeMs > CLAUDE_CONFIG_LOCK_STALE_MS) {
+        fs.rmdirSync(lock);
+        continue;
+      }
+    } catch {
+      // Given back meanwhile (or not ours to remove): try again.
+      continue;
+    }
+    sleepSync(Math.max(1, Math.min(LOCK_BACKOFF_MS[Math.min(attempt, LOCK_BACKOFF_MS.length - 1)], end - Date.now())));
+  }
+  console.warn(`[shared-file] ${lock} held past ${CLAUDE_CONFIG_LOCK_WAIT_MS} ms: ${filePath} written without it, as before`);
+  return () => {};
+}
+
+/**
+ * The loop both share, under Claude Code's lock for a `.claude.json` (takeClaudeConfigLock), given back whatever
+ * happens.
  */
 function replaceShared(
+  filePath: string,
+  next: (before: string | undefined) => { write: string } | 'unchanged' | 'unreadable' | 'refused',
+  createMode: number,
+  parse?: (text: string) => unknown,
+): SharedJsonOutcome {
+  const release = path.basename(filePath) === CLAUDE_CONFIG_FILE ? takeClaudeConfigLock(filePath) : () => {};
+  try {
+    return replaceSharedUnlocked(filePath, next, createMode, parse);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * `next` reads the file's text (undefined: there is none) and says what to write, or that nothing is to be; it runs
+ * again from the file as it is now if the file changed while the new one was written.
+ */
+function replaceSharedUnlocked(
   filePath: string,
   next: (before: string | undefined) => { write: string } | 'unchanged' | 'unreadable' | 'refused',
   createMode: number,
