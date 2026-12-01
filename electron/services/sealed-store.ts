@@ -3,8 +3,13 @@
  * keeps for Tars's signed app, DPAPI on Windows, libsecret on Linux. For the kanbans' tokens (Linear's, GitHub's:
  * the Audit's S1 and S4 on #718) and, later, the Claude proxy's seal key (its C1 on the CLIProxyAPI plan).
  *
- * A file read yields ciphertext. `~/.tars-private` is a convention, not an OS boundary (SECURITY.md), so the seal is
- * what holds: another program asking the keychain for Tars's key makes macOS ask the owner.
+ * What it holds, by platform (the Audit's F2 on the CLIProxyAPI plan, and its condition on #726):
+ * - everywhere: a file read, a copy of the folder, an indexer or a backup yields ciphertext;
+ * - macOS: a boundary against an agent of the same user **only once the release build's fuses are set** (the
+ *   CLIProxyAPI plan's PR 0, F1);
+ * - Windows (DPAPI) and Linux (libsecret, an unlocked keyring): **no boundary** against an agent of the same user that
+ *   sets out to read it. Any process of the user opens the seal with no prompt. Better than a plain file, no more.
+ * `~/.tars-private` is a convention, not an OS boundary (SECURITY.md).
  *
  * Refused, never weakened: with no store to seal with, or on Linux with no secret service (safeStorage's `basic_text`
  * seals under a key compiled into Electron, which protects nothing), the write is refused with why, and nothing is

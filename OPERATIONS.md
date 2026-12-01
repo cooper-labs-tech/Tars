@@ -2144,7 +2144,11 @@ is refused, so a label a person or an automation adds never types a task into an
 is OAuth with PKCE (S256) and no client secret, on `127.0.0.1:47833` only while it lasts, its state
 checked; the tokens are kept sealed by the system's own store (`services/sealed-store.ts`:
 safeStorage, refused rather than weakened when there is none, and on Linux without a secret
-service).
+service). What the seal holds depends on the platform. Everywhere, a file read, a copy, an indexer
+or a backup gets ciphertext. On macOS it is a boundary against an agent of the same user only once
+the release build's fuses are set (the fuses PR, which ships before Linear is offered). On Windows (DPAPI) and Linux
+(an unlocked libsecret keyring) it is no boundary against an agent that sets out to read it: any
+process of the user opens it with no prompt.
 
 The agents' kanban tools (`mcp-kanban`: `create_task`, `list_tasks`, `get_task`, `assign_task`,
 `update_task_progress`, `mark_task_done`, `move_task`, `delete_task`) work on the Hermes board,
