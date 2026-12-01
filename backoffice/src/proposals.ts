@@ -32,7 +32,10 @@ export interface Proposal {
   poolSha256: string; notBefore: number; notAfter: number;
 }
 export type State = 'proposed' | 'taken' | 'refused' | 'stopped' | 'withdrawn';
-export interface Mark { state: State; reason: string | null }
+/** A proposal's state as an answer sets it; `startedAt` is the window's start, which only a taken answer carries. */
+export interface Mark { state: State; reason: string | null; startedAt?: number | null }
+/** How far a window's start may fall outside its range, for the clocks of the install and the back-office. */
+const START_SLACK_MS = 300_000;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const whole = (lo: number, hi: number) => (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= lo && v <= hi;
@@ -65,35 +68,54 @@ export function checkProposal(v: unknown): Proposal | { errors: string[] } {
   return errors.length ? { errors } : (Object.fromEntries(Object.keys(FIELDS).map((k) => [k, v[k]])) as unknown as Proposal);
 }
 
-/** An install's answer (§ 9.5): taken, refused with a refusal code, or stopped with a stop code; nothing else. */
+/**
+ * An install's answer (§ 9.5): taken with when its window started, refused with a refusal code, or stopped with a
+ * stop code; nothing else. The start's range against the proposal is `startFits`, read with the row.
+ */
 export function checkAnswer(v: unknown): Mark | { errors: string[] } {
   if (!isRecord(v)) return { errors: ['the body is not an object'] };
-  const extra = Object.keys(v).filter((k) => k !== 'state' && k !== 'reason');
+  const extra = Object.keys(v).filter((k) => k !== 'state' && k !== 'reason' && k !== 'startedAt');
   if (extra.length) return { errors: extra.map((k) => `${k}: not a field of an answer`) };
-  if (v.state === 'taken') return 'reason' in v ? { errors: ['reason: none with taken'] } : { state: 'taken', reason: null };
+  if (v.state === 'taken') {
+    if ('reason' in v) return { errors: ['reason: none with taken'] };
+    if (!whole(0, Number.MAX_SAFE_INTEGER)(v.startedAt)) return { errors: ['startedAt: required with taken, whole ms since the epoch'] };
+    return { state: 'taken', reason: null, startedAt: v.startedAt as number };
+  }
+  if ('startedAt' in v) return { errors: ['startedAt: with taken only'] };
   const list: readonly string[] | null = v.state === 'refused' ? REFUSE_REASONS : v.state === 'stopped' ? STOP_REASONS : null;
   if (!list) return { errors: ['state: taken, refused or stopped'] };
   if (typeof v.reason !== 'string' || !list.includes(v.reason)) return { errors: [`reason: one of ${list.join(', ')}`] };
-  return { state: v.state as State, reason: v.reason };
+  return { state: v.state as State, reason: v.reason, startedAt: null };
+}
+
+/** Whether a window's start falls in its proposal's range, five minutes either side for the clocks (§ 9.5). */
+export function startFits(notBefore: number, notAfter: number, startedAt: number): boolean {
+  return startedAt >= notBefore - START_SLACK_MS && startedAt <= notAfter + START_SLACK_MS;
 }
 
 const MOVES = new Set(['proposed>taken', 'proposed>refused', 'taken>stopped', 'proposed>withdrawn', 'taken>withdrawn']);
 
-/** Whether a change is allowed (§ 9.3): a move, the same mark again (a retry, changing nothing), or a conflict. */
+/**
+ * Whether a change is allowed (§ 9.3): a move, the same mark again (a retry, changing nothing), or a conflict. A taken
+ * answer is the same only with the same start; the start stays on the row after, so a stop or a withdrawal sent again
+ * is compared without it.
+ */
 export function nextState(cur: Mark, next: Mark): 'move' | 'repeat' | 'conflict' {
-  if (cur.state === next.state && cur.reason === next.reason) return 'repeat';
+  const sameStart = next.state !== 'taken' || (cur.startedAt ?? null) === (next.startedAt ?? null);
+  if (cur.state === next.state && cur.reason === next.reason && sameStart) return 'repeat';
   return MOVES.has(`${cur.state}>${next.state}`) ? 'move' : 'conflict';
 }
 
 const COLS = `proposal_id, install_id, model, endpoint_id, rate_per_hour, max_concurrent, length_minutes, pool_sha256,
-  not_before, not_after, state, reason, proposed_at, decided_at, ended_at`;
+  not_before, not_after, state, reason, proposed_at, decided_at, started_at, ended_at`;
+const startOf = (r: QueryResultRow): number | null => (r.started_at === null || r.started_at === undefined ? null : Number(r.started_at));
 
 function shown(r: QueryResultRow) {
   return {
     proposalId: r.proposal_id, install: r.install_id, model: r.model, endpointId: r.endpoint_id, ratePerHour: r.rate_per_hour,
     maxConcurrent: r.max_concurrent, lengthMinutes: r.length_minutes, poolSha256: r.pool_sha256,
     notBefore: Number(r.not_before), notAfter: Number(r.not_after), state: r.state, reason: r.reason ?? null,
-    proposedAt: ms(r.proposed_at), decidedAt: ms(r.decided_at) ?? null, endedAt: ms(r.ended_at) ?? null,
+    proposedAt: ms(r.proposed_at), decidedAt: ms(r.decided_at) ?? null, startedAt: startOf(r), endedAt: ms(r.ended_at) ?? null,
   };
 }
 
@@ -148,15 +170,20 @@ async function move(ctx: Ctx, id: string, next: Mark, owner: { column: 'install_
   return inTx(ctx.db, async (tx) => {
     const r = (await tx.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1 AND ${owner.column} = $2 FOR UPDATE`, [id, owner.id])).rows[0];
     if (!r) throw new HttpError(404, 'not_found');
-    const verdict = nextState({ state: r.state, reason: r.reason ?? null }, next);
+    if (next.state === 'taken' && !startFits(Number(r.not_before), Number(r.not_after), next.startedAt!)) {
+      throw new HttpError(422, 'invalid_answer', 'the answer does not match API.md § 9.5',
+        { details: ['startedAt: from 5 minutes before notBefore to 5 minutes after notAfter'] });
+    }
+    const verdict = nextState({ state: r.state, reason: r.reason ?? null, startedAt: startOf(r) }, next);
     if (verdict === 'repeat') return r;
     if (verdict === 'conflict') throw new HttpError(409, 'proposal_state', `a ${r.state} proposal cannot become ${next.state}`, { proposal: shown(r) });
     const seq = await nextChange(tx);
     return (await tx.query(
       `UPDATE load_proposals SET state = $2, reason = $3, change_seq = $4,
               decided_at = CASE WHEN $2 IN ('taken', 'refused') THEN now() ELSE decided_at END,
+              started_at = CASE WHEN $2 = 'taken' THEN $5::bigint ELSE started_at END,
               ended_at = CASE WHEN $2 IN ('stopped', 'withdrawn') THEN now() ELSE ended_at END
-        WHERE proposal_id = $1 RETURNING ${COLS}`, [id, next.state, next.reason, seq])).rows[0]!;
+        WHERE proposal_id = $1 RETURNING ${COLS}`, [id, next.state, next.reason, seq, next.startedAt ?? null])).rows[0]!;
   });
 }
 

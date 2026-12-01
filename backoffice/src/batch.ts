@@ -6,7 +6,7 @@ type Spec =
   | { t: 'int' } | { t: 'bool' } | { t: 'enum'; of: readonly string[] } | { t: 'obj'; maxBytes: number }
   | { t: 'msgs' } | { t: 'count'; max: number } | { t: 'env' } | { t: 'events' }
   | { t: 'shape'; shape: Shape } | { t: 'list'; shape: Shape; max: number }
-  | { t: 're'; re: RegExp; desc: string } | { t: 'cancel' }
+  | { t: 're'; re: RegExp; desc: string } | { t: 'cancel' } | { t: 'start' }
   | { t: 'num' } | { t: 'true' } | { t: 'ms'; signed: boolean } | { t: 'range'; min: number; max: number };
 type Shape = { [k: string]: Spec & { req?: boolean } };
 
@@ -57,9 +57,13 @@ const str = (max: number) => ({ t: 'str', max }) as const;
 const TASK_REF = { t: 're', re: /^t-[0-9a-f]{8}$/, desc: 't- and 8 lowercase hex' } as const;
 const COMMIT = { t: 're', re: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, desc: '40 or 64 lowercase hex' } as const;
 const enumOf = (...of: string[]) => ({ t: 'enum', of }) as const;
-// What started a session: its trigger and how it came, by kind, and what is known of its task and its commit.
+// An id as the API forms every id: a proposal's, a pool task's.
+const API_ID = { t: 're', re: /^[A-Za-z0-9._:-]{1,128}$/, desc: '^[A-Za-z0-9._:-]{1,128}$' } as const;
+// What started a session: its trigger and how it came, by kind, and what is known of its task and its commit. A load
+// window's session (01/12, API.md § 9) has trigger "load" with its proposal's and its pool task's ids, and only it.
 const START: Shape = {
-  trigger: r(enumOf('owner', 'task', 'channel', 'restart', 'start', 'wake', 'redelegation', 'unknown')),
+  trigger: r(enumOf('owner', 'task', 'channel', 'restart', 'start', 'wake', 'redelegation', 'load', 'unknown')),
+  loadProposalId: API_ID, loadTaskId: API_ID,
   via: enumOf('window', 'chat', 'api', 'telegram', 'slack', 'discord', 'hermes', 'relay', 'settings', 'asked', 'tars'),
   taskRef: TASK_REF, taskId: str(200), requesterAgentId: str(200), queuedAt: int, handedAt: int, firstRequestAt: int,
   commit: COMMIT, branch: str(4096), redelegatedFrom: str(64),
@@ -115,7 +119,7 @@ const SESSION: Shape = {
   finalStatus: r({ t: 'enum', of: ['open', 'done', 'failed', 'abandoned'] }), turnCount: r(int), requestCount: r(int),
   tokensIn: r(int), tokensCached: r(int), tokensOut: r(int), mixed: bool, unknownTurns: int, outcome: { t: 'obj', maxBytes: 16 * 1024 },
   environment: { t: 'env' }, events: { t: 'events' },
-  start: { t: 'shape', shape: START }, lostDemand: { t: 'list', shape: LOST_DEMAND, max: 1000 }, lostDemandOmitted: int,
+  start: { t: 'start' }, lostDemand: { t: 'list', shape: LOST_DEMAND, max: 1000 }, lostDemandOmitted: int,
   maskingVersion: str(40), maskCounts: { t: 'shape', shape: MASK_COUNTS },
   rttMedianMs: MS, clockOffsetMs: SIGNED_MS,
   consent: { t: 'shape', shape: { training: r(bool) } },
@@ -184,6 +188,15 @@ function checkValue(s: Spec, v: unknown): string | null {
       if (e) return e;
       const c = v as { by: string; cause: string };
       return CANCEL_CAUSES[c.by]!.includes(c.cause) ? null : `cause must be one of ${c.by}'s: ${CANCEL_CAUSES[c.by]!.join(', ')}`;
+    }
+    case 'start': {
+      const e = checkShape(v, START);
+      if (e) return e;
+      const st = v as { trigger: string; loadProposalId?: string | null; loadTaskId?: string | null };
+      // null is "absent" in a shape: a load session names both ids, with a value.
+      const ids = [st.loadProposalId, st.loadTaskId].filter((x) => x !== undefined && x !== null).length;
+      if (st.trigger === 'load') return ids === 2 ? null : 'a load session has loadProposalId and loadTaskId';
+      return ids === 0 ? null : 'loadProposalId and loadTaskId go with trigger "load" only';
     }
     case 'shape': return checkShape(v, s.shape);
     case 'list': {
