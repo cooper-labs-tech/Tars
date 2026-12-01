@@ -1105,6 +1105,15 @@ export class TraceStore {
   }
 
   /**
+   * The address the owner had approved for the session's endpoint when it was traced, as recorded then. Read only to
+   * class it for the upload (endpoint-class.ts): the address itself is never exported nor sent.
+   */
+  endpointBaseUrlOf(traceId: string): string | undefined {
+    const r = this.db.prepare('SELECT endpoint_base_url FROM traces WHERE trace_id = ?').get(traceId) as { endpoint_base_url?: string | null } | undefined;
+    return r?.endpoint_base_url ?? undefined;
+  }
+
+  /**
    * The numbers a session's upload gave its masked values (trace-scrub.ts MaskSession), each value by a hash, never
    * as written: loaded at each build of it, so they hold as the session grows (the Audit's M2 at 38ccde8cb).
    */
