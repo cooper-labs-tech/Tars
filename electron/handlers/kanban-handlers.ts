@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import { kanbanProvider, kanbanProviders } from '../services/kanban';
 import type { KanbanCard, KanbanProvider, KanbanReply } from '../services/kanban/provider';
 import { samePath } from '../platform/path-compare';
+import { underTaskLock } from '../services/kanban-board';
 
 /**
  * The window's kanban channels, over whichever provider is in use (services/kanban). The Kanban page still calls
@@ -56,10 +57,14 @@ function priority(a: Args): KanbanCard['priority'] | undefined {
 export type AgentLookup = (agentId: string) => { projectPath: string } | undefined;
 
 /**
- * Giving a card to an agent: only to an agent Tars has, of the card's own project (the Audit's I-1 on #718). The
- * provider then writes it under the card's lock, as a claim does.
+ * Giving a card to an agent: only to an agent Tars has, of the card's own project (the Audit's I-1 on #718). The check
+ * and the write run under the card's lock, as a claim's do, so they cannot interleave with one.
  */
-async function giveToAgent(board: KanbanProvider['board'], agentOf: AgentLookup, id: string, agentId: string | null): Promise<KanbanReply<unknown>> {
+function giveToAgent(board: KanbanProvider['board'], agentOf: AgentLookup, id: string, agentId: string | null): Promise<KanbanReply<unknown>> {
+  return underTaskLock(id, () => checkThenGive(board, agentOf, id, agentId));
+}
+
+async function checkThenGive(board: KanbanProvider['board'], agentOf: AgentLookup, id: string, agentId: string | null): Promise<KanbanReply<unknown>> {
   if (agentId) {
     const agent = agentOf(agentId);
     if (!agent) return { ok: false, status: 409, error: `No agent ${agentId} in Tars: a card goes to an agent Tars has.` };

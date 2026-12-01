@@ -244,7 +244,8 @@ export function hermesProvider(connect: () => Conn = hermesKanban): KanbanProvid
         : { status: column })),
       // Clearing a Tars card's assignee gives it back to the Tars lane. A Hermes profile is the owner's to give.
       assign: (id, assignee) => guarded(id, t => ({ assignee: assignee || (isTarsCard(t) ? TARS_LANE : null) })),
-      setAgent: (id, agentId) => underTaskLock(id, () => update(id, { assignee: agentId ? laneOf(agentId) : TARS_LANE })),
+      // The window's channel takes the card's lock around its check and this write (kanban-handlers.ts).
+      setAgent: (id, agentId) => update(id, { assignee: agentId ? laneOf(agentId) : TARS_LANE }),
       comment: (id, markdown) => onBoard(connect, async h => {
         const r = await h.comment(id, markdown);
         return r.success ? { ok: true, value: { id } } : refusedBy(r);

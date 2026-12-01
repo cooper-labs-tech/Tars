@@ -161,11 +161,15 @@ export function setKanbanAgentDirectory(fn: (agentId: string) => { name?: string
   directory = fn;
 }
 
-function nameOfLane(assignee: string | null | undefined): string | null {
-  const id = agentOfLane(assignee);
-  if (!id) return null;
+/** An agent as a person reads it on a board: its name and the start of its id, or the start of its id alone. */
+export function agentDisplayName(id: string): string {
   const name = directory(id)?.name ?? claimedNames.get(id);
   return name ? `${name} (${id.slice(0, 8)})` : `agent ${id.slice(0, 8)}`;
+}
+
+function nameOfLane(assignee: string | null | undefined): string | null {
+  const id = agentOfLane(assignee);
+  return id ? agentDisplayName(id) : null;
 }
 
 // ── Reading the board ─────────────────────────────────────────────────────
