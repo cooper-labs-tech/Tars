@@ -34,7 +34,9 @@ import { execFileSync } from 'node:child_process';
  * 3. an emoji or a byte-order mark is flagged, where it is harmless;
  * 4. a top-level folder is neither read nor skipped for a stated reason: a folder
  *    added later, or one that was never listed, holds code that runs (the state
- *    mod, the Hermes plugins, the CI's workflows) and nothing reads it (01/12).
+ *    mod, the Hermes plugins, the CI's workflows) and nothing reads it (01/12); or
+ *    the reason stops being true (a file put in a folder skipped as links only), or
+ *    a kind of file that runs is not read (PowerShell, a picture as SVG).
  */
 
 const ROOT = path.resolve(__dirname, '..');
@@ -72,12 +74,15 @@ const SOURCE_DIRS = [
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.next', 'out', '__screenshots__', 'test-results', 'report', 'release']);
 /** Skipped by its path from the root, not its name: the back office's E2E run folders hold what a test sent. */
 const SKIPPED_PATHS = new Set(['backoffice/.runs']);
-/** Top-level folders not read, each with why (4). */
-const NOT_SOURCE = new Map<string, string>([
-  ['.claude', 'links to .agents/skills, read there'],
-  ['.cursor', 'links to .agents/skills, read there'],
-  ['.opencode', 'links to .agents/skills, read there'],
-  ['screenshots', 'pictures of the app, no text'],
+/**
+ * Top-level folders not read, each with why, and what it holds, which case 4 checks against git: `links`, only
+ * links (mode 120000), or `no-text`, no file of TEXT_FILE's kinds (4).
+ */
+const NOT_SOURCE = new Map<string, { why: string; holds: 'links' | 'no-text' }>([
+  ['.claude', { why: 'links to .agents/skills, read there', holds: 'links' }],
+  ['.cursor', { why: 'links to .agents/skills, read there', holds: 'links' }],
+  ['.opencode', { why: 'links to .agents/skills, read there', holds: 'links' }],
+  ['screenshots', { why: 'pictures of the app, no text', holds: 'no-text' }],
 ]);
 const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql|plist)$/;
 
@@ -176,7 +181,8 @@ describe('the source holds no invisible direction or zero-width character', () =
     const rel = new Set(files.map(f => path.relative(ROOT, f).split(path.sep).join('/')));
     // A scan that reads nothing passes: the file where they were found must be in it, and the tree must be all there.
     for (const known of ['electron/utils/waiting-on.ts', 'src/app/chat/page.tsx', 'hooks/session-start.sh', 'e2e/surfaces.mjs', '__tests__/source-invisible-characters.test.ts', 'CLAUDE.md',
-      '.github/workflows/ci.yml', 'mods/tars-state/hooks/hooks.json', 'hermes-plugins/tars-relay/__init__.py', 'mcp-shared/package.json']) {
+      '.github/workflows/ci.yml', 'mods/tars-state/hooks/hooks.json', 'hermes-plugins/tars-relay/__init__.py', 'mcp-shared/package.json',
+      '.github/scripts/display-resolution.ps1', 'e2e/win32-desktop.ps1']) {
       expect(rel.has(known), `${known} was not read`).toBe(true);
     }
     // Where the back office is (its own stack), its source and its .sql migrations are read too (2).
@@ -192,6 +198,12 @@ describe('the source holds no invisible direction or zero-width character', () =
     const folders = execFileSync('git', ['ls-tree', '-d', '--name-only', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
     const unclassified = folders.filter(d => !SOURCE_DIRS.includes(d) && !d.startsWith('mcp-') && !NOT_SOURCE.has(d));
     expect(unclassified, 'top-level folders neither read nor skipped for a reason').toEqual([]);
-    expect([...NOT_SOURCE].filter(([, why]) => !why.trim()).map(([d]) => d), 'a folder skipped with no reason').toEqual([]);
+    // Each reason kept true: a regular file in a links-only folder, or a text file among the pictures, turns this red.
+    for (const [dir, { why, holds }] of NOT_SOURCE) {
+      expect(why.trim(), `${dir}: skipped with no reason`).not.toBe('');
+      const entries = execFileSync('git', ['ls-tree', '-r', 'HEAD', '--', dir], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+      if (holds === 'links') expect(entries.filter(e => !e.startsWith('120000 ')), `${dir} holds more than links`).toEqual([]);
+      else expect(entries.map(e => e.split('\t')[1]).filter(f => TEXT_FILE.test(f)), `${dir} holds a text file`).toEqual([]);
+    }
   });
 });
