@@ -71,8 +71,8 @@ export const PUBLIC_API_HOSTS: readonly string[] = ['api.openai.com', 'api.anthr
 // The forms of a load session's start-context path (#705): under the session's home, under a root's variable, or
 // already masked; / or \ after it.
 const CONTEXT_PATH = /^(~|\$[A-Z_]+|<path>)[\\/]/;
-// An absolute path: from the root (/ or \, a UNC path included) or a drive letter.
-const ABSOLUTE_PATH = /^([\\/]|[A-Za-z]:[\\/])/;
+// An absolute path: from the root (/ or \, a UNC path included), a drive letter, or a file: URL (any case).
+const ABSOLUTE_PATH = /^([\\/]|[A-Za-z]:[\\/]|file:)/i;
 /** Whether a path climbs out of where it starts: a ".." segment anywhere. */
 const climbs = (p: string) => p.split(/[\\/]/).includes('..');
 /** A path as the back-office stores one it will not keep: `<path>/` and its last segment. */
