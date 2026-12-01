@@ -3,7 +3,7 @@ import { FakeHermes } from '../../../fixtures/fake-hermes';
 import { hermesProvider } from '../../../../electron/services/kanban/hermes-provider';
 import { changesBetween, type KanbanCard } from '../../../../electron/services/kanban/provider';
 import {
-  listTasks, createParkedTask, claimTask, laneOf, TARS_LANE, HERMES_SIGNED_OUT,
+  listTasks, createParkedTask, claimTask, getTask, reportProgress, moveTask, completeTask, deleteTask, laneOf, TARS_LANE, HERMES_SIGNED_OUT,
   type KanbanCaller,
 } from '../../../../electron/services/kanban-board';
 
@@ -30,7 +30,8 @@ import {
  *  8. A board with no Hermes behind it says nothing a person can act on: not configured, a connection file that cannot
  *     be used, a session Hermes refuses (needsSignIn, the sentence the tools say), a gateway that does not answer.
  *  9. The agents' rules through the provider differ from kanban-board's own: the same calls must give the same
- *     answers, and the same writes on the board.
+ *     answers, and the same writes on the board. (QA's gate at baac5cf50, a case added after the code, which already
+ *     met it: every rule, a claim an agent makes for another of its project and a delete among them.)
  * 10. The provider says it is usable when it is not, or the other way round.
  */
 
@@ -220,6 +221,35 @@ describe('9. the agents\' rules', () => {
     const b = await listTasks(twin, caller, {});
     expect(a.ok && a.value.map(t => ({ ...t, id: '' }))).toEqual(b.ok && b.value.map(t => ({ ...t, id: '' })));
     expect([...fake.history.values()].map(h => h.map(s => s.status))).toEqual([...twin.history.values()].map(h => h.map(s => s.status)));
+  });
+
+  it('give what kanban-board gives for every rule: a claim for another agent, its progress and end, a move back, a delete', async () => {
+    const twin = new FakeHermes();
+    const p = hermesProvider(() => fake).agents;
+    const peer: KanbanCaller = { agentId: 'agent-bbbb2222', name: 'Helper', projectPath: PROJECT };
+    // Each answer with its task's id written ID, the two boards' ids being their own.
+    const same = (r: unknown, id: string) => JSON.parse(JSON.stringify(r).split(id).join('ID'));
+    const twice = async <T>(viaProvider: (id: string) => Promise<T>, direct: (id: string) => Promise<T>, ids: [string, string]) => {
+      expect(same(await viaProvider(ids[0]), ids[0])).toEqual(same(await direct(ids[1]), ids[1]));
+    };
+    const filed = async () => {
+      const a = await p.createParkedTask(caller, { title: 'Hand it on', description: 'd' });
+      const b = await createParkedTask(twin, caller, { title: 'Hand it on', description: 'd' });
+      if (!a.ok || !b.ok) throw new Error('not filed');
+      return [a.value.id, b.value.id] as [string, string];
+    };
+    const one = await filed();
+    await twice(id => p.claimTask(caller, id, peer), id => claimTask(twin, caller, id, peer), one);
+    expect(fake.tasks.get(one[0])?.assignee).toBe(laneOf(peer.agentId));
+    await twice(id => p.getTask(peer, id), id => getTask(twin, peer, id), one);
+    await twice(id => p.reportProgress(peer, id, 40), id => reportProgress(twin, peer, id, 40), one);
+    await twice(id => p.moveTask(peer, id, 'backlog'), id => moveTask(twin, peer, id, 'backlog'), one);
+    await twice(id => p.claimTask(peer, id), id => claimTask(twin, peer, id), one);
+    await twice(id => p.completeTask(peer, id, 'shipped'), id => completeTask(twin, peer, id, 'shipped'), one);
+    const two = await filed();
+    await twice(id => p.deleteTask(caller, id), id => deleteTask(twin, caller, id), two);
+    expect([fake.tasks.has(two[0]), twin.tasks.has(two[1])]).toEqual([false, false]);
+    expect([...fake.history.values()].map(h => h.map(s => [s.status, s.assignee]))).toEqual([...twin.history.values()].map(h => h.map(s => [s.status, s.assignee])));
   });
 
   it('refuse as kanban-board refuses when there is no Hermes', async () => {
