@@ -57,8 +57,9 @@ function rank(sorted: number[], p: number): number {
  * for 60 seconds when it has no end yet. null with no request.
  */
 export function concurrencyOf(reqs: { start: number; totalMs: number | null }[], from: number, to: number): { p50: number | null; p95: number | null; max: number } | null {
-  if (!reqs.length) return null;
-  const spans = reqs.map((r) => [r.start, r.start + (r.totalMs ?? NO_END_MS)] as const);
+  // Each span cut to [from, to): what requests did together outside the range counts for nothing in it.
+  const spans = reqs.map((r) => [Math.max(r.start, from), Math.min(r.start + (r.totalMs ?? NO_END_MS), to)] as const).filter(([s, e]) => s < e);
+  if (!spans.length) return null;
   const events = spans.flatMap(([s, e]) => [[s, 1], [e, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let now = 0;
   let max = 0;
@@ -171,9 +172,23 @@ export async function stats(ctx: Ctx, req: IncomingMessage, res: ServerResponse,
   }
   if (groups.size && want.has('concurrency')) {
     const spans = new Map<string, { start: number; totalMs: number | null }[]>();
+    const add = (k: string, span: { start: number; totalMs: number | null }) => {
+      if (groups.has(k)) (spans.get(k) ?? spans.set(k, []).get(k)!).push(span);
+    };
+    // With day or hour in groupBy, a request counts in every day or hour it is in flight in, not only the one it
+    // started in: one open across 11:00 is carried into hour 11 (concurrencyOf cuts it to each bucket's bounds).
+    const hourAt = groupBy.indexOf('hour');
+    const dayAt = groupBy.indexOf('day');
+    const step = hourAt >= 0 ? 3_600_000 : dayAt >= 0 ? DAY : 0;
     for (const r of await q(`SELECT ${keyCols} (extract(epoch FROM started_at) * 1000)::bigint AS s, total_ms FROM base`)) {
-      const k = keyOf(r);
-      if (groups.has(k)) (spans.get(k) ?? spans.set(k, []).get(k)!).push({ start: Number(r.s), totalMs: num(r.total_ms) });
+      const span = { start: Number(r.s), totalMs: num(r.total_ms) };
+      if (!step) { add(keyOf(r), span); continue; }
+      const end = span.start + (span.totalMs ?? NO_END_MS);
+      for (let b = Math.floor(span.start / step) * step; b < end && b < to; b += step) {
+        const iso = new Date(b).toISOString();
+        const carried = { ...r, ...(hourAt >= 0 ? { [`k${hourAt}`]: iso.slice(0, 13) } : {}), ...(dayAt >= 0 ? { [`k${dayAt}`]: iso.slice(0, 10) } : {}) };
+        add(keyOf(carried), span);
+      }
     }
     for (const [k, g] of groups) {
       // A day's or an hour's group is sampled within its own day or hour.

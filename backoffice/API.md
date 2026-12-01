@@ -267,8 +267,8 @@ right type never does. `null` stands for absent.
 |---|---|
 | `task` | object: `id`, `status` strings; its other keys kept |
 | `tasks`, `tasksOmitted` | an array of objects shaped as `task`; an integer |
-| `tests` | object: `status`, **required**, one of `passed`, `failed`, `not_run`, `error`; `passed`, `failed`, `skipped`, `ms`, `at` integers; `cmdHash` 64 lowercase hex, the SHA-256 of the test command (the command itself is not sent) |
-| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent |
+| `tests` | object: `status`, **required**, one of `passed`, `failed`, `not_run`, `error`; `passed`, `failed`, `skipped`, `ms`, `at` integers; `cmdHash` 64 lowercase hex, the SHA-256 of the test command (the command itself is not sent; the hash is unkeyed, so a common command such as `npm test` can be guessed from it: it serves equality only) |
+| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command, unkeyed like `tests.cmdHash`; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent |
 | `load` | object, on a load window's session (`start.trigger: "load"`, § 9): `proposalId`, `taskId`, `tag` (`load:<runId>`), `runId`, `split` strings; `n` integer (the arrival); `trainOk` boolean; `startContext` `{ sha256: string, files: [{ path: string, sha256: string }] }`, each path under the session's home (`~/...`), under a root's variable (`$CODEX_HOME/...`) or masked (`<path>/...`), / or \ after it: any other path is stored as `<path>/<its file name>`, never as sent and never refused; `diffStat` `{ files, insertions, deletions }` integers; `test`, the window's `test_cmd` result: `result` (`passed`, `failed` or `not_run`), `reason` (with `not_run` only: `none`, `heavy_slot`, `stopped`, `worktree_moved`, `no_home`) strings, `exitCode`, `durationMs`, `slotWaitMs` integers, `atCap` boolean (true with `failed` only) |
 | `branch`, `head` | strings |
 | `pr` | object: `number` integer, `state` string, `at` integer |
@@ -539,12 +539,16 @@ Over the requests started in `[from, to)`, with their sessions' values:
 Percentiles are nearest-rank: a value that occurs. A metric with no row to take it from is `null`.
 
 **`concurrency`, exactly:**
-- A request is in flight from its `startedAt` to `startedAt` + `totalMs`; one without `totalMs` counts for 60 seconds
-  from its start, until a batch sends its `totalMs`.
+- A request is in flight from its `startedAt` to `startedAt` + `totalMs`, its end excluded; one without `totalMs`
+  counts for 60 seconds from its start, until a batch sends its `totalMs`. So an end and a start at the same
+  millisecond do not count together: two requests back to back count 1, not 2.
 - `max` is exact: the most requests in flight at one instant, from every start and end in time order, so a request
   shorter than a minute counts. `p50` and `p95` come from the count at the start of each UTC minute of the range in
-  which at least one request is in flight. A `day` or `hour` group is sampled within its own day or hour, and a
-  request counts in the group of its start.
+  which at least one request is in flight. Every count is within the group's range: what requests did together
+  outside it counts for nothing in it.
+- With `day` or `hour` in `groupBy`, a request counts in every day or hour it is in flight in, not only the one it
+  started in: a request open across 11:00 is carried into hour 11, from 11:00 on. Each group is sampled within its
+  own day or hour.
 - `startedAt` is each install's own clock, so a count across installs carries their skew. It is for sizing, not for
   timing one request against another.
 - Asked with `from` and `to` 7 days apart at most: `400 bad_request` past that, naming the metric. Every other metric
