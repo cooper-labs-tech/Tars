@@ -22,7 +22,7 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. Lead waits, then hands the agent a second task, typed into its terminal: the request that opens that turn waits for
  *    those words, Lead's as an orchestrator (#680's authors), and carries no tool time.
  * 3. What leaves: the export and the upload's preview carry each request's gap and calls as ids, numbers and flags,
- *    never a command or an output; the notice has a line for each.
+ *    never a command or an output. (Its notice lines went with the notice, 01/12: one share switch.)
  *
  * A task is waited for by its session's requests (Tars reads no end of an opencode turn: it reads `delivered`).
  *
@@ -37,10 +37,6 @@ const P = 'ffff6666-0000-4000-8000-0000000000c1';
 const Q = 'aaaa7777-0000-4000-8000-0000000000c1';
 const O = 'bbbb8888-0000-4000-8000-0000000000c1';
 const EP = 'ep-0e2ec1';
-const NEW_NOTICE_LINES = [
-  'how the wait before each request divides: its tools\' run, the wait for typed words and whose they were (by kind), the endpoint\'s pause, and the harness\'s own time',
-  'each tool call, by its id: its exit code, how long it ran, whether it was denied, timed out or failed, and whether the harness cut its output (with how many bytes, when it counts them), never its command or its output',
-];
 /** How long Lead waits before its second task: the input wait the opening request must show. */
 const WAIT_MS = 2500;
 
@@ -202,14 +198,12 @@ test('each traced request\'s gap splits into its tools\' run, read from codex\'s
     fs.writeFileSync(test.info().outputPath('trace-export.jsonl'), `${exported.join('\n')}\n`);
     const preview = await evaluate<{ document: { batches: Array<{ body: { requests: Row[] } }> } } | null>(`return req(dist + '/services/traces-runtime.js').previewUpload(arg.id);`, { id: traceId });
     fs.writeFileSync(test.info().outputPath('upload-preview.json'), JSON.stringify(preview, null, 2));
-    const notice = await page.evaluate(() => (window as unknown as { electronAPI: { traces: { uploadNotice: () => Promise<{ leaves: string[] }> } } }).electronAPI.traces.uploadNotice());
     const sent = (preview?.document.batches ?? []).flatMap(b => b.body.requests ?? []);
-    keep({ sentRequests: sent.map(r => ({ gap: r.gap ?? null, toolCalls: r.toolCalls ?? null })), notice: notice.leaves });
+    keep({ sentRequests: sent.map(r => ({ gap: r.gap ?? null, toolCalls: r.toolCalls ?? null })) });
     expect.soft(sent.filter(r => r.gap).length, 'requests sent with their gap').toBeGreaterThanOrEqual(3);
     expect.soft(sent.filter(r => Array.isArray(r.toolCalls)).length, 'requests sent with their calls').toBeGreaterThanOrEqual(2);
     const fields = JSON.stringify(sent.map(r => [r.gap, r.toolCalls]));
     expect.soft(fields, 'a command in what leaves of the calls').not.toMatch(/sleep|exit 3|not run/);
-    for (const line of NEW_NOTICE_LINES) expect.soft(notice.leaves, 'the notice').toContain(line);
 
     // The harnesses' own logs, as they were read.
     const copy = (from: string, to: string) => { if (fs.existsSync(from)) fs.cpSync(from, test.info().outputPath(to), { recursive: true }); };
