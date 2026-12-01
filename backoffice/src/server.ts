@@ -7,7 +7,7 @@ import { makeCtx, json, type Ctx } from './http.ts';
 import { HttpError } from './body.ts';
 import { register, me, deleteMe, deleteOneSession, missingBlobs, putBlob, putBatch, putConsent } from './ingest.ts';
 import { listSessions, listDeletions, listConsentChanges, getSession, findRequests, getBlob, readMe, health } from './read.ts';
-import { putProposal, withdrawProposal, getProposal, listProposals, listMyProposals, answerProposal } from './proposals.ts';
+import { putProposal, withdrawProposal, getProposal, listProposals, listMyProposals, answerProposal, answerReport } from './proposals.ts';
 import { admin } from './admin.ts';
 import { sweep } from './purge.ts';
 
@@ -46,6 +46,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse): Promi
   }
   if (p === '/v1/installs/me/proposals' && m === 'GET') return listMyProposals(ctx, req, res, url);
   if ((x = /^\/v1\/installs\/me\/proposals\/([^/]+)$/.exec(p)) && m === 'PUT') return answerProposal(ctx, req, res, x[1]!);
+  if ((x = /^\/v1\/installs\/me\/proposals\/([^/]+)\/report$/.exec(p)) && m === 'PUT') return answerReport(ctx, req, res, x[1]!);
   throw new HttpError(404, 'not_found');
 }
 

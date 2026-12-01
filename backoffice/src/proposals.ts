@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { QueryResultRow } from 'pg';
 import { type Ctx, json, authInstall, authProposer, assertRoom, smallJson, ms } from './http.ts';
 import { HttpError } from './body.ts';
-import { inTx, nextChange } from './db.ts';
+import { inTx, nextChange, type Tx } from './db.ts';
 import { page, q, cursorOf, limitOf } from './read.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -32,8 +32,19 @@ export interface Proposal {
   poolSha256: string; notBefore: number; notAfter: number;
 }
 export type State = 'proposed' | 'taken' | 'refused' | 'stopped' | 'withdrawn';
-/** A proposal's state as an answer sets it; `startedAt` is the window's start, which only a taken answer carries. */
-export interface Mark { state: State; reason: string | null; startedAt?: number | null }
+/**
+ * A load window's report (API.md § 9.6): counts only, one per arrival, as the install's engine records them. Every key
+ * is present, each count a whole number of 0 or more; the sums are not checked, so a stop is always recorded.
+ */
+export interface Report {
+  offered: number; started: number; ended: number; killedAtCap: number;
+  blocked: { max_concurrent: number; busy_cap: number; heavy_slot: number; no_harness: number };
+}
+const REPORT_KEYS = ['offered', 'started', 'blocked', 'ended', 'killedAtCap'] as const;
+const BLOCKED_KEYS = ['max_concurrent', 'busy_cap', 'heavy_slot', 'no_harness'] as const;
+
+/** A proposal's state as an answer sets it; `startedAt` only a taken answer carries, `report` only a stop. */
+export interface Mark { state: State; reason: string | null; startedAt?: number | null; report?: Report }
 /** How far a window's start may fall outside its range, for the clocks of the install and the back-office. */
 const START_SLACK_MS = 300_000;
 
@@ -74,8 +85,16 @@ export function checkProposal(v: unknown): Proposal | { errors: string[] } {
  */
 export function checkAnswer(v: unknown): Mark | { errors: string[] } {
   if (!isRecord(v)) return { errors: ['the body is not an object'] };
-  const extra = Object.keys(v).filter((k) => k !== 'state' && k !== 'reason' && k !== 'startedAt');
+  const extra = Object.keys(v).filter((k) => k !== 'state' && k !== 'reason' && k !== 'startedAt' && k !== 'report');
   if (extra.length) return { errors: extra.map((k) => `${k}: not a field of an answer`) };
+  if ('report' in v) {
+    if (v.state !== 'stopped') return { errors: ['report: with stopped only'] };
+    const report = checkReport(v.report);
+    if ('errors' in report) return report;
+    const { report: _sent, ...rest } = v;
+    const mark = checkAnswer(rest);
+    return 'errors' in mark ? mark : { ...mark, report };
+  }
   if (v.state === 'taken') {
     if ('reason' in v) return { errors: ['reason: none with taken'] };
     if (!whole(0, Number.MAX_SAFE_INTEGER)(v.startedAt)) return { errors: ['startedAt: required with taken, whole ms since the epoch'] };
@@ -86,6 +105,28 @@ export function checkAnswer(v: unknown): Mark | { errors: string[] } {
   if (!list) return { errors: ['state: taken, refused or stopped'] };
   if (typeof v.reason !== 'string' || !list.includes(v.reason)) return { errors: [`reason: one of ${list.join(', ')}`] };
   return { state: v.state as State, reason: v.reason, startedAt: null };
+}
+
+/** A report (§ 9.6), every key and no other, each count whole and 0 or more, in a fixed order; or what is wrong. */
+export function checkReport(v: unknown): Report | { errors: string[] } {
+  const count = whole(0, Number.MAX_SAFE_INTEGER);
+  const exact = (o: unknown, keys: readonly string[]) => isRecord(o) && Object.keys(o).length === keys.length && keys.every((k) => k in o);
+  if (!exact(v, REPORT_KEYS)) return { errors: [`report: exactly ${REPORT_KEYS.join(', ')}`] };
+  const r = v as Record<string, unknown>;
+  if (!exact(r.blocked, BLOCKED_KEYS)) return { errors: [`report.blocked: exactly ${BLOCKED_KEYS.join(', ')}`] };
+  const b = r.blocked as Record<string, unknown>;
+  const bad = [...REPORT_KEYS.filter((k) => k !== 'blocked' && !count(r[k])), ...BLOCKED_KEYS.filter((k) => !count(b[k])).map((k) => `blocked.${k}`)];
+  if (bad.length) return { errors: bad.map((k) => `report.${k}: a whole number, 0 or more`) };
+  return {
+    offered: r.offered as number, started: r.started as number,
+    blocked: Object.fromEntries(BLOCKED_KEYS.map((k) => [k, b[k]])) as Report['blocked'],
+    ended: r.ended as number, killedAtCap: r.killedAtCap as number,
+  };
+}
+
+/** Whether two reports hold the same counts, whatever the order of their keys (a stored one comes back reordered). */
+export function sameReport(a: Report, b: Report): boolean {
+  return REPORT_KEYS.every((k) => k === 'blocked' || a[k] === b[k]) && BLOCKED_KEYS.every((k) => a.blocked[k] === b.blocked[k]);
 }
 
 /** Whether a window's start falls in its proposal's range, five minutes either side for the clocks (§ 9.5). */
@@ -107,7 +148,7 @@ export function nextState(cur: Mark, next: Mark): 'move' | 'repeat' | 'conflict'
 }
 
 const COLS = `proposal_id, install_id, model, endpoint_id, rate_per_hour, max_concurrent, length_minutes, pool_sha256,
-  not_before, not_after, state, reason, proposed_at, decided_at, started_at, ended_at`;
+  not_before, not_after, state, reason, proposed_at, decided_at, started_at, ended_at, report`;
 const startOf = (r: QueryResultRow): number | null => (r.started_at === null || r.started_at === undefined ? null : Number(r.started_at));
 
 function shown(r: QueryResultRow) {
@@ -115,7 +156,7 @@ function shown(r: QueryResultRow) {
     proposalId: r.proposal_id, install: r.install_id, model: r.model, endpointId: r.endpoint_id, ratePerHour: r.rate_per_hour,
     maxConcurrent: r.max_concurrent, lengthMinutes: r.length_minutes, poolSha256: r.pool_sha256,
     notBefore: Number(r.not_before), notAfter: Number(r.not_after), state: r.state, reason: r.reason ?? null,
-    proposedAt: ms(r.proposed_at), decidedAt: ms(r.decided_at) ?? null, startedAt: startOf(r), endedAt: ms(r.ended_at) ?? null,
+    proposedAt: ms(r.proposed_at), decidedAt: ms(r.decided_at) ?? null, startedAt: startOf(r), endedAt: ms(r.ended_at) ?? null, report: r.report ?? null,
   };
 }
 
@@ -175,16 +216,54 @@ async function move(ctx: Ctx, id: string, next: Mark, owner: { column: 'install_
         { details: ['startedAt: from 5 minutes before notBefore to 5 minutes after notAfter'] });
     }
     const verdict = nextState({ state: r.state, reason: r.reason ?? null, startedAt: startOf(r) }, next);
-    if (verdict === 'repeat') return r;
     if (verdict === 'conflict') throw new HttpError(409, 'proposal_state', `a ${r.state} proposal cannot become ${next.state}`, { proposal: shown(r) });
+    // A stop's report (§ 9.6) is stored once: the same again changes nothing, another is refused.
+    if (next.report && r.report) {
+      if (!sameReport(r.report, next.report)) throw new HttpError(409, 'report_exists', 'this window has its report already', { proposal: shown(r) });
+      if (verdict === 'repeat') return r;
+    }
+    if (verdict === 'repeat') return next.report ? storeReport(tx, id, next.report) : r;
     const seq = await nextChange(tx);
     return (await tx.query(
       `UPDATE load_proposals SET state = $2, reason = $3, change_seq = $4,
               decided_at = CASE WHEN $2 IN ('taken', 'refused') THEN now() ELSE decided_at END,
               started_at = CASE WHEN $2 = 'taken' THEN $5::bigint ELSE started_at END,
-              ended_at = CASE WHEN $2 IN ('stopped', 'withdrawn') THEN now() ELSE ended_at END
-        WHERE proposal_id = $1 RETURNING ${COLS}`, [id, next.state, next.reason, seq, next.startedAt ?? null])).rows[0]!;
+              ended_at = CASE WHEN $2 IN ('stopped', 'withdrawn') THEN now() ELSE ended_at END,
+              report = coalesce($6::jsonb, report)
+        WHERE proposal_id = $1 RETURNING ${COLS}`,
+      [id, next.state, next.reason, seq, next.startedAt ?? null, next.report ? JSON.stringify(next.report) : null])).rows[0]!;
   });
+}
+
+/** Stores a window's report on its proposal, a change readers of either feed see. */
+async function storeReport(tx: Tx, id: string, report: Report) {
+  const seq = await nextChange(tx);
+  return (await tx.query(`UPDATE load_proposals SET report = $2::jsonb, change_seq = $3 WHERE proposal_id = $1 RETURNING ${COLS}`,
+    [id, JSON.stringify(report), seq])).rows[0]!;
+}
+
+/**
+ * PUT /v1/installs/me/proposals/{proposalId}/report: a window's report alone (§ 9.6), for a window the proposer
+ * withdrew while it ran, which ends without a stop answer. Once, on a proposal the install took; the same again
+ * changes nothing, another is refused. Never held back by the free-disk floor, as a stop is not.
+ */
+export async function answerReport(ctx: Ctx, req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
+  const inst = await authInstall(ctx, req);
+  const id = idOf(raw);
+  const { value } = await smallJson(req);
+  const report = checkReport(value);
+  if ('errors' in report) throw new HttpError(422, 'invalid_answer', 'the report does not match API.md § 9.6', { details: report.errors });
+  const out = await inTx(ctx.db, async (tx) => {
+    const r = (await tx.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1 AND install_id = $2 FOR UPDATE`, [id, inst.id])).rows[0];
+    if (!r) throw new HttpError(404, 'not_found');
+    if (startOf(r) === null) throw new HttpError(409, 'proposal_state', 'a window never taken has no report', { proposal: shown(r) });
+    if (r.report) {
+      if (!sameReport(r.report, report)) throw new HttpError(409, 'report_exists', 'this window has its report already', { proposal: shown(r) });
+      return r;
+    }
+    return storeReport(tx, id, report);
+  });
+  json(res, 200, shown(out));
 }
 
 /**
