@@ -122,15 +122,14 @@ test('the training switch: on by default, stamped on each session as it stood, s
     const pass = () => app!.evaluate((_e, d) => process.mainModule!.require(`${d}/services/traces-runtime.js`).traceUploader().runOnce(), dist) as Promise<{ sent: number; failed: number; skipped?: string }>;
     const turn = async (what: string) => {
       const answers = () => lines(fakeLog).filter(e => e.answer && e.agent === Q).length;
-      const typed = () => lines(fakeLog).filter(e => e.typed && e.agent === Q).length;
       const before = answers();
-      const typedBefore = typed();
-      // A terminal Tars restored at its start may not read yet: typed again once if the fake saw nothing in 15 s
-      // (both tries are in the fake's log).
-      for (let attempt = 0; attempt < 2 && typed() === typedBefore; attempt++) {
-        await api('agent', 'sendInput', { id: Q, input: `Run the probe for ${what}.\r` });
-        await expect.poll(typed, { timeout: 15_000 }).toBeGreaterThan(typedBefore).catch(() => undefined);
-      }
+      // Ready, not merely launched, the terminal Tars restored at its start included: every launch of the stand-in
+      // has run its SessionStart hook, after which it reads its terminal raw (fake-clis.mjs). Keys typed before that
+      // meet a cooked terminal, which turns the Enter into a newline, and the task is never sent (seen under load in
+      // trace-interventions, qa/traces-stack refresh 3). This wait replaces a second try typed after 15 s.
+      const count = (match: (e: Record<string, unknown>) => boolean) => lines(fakeLog).filter(e => e.agent === Q && match(e)).length;
+      await expect.poll(() => count(e => e.hook === 'SessionStart') >= count(e => !!e.launch), { timeout: 30_000, message: 'Q ready' }).toBe(true);
+      await api('agent', 'sendInput', { id: Q, input: `Run the probe for ${what}.\r` });
       await expect.poll(answers, { timeout: 60_000, message: `Q's turn for ${what}` }).toBeGreaterThan(before);
     };
     const startQ = async () => {
