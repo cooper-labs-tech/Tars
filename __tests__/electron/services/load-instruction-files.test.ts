@@ -28,6 +28,11 @@ import * as path from 'node:path';
  *      AGENTS.override.md (the owner's: codex has no switch for them, measured), qwen-code's .qwen/rules in the
  *      worktree (no switch keeps its approvals: --bare stops its hooks, an untrusted folder its yolo, measured); or
  *      one is reported for pi or opencode; or a file's content or the owner's absolute path is put in the report.
+ *  I7. (The Audit's C1 on #705 at b854cada5, written before the code.) codex also takes instructions from the
+ *      config.toml it starts on: `developer_instructions`, or a file named by `experimental_instructions_file` or
+ *      `model_instructions_file`, at its top level or in a profile, which no switch clears. One of them is not
+ *      reported as a file left (so the session starts), or its value is put in the report; an empty config, no
+ *      config or a config without them reports one; a config codex may read and TOML cannot parse passes.
  *  I6. The starting context under the option names what the CLI still reads, and only that: codex its $CODEX_HOME's
  *      two (absent, or no session starts), qwen-code its home's rules (~/.qwen/rules, the pool's setup's own), opencode
  *      its home's AGENTS.md (the same), pi none; a session without the option keeps today's list.
@@ -143,6 +148,34 @@ describe('the files the option cannot switch off (I5)', () => {
     write(path.join(owner(), 'AGENTS.override.md'));
     expect(instructionFilesLeft('codex', where(wt))).toEqual([path.join('$CODEX_HOME', 'AGENTS.override.md'), path.join('$CODEX_HOME', 'AGENTS.md')]);
     expect(instructionFilesLeft('codex', where(wt)).join(' ')).not.toContain(dir);
+  });
+
+  it('codex (I7): an instruction key of its config.toml, at its top level or in a profile, named, never its value', () => {
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt, { recursive: true });
+    const config = path.join(owner(), 'config.toml');
+    const left = (toml?: string) => {
+      if (toml === undefined) fs.rmSync(config, { force: true }); else write(config, toml);
+      return instructionFilesLeft('codex', where(wt));
+    };
+    const at = (key: string) => `${path.join('$CODEX_HOME', 'config.toml')}: ${key}`;
+    // None: no config, an empty one, one without those keys.
+    expect(left()).toEqual([]);
+    expect(left('')).toEqual([]);
+    expect(left('model = "open-coder-1"\nprofile = "work"\n\n[profiles.work]\nmodel = "x"\n\n[mcp_servers.tars-memory]\ncommand = "node"\n')).toEqual([]);
+    // Each key at the top level, then in a profile.
+    for (const key of ['developer_instructions', 'experimental_instructions_file', 'model_instructions_file']) {
+      const secret = `/Users/someone/private/${key}-value.md`;
+      expect(left(`${key} = "${secret}"\n`), key).toEqual([at(key)]);
+      expect(left(`model = "x"\n\n[profiles.work]\n${key} = "${secret}"\n`), `profiles.work.${key}`).toEqual([at(`profiles.work.${key}`)]);
+      expect(JSON.stringify(instructionFilesLeft('codex', where(wt)))).not.toContain('someone');
+    }
+    // With the owner's AGENTS.md too: both.
+    write(path.join(owner(), 'AGENTS.md'));
+    expect(left('developer_instructions = "Be brief."\n')).toEqual([path.join('$CODEX_HOME', 'AGENTS.md'), at('developer_instructions')]);
+    fs.rmSync(path.join(owner(), 'AGENTS.md'));
+    // A config TOML cannot parse, which codex may still read: reported, so no session starts on it.
+    expect(left('developer_instructions = "unterminated\n')).toEqual([at('not readable as TOML')]);
   });
 
   it('qwen-code: each rule file in the worktree\'s .qwen/rules, nested ones too, relative to the worktree', () => {
