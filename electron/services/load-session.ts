@@ -148,7 +148,12 @@ function codexConfigInstructions(home: string, env: Record<string, string | unde
   const root = rootOf('CODEX_HOME', ['.codex'], home, env);
   const shown = path.join(root.shown, 'config.toml');
   let text: string;
-  try { text = fs.readFileSync(path.join(root.dir, 'config.toml'), 'utf-8'); } catch { return []; }
+  try {
+    text = fs.readFileSync(path.join(root.dir, 'config.toml'), 'utf-8');
+  } catch (err) {
+    // Only its absence means none; one there that cannot be read is named, so the refusal says why (the Audit's I-2).
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [`${shown}: not readable`];
+  }
   let config: Record<string, unknown>;
   try { config = parseToml(text) as Record<string, unknown>; } catch { return [`${shown}: not readable as TOML`]; }
   const keysIn = (table: unknown, prefix: string) => (table && typeof table === 'object'
