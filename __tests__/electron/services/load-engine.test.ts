@@ -692,6 +692,15 @@ describe('Tars\'s own git on a load worktree (E25, the sandbox plan\'s C2)', () 
     await run();
     expect(mine()).toEqual(before);
   });
+
+  // QA at #730's gate, a defect: git 2.48 and later write a worktree's gitfile with a relative path when the project's
+  // config says worktree.useRelativePaths (a session can set it, a worktree's `git config` writing the project's own),
+  // and gitRecordOf records only an absolute one: every arrival of that project then fails.
+  it('a project whose git writes relative worktree paths: the arrival still starts, and its git is recorded', async () => {
+    git(project, 'config', 'worktree.useRelativePaths', 'true');
+    const { end } = await run();
+    expect(end).toMatchObject({ end: 'done', diffStat: { files: 1, insertions: 2, deletions: 0 } });
+  });
 });
 
 describe('the setup (part 3)', () => {
