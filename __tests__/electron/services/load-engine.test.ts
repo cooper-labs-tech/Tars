@@ -110,7 +110,7 @@ function clock(start: number) {
 
 const RUN = '20261127-140000-a1b2';
 const T0 = Date.parse('2026-11-27T14:00:00Z');
-const task = (over: Partial<LoadTask>): LoadTask => ({
+const task = (over: Partial<LoadTask> = {}): LoadTask => ({
   line: 1, task_id: 'fix-retry', project, repo: null, base_commit: head, prompt: 'Fix the retry header.', language: null, setup: [],
   test_cmd: null, time_cap_min: 10, expected_tools: [], harnesses: null, weight: 1, max_runs: 3, split: 'train', train_ok: true, source: null, licence: null,
   ...over,
