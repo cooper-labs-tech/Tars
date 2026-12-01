@@ -44,7 +44,8 @@ beforeEach(() => { fake = new FakeHermes(); });
 async function seed(title: string, patch: { status?: string; assignee?: string | null; tenant?: string; priority?: number } = {}) {
   const r = await fake.create({ title, body: `${title} body`, tenant: patch.tenant ?? PROJECT, assignee: patch.assignee ?? TARS_LANE, priority: patch.priority ?? 0 });
   if (!r.success) throw new Error('seed failed');
-  const id = (r.task as { id: string }).id;
+  // The gateway, and the fake, answer a create as `{ task: {...} }`.
+  const id = ((r.task as { task?: { id: string } }).task ?? (r.task as { id: string })).id;
   const t = fake.tasks.get(id)!;
   if (patch.status) t.status = patch.status;
   return id;
