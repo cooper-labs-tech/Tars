@@ -10,6 +10,9 @@
 //    at or after its end; one with no end counts for more or less than 60 seconds from its start; a minute with
 //    nothing in flight is a sample; `p50` and `p95` are not the nearest-rank percentiles of the samples; or a group
 //    with no request gets numbers instead of null.
+// 5. (The Audit's read of the contract, 01/12) A group's range bounds its counts too: requests that overlap each other
+//    only before the range (or after it) raise its `max`; or a group whose requests all lie outside its range gets
+//    numbers instead of null. Ties: an end and a start at the same millisecond count together (item 4 holds the case).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStatsQuery, concurrencyOf, GROUPS, METRICS } from '../../src/stats.ts';
@@ -73,4 +76,17 @@ test('4. concurrency: max exact by a sweep, percentiles from the minute samples,
   const many = Array.from({ length: 20 }, (_, i) => ({ start: T + i * M, totalMs: 1_000 }));
   const peak = Array.from({ length: 4 }, () => ({ start: T + 20 * M, totalMs: 1_000 }));
   assert.deepEqual(concurrencyOf([...many, ...peak, { start: T + 20 * M, totalMs: 1_000 }], T, T + DAY), { p50: 1, p95: 1, max: 5 });
+});
+
+test('5. a group\'s range bounds its counts: what overlaps outside it raises nothing', () => {
+  const M = 60_000;
+  // Two requests that overlap from T+1m to T+2m, and run on into the range [T+5m, T+9m) one at a time.
+  const reqs = [{ start: T, totalMs: 6 * M }, { start: T + M, totalMs: M }, { start: T + M, totalMs: 7 * M }];
+  // Within the range: the first until T+6m, the third until T+8m, so 2 at most (3 met only at T+1m, outside).
+  // Samples: T+5m 2, T+6m 1, T+7m 1.
+  assert.deepEqual(concurrencyOf(reqs, T + 5 * M, T + 9 * M), { p50: 1, p95: 2, max: 2 });
+  // Every request outside the range: null, not the 3 they reach together before it.
+  assert.equal(concurrencyOf(reqs, T + 10 * M, T + 20 * M), null);
+  // A request open across the range's start counts from it (the carry into a bucket, API.md § 6.9).
+  assert.deepEqual(concurrencyOf([{ start: T - 30_000, totalMs: M }, { start: T + 10_000, totalMs: 1_000 }], T, T + 60 * M), { p50: 1, p95: 1, max: 2 });
 });

@@ -98,6 +98,8 @@
 //     and the concurrency (its max from a sweep, above what its minute samples see).
 // S5. Rows outside [from, to) are counted.
 // S6. An install's token reads them.
+// S7. (The Audit's read, 01/12) An hour's concurrency leaves out the requests carried into it, open across its start,
+//     or counts what they did before it.
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -1084,6 +1086,26 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual(note('stats.refusedGroups', refused), [400, 400, 400]);
     const ids = [...shared, lone, off].map((x) => x.installId);
     assert.deepEqual([by.buf.toString(), all && JSON.stringify(all)].flatMap((t) => [...ids, 'st-0', 'agent-1', PROJECT].filter((x) => t.includes(x))), []);
+    // S7. Carried across an hour: each of the five opens a 2-minute request 30 s before the hour HB, and a 1 s one 10 s
+    // after it. Hour HB holds 10 at once (the 5 carried and the 5 short), its samples 5 and 5; the hour before holds
+    // the 5 carried, from their start to its end, and no minute sample. Away from the queries above (HB >= TS + 2 h).
+    const HOUR = 3_600_000;
+    const HB = Math.ceil((TS + 2 * HOUR) / HOUR) * HOUR;
+    for (const [i, inst] of shared.entries()) {
+      const r = await call('PUT', `/v1/batches/stats-carry-${i}`, { token: inst.token, body: { schema: 1,
+        sessions: [session({ sessionId: `sc-${i}`, harness: 'codex', model: 'm-stats', startedAt: HB - 30_000, finalStatus: 'done' })],
+        requests: [
+          { requestId: `sc-${i}-r1`, sessionId: `sc-${i}`, turnId: `sc-${i}-t`, seq: 0, surface: 'openai_chat', startedAt: HB - 30_000, totalMs: 2 * MIN, status: 200, messages: [] },
+          { requestId: `sc-${i}-r2`, sessionId: `sc-${i}`, turnId: `sc-${i}-t`, seq: 1, surface: 'openai_chat', startedAt: HB + 10_000, totalMs: 1_000, status: 200, messages: [] },
+        ] } });
+      assert.equal(r.status, 200, String(r.buf));
+    }
+    const hours = (await call('GET', `/v1/read/stats?from=${HB - HOUR}&to=${HB + HOUR}&groupBy=hour&metrics=concurrency`, { token: reader.token })).json.groups;
+    const hourKey = (t: number) => new Date(t).toISOString().slice(0, 13);
+    assert.deepEqual(note('stats.carriedIntoHour', hours.map((x: any) => [x.key.hour, x.installs, x.concurrency])), [
+      [hourKey(HB - HOUR), 5, { p50: null, p95: null, max: 5 }],
+      [hourKey(HB), 5, { p50: 5, p95: 5, max: 10 }],
+    ]);
     // These installs go, so the later steps count as they did.
     for (const inst of [...shared, lone, off]) assert.equal((await call('DELETE', '/v1/installs/me', { token: inst.token })).status, 200);
   });
