@@ -265,7 +265,7 @@ describe('the proposal feed', () => {
     expect(checked).toEqual(['w-1', 'w-2']);
     expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }, { id: 'w-1', state: 'stopped', reason: 'ended' }]);
     // Another install (registered again): its own feed from its start, nothing of the other's.
-    install = { ...INSTALL, installId: '11111111-2222-4333-8444-555555555555', token: 'tbi_other' };
+    install = { ...INSTALL, installId: '11111111-2222-4333-9555-666666666666', token: 'tbi_other' };
     const h = feed();
     expect(h.held()).toEqual([]);
     await h.runOnce();
