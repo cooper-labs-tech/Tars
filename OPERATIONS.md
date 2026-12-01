@@ -2127,6 +2127,25 @@ rules in `kanban-board.ts`); Linear, GitHub Projects, GitLab, Jira, Plane and Tr
 which checks each argument and answers `{ ok, value }` or `{ ok: false, status, error, needsSignIn }`;
 the Kanban page still calls Hermes's own `hermes:kanban:*` until it reads its columns there.
 
+What the window may write, whatever the provider: `kanban:setAgent` gives a card only to an agent Tars
+has, of the card's own project (409 otherwise), and checks and writes under the card's lock, as a
+claim does. On Hermes, clearing a Tars card's assignee, or moving one with no lane into `todo`,
+`ready` or `blocked`, puts it on the Tars lane: the window never leaves a Tars card where the
+dispatcher could take it. Giving one to a Hermes profile stays the owner's choice.
+
+Linear's provider is built, not yet offered (`linear-provider.ts`, `linear-auth.ts`; it waits for
+the client id of Tars's Linear app): a team is a board linked to one Tars project, its workflow
+states the columns. Its agents' rules (`label-rules.ts`, for every board with no dispatcher) give a
+card to an agent with a `tars:<agent id>` label that Tars writes, adds and removes one at a time,
+and records in its claim book (`fileClaimBook`, in `~/.tars-private` once Linear is offered); the
+person the tool assigns stays assigned. A
+`tars:` label Tars did not record is "claimed outside Tars": no agent holds it, and a claim for it
+is refused, so a label a person or an automation adds never types a task into an agent. The sign-in
+is OAuth with PKCE (S256) and no client secret, on `127.0.0.1:47833` only while it lasts, its state
+checked; the tokens are kept sealed by the system's own store (`services/sealed-store.ts`:
+safeStorage, refused rather than weakened when there is none, and on Linux without a secret
+service).
+
 The agents' kanban tools (`mcp-kanban`: `create_task`, `list_tasks`, `get_task`, `assign_task`,
 `update_task_progress`, `mark_task_done`, `move_task`, `delete_task`) work on the Hermes board,
 the one the Kanban page shows. They go through Tars (`/api/kanban/*`, with the agent's own token)
