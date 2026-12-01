@@ -44,7 +44,8 @@ import type { StepResult } from './load-steps';
  * - **The window's end by time** starts nothing new and stops nothing: a running session keeps its cap and its test,
  *   and the window posts its end once the run has nothing under way (`busy`, load-window.ts). At its bound
  *   (load-run-record.ts windowBoundAt: `endsAt` + 12 minutes + 3 times its longest cap) whatever still runs is
- *   stopped.
+ *   stopped: by this engine's timer while the machine is awake, and after a sleep (its timers fire late by the sleep's
+ *   length) by the window's read of the wall clock, every 5 s and on waking.
  * - A minute is `deps.minuteMs` (60 000; a test build's DOROTHY_E2E_LOAD_MINUTE_MS, load-handlers.ts).
  */
 
@@ -589,8 +590,10 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     const now = deps.now();
     timers.set(runId, plan.planned.map(p => deps.setTimer(() => { void arrive(runId, p); }, p.plannedAt - now)));
     watchDisk(runId);
-    // Its bound (API.md § 9.5): whatever of it still runs there outlived its caps (a sleep, a step that ignored its
-    // kill), and is stopped. A timer that fires late, after a sleep, stops it on waking.
+    // Its bound (API.md § 9.5): whatever of it still runs there outlived its caps (a step that ignored its kill), and
+    // is stopped. Not after a sleep: this timer's clock stops with the machine, so it fires late by the sleep's length.
+    // There, the window's read of the wall clock stops the run, every 5 s and on waking (load-window.ts current,
+    // load-handlers.ts startLoadWatch).
     const was = boundTimers.get(runId);
     if (was !== undefined) deps.clearTimer(was);
     const bound = windowBoundAt(plan.endsAt, plan.tasks.map(t => t.time_cap_min), deps.minuteMs);

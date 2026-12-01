@@ -23,8 +23,9 @@ export type LoadStopReason = typeof LOAD_STOP_REASONS[number];
  * starts, and what started runs within its own caps: its setup within 10 minutes, with up to 2 more for the work
  * before that clock (the worktree, its home) and its session's start and stop, then its session, its test's wait for
  * the heavy-run slot and its test, each within its `time_cap_min`. So nothing of the window runs past `endsAt` + 12
- * minutes + 3 times its tasks' longest `time_cap_min`: the engine stops whatever still does there (a sleep, a step
- * that outlived its own cap), and the window ends.
+ * minutes + 3 times its tasks' longest `time_cap_min`: whatever still does there (a step that outlived its own cap, a
+ * sleep through the bound) is stopped, by the engine's timer while awake and by the window's read of the wall clock
+ * after a sleep, and the window ends.
  */
 export const WINDOW_BOUND_EXTRA_MIN = 12;
 export function windowBoundAt(endsAt: number, capsMin: number[], minuteMs = 60_000): number {

@@ -1,4 +1,4 @@
-import { app, ipcMain, Notification, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, ipcMain, Notification, powerMonitor, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { execFile, spawn } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
@@ -158,7 +158,12 @@ export function startLoadWatch(): () => void {
   readProposals?.();
   const feedTimer = setInterval(() => readProposals?.(), loadMinuteMs());
   feedTimer.unref?.();
-  return () => { clearInterval(timer); clearInterval(feedTimer); };
+  // On waking from a sleep, at once: the windows read (a window past its bound is stopped there, on the wall clock:
+  // the engine's timers run on a clock that stopped with the machine, and fire late by the sleep's length), then the
+  // feed, which posts its stop. The 5 s watch would do the same at its next tick.
+  const onResume = () => { tellWindow?.(); readProposals?.(); };
+  powerMonitor.on('resume', onResume);
+  return () => { clearInterval(timer); clearInterval(feedTimer); powerMonitor.removeListener('resume', onResume); };
 }
 
 export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindow; dispose(): void } {

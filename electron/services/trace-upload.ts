@@ -438,6 +438,9 @@ export class TraceUploader {
       finalStatus: String(t.final_status), turnCount: Number(t.turn_count), requestCount: Number(t.request_count),
       tokensIn: Number(t.tokens_in), tokensCached: Number(t.tokens_cached), tokensOut: Number(t.tokens_out),
       mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(maskStartPaths(t.outcome)) : undefined,
+      // A load window's session only. When #675 (the traces stack) lands with its own `start` for every session, a
+      // load session's start stays this one: `trigger: "load"` and the two ids win over what #675 would infer (an
+      // owner's typing, a task, a restart), and its `via`, `taskRef` and the rest are left out for a load session.
       start: loadStartOf(t.outcome),
     };
     const turns = doc.turns.map(x => ({

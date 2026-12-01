@@ -426,8 +426,11 @@ the window meanwhile (another proposal is refused `window_running`), and its end
 next pass of the feed, once its last setup, session and test have ended, never while one runs. Its bound is its time
 plus 12 minutes plus 3 times its tasks' longest `time_cap_min` (`windowBoundAt`, `services/load-run-record.ts`: the
 setup's 10 minutes and the work before them, then the session, the test's wait for the heavy-run slot and the test):
-whatever still runs there (after a sleep, a step that outlived its cap) is stopped, by the engine's own timer, which
-fires on waking, and the window ends. A Tars that quit or restarted ends the run `restarted` at its next start.
+whatever still runs there (a step that outlived its cap, a sleep through the bound) is stopped, and the window ends.
+While the machine is awake, the engine's own timer does it. After a sleep its timers fire late by the sleep's length
+(their clock stops with the machine), so the window's read of the wall clock does it, every 5 seconds and at once on
+waking (powerMonitor's `resume`), and the feed posts the stop then. A Tars that quit or restarted ends the run
+`restarted` at its next start.
 The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
 the window, the tasks with their split and train_ok, the planned arrivals, each arrival as it went (blocked and why:
 `max_concurrent`, `busy_cap`, `heavy_slot` or `no_harness`), the agents, the worktrees and a copy of the stop.
