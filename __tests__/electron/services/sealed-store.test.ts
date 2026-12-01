@@ -1,0 +1,117 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as crypto from 'node:crypto';
+import { sealedStore, type SealBackend } from '../../../electron/services/sealed-store';
+
+/**
+ * A secret kept sealed by the system's own store (Electron's safeStorage: the macOS keychain, DPAPI, libsecret), for
+ * the tokens of the kanbans and, later, the Claude proxy's key (the Audit's C1 on the CLIProxyAPI plan, S1 and S4 on
+ * #718).
+ *
+ * How it fails, written before the code:
+ *  1. A secret is written in clear: the file holds the token's text.
+ *  2. The file or its folder can be read by another user (not 0600 in a 0700 folder).
+ *  3. With no store to seal with (safeStorage unavailable), the secret is written anyway, in clear or under a key that
+ *     protects nothing, instead of being refused with words a person can act on.
+ *  4. On Linux with no secret service, safeStorage's `basic_text` (a key compiled into Electron) is taken as a seal.
+ *  5. What is read back differs from what was written, or a second write leaves the first value.
+ *  6. A file that is not sealed (planted in clear, or by an older Tars) is read as the secret.
+ *  7. A damaged file throws, instead of answering that the secret cannot be read.
+ *  8. Removing the secret leaves the file.
+ */
+
+let dir: string;
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-')); });
+
+/** A stand-in for safeStorage: a real cipher under a key the test holds, so a seal is a seal. */
+function fakeSafeStorage(opts: { available?: boolean; backend?: string } = {}): SealBackend {
+  const key = crypto.randomBytes(32);
+  return {
+    available: () => opts.available === false
+      ? { ok: false, why: 'safeStorage is not available' }
+      : opts.backend === 'basic_text'
+        ? { ok: false, why: 'no secret service: basic_text' }
+        : { ok: true },
+    encrypt: (plain: string) => {
+      const iv = crypto.randomBytes(12);
+      const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+      return Buffer.concat([iv, c.getAuthTag(), body]);
+    },
+    decrypt: (sealed: Buffer) => {
+      const d = crypto.createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12));
+      d.setAuthTag(sealed.subarray(12, 28));
+      return Buffer.concat([d.update(sealed.subarray(28)), d.final()]).toString('utf8');
+    },
+  };
+}
+
+const SECRET = JSON.stringify({ access_token: 'lin_oauth_ACCESS-7719', refresh_token: 'lin_REFRESH-7719' });
+
+describe('sealed store', () => {
+  it('1 and 2. writes ciphertext only, 0600 in a 0700 folder', () => {
+    const s = sealedStore(path.join(dir, 'private', 'linear-token.sealed'), fakeSafeStorage());
+    expect(s.write(SECRET)).toEqual({ ok: true });
+    const file = path.join(dir, 'private', 'linear-token.sealed');
+    expect(fs.readFileSync(file, 'utf8')).not.toContain('7719');
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
+    }
+  });
+
+  it('3. refuses to write without a store to seal with, and writes nothing', () => {
+    const file = path.join(dir, 'a.sealed');
+    const r = sealedStore(file, fakeSafeStorage({ available: false })).write(SECRET);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.why).toMatch(/not available/);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('4. refuses basic_text, a key compiled into Electron', () => {
+    const file = path.join(dir, 'b.sealed');
+    const r = sealedStore(file, fakeSafeStorage({ backend: 'basic_text' })).write(SECRET);
+    expect(!r.ok && r.why).toMatch(/basic_text|secret service/);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('5. reads back what was written, the last write winning', () => {
+    const s = sealedStore(path.join(dir, 'c.sealed'), fakeSafeStorage());
+    s.write('first');
+    s.write(SECRET);
+    expect(s.read()).toEqual({ ok: true, value: SECRET });
+    expect(sealedStore(path.join(dir, 'none.sealed'), fakeSafeStorage()).read()).toEqual({ ok: true, value: null });
+  });
+
+  it('6. never reads a file that is not sealed', () => {
+    const file = path.join(dir, 'd.sealed');
+    fs.writeFileSync(file, SECRET, { mode: 0o600 });
+    const r = sealedStore(file, fakeSafeStorage()).read();
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.why).toMatch(/not sealed/);
+  });
+
+  it('7. a damaged file is said, never thrown', () => {
+    const file = path.join(dir, 'e.sealed');
+    const s = sealedStore(file, fakeSafeStorage());
+    s.write(SECRET);
+    const raw = fs.readFileSync(file);
+    raw[raw.length - 2] ^= 0xff;
+    fs.writeFileSync(file, raw);
+    const r = s.read();
+    expect(r.ok).toBe(false);
+    const other = sealedStore(file, fakeSafeStorage());
+    expect(other.read().ok).toBe(false);
+  });
+
+  it('8. removes the file', () => {
+    const file = path.join(dir, 'f.sealed');
+    const s = sealedStore(file, fakeSafeStorage());
+    s.write(SECRET);
+    s.remove();
+    expect(fs.existsSync(file)).toBe(false);
+    expect(s.read()).toEqual({ ok: true, value: null });
+  });
+});
