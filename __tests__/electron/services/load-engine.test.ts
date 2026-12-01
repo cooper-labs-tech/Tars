@@ -110,6 +110,8 @@ let dir: string;
 let project: string;
 let head: string;
 let stateFile: string;
+/** Whether a git call is `worktree add`, wherever its global options put it (`-c worktree.useRelativePaths=false`). */
+const isWorktreeAdd = (args: string[]) => { const at = args.indexOf('worktree'); return at >= 0 && args[at + 1] === 'add'; };
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, {
   cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' },
 }).trim();
@@ -316,7 +318,7 @@ describe('a session', () => {
     let stateWhenGitRan: unknown;
     const e = createLoadEngine(deps(p, {
       git: async (cwd, args) => {
-        if (args[0] === 'worktree' && args[1] === 'add') stateWhenGitRan = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        if (isWorktreeAdd(args)) stateWhenGitRan = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
         return git(cwd, ...args);
       },
     }));
@@ -367,7 +369,7 @@ describe('a session', () => {
     e.start(RUN);
     await c.advance(T0);
     expect(f.log.find(x => x.n === 1)).toMatchObject({ end: 'error' });
-    expect(calls.filter(a => a[0] === 'worktree')).toEqual([]);
+    expect(calls.filter(a => a.includes('worktree'))).toEqual([]);
     expect(f.launches).toEqual([]);
   });
 
@@ -427,7 +429,7 @@ describe('a session', () => {
       git: async (cwd, args) => {
         const out = git(cwd, ...args);
         // While git makes the worktree, the record moves (agents.json, or the window's own edit).
-        if (args[0] === 'worktree' && args[1] === 'add') { f.agents[0].endpointId = null; f.agents[1].endpointId = null; }
+        if (isWorktreeAdd(args)) { f.agents[0].endpointId = null; f.agents[1].endpointId = null; }
         return out;
       },
     }));
