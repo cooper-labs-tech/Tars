@@ -68,6 +68,9 @@ import { hasPosixModes } from '../setup/platform-limits';
  * 31. A DELETE answered 200, then that write throws: the window is told nothing was deleted, and the deletion stays
  *     owed until it clears by itself.
  * 32. A DELETE answered 401 (the token already gone), then that write throws: the deletion throws out of its catch.
+ * Added before its code for the load windows' proposals (trace feature C3, part 4, 01/12), read with this install:
+ * 33. The install is handed out with nothing registered, for another address than the one configured, while the
+ *     consent does not stand, or with its secret.
  * 33. (Added before its code, 24/11.) Giving up an owed deletion makes the same write: it throws out of
  *     abandonDeletion, the deletion still owed, and the window gets no answer.
  * 34. (Added before its code, 24/11.) A trace store whose read throws: "delete everything" reads the newest session
@@ -809,5 +812,23 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect(await u.runOnce()).toMatchObject({ sent: 1, failed: 0 });
     const sent = bo.rows.flatMap(b => (b as { requests?: Array<{ side?: unknown }> }).requests ?? []);
     expect(sent.map(r => r.side).sort()).toEqual([false, true]);
+  });
+});
+
+describe('the install the load windows\' proposals are read with (C3 part 4)', () => {
+  it('33: the registered install of the address configured, while the consent stands, never its secret', async () => {
+    const u = uploader();
+    expect(u.proposalInstall()).toBeNull();
+    seed('t1', 'list the files');
+    await u.runOnce();
+    const held = JSON.parse(fs.readFileSync(path.join(dir, 'private', 'traces-install.json'), 'utf8')) as Record<string, string>;
+    expect(u.proposalInstall()).toEqual({ url: bo.base, installId: held.installId, token: held.token });
+    expect(JSON.stringify(u.proposalInstall())).not.toContain(held.secret);
+    const consentAt = settings.consentAt;
+    settings.consentAt = undefined;
+    expect(u.proposalInstall()).toBeNull();
+    settings.consentAt = consentAt;
+    settings.url = 'https://elsewhere.example';
+    expect(u.proposalInstall()).toBeNull();
   });
 });
