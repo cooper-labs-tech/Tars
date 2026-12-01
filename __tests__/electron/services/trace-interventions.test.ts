@@ -104,6 +104,20 @@ function request(traceId: string, agentId: string, startedAt: number, over: { sa
   } as never)).toBeTruthy();
 }
 
+/**
+ * A session's answered turns as a harness sends them: each request carries the words and answers of the turns before
+ * it, then its own words. A request with its words alone would read as a rewrite of the session's history (trace
+ * feature C2), which opens no turn unless the words were typed through Tars.
+ */
+function conversation(traceId: string, agentId: string): (startedAt: number, over?: Parameters<typeof request>[3]) => void {
+  const sent: unknown[] = [];
+  return (startedAt, over = {}) => {
+    sent.push({ role: 'user', content: over.said ?? `go ${startedAt}` });
+    request(traceId, agentId, startedAt, { ...over, history: [...sent] });
+    sent.push({ role: 'assistant', content: 'done' });
+  };
+}
+
 const turnsOf = (traceId: string) => traceStore().session(traceId)!.turns;
 const waitEsc = () => new Promise(r => setTimeout(r, ESC_WAIT_MS + 30));
 
@@ -228,8 +242,9 @@ describe('restarted', () => {
     agent('q');
     const { traceId } = open('q');
     const t0 = Date.now() - 10_000;
-    request(traceId, 'q', t0);
-    request(traceId, 'q', t0 + 1000, { said: 'next step' });
+    const turn = conversation(traceId, 'q');
+    turn(t0);
+    turn(t0 + 1000, { said: 'next step' });
     noteTarsEnding('q', 'restart', t0 + 5000);
     expect(turnsOf(traceId).map(t => t.interventions?.restarted)).toEqual([undefined, { at: t0 + 5000, by: 'restart' }]);
     expect(cutOf('q', t0 + 4000, t0 + 5050)).toEqual({ by: 'tars', cause: 'restart' });
@@ -311,8 +326,9 @@ describe('redelegated, and what leaves', () => {
     noteSessionStart('q', { trigger: 'task', via: 'api', taskRef: ref, requesterAgentId: 'lead' });
     const first = open('q');
     const t0 = Date.now() - 10_000;
-    request(first.traceId, 'q', t0);
-    request(first.traceId, 'q', t0 + 1000, { said: 'continue' });
+    const turn = conversation(first.traceId, 'q');
+    turn(t0);
+    turn(t0 + 1000, { said: 'continue' });
     closeEndpointSession(first.token);
     await expect.poll(() => traceStore().session(first.traceId)?.session.endedAt, { timeout: 5000 }).toBeTypeOf('number');
     const seqBefore = traceStore().seqOf(first.traceId)!;
@@ -331,11 +347,12 @@ describe('redelegated, and what leaves', () => {
     agent('q');
     const { traceId } = open('q');
     const t0 = Date.now() - 10_000;
-    request(traceId, 'q', t0, { cancel: { by: 'harness', cause: 'esc', at: t0 + 5, deliveredBytes: 3 } });
-    request(traceId, 'q', t0 + 100, { said: 'b', cancel: { by: 'tars', cause: 'stop', at: t0 + 105, deliveredBytes: 0 } });
-    request(traceId, 'q', t0 + 200, { said: 'c', cancel: { by: 'endpoint', cause: 'stream_cut', at: t0 + 205, deliveredBytes: 9 }, error: 'the endpoint closed the stream' });
-    request(traceId, 'q', t0 + 300, { said: 'd', status: 503, attempts: 3, cancel: { by: 'proxy', cause: 'hold_ceiling', at: t0 + 305, deliveredBytes: 0 } });
-    request(traceId, 'q', t0 + 400, { said: 'e', status: 499, attempts: 2, cancel: { by: 'harness', cause: 'abandoned_while_held', at: t0 + 405, deliveredBytes: 0 } });
+    const turn = conversation(traceId, 'q');
+    turn(t0, { cancel: { by: 'harness', cause: 'esc', at: t0 + 5, deliveredBytes: 3 } });
+    turn(t0 + 100, { said: 'b', cancel: { by: 'tars', cause: 'stop', at: t0 + 105, deliveredBytes: 0 } });
+    turn(t0 + 200, { said: 'c', cancel: { by: 'endpoint', cause: 'stream_cut', at: t0 + 205, deliveredBytes: 9 }, error: 'the endpoint closed the stream' });
+    turn(t0 + 300, { said: 'd', status: 503, attempts: 3, cancel: { by: 'proxy', cause: 'hold_ceiling', at: t0 + 305, deliveredBytes: 0 } });
+    turn(t0 + 400, { said: 'e', status: 499, attempts: 2, cancel: { by: 'harness', cause: 'abandoned_while_held', at: t0 + 405, deliveredBytes: 0 } });
     expect(traceStore().requestCounts(traceId)).toEqual({ held: 2, errors: 2, abandoned: 1 });
     expect(turnsOf(traceId).map(t => t.finalStatus)).toEqual(['abandoned', 'abandoned', 'failed', 'failed', 'abandoned']);
     expect(turnsOf(traceId)[2].requests[0].error).toBe('the endpoint closed the stream');
