@@ -15,7 +15,9 @@ import { traceDecision, closedModel, defaultTracePairs, pairAllows, type TraceGa
  *    turned off, a closed model on the list is still refused.
  * 3. An open model whose name only looks alike is refused: gemma, glm, qwen, mimo, "o" inside a word.
  * 4. The list does not ship empty: something is traced before the owner names it.
- * 5. An endpoint whose allowTraces is false, or which is not approved, is traced.
+ * 5. An endpoint which is not approved is traced. Since the one switch (the owner's decision of 01/12): the owner's
+ *    approval turns an endpoint's traces on, so an approved endpoint is refused for a stored `allowTraces: false`,
+ *    which no longer decides anything, or a code `endpoint-disallows` is still given.
  * 6. Only one of the two switches (project, agent) is enough.
  * 7. A harness not on the list is traced; a list entry whose glob does not match the model still allows it.
  * 8. A glob is read as a regular expression (a `.` or `+` in a model id matches anything else).
@@ -24,12 +26,12 @@ import { traceDecision, closedModel, defaultTracePairs, pairAllows, type TraceGa
 
 const base: TraceGateInput = {
   provider: 'qwen-code', model: 'open-coder-1-q8',
-  endpoint: { allowTraces: true, approved: true },
+  endpoint: { approved: true },
   projectOptedIn: true, agentOptedIn: true, pairs: [{ harness: 'qwen-code', models: '*' }, { harness: 'codex', models: '*' }], excludeClosedModels: true,
 };
 
 describe('trace gate', () => {
-  it('traces an open harness on an open model of an approved endpoint that allows traces, both switches on', () => {
+  it('traces an open harness on an open model of an approved endpoint, both switches on', () => {
     expect(traceDecision(base)).toEqual({ traced: true, code: 'traced', reason: 'traced' });
   });
 
@@ -61,9 +63,11 @@ describe('trace gate', () => {
     }
   });
 
-  it('5: an endpoint that does not allow traces, or is not approved, is not traced', () => {
-    expect(traceDecision({ ...base, endpoint: { allowTraces: false, approved: true } }).traced).toBe(false);
-    expect(traceDecision({ ...base, endpoint: { allowTraces: true, approved: false } }).traced).toBe(false);
+  it('5: an endpoint not approved is not traced; the owner\'s approval turns its traces on, whatever a stored allowTraces says', () => {
+    expect(traceDecision({ ...base, endpoint: { approved: false } }).traced).toBe(false);
+    expect(traceDecision({ ...base, endpoint: { approved: true } }).traced).toBe(true);
+    // An endpoint as an older Tars stored it: its allowTraces is read nowhere since the one switch (01/12).
+    expect(traceDecision({ ...base, endpoint: { approved: true, allowTraces: false } as TraceGateInput['endpoint'] })).toEqual({ traced: true, code: 'traced', reason: 'traced' });
   });
 
   it('6: both switches are needed', () => {
@@ -90,8 +94,7 @@ describe('trace gate', () => {
       traceDecision({ ...base, endpoint: undefined }).reason,
       traceDecision({ ...base, model: 'gpt-5' }).reason,
       traceDecision({ ...base, pairs: [] }).reason,
-      traceDecision({ ...base, endpoint: { allowTraces: false, approved: true } }).reason,
-      traceDecision({ ...base, endpoint: { allowTraces: true, approved: false } }).reason,
+      traceDecision({ ...base, endpoint: { approved: false } }).reason,
       traceDecision({ ...base, projectOptedIn: false }).reason,
       traceDecision({ ...base, agentOptedIn: false }).reason,
     ];
@@ -99,14 +102,13 @@ describe('trace gate', () => {
     // And a stable code for each, which the window reads instead of the text.
     expect([
       traceDecision({ ...base, endpoint: undefined }).code,
-      traceDecision({ ...base, endpoint: { allowTraces: true, approved: false } }).code,
-      traceDecision({ ...base, endpoint: { allowTraces: false, approved: true } }).code,
+      traceDecision({ ...base, endpoint: { approved: false } }).code,
       traceDecision({ ...base, projectOptedIn: false }).code,
       traceDecision({ ...base, agentOptedIn: false }).code,
       traceDecision({ ...base, model: 'gpt-5' }).code,
       traceDecision({ ...base, pairs: [] }).code,
       traceDecision(base).code,
-    ]).toEqual(['no-endpoint', 'endpoint-not-approved', 'endpoint-disallows', 'project-off', 'agent-off', 'closed-model', 'not-on-list', 'traced']);
+    ]).toEqual(['no-endpoint', 'endpoint-not-approved', 'project-off', 'agent-off', 'closed-model', 'not-on-list', 'traced']);
     for (const r of reasons) expect(r).not.toBe('traced');
   });
 });

@@ -25,9 +25,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    saved without it; or the row does not say unencrypted.
  * 4. An agent moves the endpoint's address: the row does not say its key is to be set again, the window offers no
  *    approval of the new address, or approving it hands the new address a key.
- * 5. Upload: an address taken without showing what leaves the computer and asking the consent; the preview is not
- *    the scrubbed document (it holds the endpoint's key, a secret the session carried, the sandbox's home, the
- *    endpoint's name or address); a new address keeps the old consent.
+ * 5. Upload (one share switch since the owner's decision of 01/12: no notice, no preview): an address sets sharing on
+ *    without the switch, or the switch can be turned on with no address; what would leave is not the scrubbed document
+ *    (the upload's dry run, read in main: it holds the endpoint's key, a secret the session carried, the sandbox's
+ *    home, the endpoint's name or address); a new address keeps the old consent.
  *    5b. (QA's M7, 20/11) the address typed while the view still reads its settings is lost: the field took typing
  *    before them, its Enter was dropped, and the read that came in then wiped it. The spec slows that read by 3 s, as a
  *    loaded machine does, and types only once the field is enabled.
@@ -42,9 +43,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    twice ("404 not_found.."); or the view does not read main again after it, so a give-up that removed the install,
  *    then failed, is not said as given up ("given up, though Tars could not finish: no space left on device") and
  *    does not come back as the deletion cleared by itself.
- *    5e. (QA, the Audit's L1 on #599, 24/11) a consent main cannot save (its handler wrapped to throw ENOSPC) is not
- *    said in the notice ("not saved: no space left on device. Upload what I opt in tries again."), the notice closes,
- *    a consent is saved, or anything is asked of the back-office before the next click saves it.
+ *    5e. (QA, the Audit's L1 on #599, 24/11; the switch since 01/12) a consent main cannot save (its handler wrapped
+ *    to throw ENOSPC) is not said under the switch in main's own reason ("no space left on device"), the switch reads
+ *    on, a consent is saved, or anything is asked of the back-office before the next turn on saves it.
  * 6. Never record closed models is not on in a Tars that never set it, or it says nothing of the providers' terms.
  * 7. An uncaught error in the page.
  * Red on #596's head (caefc8874), which has no window: 6 and 1 find no Inference endpoints in Settings.
@@ -59,7 +60,7 @@ const WORKER = 'eeee5555-0000-4000-8000-0000000000a2';
 const ENDPOINT = 'Remote host';
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 type Reply = { result?: { content?: Array<{ text?: string }>; isError?: boolean }; error?: unknown };
-type View = { id: string; name: string; baseUrl: string; keySet: boolean; approved: boolean; approvedBaseUrl?: string; allowPlainHttp?: boolean; allowTraces: boolean; plainHttp: boolean; models: string[] };
+type View = { id: string; name: string; baseUrl: string; keySet: boolean; approved: boolean; approvedBaseUrl?: string; allowPlainHttp?: boolean; plainHttp: boolean; models: string[] };
 type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) as Array<{ method?: string; url?: string; headers?: Record<string, string> }>;
 
@@ -156,7 +157,8 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     await form.getByLabel('Endpoint name').fill(ENDPOINT);
     await form.getByLabel('Base URL').fill(standin.baseUrl);
     await form.getByLabel('Key').fill(key);
-    await form.getByRole('switch', { name: 'Allows traces', exact: true }).click();
+    // No traces switch: the owner's approval, which this save gives, turns the endpoint's traces on (01/12).
+    await expect.soft(form.getByRole('switch', { name: 'Allows traces', exact: true }), 'an endpoint trace switch').toHaveCount(0);
     const plainOnLoopback = await form.getByRole('switch', { name: 'Allow plain http to this address', exact: true }).getAttribute('aria-checked');
     await stepShot(page, '2-adding-on-loopback');
     await form.getByRole('button', { name: 'Add the endpoint', exact: true }).click();
@@ -166,7 +168,8 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     const added = (await views()).find(v => v.name === ENDPOINT)!;
     keep({ plainOnLoopback, added, addedRow: await row(ENDPOINT).innerText(), endpointSawOnAdd: lines(endpointLog).map(r => ({ method: r.method, url: r.url, keyed: r.headers?.authorization === `Bearer ${key}` })) });
     expect.soft(plainOnLoopback, 'the plain http switch on loopback').toBe('false');
-    expect.soft(added, 'the endpoint added').toMatchObject({ approved: true, keySet: true, allowTraces: true, plainHttp: true, allowPlainHttp: false, models: [MODEL_ID] });
+    expect.soft(added, 'the endpoint added').toMatchObject({ approved: true, keySet: true, plainHttp: true, allowPlainHttp: false, models: [MODEL_ID] });
+    expect.soft(added, 'a trace setting in the view').not.toHaveProperty('allowTraces');
     expect.soft(await row(ENDPOINT).innerText(), 'its row').toContain(`${standin.baseUrl} · unencrypted`);
     expect.soft(lines(endpointLog).some(r => r.method === 'GET' && /\/v1\/models$/.test(String(r.url)) && r.headers?.authorization === `Bearer ${key}`), 'its models read with its key').toBe(true);
 
@@ -238,7 +241,8 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     await expect.poll(async () => (await api<{ sessions: unknown[] }>('traces', 'list', {})).sessions.length, { timeout: 30_000 }).toBeGreaterThan(0);
     keep({ sent, done });
 
-    // 5. Upload: an address, what leaves the computer, a session previewed scrubbed, the consent; a new address asks again.
+    // 5. Upload: an address, then the one share switch (the owner's decision of 01/12); what would leave is scrubbed (the
+    // upload's dry run, read in main: the window has no preview any more); a new address turns sharing off.
     // 5b: the view's read of its settings slowed by 3 s, as on a loaded machine (main's own handler, wrapped, then put back).
     await app.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
@@ -249,47 +253,47 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     });
     await page.goto(`${DEV_URL}/traces?view=upload`, { waitUntil: 'domcontentloaded' });
     const address = page.getByLabel('Back-office address');
+    const share = page.getByRole('switch', { name: 'Share traces', exact: true });
     await expect(address).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText('no address: nothing leaves this computer', { exact: true })).toBeVisible();
+    await expect(page.getByText('Off. Set the back-office address first.', { exact: true })).toBeVisible();
     await expect(address, 'the address field takes typing only once its settings are read').toBeEnabled({ timeout: 30_000 });
+    await expect.soft(share, 'the switch with no address').toBeDisabled();
     await address.fill('http://127.0.0.1:9/traces');
     await address.press('Enter');
-    const notice = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Upload what I opt in', exact: true }) });
-    await expect(notice, 'the address typed is kept and saved, and its consent asked').toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Off. Nothing leaves this computer.', { exact: true }), 'the address typed is kept and saved').toBeVisible({ timeout: 15_000 });
+    await expect(share, 'the switch, once an address is set').toBeEnabled({ timeout: 15_000 });
     await app.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers;
       handlers.set('traces:settings', (globalThis as Record<string, unknown>).__tarsQaTracesSettings);
     });
-    const beforeConsent = await api<{ uploadConsentAt?: string }>('traces', 'settings');
-    await stepShot(page, '5-what-leaves');
-    await notice.getByRole('button', { name: 'Preview a session', exact: true }).click();
-    const previewed = page.locator('[data-upload-preview]');
-    await expect(previewed).toBeVisible({ timeout: 15_000 });
-    const doc = await previewed.innerText();
-    const masked = await page.getByText(/^masked: /).innerText();
-    await stepShot(page, '6-preview');
-    keep({ beforeConsent, masked, preview: doc.slice(0, 4000) });
-    expect.soft(beforeConsent.uploadConsentAt, 'a consent before the notice was answered').toBeUndefined();
-    expect.soft(doc, 'the endpoint key in the preview').not.toContain(key);
+    const beforeConsent = await api<{ uploadConsentAt?: string; uploadUrl?: string }>('traces', 'settings');
+    await stepShot(page, '5-share-off');
+    // What would leave, as the upload builds it: scrubbed.
+    const traceId = (await api<{ sessions: Array<{ traceId: string }> }>('traces', 'list', {})).sessions[0]?.traceId;
+    const dry = await app.evaluate((_e, { d, id }) => process.mainModule!.require(`${d}/services/traces-runtime.js`).previewUpload(id), { d: dist, id: traceId }) as { counts?: Record<string, number> } | null;
+    const doc = JSON.stringify(dry);
+    keep({ beforeConsent, masked: dry?.counts ?? null, preview: doc.slice(0, 4000) });
+    expect.soft(beforeConsent, 'the address saved, and no consent until the switch').toMatchObject({ uploadUrl: 'http://127.0.0.1:9/traces' });
+    expect.soft(beforeConsent.uploadConsentAt, 'a consent before the switch').toBeUndefined();
+    expect.soft(doc, 'the endpoint key in what would leave').not.toContain(key);
     expect.soft(doc, 'the secret the session carried').not.toContain(secret);
     expect.soft(doc, 'the sandbox home').not.toContain(home);
     expect.soft(doc, "the endpoint's name").not.toContain(ENDPOINT);
     expect.soft(doc, "the endpoint's address").not.toContain(standin.baseUrl);
     expect.soft(doc, 'what was masked').toMatch(/<(SECRET|HOME)_\d+>/);
-    expect.soft(masked, 'the masked line').not.toMatch(/^masked: nothing/);
-    await page.getByRole('dialog').filter({ has: previewed }).getByRole('button', { name: 'Close', exact: true }).last().click();
-    await expect(previewed).toHaveCount(0);
-    await notice.getByRole('button', { name: 'Upload what I opt in', exact: true }).click();
-    await expect(page.getByText(/^consent given /)).toBeVisible({ timeout: 15_000 });
+    await share.click();
+    await expect(page.getByText('On. The sessions of the projects you opt in go to your back-office.', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect.soft(share, 'the switch on').toBeChecked();
     const consented = await api<{ uploadConsentAt?: string }>('traces', 'settings');
+    await stepShot(page, '6-share-on');
     await address.fill('http://127.0.0.1:9/elsewhere');
     await address.press('Enter');
-    await expect(notice).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Off. Nothing leaves this computer.', { exact: true }), 'a new address turns sharing off').toBeVisible({ timeout: 15_000 });
     const afterNewAddress = await api<{ uploadConsentAt?: string; uploadUrl?: string }>('traces', 'settings');
     keep({ consented, afterNewAddress });
     expect.soft(typeof consented.uploadConsentAt, 'the consent given').toBe('string');
     expect.soft(afterNewAddress.uploadConsentAt, 'the consent kept for a new address').toBeUndefined();
-    await notice.getByRole('button', { name: 'Not now', exact: true }).click();
+    await expect.soft(share, 'the switch off after a new address').not.toBeChecked();
 
     // 5c. The plain http switch saves when it is moved: a public http address main refused is taken with the leave.
     type UploadSettings = { uploadUrl?: string; uploadAllowPlainHttp?: boolean; uploadConsentAt?: string; uploadDeletionOwed?: boolean };
@@ -313,36 +317,38 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     keep({ refusedPublic, leaveSaved });
     expect.soft(refusedPublic.uploadUrl, 'the public http address saved without the leave').toBe('http://127.0.0.1:9/elsewhere');
     expect.soft(leaveSaved, 'the switch moved: the address and its leave saved').toMatchObject({ uploadUrl: 'http://203.0.113.10/traces', uploadAllowPlainHttp: true });
-    // Saved, it is a new address, whose consent is asked (not given here); a view that saved nothing asks nothing.
-    if (await notice.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await notice.getByRole('button', { name: 'Not now', exact: true }).click();
+    // Saved, it is a new address: sharing stays off until the switch is turned on (not here).
+    await expect.soft(share, 'the switch off for the new address').not.toBeChecked();
 
-    // 5d. The deletion, with the back-office stand-in: consent to it, a pass registers this install, the DELETE is refused.
+    // 5d. The deletion, with the back-office stand-in: sharing on, a pass registers this install, the DELETE is refused.
     await address.fill(backOfficeUrl);
     await address.press('Enter');
-    await expect(notice, 'the back-office address saved, its consent asked').toBeVisible({ timeout: 15_000 });
-    // 5e. A consent main cannot save (a full disk: its handler wrapped to throw ENOSPC, then put back): said in the
-    // notice, which stays open, nothing saved and nothing sent; the next click saves it.
+    await expect(share, 'the back-office address saved, the switch ready').toBeEnabled({ timeout: 15_000 });
+    await expect.soft(share, 'still off').not.toBeChecked();
+    // 5e. A consent main cannot save (a full disk: its handler wrapped to throw ENOSPC, then put back): said under the
+    // switch in main's own reason, the switch stays off, nothing saved and nothing sent; the next turn on saves it.
     await app.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
       const g = globalThis as Record<string, unknown>;
       g.__tarsQaConsent = handlers.get('traces:giveUploadConsent');
       handlers.set('traces:giveUploadConsent', () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); });
     });
-    await notice.getByRole('button', { name: 'Upload what I opt in', exact: true }).click();
-    await expect.soft(notice, 'a consent main could not save, said in the notice').toContainText('not saved: no space left on device. Upload what I opt in tries again.', { timeout: 15_000 });
-    const consentFailed = { open: await notice.isVisible(), box: await notice.innerText().catch(() => ''), settings: await api<UploadSettings>('traces', 'settings'), asked: lines(backOfficeLog).length };
+    await share.click();
+    const shareError = page.locator('[data-share-error]');
+    await expect.soft(shareError, 'a consent main could not save, said under the switch').toContainText('no space left on device', { timeout: 15_000 });
+    const consentFailed = { on: await share.isChecked(), box: await shareError.innerText().catch(() => ''), settings: await api<UploadSettings>('traces', 'settings'), asked: lines(backOfficeLog).length };
     await app.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers;
       handlers.set('traces:giveUploadConsent', (globalThis as Record<string, unknown>).__tarsQaConsent);
     });
     keep({ consentFailed });
-    expect.soft(consentFailed.open, 'the notice stays open').toBe(true);
+    expect.soft(consentFailed.on, 'the switch stays off').toBe(false);
     expect.soft(consentFailed.settings.uploadConsentAt, 'a consent saved').toBeUndefined();
     expect.soft(consentFailed.asked, 'anything asked of the back-office').toBe(0);
-    expect.soft(consentFailed.box, "Electron's or the system's words in the notice").not.toMatch(/Error invoking remote method|ENOSPC|\.\./);
+    expect.soft(consentFailed.box, "Electron's or the system's words under the switch").not.toMatch(/Error invoking remote method|ENOSPC|\.\./);
     await stepShot(page, '6c0-consent-failed');
-    await notice.getByRole('button', { name: 'Upload what I opt in', exact: true }).click();
-    await expect(page.getByText(/^consent given /)).toBeVisible({ timeout: 15_000 });
+    await share.click();
+    await expect(page.getByText('On. The sessions of the projects you opt in go to your back-office.', { exact: true })).toBeVisible({ timeout: 15_000 });
     // The pass main runs every 5 minutes, run now.
     const pass = await app.evaluate((_e, dist) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).traceUploader().runOnce(), dist);
     const registered = await until(() => api<UploadState>('traces', 'uploadState'), s => s.registered === true, 15_000);

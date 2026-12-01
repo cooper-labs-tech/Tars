@@ -1284,12 +1284,25 @@ the agents rather than raising the ceiling.
   `{ harness, models }`.
 - Closed models (Claude, GPT, o-series, Gemini) are left out by default. The switch is in Settings, with the warning
   about their terms.
-- Session headers (`X-Session-Id`, `X-Agent-Id`) are an endpoint's option, off by default.
-- The install id (`X-Install-Id`) is another, off by default and only with the session headers: for an endpoint that
-  keeps its own copy of what it serves, so that "delete everything" at the back-office can reach that copy. It goes only
-  while sharing is on and this install is registered with the back-office. To check what an endpoint is told: Settings, Inference
-  endpoints, the endpoint's switches; the upload state says whether the install is registered. After a deletion
-  nothing is sent until sharing is given again and a pass registers a new install, whose new id then goes.
+- An endpoint has no trace setting of its own: your approval of its address turns its traces on (the owner's ruling
+  of 01/12), and the project's and the agent's switches still choose the sessions recorded. Once, at the first start
+  with this rule, a Tars sharing while an approved endpoint still held an older "traces off" turns sharing off, as the
+  switch does, and records it in `~/.tars-private/traces-endpoint-no-asked.json`: turn sharing on again when you
+  mean it. Remove that file to have it asked once more. An old "traces off" no longer stops the recording on this
+  Mac: the switch decides only what leaves.
+- Your approval of each endpoint is kept in `~/.tars-private/endpoint-approvals.json`, and the settings file alone
+  approves nothing: an endpoint shown "waiting for your approval" after a start was approved only in
+  `~/.tars/app-settings.json` (by an older test build, or by an edit of that file). Look at its address and headers
+  in Settings, Inference endpoints, and approve it again if they are yours. Removing that file makes every endpoint
+  wait for your approval again; the log says which ones at the start (`[endpoints] approved in the settings file,
+  held by no approval of the owner's`).
+- Session headers (`X-Session-Id`, `X-Agent-Id`) follow the one share switch: they go while sharing is on, to every
+  approved endpoint, and never otherwise. An endpoint has no header switch of its own.
+- The install id (`X-Install-Id`) goes with them, while this install is registered with the back-office: for an
+  endpoint that keeps its own copy of what it serves, so that "delete everything" at the back-office can reach that
+  copy. To check what an endpoint is told: the share switch, and the upload state, which says whether the install is
+  registered and its id sent. After a deletion nothing is
+  sent until sharing is turned on again and a pass registers a new install, whose new id then goes.
 - The cap and the retention are swept every hour and after any write that crosses the cap: the oldest ended sessions
   go first, and open sessions are never deleted by retention. Past the cap with only open sessions left, request
   metadata is still written and bodies are not (`bodiesDropped`).
@@ -1302,20 +1315,23 @@ the agents rather than raising the ceiling.
   signed out, none comes, and nothing else is affected.
 
 **Upload to a back-office.**
-- Set its address in the back-office page (any server that speaks the trace back-office's HTTP API v1), and read the
-  notice of what leaves the machine, with a preview.
+- Set its address in the back-office page (any server that speaks the trace back-office's HTTP API v1), and turn the
+  share switch on. There is one switch (the owner's decision of 01/12): no notice, no preview; the outside project
+  reads what the back-office holds through its API. Off (`traces:stopSharing`) stops every upload at once and deletes
+  nothing; "Delete everything sent" is the deletion.
 - Opted-in sessions then go every 5 minutes, and 30 s after a change: scrubbed, keyed, resumable.
 - The install is in `~/.tars-private/traces-install.json`.
 - "Delete everything sent" calls the back-office's `DELETE /v1/installs/me`, then forgets the install.
 - A session sent and then deleted here, by you or by retention, is deleted there too at the next pass
   (`DELETE /v1/sessions/<id>`), with sharing off as well; one the size cap removes stays there. A refused delete waits
   as the uploads do and is tried again, a restart included.
-- "May be used to train models" is on by default, and set in the back-office page only. It is kept in
-  `~/.tars-private/traces-training.json` (`training`, and `owed` while the back-office has not taken a change). Each
-  change goes as `PUT /v1/installs/me/consent` within seconds, sharing on or off; one refused stays owed and is sent
-  at the next pass, after a restart too. Each session carries the value it ran under in `consent.training`: true only
-  for a session on `~/.tars-private/traces-training-allowed.json`, the list of those opened while training was on and
-  never turned off since. An unreadable list is set aside (`.unreadable-<time>`, kept for you to read) and a new one
+- "May be used to train models" follows the share switch: on with it, off with it, and nothing else sets it. It is
+  kept in `~/.tars-private/traces-training.json` (`training`, and `owed` while the back-office has not taken a
+  change). Each change goes as `PUT /v1/installs/me/consent` within seconds, sharing on or off, so turning sharing off
+  withdraws it for the sessions already sent; one refused stays owed and is sent at the next pass, after a restart
+  too. Each session carries the value it ran under in `consent.training`: true only for a session on
+  `~/.tars-private/traces-training-allowed.json`, the list of those opened while sharing was on and never turned off
+  since. An unreadable list is set aside (`.unreadable-<time>`, kept for you to read) and a new one
   started: the sessions before it read false, and the window says so.
 
 **The external reader.** Rotate its token in the back-office (shown once), then read on loopback:

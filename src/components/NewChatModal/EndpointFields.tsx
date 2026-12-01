@@ -23,11 +23,10 @@ const RUNS_ON: readonly SegmentedOption<RunsOn>[] = [
 const labelOf = (p: AgentProvider) => PROVIDER_REGISTRY.find(r => r.id === p)?.label ?? p;
 
 /** Main's gate says why with a stable code (TraceOfferCode); the window words it as the frames do. */
-type OfferReason = 'own-account' | 'closed-model' | 'not-on-list' | 'endpoint-not-approved' | 'endpoint-disallows' | 'project-off' | 'other';
+type OfferReason = 'own-account' | 'closed-model' | 'not-on-list' | 'endpoint-not-approved' | 'project-off' | 'other';
 const GATE_CODES: Partial<Record<TraceOfferCode, OfferReason>> = {
   'no-endpoint': 'own-account',
   'endpoint-not-approved': 'endpoint-not-approved',
-  'endpoint-disallows': 'endpoint-disallows',
   'project-off': 'project-off',
   'closed-model': 'closed-model',
   'not-on-list': 'not-on-list',
@@ -120,14 +119,13 @@ export function EndpointFields({ provider, model, onModelChange, projectPath, ch
     // No project picked yet: the gate is not asked (it rules per project), and the row says why it is off.
     if (!projectPath) return { word: 'not offered: pick a project first', tone: 'idle' as StatusTone };
     if (!offer) return null;
-    if (offer.offered) return { word: `allowed: the endpoint allows traces, and ${project} records them`, tone: 'running' as StatusTone };
+    if (offer.offered) return { word: `allowed: the endpoint is approved, and ${project} records traces`, tone: 'running' as StatusTone };
     switch (offer.reason) {
       // Only a session that goes through an endpoint is recorded: an agent on its own account never is, whatever its model.
       case 'own-account': return { word: 'not offered: only an agent on an inference endpoint is recorded', tone: 'idle' as StatusTone };
       case 'closed-model': return { word: `not offered: ${model} names ${closedFamily(model)}, and closed models are not recorded`, tone: 'idle' as StatusTone, go: '/settings?section=inference-endpoints', goLabel: 'open Settings' };
       case 'not-on-list': return { word: `not offered: ${labelOf(provider)} on ${model} is not among the pairs that may be traced`, tone: 'idle' as StatusTone, go: '/traces?view=pairs', goLabel: 'open Traces' };
       case 'endpoint-not-approved': return { word: `not offered: ${endpoint?.name ?? 'the endpoint'} waits for your approval`, tone: 'waiting' as StatusTone, go: '/settings?section=inference-endpoints', goLabel: 'open Settings' };
-      case 'endpoint-disallows': return { word: `not offered: ${endpoint?.name ?? 'the endpoint'} does not allow traces`, tone: 'waiting' as StatusTone, go: '/settings?section=inference-endpoints', goLabel: 'open Settings' };
       case 'project-off': return { word: `not offered: ${project} does not record traces`, tone: 'waiting' as StatusTone, go: '/projects', goLabel: 'open Projects' };
       default: return { word: `not offered: ${offer.said}`, tone: 'idle' as StatusTone };
     }

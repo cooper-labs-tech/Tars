@@ -1073,7 +1073,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Tars's endpoint proxy. A key goes in and never comes back (keySet only). Approval is here and nowhere else.
   endpoints: {
     list: () => ipcRenderer.invoke('endpoints:list'),
-    save: (e: { id?: string; name: string; baseUrl: string; allowTraces: boolean; holdMaxSeconds?: number; sendSessionHeaders?: boolean; sendInstallHeader?: boolean; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => ipcRenderer.invoke('endpoints:save', e),
+    save: (e: { id?: string; name: string; baseUrl: string; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => ipcRenderer.invoke('endpoints:save', e),
     approve: (id: string, seen: { baseUrl: string; extraHeaders: Record<string, string> }) => ipcRenderer.invoke('endpoints:approve', id, seen),
     setKey: (id: string, key: string | null) => ipcRenderer.invoke('endpoints:setKey', id, key),
     remove: (id: string) => ipcRenderer.invoke('endpoints:remove', id),
@@ -1119,12 +1119,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     addPair: (pair: { harness: string; models: string; note?: string }) => ipcRenderer.invoke('traces:addPair', pair),
     removePair: (pair: { harness: string; models: string }) => ipcRenderer.invoke('traces:removePair', pair),
     importPairs: () => ipcRenderer.invoke('traces:importPairs'),
-    uploadNotice: () => ipcRenderer.invoke('traces:uploadNotice'),
-    preview: (traceId: string) => ipcRenderer.invoke('traces:preview', traceId),
+    // The one share switch (the owner's decision of 01/12): on, and off. Training follows it.
     giveUploadConsent: () => ipcRenderer.invoke('traces:giveUploadConsent'),
-    // The owner's training switch (trace feature A5): only this channel sets it.
-    training: () => ipcRenderer.invoke('traces:training'),
-    setTraining: (training: boolean) => ipcRenderer.invoke('traces:setTraining', training),
+    stopSharing: () => ipcRenderer.invoke('traces:stopSharing'),
     uploadState: () => ipcRenderer.invoke('traces:uploadState'),
     deleteEverywhere: () => ipcRenderer.invoke('traces:deleteEverywhere'),
     abandonDeletion: () => ipcRenderer.invoke('traces:abandonDeletion'),

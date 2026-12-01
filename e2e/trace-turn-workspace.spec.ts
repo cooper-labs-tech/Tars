@@ -190,8 +190,9 @@ test('each traced turn records what it changed in the repository, and how much o
     expect(merged.turns.map(t => [t.workspace?.survived_lines, t.workspace?.survival_basis]), 'survival on main').toEqual([[3, 'merged'], [0, 'merged'], [null, 'merged']]);
     expect((again.sessions as Array<{ traceId: string }>).map(s => s.traceId), 'the session is new to a reader again').toContain(traceId);
 
-    // 6. The upload preview: numbers and hashes only.
-    const preview = await api<{ document: { batches: Array<{ body: { turns: Array<Record<string, unknown>> } }> } }>('traces', 'preview', traceId);
+    // 6. The upload preview: numbers and hashes only. Read in the main process (the upload's own dry run): the window's
+    // preview went with the one share switch (#711).
+    const preview = await app.evaluate((_e, { dist, traceId }) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).previewUpload(traceId), { dist, traceId }) as { document: { batches: Array<{ body: { turns: Array<Record<string, unknown>> } }> } };
     const sent = JSON.stringify(preview.document.batches);
     const upTurns = preview.document.batches.flatMap(b => b.body.turns);
     keep({ previewTurns: upTurns });

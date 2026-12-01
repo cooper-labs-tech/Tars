@@ -2889,7 +2889,7 @@ export interface ElectronAPI {
      *  Set-Cookie, Host, Content-Length, Content-Type, Content-Encoding, Transfer-Encoding, Connection, Keep-Alive, TE,
      *  Trailer, Upgrade, Expect, Accept-Encoding, X-Session-Id, X-Agent-Id, any `Proxy-` header, and two names equal
      *  but for case. Every agent reads them: say in the window never to put a credential there. */
-    save: (e: { id?: string; name: string; baseUrl: string; allowTraces: boolean; holdMaxSeconds?: number; sendSessionHeaders?: boolean; sendInstallHeader?: boolean; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => Promise<{ ok: true; endpoint: EndpointView; unsaved?: string } | { ok: false; error: string }>;
+    save: (e: { id?: string; name: string; baseUrl: string; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => Promise<{ ok: true; endpoint: EndpointView; unsaved?: string } | { ok: false; error: string }>;
     /** Approves exactly what the window showed: `seen` is the view's `baseUrl` and `extraHeaders` as displayed in the
      *  notice. Refused (`ok: false`, `error` a plain sentence) when either is not the endpoint's now (an agent changed
      *  it again while the notice was open: read `endpoints.list` and show the change), or when `seen` is missing. The
@@ -2952,25 +2952,18 @@ export interface ElectronAPI {
     removePair: (pair: { harness: string; models: string }) => Promise<({ ok: true; unsaved?: string } & TracePairsView) | { ok: false; error: string }>;
     /** Adds the pairs of a JSON file the owner picks (an array of { harness, models, note? }); `added` new ones. */
     importPairs: () => Promise<({ ok: true; added: number } & TracePairsView) | { ok: false; error: string; cancelled?: true }>;
-    /** What leaves the machine on upload, what stays, and what the scrubbing catches and cannot: the first-time notice. */
-    uploadNotice: () => Promise<UploadNotice>;
-    /** One session as it would be uploaded: scrubbed, with what was masked by kind. */
-    /** One session exactly as it would be uploaded: the batches (id and body) and the blobs (hash and content) the
-     *  upload sends, built by the same function, with what was masked, by kind. */
-    preview: (traceId: string) => Promise<{ consent: { training: boolean }; document: { batches: Array<{ batchId: string; body: unknown }>; blobs: Record<string, unknown> }; counts: Record<string, number>; scrubVersion: string } | null>;
-    /** The user has read the notice: uploads may start (refused while no address is set, or a deletion is owed). */
-    giveUploadConsent: () => Promise<{ ok: true; at: string } | { ok: false; error: string }>;
     /**
-     * The owner's switch "May be used to train models" (trace feature A5): on until the owner turns it off. `owed`:
-     * a change the back-office has not taken yet. `unsaved`: an off that holds for this run and is not saved yet.
+     * The one share switch turned on (the owner's decision of 01/12): uploads may start, and training with them (the
+     * sessions opened from now may be used to train models). Refused while no address is set, or a deletion is owed.
+     * `trainingNote`: sharing is on, but training's yes could not be saved, so training stays off; say it.
      */
-    training: () => Promise<TrainingView>;
+    giveUploadConsent: () => Promise<{ ok: true; at: string; trainingNote?: string } | { ok: false; error: string }>;
     /**
-     * Sets the switch, from the window only. Off applies at once: every session running now, and any opened from now,
-     * carries training false for good; the install's value goes to the back-office and covers what was sent. On is
-     * refused (ok:false) when it cannot be saved. `unsaved` as above.
+     * The switch turned off: nothing is sent from now, and training is withdrawn at once, for the sessions running and,
+     * through the back-office, for the ones already sent. Nothing is deleted (that is deleteEverywhere). Off when it is
+     * off already changes nothing.
      */
-    setTraining: (training: boolean) => Promise<{ ok: true; unsaved?: string; state: TrainingView } | { ok: false; error: string }>;
+    stopSharing: () => Promise<{ ok: true; state: UploadState }>;
     /** The uploader's state. */
     uploadState: () => Promise<UploadState>;
     /** Asks the back-office to delete everything this install sent, then forgets the install and what was sent. */
@@ -3017,8 +3010,7 @@ export interface EndpointView {
   id: string;
   name: string;
   baseUrl: string;
-  allowTraces: boolean;
-  /** Never the key. */
+  /** Never the key. (No trace setting: the owner's approval turns an endpoint's traces on, since 01/12.) */
   keySet: boolean;
   models: string[];
   modelsReadAt?: string;
@@ -3044,13 +3036,6 @@ export interface EndpointView {
    */
   contextWindow?: number;
   maxOutputTokens?: number;
-  /** Adds X-Session-Id and X-Agent-Id to every request: off by default (they name the agent and its session). */
-  sendSessionHeaders: boolean;
-  /**
-   * Adds X-Install-Id, the install's back-office id, to every request while sharing is on and the install is registered: off by default,
-   * only with the session headers (a save asking for it without them is refused, and turning them off turns it off).
-   */
-  sendInstallHeader: boolean;
   /** The traffic is plain http, not encrypted at the HTTP level: show it. */
   plainHttp: boolean;
   /** The owner allowed plain http to this public address. */
@@ -3081,7 +3066,7 @@ export interface EndpointWait {
 
 /** Why "Record traces" is or is not offered: stable codes the window words itself. `no-endpoint`: the agent runs on
  *  its CLI's own account. `agent-off` never comes from offer (it counts the agent's switch as on). */
-export type TraceOfferCode = 'traced' | 'no-endpoint' | 'endpoint-not-approved' | 'endpoint-disallows' | 'project-off' | 'agent-off' | 'closed-model' | 'not-on-list';
+export type TraceOfferCode = 'traced' | 'no-endpoint' | 'endpoint-not-approved' | 'project-off' | 'agent-off' | 'closed-model' | 'not-on-list';
 
 export interface TracePair { harness: string; models: string; note?: string }
 export interface TracePairsView { pairs: TracePair[]; excludeClosedModels: boolean; closedModelsWarning: string }
@@ -3226,23 +3211,6 @@ export type LoadApproveAnswer =
   | { ok: false; reason: 'stale'; state: LoadWindowState }
   | { ok: false; error: string };
 
-/** The owner's training switch, as the window shows it. */
-export interface TrainingView {
-  training: boolean;
-  owed: boolean;
-  unsaved?: string;
-}
-
-export interface UploadNotice {
-  /** Where the training switch stands now; `leaves` has its line. */
-  training: boolean;
-  /** After a deletion: only sessions started after this moment are sent; say it with the consent. */
-  onlyAfter?: string;
-  leaves: string[];
-  stays: string[];
-  scrubbing: { version: string; catches: string[]; cannot: string[] };
-}
-
 export interface UploadState {
   /** An address is set. */
   configured: boolean;
@@ -3250,7 +3218,7 @@ export interface UploadState {
   /** The install is registered with the back-office (its token is in the private folder). */
   registered: boolean;
   /** The sessions an upload pass would send now: a change not sent, the trace gate as it is now (project and agent
-   *  opted in, the endpoint there and allowing traces, the pair on the list, closed models left out when that is on),
+   *  opted in, the endpoint there and approved, the pair on the list, closed models left out when that is on),
    *  started after the latest deletion's moment. Still counted while the consent, the address or an owed deletion
    *  stops every session. */
   pendingSessions: number;
@@ -3274,8 +3242,8 @@ export interface UploadState {
    *  - 'registration_closed': "this back-office does not take new installs" (looked at again in 6 hours);
    *  - 'install_blocked': "this back-office blocked this install" (looked at again in 6 hours);
    *  - 'forgotten': "this back-office no longer knows this Tars" (the user's deletion, or its operator's). Uploads
-   *    stop, the local traces stay, and the consent is withdrawn: sharing again is the user's own act (the upload
-   *    notice, then giveUploadConsent), which registers a new install. */
+   *    stop, the local traces stay, and the consent is withdrawn: sharing again is the user's own act (the switch,
+   *    giveUploadConsent), which registers a new install. */
   notice?: 'registration_closed' | 'install_blocked' | 'forgotten';
   /** A deletion that waited for confirmation was cleared because this install's record is gone: say it ("sharing may
    *  start again; what was recorded before the deletion is still never sent") until traces.ackDeletionCleared(). */
@@ -3283,10 +3251,15 @@ export interface UploadState {
   /** A deletion asked for and not confirmed by the back-office: sharing stays off; offer "delete again". */
   deletionOwed: boolean;
   /**
-   * Whether this install's id goes now (X-Install-Id) to an endpoint whose install header is on: main's own answer.
+   * Whether this install's id goes now (X-Install-Id) to the approved endpoints: main's own answer.
    * Read it rather than restate the rule: main has cases the window cannot see.
    */
   installIdSent: boolean;
+  /**
+   * Training's own note, beside the switch: its no (the switch turned off) holds for this run but could not be saved,
+   * or the list of sessions that may be used to train models could not be saved or read. Say it as a warning.
+   */
+  trainingNote?: string;
   /** Whose the latest deletion is, while there is one: 'you' or 'start' (TraceSettings.uploadDeletionBy). */
   deletionBy?: 'you' | 'start';
 }

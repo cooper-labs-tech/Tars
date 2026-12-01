@@ -29,8 +29,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 5. The branch's pull request is merged: the stand-in gh says so, and the ended session takes it, its change
  *    sequence moved; gh is asked nothing but `pr list --state closed`. macOS and Linux: the stand-in gh is a script
  *    with a shebang, which execFile cannot run on Windows.
- * 6. What leaves: the upload's preview carries every new field and neither task's words; the notice has a line for
- *    each. The first turn carries the first task's ref (added on #675 for the back office's per-task split).
+ * 6. What leaves: the upload's preview carries every new field and neither task's words (its notice lines went with
+ *    the notice, 01/12). The first turn carries the first task's ref (added on #675 for the back office's per-task
+ *    split).
  * The artefact: values.json, the session as exported, the preview, the stand-in endpoint's and gh's logs, the app's log.
  */
 
@@ -38,17 +39,6 @@ const LEAD = 'dddd4444-0000-4000-8000-0000000000a3';
 const Q = 'eeee5555-0000-4000-8000-0000000000a3';
 const EP = 'ep-0e2ea3';
 const REPO_URL = 'https://github.com/e2e-owner/e2e-probe.git';
-const NEW_NOTICE_LINES = [
-  'what started each session: you, a task, a channel, a restart, a wake from sleep or a task handed on again, by its kind, and the id of the agent that asked when one did',
-  'the tasks each session ran: their ids, where they came from (you, an agent, a channel, Tars), the task they were part of, the agent that asked, and how they ended',
-  'the task each turn served, by its reference',
-  'when each task reached Tars, was handed to the agent, and sent its first request to the model',
-  'the commit and branch each session started from',
-  'whether the pull request of a session\'s branch was merged or closed, its number, and when',
-  'the tasks taken out of an agent\'s queue before they started, with when and why, by its kind',
-  'past the last 50, how many more tasks a session ran and how many more were taken out of its queue',
-  'the requests a harness gave up while Tars held them for a paused endpoint',
-];
 
 type Row = Record<string, unknown>;
 
@@ -201,8 +191,7 @@ process.exit(1);
     const preview = await evaluate<{ document: { batches: Array<{ body: { sessions: Row[]; requests: Row[] } }> } } | null>(`return req(dist + '/services/traces-runtime.js').previewUpload(arg.id);`, { id: traceId });
     fs.writeFileSync(test.info().outputPath('upload-preview.json'), JSON.stringify(preview, null, 2));
     const sent = preview?.document.batches[0]?.body;
-    const notice = await page.evaluate(() => (window as unknown as { electronAPI: { traces: { uploadNotice: () => Promise<{ leaves: string[] }> } } }).electronAPI.traces.uploadNotice());
-    keep({ ref1, ref2, head, traceId, start, outcome, lostDemand: session.lostDemand ?? null, requests: requests.map(r => ({ status: r.status, attempts: r.attempts, cancel: r.cancel ?? null, error: r.error ?? null })), seqAtEnd, seqAfterPr, ghCalls: ghCalls(), sentSession: sent?.sessions?.[0] ?? null, sentRequestCancels: sent?.requests?.map(r => r.cancel ?? null) ?? null, notice: notice.leaves });
+    keep({ ref1, ref2, head, traceId, start, outcome, lostDemand: session.lostDemand ?? null, requests: requests.map(r => ({ status: r.status, attempts: r.attempts, cancel: r.cancel ?? null, error: r.error ?? null })), seqAtEnd, seqAfterPr, ghCalls: ghCalls(), sentSession: sent?.sessions?.[0] ?? null, sentRequestCancels: sent?.requests?.map(r => r.cancel ?? null) ?? null });
 
     // 1. What started it, and when.
     expect.soft(start, 'the start').toMatchObject({ trigger: 'task', via: 'api', taskRef: ref1, requesterAgentId: LEAD, commit: head, branch: 'feat/probe' });
@@ -238,7 +227,7 @@ process.exit(1);
       for (const args of ghCalls()) expect.soft(args.slice(0, 2).concat(args[args.indexOf('--state') + 1]), `gh ${args.join(' ')}`).toEqual(['pr', 'list', 'closed']);
     }
 
-    // 6. What leaves, and the notice's lines.
+    // 6. What leaves.
     expect.soft(sent?.sessions?.[0], 'the preview\'s session').toMatchObject({
       start: expect.objectContaining({ trigger: 'task', taskRef: ref1, commit: head }),
       lostDemand: [expect.objectContaining({ kind: 'queue_drop', reason: 'cancelled' })],
@@ -248,7 +237,6 @@ process.exit(1);
     const leaving = JSON.stringify(preview);
     expect.soft(leaving, 'a task\'s words in the preview').not.toContain('SECOND-TASK-WORDS');
     expect.soft(leaving, 'the asker\'s reason in the preview').not.toContain('LEAD-REASON-WORDS');
-    for (const line of NEW_NOTICE_LINES) expect.soft(notice.leaves, 'the notice').toContain(line);
 
     await page.screenshot({ path: test.info().outputPath('window.png') });
   } finally {

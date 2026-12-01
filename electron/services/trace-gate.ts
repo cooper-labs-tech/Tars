@@ -21,8 +21,11 @@ export interface TracePair {
 export interface TraceGateInput {
   provider: string | undefined;
   model: string | undefined;
-  /** The agent's endpoint, when it runs on one. */
-  endpoint?: { allowTraces: boolean; approved: boolean };
+  /**
+   * The agent's endpoint, when it runs on one. The owner's approval of its address turns its traces on (the owner's
+   * ruling of 01/12): it has no trace setting of its own.
+   */
+  endpoint?: { approved: boolean };
   projectOptedIn: boolean;
   agentOptedIn: boolean;
   pairs: TracePair[];
@@ -31,7 +34,7 @@ export interface TraceGateInput {
 }
 
 /** Why, as a stable code the window reads (its own words for each), beside the reason in English. */
-export type TraceCode = 'traced' | 'no-endpoint' | 'endpoint-not-approved' | 'endpoint-disallows' | 'project-off' | 'agent-off' | 'closed-model' | 'not-on-list';
+export type TraceCode = 'traced' | 'no-endpoint' | 'endpoint-not-approved' | 'project-off' | 'agent-off' | 'closed-model' | 'not-on-list';
 export type TraceDecision = { traced: boolean; code: TraceCode; reason: string };
 
 /** The owner's list as it ships: empty. Nothing is traced until the owner names a pair. */
@@ -66,7 +69,6 @@ export function pairAllows(pair: TracePair, harness: string, model: string): boo
 export function traceDecision(input: TraceGateInput): TraceDecision {
   if (!input.endpoint) return { traced: false, code: 'no-endpoint', reason: 'not on an inference endpoint' };
   if (!input.endpoint.approved) return { traced: false, code: 'endpoint-not-approved', reason: 'the endpoint is not approved' };
-  if (!input.endpoint.allowTraces) return { traced: false, code: 'endpoint-disallows', reason: 'the endpoint does not allow traces' };
   if (!input.projectOptedIn) return { traced: false, code: 'project-off', reason: 'the project is not opted in' };
   if (!input.agentOptedIn) return { traced: false, code: 'agent-off', reason: 'the agent is not opted in' };
   const model = input.model ?? '';

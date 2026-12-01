@@ -76,7 +76,6 @@ export function registerEndpointRoutes(app: RouteApp, ctx: RouteContext): void {
     const b = req.body;
     const r = saveEndpoint(ctx.getAppSettings(), {
       name: typeof b.name === 'string' ? b.name : undefined, baseUrl: typeof b.baseUrl === 'string' ? b.baseUrl : undefined,
-      allowTraces: typeof b.allowTraces === 'boolean' ? b.allowTraces : false,
       holdMaxSeconds: typeof b.holdMaxSeconds === 'number' ? b.holdMaxSeconds : undefined,
       extraHeaders: b.extraHeaders,
     }, who);
@@ -105,7 +104,6 @@ export function registerEndpointRoutes(app: RouteApp, ctx: RouteContext): void {
     const b = req.body;
     const r = saveEndpoint(ctx.getAppSettings(), {
       id: req.params.id, name: typeof b.name === 'string' ? b.name : undefined, baseUrl: typeof b.baseUrl === 'string' ? b.baseUrl : undefined,
-      allowTraces: typeof b.allowTraces === 'boolean' ? b.allowTraces : undefined,
       holdMaxSeconds: typeof b.holdMaxSeconds === 'number' ? b.holdMaxSeconds : undefined,
       extraHeaders: b.extraHeaders,
     }, who);

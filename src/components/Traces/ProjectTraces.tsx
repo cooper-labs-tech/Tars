@@ -12,7 +12,7 @@ import { tracesApi, useUnsavedNote } from './hooks';
 
 /**
  * A project's TRACES section in its Projects panel (frame `Projects · a project · Record traces for this project`,
- * and `Traces · states`, the switch off). On, its agents on an endpoint that allows traces may record their
+ * and `Traces · states`, the switch off). On, its agents on an approved endpoint may record their
  * sessions, each saying so itself; off, none does. The list of projects is main's (traces.settings).
  */
 export function ProjectTraces({ projectPath, agents }: { projectPath: string; agents: AgentStatus[] }) {
@@ -77,8 +77,8 @@ export function ProjectTraces({ projectPath, agents }: { projectPath: string; ag
               : on && upload.url
                 ? 'Its sessions are recorded on this computer. Uploading waits for you to read what leaves it.'
                 : on
-              ? 'Its agents on an endpoint that allows traces may record their sessions, each agent saying so in its own settings, for the pairs you allow.'
-              : `No agent of ${name} records traces. Turning it on records nothing by itself: each agent on an endpoint that allows traces then says so in its own settings.`}
+              ? 'Its agents on an approved endpoint may record their sessions, each agent saying so in its own settings, for the pairs you allow.'
+              : `No agent of ${name} records traces. Turning it on records nothing by itself: each agent on an approved endpoint then says so in its own settings.`}
           </p>
         </div>
         <Toggle label="Record traces for this project" enabled={on} disabled={projects === null} onChange={() => { void toggle(); }} />

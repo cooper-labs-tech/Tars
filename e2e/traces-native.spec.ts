@@ -17,8 +17,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * does with --auth-type openai); Off is another, with its traces off; Lead, the project's orchestrator, works through
  * the real mcp-orchestrator with its own identity. Asserted:
  * 1. Lead sets the endpoint's key from a drop file (endpoint_set_key): the file is gone, the key is in no view.
- * 2. Lead's task to Q reaches the endpoint through the proxy: the endpoint sees the real key, X-Session-Id and
- *    X-Agent-Id (the endpoint's "send session headers" is on), never the terminal's token; Q's harness sees the token (`tep_`), never the key.
+ * 2. Lead's task to Q reaches the endpoint through the proxy: the endpoint sees the real key, never the terminal's
+ *    token, and no X-Session-Id or X-Agent-Id while sharing is off (they follow the one share switch since 01/12;
+ *    the seeded settings' old `sendSessionHeaders: true` decides nothing); Q's harness sees the token (`tep_`), never
+ *    the key.
  * 3. Pause, not fail: the endpoint answers 503, then 429, then 200; Q's harness sees only 200s, and the window is
  *    told of the wait while it lasts.
  * 4. The stream is not buffered: Q's first chunk comes before the endpoint sends its last.
@@ -155,7 +157,7 @@ test('an open harness runs on an inference endpoint through Tars, held while the
     expect.soft(JSON.stringify(views), 'a view holds the key').not.toContain(key);
 
     // 9. An extra header from the window; a credential header refused.
-    const owned = { id: EP, name: 'Remote host', baseUrl: standin.baseUrl, allowTraces: true, holdMaxSeconds: 30, sendSessionHeaders: true };
+    const owned = { id: EP, name: 'Remote host', baseUrl: standin.baseUrl, allowTraces: true, holdMaxSeconds: 30 };
     // Each save names what the form showed (the Audit's M-b at c31811361).
     const withHeader = await api<{ ok: boolean; error?: string }>('endpoints', 'save', { ...owned, extraHeaders: { 'X-Tenant': 'e2e-tenant' }, shown: { baseUrl: standin.baseUrl, extraHeaders: {} } });
     const credential = await api<{ ok: boolean; error?: string }>('endpoints', 'save', { ...owned, extraHeaders: { Authorization: 'Bearer not-the-key' }, shown: { baseUrl: standin.baseUrl, extraHeaders: { 'X-Tenant': 'e2e-tenant' } } });
@@ -183,8 +185,8 @@ test('an open harness runs on an inference endpoint through Tars, held while the
     expect.soft(answered.map(a => a.answered), 'what the endpoint answered').toEqual([503, 429, 200, 200]);
     expect.soft(reached.every(r => r.headers!.authorization === `Bearer ${key}`), 'the endpoint got the real key').toBe(true);
     expect.soft(reached.every(r => !JSON.stringify(r.headers).includes('tep_')), "the endpoint saw a terminal's token").toBe(true);
-    expect.soft(new Set(reached.map(r => r.headers!['x-agent-id'])), 'X-Agent-Id').toEqual(new Set([Q]));
-    expect.soft(reached.every(r => /^tr_/.test(String(r.headers!['x-session-id']))), 'X-Session-Id').toBe(true);
+    expect.soft(reached.every(r => r.headers!['x-agent-id'] === undefined), 'no X-Agent-Id while sharing is off').toBe(true);
+    expect.soft(reached.every(r => r.headers!['x-session-id'] === undefined), 'no X-Session-Id while sharing is off').toBe(true);
     expect.soft(reached.map(r => r.headers!['x-tenant']), 'the extra header at the endpoint').toEqual(reached.map(() => 'e2e-tenant'));
     const statuses = (waitsSeen as Array<Array<{ agentId: string; lastStatus?: number }>>).flat().filter(w => w.agentId === Q).map(w => w.lastStatus);
     expect.soft(statuses, 'the window was told of the wait').toEqual(expect.arrayContaining([503, 429]));
@@ -275,7 +277,7 @@ test('an open harness runs on an inference endpoint through Tars, held while the
       await lead('send_message', { id: Q, message: 'Give this a title, then run the probe.' });
       const titled = await lead('wait_for_agent', { id: Q, timeoutSeconds: 90 });
       const address = await api<{ ok: boolean; error?: string }>('traces', 'setSettings', { uploadUrl: `http://127.0.0.1:${(backOffice.address() as { port: number }).port}` });
-      await api('traces', 'uploadNotice');
+      // The one share switch turned on (01/12): no notice to read first.
       const consent = await api<{ ok: boolean; error?: string }>('traces', 'giveUploadConsent');
       const pass = await app.evaluate((_e, { dist }) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).traceUploader().runOnce(), { dist });
       const uploaded = batches.flatMap(b => b.requests ?? []);
@@ -327,13 +329,13 @@ test('an open harness runs on an inference endpoint through Tars, held while the
       expect.soft(JSON.stringify(reachedAttacker), 'the key reached the unapproved address').not.toContain(key);
       expect.soft(afterMove, 'the moved endpoint').toMatchObject({ approved: false, keySet: false });
 
-      // 14. Approval stays apart from saving: Lead changes the headers too, over its tools; the owner turns traces off
-      // in the window, the form showing the pending values. The endpoint stays unapproved, and Q's next model call
-      // never reaches the address Lead set.
+      // 14. Approval stays apart from saving: Lead changes the headers too, over its tools; the owner changes the hold
+      // in the window (its traces until the endpoint's trace setting went, 01/12), the form showing the pending values.
+      // The endpoint stays unapproved, and Q's next model call never reaches the address Lead set.
       const leadHeaders = await lead('endpoint_update', { id: EP, extra_headers: { 'X-Route': 'agent-set' } });
       const pending = (await api<Array<Record<string, unknown>>>('endpoints', 'list')).find(v => v.id === EP)!;
       const flipped = await api<{ ok: boolean; error?: string }>('endpoints', 'save', {
-        id: EP, name: String(pending.name), baseUrl: String(pending.baseUrl), allowTraces: false, holdMaxSeconds: 30, sendSessionHeaders: true, extraHeaders: pending.extraHeaders,
+        id: EP, name: String(pending.name), baseUrl: String(pending.baseUrl), holdMaxSeconds: 25, extraHeaders: pending.extraHeaders,
         shown: { baseUrl: pending.baseUrl, extraHeaders: pending.extraHeaders },
       });
       const afterFlip = (await api<Array<Record<string, unknown>>>('endpoints', 'list')).find(v => v.id === EP);
@@ -344,8 +346,8 @@ test('an open harness runs on an inference endpoint through Tars, held while the
       await lead('wait_for_agent', { id: Q, timeoutSeconds: 90 });
       const afterFlipCalls = fakeEntries().filter(e => e.model && e.agent === Q).slice(callsBeforeFlip).map(c => c.status);
       keep({ leadHeaders, flipped, afterFlip, attackerPostsAfterFlip: attackerPosts() - postsBefore, afterFlipCalls });
-      expect.soft(flipped.ok, `the owner's traces toggle: ${flipped.error}`).toBe(true);
-      expect.soft(afterFlip, 'the endpoint after the owner\'s toggle').toMatchObject({ approved: false, allowTraces: false, extraHeaders: { 'X-Route': 'agent-set' } });
+      expect.soft(flipped.ok, `the owner's save of the hold: ${flipped.error}`).toBe(true);
+      expect.soft(afterFlip, 'the endpoint after the owner\'s save').toMatchObject({ approved: false, holdMaxSeconds: 25, extraHeaders: { 'X-Route': 'agent-set' } });
       expect.soft(attackerPosts() - postsBefore, 'model calls that reached the address Lead set').toBe(0);
       expect.soft(afterFlipCalls, "what Q's harness got").toEqual([403]);
     } finally {

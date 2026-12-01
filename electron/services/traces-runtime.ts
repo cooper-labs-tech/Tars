@@ -36,6 +36,7 @@ import { ENDED_GRACE_MS, HarnessToolLogs, type FollowedSession } from './harness
 import { WorkspaceRecorder } from './turn-workspace';
 import { ciVerdicts, recordVerdict, relinkSession, type VerdictCaller, type VerdictInput } from './gate-verdicts';
 import { SECRET_FIELDS, keysKeptAfter, withKeptKeys } from './settings-secrets';
+import { approvalsNotHeldAtBoot } from './endpoint-approvals';
 
 /**
  * The running side of inference endpoints and native traces: wires the proxy, the per-terminal
@@ -181,16 +182,18 @@ export function uploadConsentAt(): string | undefined {
 }
 
 /**
- * The training switch's default, "May be used to train models", when the owner never chose: on (the owner's ruling
- * of 11/11). The one place it is set (trace feature A5).
+ * Training ("May be used to train models") follows the one share switch (the owner's decision of 01/12): on with it
+ * by default (his ruling of 11/11), off with it. This is its value before the switch was ever turned (trace feature
+ * A5).
  */
 export const TRAINING_DEFAULT = true;
 
 /**
- * The owner's training switch, in a file of its own in the private folder (0600), beside the consent's: no agent is
- * handed it, and no save of the settings (the window's generic one, or an agent writing app-settings.json) reaches
- * it. Only the window's `traces:setTraining` writes it. `owed`: a change the back-office has not taken yet, which a
- * restart finds and sends. No file: nothing chosen, the default. A file that cannot be read as one: off (fails closed).
+ * Training as the share switch last set it, in a file of its own in the private folder (0600), beside the consent's:
+ * no agent is handed it, and no save of the settings (the window's generic one, or an agent writing
+ * app-settings.json) reaches it. Only the switch writes it: on when sharing is given (`traces:giveUploadConsent`),
+ * off when it is taken back (withdrawUploadConsent). `owed`: a change the back-office has not taken yet, which a
+ * restart finds and sends. No file: never turned, the default. A file that cannot be read as one: off (fails closed).
  */
 export const TRACES_TRAINING_FILE = privatePath('traces-training.json');
 
@@ -365,9 +368,10 @@ function trainingPass(): void {
 }
 
 /**
- * The owner's switch set, from the window only. Off is a revoke: it applies at once (every session running now is
- * false for good, and so is any opened from now), then is written, held in memory until a write holds. On is a grant:
- * written first, and nothing changes when it cannot be. Either way the new value is owed to the back-office.
+ * Training set by the share switch, and by it alone. Off is a revoke: it applies at once (every session running now
+ * is false for good, and so is any opened from now), then is written, held in memory until a write holds. On is a
+ * grant: written first, and nothing changes when it cannot be. Either way the new value is owed to the back-office,
+ * where the install's value covers the sessions already sent.
  */
 export function setTraining(value: boolean): { ok: true; unsaved?: string } | { ok: false; error: string } {
   const now = readTraining();
@@ -427,10 +431,18 @@ function trainingNotes(): { unsaved?: string } {
   return notes ? { unsaved: notes } : {};
 }
 
-/** What the window shows of the switch. */
-export function trainingView(): { training: boolean; owed: boolean; unsaved?: string } {
-  const t = readTraining();
-  return { training: t.value, owed: t.owed, ...trainingNotes() };
+/** What the window is told of training beside the share switch: a no not written, a list not saved or unreadable. */
+export function trainingNote(): { trainingNote?: string } {
+  const n = trainingNotes().unsaved;
+  return n ? { trainingNote: n } : {};
+}
+
+/**
+ * Whether a session opened now may be used to train models: training on, and sharing on. A session opened while
+ * sharing is off is on no list, and is never trainable, even once sharing is turned on.
+ */
+function trainingNow(): boolean {
+  return readTraining().value && !!uploadConsentAt();
 }
 
 let unsaved: string | undefined;
@@ -545,6 +557,9 @@ export function withdrawUploadConsent(deletion?: { owed: boolean; since?: number
     }
     : kept;
   deps.setSettings({ ...deps.getSettings(), traces: rest });
+  // Training follows the switch: off with it, at once, for the sessions running and, through the install's value
+  // owed to the back-office, for the sessions already sent (the owner's decision of 01/12).
+  if (t.uploadConsentAt) setTraining(false);
   const dropped = dropConsentFile();
   // A file that stays gives the consent back to a restart before the settings hold, and the note that stays says so
   // (persistSettings clears it once a write holds).
@@ -589,6 +604,41 @@ export function reconcileConsent(): void {
   }
   const since = Math.max(t.uploadDeletedAt ?? 0, Date.now(), newest ?? 0);
   withdrawUploadConsent({ owed: t.uploadDeletionOwed === true || installHeld(), since, by: 'start' });
+}
+
+/**
+ * The record that an endpoint's earlier "no" was asked again (the owner's ruling of 01/12): `{ at, sharingTurnedOff,
+ * endpoints }`, 0600 in the private folder, which no agent is handed. While it is there, the ask never runs again.
+ */
+export const TRACES_ENDPOINT_NO_ASKED_FILE = privatePath('traces-endpoint-no-asked.json');
+
+/**
+ * Once, at the start after the one switch came. An endpoint had its own "traces allowed" until then; now the owner's
+ * approval turns its traces on. An install sharing while an approved endpoint still holds the `allowTraces: false` an
+ * older Tars kept is turned off, as the switch turns it off (withdrawUploadConsent: training's no owed, nothing
+ * deleted), so nothing that endpoint serves leaves under an old "no": the owner turns sharing on again knowingly. An
+ * install with no such "no", or with sharing off, is untouched. The ask is recorded; a record that cannot be written
+ * leaves it to the next start, which costs a question, never a leak. After it, the stored allowTraces is read nowhere.
+ */
+export function askEndpointNoAgain(): void {
+  if (!deps || fs.existsSync(TRACES_ENDPOINT_NO_ASKED_FILE)) return;
+  // Approved as the settings file said at boot, whether or not the owner's record held it (endpoint-approvals.ts): an
+  // approval that waits for him again must not end his old "no" unasked when he gives it.
+  const notHeld = approvalsNotHeldAtBoot();
+  const nos = (deps.getSettings()?.inferenceEndpoints ?? [])
+    .filter(e => (notHeld.has(e.id) || (e.approved === true && !!e.approvedBaseUrl && e.approvedBaseUrl === e.baseUrl)) && (e as { allowTraces?: unknown }).allowTraces === false)
+    .map(e => e.id);
+  const turnOff = !!uploadConsentAt() && nos.length > 0;
+  if (turnOff) {
+    console.error(`[traces] sharing turned off, once: ${nos.length} approved endpoint(s) had traces off before the one switch, and the owner turns it on again knowingly`);
+    withdrawUploadConsent();
+  }
+  try {
+    fs.mkdirSync(path.dirname(TRACES_ENDPOINT_NO_ASKED_FILE), { recursive: true, mode: 0o700 });
+    writeSecretFileSync(TRACES_ENDPOINT_NO_ASKED_FILE, `${JSON.stringify({ at: new Date().toISOString(), sharingTurnedOff: turnOff, endpoints: nos })}\n`);
+  } catch (err) {
+    console.error(`[traces] the ask about the endpoints' earlier no could not be recorded (${describeSecretFileError(err)}): it runs again at the next start`);
+  }
 }
 
 /** An agent being created, whose terminal is spawned before its record is in the fleet (agent:create). */
@@ -664,7 +714,7 @@ export function scrubContextFor(projectPath: string | undefined): ScrubContext {
 /**
  * One session exactly as its upload would send it now: the batches and blobs the uploader builds for it, through the
  * same function, its project's names read first as an upload reads them, and what was masked, by kind. The window
- * shows this document as the one Tars would send.
+ * has no preview since the one switch (01/12): the E2E specs read it in the main process, to check what leaves.
  */
 export function previewUpload(traceId: string): Promise<ReturnType<TraceUploader['preview']>> {
   return traceUploader().previewPrepared(traceId);
@@ -755,7 +805,7 @@ export function traceUploader(): TraceUploader {
         const endpoint = (settings?.inferenceEndpoints ?? []).find(e => e.id === q.endpointId);
         return traceDecision({
           provider: q.harness, model: q.model,
-          endpoint: endpoint ? { allowTraces: endpoint.allowTraces === true, approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
+          endpoint: endpoint ? { approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
           projectOptedIn: t.projects.includes(q.projectPath), agentOptedIn: agentOf(q.agentId)?.traces === true, pairs: t.pairs,
           excludeClosedModels: t.excludeClosedModels,
         }).traced;
@@ -866,6 +916,8 @@ export function startTracesRuntime(d: TracesDeps): void {
   harnessLogsTimer.unref?.();
   // A consent its file does not hold is none, before anything is sent (it fails closed).
   reconcileConsent();
+  // An endpoint's earlier "no", asked again once, before anything is sent (the owner's ruling of 01/12).
+  askEndpointNoAgain();
   uploadPass();
 }
 
@@ -881,9 +933,10 @@ function ensureProxy(): void {
   try { ensureDropFolder(); } catch { /* made again when an agent drops a key */ }
   startEndpointProxy(ENDPOINT_PROXY_PORT, {
     sessionOf: (token) => sessions.get(token),
-    // The install's back-office id, read at each request: an endpoint whose owner turned its install header on is told
-    // it while the install is registered, and never once it is deleted (trace-upload.ts currentInstallId).
-    targetOf: (endpointId) => endpointTarget(d.getSettings(), endpointId, traceUploader().currentInstallId()),
+    // The share switch and the install's back-office id, read at each request: the session headers follow the switch,
+    // and the install header goes with them while the install is registered, never once it is deleted
+    // (trace-upload.ts currentInstallId).
+    targetOf: (endpointId) => endpointTarget(d.getSettings(), endpointId, traceUploader().currentInstallId(), !!uploadConsentAt()),
     liveSessions: liveTracedSessions,
     cutOf: (agentId, startedAt, at) => cutOf(agentId, startedAt, at),
     inFlight: (agentId, delta) => requestInFlight(agentId, delta),
@@ -1026,7 +1079,7 @@ export function openEndpointSession(agentId: string): { env: Record<string, stri
   const t = traceSettingsOf(settings);
   const decision = traceDecision({
     provider: harness, model: agent.model,
-    endpoint: endpoint ? { allowTraces: endpoint.allowTraces === true, approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
+    endpoint: endpoint ? { approved: endpoint.approved === true && endpoint.approvedBaseUrl === endpoint.baseUrl } : undefined,
     projectOptedIn: t.projects.includes(agent.projectPath), agentOptedIn: agent.traces === true, pairs: t.pairs,
     excludeClosedModels: t.excludeClosedModels,
   });
@@ -1038,15 +1091,16 @@ export function openEndpointSession(agentId: string): { env: Record<string, stri
   };
   sessions.set(token, live);
   if (decision.traced) {
-    // Opened while training is on: on the private list of trainable sessions, which no agent reaches. Opened while
-    // off, it is on no list, and never trainable.
-    if (readTraining().value) allowSession(traceId);
+    // Opened while training and sharing are on: on the private list of trainable sessions, which no agent reaches.
+    // Opened while either is off, it is on no list, and never trainable.
+    const trainable = trainingNow();
+    if (trainable) allowSession(traceId);
     try {
       traceStore().openTrace({
         traceId, projectPath: agent.projectPath, agentId, agentName: agent.name, harness,
         endpointId: agent.endpointId, endpointName: endpoint?.name, endpointBaseUrl: endpoint?.approvedBaseUrl, model: agent.model, startedAt: live.startedAt,
-        // The training switch as it stands now; turned off while the session runs, it is false for good (setTraining).
-        training: readTraining().value,
+        // Training as it stands now; turned off while the session runs, it is false for good (setTraining).
+        training: trainable,
       });
       const start = startOf(agent, traceId, note);
       traceStore().setStart(traceId, start);

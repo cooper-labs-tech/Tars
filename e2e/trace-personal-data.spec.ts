@@ -19,10 +19,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. The preview carries none of them as typed: each is its placeholder, `<EMAIL_n>`, `<PHONE_n>`, `<HOME_n>`,
  *    `<PERSON_n>`, the same value under the same number, and the session row carries `maskingVersion` and
  *    `maskCounts` with its six types.
- * 3. The notice the window shows before consent says it: a line in what leaves, and what the scrubbing catches.
+ * (3, the notice saying it, went with the notice, 01/12: one share switch. The preview is read in the main process.)
  * Red on the base (feat/traces-window at 69c8f3f08): the e-mail, the phone number, the other home and the name go
  * as typed, the account's home as `~`, and the session has no counts.
- * The artefact: values.json, the preview, the notice, the stand-in endpoint's log, the app's log, the window.
+ * The artefact: values.json, the preview, the stand-in endpoint's log, the app's log, the window.
  */
 
 const Q = 'eeee5555-0000-4000-8000-0000000000b3';
@@ -102,15 +102,13 @@ test('a traced session\'s upload preview masks e-mails, phone numbers, home path
     const requestsOf = `return req(dist + '/services/traces-runtime.js').traceStore().session(arg.id)?.session.requestCount ?? 0;`;
     await expect.poll(() => evaluate<number>(requestsOf, { id: traceId }), { timeout: 30_000 }).toBeGreaterThan(0);
 
-    // 2. The window's preview: the document an upload would send.
-    const preview = await api<Preview>('traces', 'preview', traceId);
+    // 2. The preview: the document an upload would send, read in the main process.
+    const preview = await evaluate<Preview>(`return req(dist + '/services/traces-runtime.js').previewUpload(arg.id);`, { id: traceId });
     fs.writeFileSync(test.info().outputPath('upload-preview.json'), JSON.stringify(preview, null, 2));
-    const notice = await api<{ leaves: string[]; scrubbing: { version: string; catches: string[]; cannot: string[] } }>('traces', 'uploadNotice');
-    fs.writeFileSync(test.info().outputPath('upload-notice.json'), JSON.stringify(notice, null, 2));
     const leaving = JSON.stringify(preview);
     const sentSession = preview?.document.batches[0]?.body.sessions[0] ?? {};
     const userText = Object.values(preview?.document.blobs ?? {}).map(b => JSON.stringify(b)).find(b => b.includes('Mail ')) ?? '';
-    keep({ traceId, sentSession, userText, counts: preview?.counts ?? null, scrubVersion: preview?.scrubVersion ?? null, notice });
+    keep({ traceId, sentSession, userText, counts: preview?.counts ?? null, scrubVersion: preview?.scrubVersion ?? null });
 
     for (const [what, typed] of [['the e-mail', EMAIL], ['the phone number', PHONE], ['another user\'s home', OTHER_HOME], ['the account\'s home', home], ['the git author', AUTHOR]] as const) {
       expect.soft(leaving, `${what} in the preview`).not.toContain(typed);
@@ -123,13 +121,6 @@ test('a traced session\'s upload preview masks e-mails, phone numbers, home path
     expect.soft(counts.PHONE, 'phone numbers masked').toBeGreaterThanOrEqual(1);
     expect.soft(counts.HOME, 'home paths masked').toBeGreaterThanOrEqual(2);
     expect.soft(counts.PERSON, 'names masked').toBeGreaterThanOrEqual(1);
-
-    // 3. The notice says it.
-    expect.soft(notice.leaves.some(l => /masked in each session/.test(l)), 'the counts in what leaves').toBe(true);
-    for (const kind of ['e-mail addresses', 'IP addresses', 'phone numbers', 'home folders', 'names']) {
-      expect.soft(notice.scrubbing.catches.some(c => c.includes(kind)), `${kind} in what the scrubbing catches`).toBe(true);
-    }
-    expect.soft(notice.scrubbing.cannot.join(' '), 'what it cannot catch').not.toMatch(/e-mail addresses|IP addresses/);
 
     await page.screenshot({ path: test.info().outputPath('window.png') });
   } finally {
