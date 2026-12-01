@@ -98,9 +98,7 @@ export interface EndpointView {
   models: string[]; modelsReadAt?: string; modelsError?: string;
   agents: Array<{ id: string; name: string; projectPath: string; provider: string; model?: string }>;
   approved: boolean; approvedBaseUrl?: string; changedBy?: InferenceEndpoint['changedBy'];
-  holdMaxSeconds: number; sendSessionHeaders: boolean;
-  /** X-Install-Id on every request, while the install is registered with the back-office (only with the session headers). */
-  sendInstallHeader: boolean;
+  holdMaxSeconds: number;
   health?: InferenceEndpoint['health'];
   /** The traffic is plain http, not encrypted at the HTTP level (a private network, or the owner's allowance). */
   plainHttp: boolean;
@@ -164,7 +162,7 @@ export function cleanBaseUrl(raw: unknown): string | null {
 export function saveEndpoint(
   settings: AppSettings,
   input: {
-    id?: string; name?: string; baseUrl?: string; allowTraces?: boolean; holdMaxSeconds?: number; sendSessionHeaders?: boolean; sendInstallHeader?: boolean; allowPlainHttp?: boolean; extraHeaders?: unknown;
+    id?: string; name?: string; baseUrl?: string; allowTraces?: boolean; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: unknown;
     /** The model's real context window and output cap in tokens (the owner's, in the window); null clears one. */
     contextWindow?: number | null; maxOutputTokens?: number | null;
     /** The window's save of an endpoint that exists: the address and extra headers its form showed when opened. */
@@ -209,14 +207,6 @@ export function saveEndpoint(
   if (transportOf(baseUrl!) === 'http-public' && !allowPlainHttp) {
     return { ok: false, error: 'A public address takes https. Plain http goes to loopback and private networks only, unless the owner allows it for this endpoint in the window.' };
   }
-  // The install header (X-Install-Id): the owner's, in the window, and only with the session headers. Turning them off
-  // turns it off too, so it never goes alone.
-  if (input.sendInstallHeader !== undefined && !owner) return { ok: false, error: 'Only the owner turns the install header on for an endpoint, in the window.' };
-  const sendSessionHeaders = input.sendSessionHeaders ?? current?.sendSessionHeaders ?? false;
-  if (input.sendInstallHeader === true && !sendSessionHeaders) {
-    return { ok: false, error: 'The install header goes only with the session headers: turn them on too.' };
-  }
-  const sendInstallHeader = sendSessionHeaders && (input.sendInstallHeader ?? current?.sendInstallHeader === true);
   let extraHeaders = current?.extraHeaders ?? {};
   if (input.extraHeaders !== undefined) {
     const clean = cleanExtraHeaders(input.extraHeaders);
@@ -235,7 +225,6 @@ export function saveEndpoint(
   const next: InferenceEndpoint = {
     ...(current ?? { id: newId(list), models: [], approved: false }),
     name, baseUrl: baseUrl!, allowTraces, holdMaxSeconds: hold,
-    sendSessionHeaders, sendInstallHeader,
     allowPlainHttp, extraHeaders,
   } as InferenceEndpoint;
   if (typeof contextWindow === 'number') next.contextWindow = contextWindow; else delete next.contextWindow;
@@ -347,7 +336,7 @@ export function endpointViews(settings: AppSettings, agents: AgentStatus[]): End
     agents: agents.filter(a => a.endpointId === e.id).map(a => ({ id: a.id, name: a.name ?? a.id, projectPath: a.projectPath, provider: String(a.provider ?? ''), model: a.model })),
     approved: e.approved === true, approvedBaseUrl: e.approvedBaseUrl, changedBy: e.changedBy,
     holdMaxSeconds: typeof e.holdMaxSeconds === 'number' ? e.holdMaxSeconds : DEFAULT_HOLD_SECONDS,
-    sendSessionHeaders: e.sendSessionHeaders === true, sendInstallHeader: e.sendSessionHeaders === true && e.sendInstallHeader === true, health: e.health,
+    health: e.health,
     plainHttp: transportOf(e.baseUrl) !== 'https', allowPlainHttp: e.allowPlainHttp === true,
     extraHeaders: { ...(e.extraHeaders ?? {}) }, ...(e.approvedExtraHeaders ? { approvedExtraHeaders: { ...e.approvedExtraHeaders } } : {}),
     ...(typeof e.contextWindow === 'number' ? { contextWindow: e.contextWindow } : {}),
@@ -357,20 +346,23 @@ export function endpointViews(settings: AppSettings, agents: AgentStatus[]): End
 
 /**
  * Where the proxy sends an agent's requests, or why it must not. Only an approved endpoint, at its approved URL.
- * `installId` is the install's back-office id while it is registered (trace-upload.ts currentInstallId), or null: the
- * target carries it only for an endpoint whose owner turned the install header on, with the session headers.
+ * The session headers (X-Session-Id, X-Agent-Id) follow the owner's one share switch (`sharing`, the consent as it
+ * stands), for an endpoint whose traces the owner allowed: never while sharing is off, never to one with traces off
+ * (the owner's decision of 01/12). `installId` is the install's back-office id while it is registered
+ * (trace-upload.ts currentInstallId), or null: the target carries it, as X-Install-Id, only with the session headers.
  */
-export function endpointTarget(settings: AppSettings, id: string, installId?: string | null): ProxyTarget | { refused: { status: number; type: string; message: string } } {
+export function endpointTarget(settings: AppSettings, id: string, installId?: string | null, sharing = false): ProxyTarget | { refused: { status: number; type: string; message: string } } {
   const e = endpointsOf(settings).find(x => x.id === id);
   if (!e) return { refused: { status: 404, type: 'endpoint_not_found', message: 'This agent\'s endpoint is no longer in Tars.' } };
   if (!e.approved || !e.approvedBaseUrl || e.approvedBaseUrl !== e.baseUrl) {
     return { refused: { status: 403, type: 'endpoint_not_approved', message: `The owner has not approved the endpoint "${e.name}" at this address yet: Settings, Inference endpoints.` } };
   }
+  const sendSessionHeaders = sharing && e.allowTraces === true;
   return {
     baseUrl: e.approvedBaseUrl, key: settings.endpointKeys?.[id] || null,
-    holdMaxSeconds: typeof e.holdMaxSeconds === 'number' ? e.holdMaxSeconds : DEFAULT_HOLD_SECONDS, sendSessionHeaders: e.sendSessionHeaders === true,
+    holdMaxSeconds: typeof e.holdMaxSeconds === 'number' ? e.holdMaxSeconds : DEFAULT_HOLD_SECONDS, sendSessionHeaders,
     extraHeaders: { ...(e.extraHeaders ?? {}) },
-    ...(installId && e.sendSessionHeaders === true && e.sendInstallHeader === true ? { installId } : {}),
+    ...(installId && sendSessionHeaders ? { installId } : {}),
   };
 }
 

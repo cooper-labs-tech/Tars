@@ -64,11 +64,11 @@ export interface ProxyTarget {
   baseUrl: string;
   key: string | null;
   holdMaxSeconds: number;
-  /** Add X-Session-Id and X-Agent-Id (the endpoint's option, off by default). */
+  /** Add X-Session-Id and X-Agent-Id: while sharing is on, to an endpoint with traces allowed (endpointTarget). */
   sendSessionHeaders?: boolean;
   /**
-   * The install's back-office id, sent as X-Install-Id with the session headers: present only when the endpoint's
-   * owner turned the install header on and the install is registered (inference-endpoints.ts endpointTarget).
+   * The install's back-office id, sent as X-Install-Id with the session headers: present only with them, and while
+   * the install is registered (inference-endpoints.ts endpointTarget).
    */
   installId?: string;
   /** The endpoint's extra headers, sent with every request (a refused name is skipped here too). */

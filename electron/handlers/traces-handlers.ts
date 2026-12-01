@@ -8,16 +8,15 @@ import {
 } from '../services/inference-endpoints';
 import {
   endpointWaits, readerTokenStatus, revokeReaderToken, rotateReaderToken, sweepTraces, traceSettingsOf, traceStore,
-  withdrawUploadConsent, holdRevoke, readTraining, setTraining, trainingView,
+  withdrawUploadConsent, holdRevoke, setTraining, trainingNote, uploadConsentAt,
 } from '../services/traces-runtime';
 import type { TraceFilter } from '../services/trace-store';
 import { traceExportLines } from '../services/trace-export';
 import { CLOSED_MODELS_WARNING, traceDecision } from '../services/trace-gate';
 import {
-  dropConsentFile, previewUpload, recordConsent, settingsNotWritten, traceUploader, uploadPersistence,
+  dropConsentFile, recordConsent, settingsNotWritten, traceUploader, uploadPersistence,
 } from '../services/traces-runtime';
 import { cleanBaseUrl } from '../services/inference-endpoints';
-import { SCRUB_VERSION } from '../services/trace-scrub';
 import { withKeptKeys } from '../services/settings-secrets';
 
 /**
@@ -84,8 +83,6 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
       id: typeof i.id === 'string' ? i.id : undefined, name: typeof i.name === 'string' ? i.name : undefined,
       baseUrl: typeof i.baseUrl === 'string' ? i.baseUrl : undefined, allowTraces: typeof i.allowTraces === 'boolean' ? i.allowTraces : undefined,
       holdMaxSeconds: typeof i.holdMaxSeconds === 'number' ? i.holdMaxSeconds : undefined,
-      sendSessionHeaders: typeof i.sendSessionHeaders === 'boolean' ? i.sendSessionHeaders : undefined,
-      sendInstallHeader: typeof i.sendInstallHeader === 'boolean' ? i.sendInstallHeader : undefined,
       allowPlainHttp: typeof i.allowPlainHttp === 'boolean' ? i.allowPlainHttp : undefined,
       // Checked by saveEndpoint (cleanExtraHeaders): anything but a map of header names to values is refused there.
       extraHeaders: i.extraHeaders,
@@ -99,14 +96,13 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
     if (!r.ok) return r;
     // Traces turned off for an endpoint is a revoke of sharing: it applies first, then is written (holdRevoke), with
     // the rest of the save when that grants nothing (names, the hold, the defaults the save fills in). A save that
-    // also grants (session headers, the install header or plain http turned on, the address moved, which the save approves with the key,
-    // or extra headers changed, which go out with it) has that part written first.
+    // also grants (plain http turned on, the address moved, which the save approves with the key, or extra headers
+    // changed, which go out with it) has that part written first. The session headers follow traces and the share
+    // switch (endpointTarget): traces off stops them too.
     const before = (deps.getAppSettings().inferenceEndpoints ?? []).find(e => e.id === r.endpoint.id);
     let held: string | undefined;
     if (before?.allowTraces === true && r.endpoint.allowTraces === false) {
-      const grants = (before.sendSessionHeaders !== true && r.endpoint.sendSessionHeaders === true)
-        || (before.sendInstallHeader !== true && r.endpoint.sendInstallHeader === true)
-        || (before.allowPlainHttp !== true && r.endpoint.allowPlainHttp === true)
+      const grants = (before.allowPlainHttp !== true && r.endpoint.allowPlainHttp === true)
         || before.baseUrl !== r.endpoint.baseUrl
         || !sameExtraHeaders(before.extraHeaders, r.endpoint.extraHeaders);
       if (!grants) {
@@ -301,101 +297,13 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
     return { ...setPairs(pairs), added };
   });
 
-  // The upload to a back-office (its address a setting, empty until the user sets one): what leaves the machine,
-  // shown before the first upload, and a session as it would be sent.
-  // The owner's training switch, "May be used to train models" (trace feature A5): read here, set here, and nowhere
-  // else. No agent, token or API route reaches it (traces-runtime.ts TRACES_TRAINING_FILE).
-  ipcMain.handle('traces:training', () => trainingView());
-  ipcMain.handle('traces:setTraining', (_e, value: unknown) => {
-    if (typeof value !== 'boolean') return { ok: false, error: 'Training is on or off.' };
-    const r = setTraining(value);
-    return r.ok ? { ...r, state: trainingView() } : r;
-  });
-
-  ipcMain.handle('traces:uploadNotice', () => ({
-    // Where the training switch stands, which every session sent carries as it stood while it ran.
-    training: readTraining().value,
-    // After a deletion, only what was recorded after it goes: the deleted sessions are never sent again.
-    ...(traceSettingsOf(deps.getAppSettings()).uploadDeletedAt !== undefined
-      ? { onlyAfter: new Date(traceSettingsOf(deps.getAppSettings()).uploadDeletedAt!).toISOString() } : {}),
-    leaves: [
-      'the sessions of the projects and agents you opted in, in full: system prompts, tool definitions, your messages and the agents\', tool calls and their results, thinking the model returned',
-      'the sessions\' timing, token counts, the harness and its version, the model and the endpoint\'s name',
-      'how many secrets, e-mail addresses, IP addresses, names, home folders and phone numbers were masked in each session, and the version of the masking',
-      'who wrote each turn (you, an orchestrator, an agent, a channel) and how the session ended (branch, commit)',
-      'the harness\'s own id for the session, a random id the harness makes',
-      // Each traced session's environment (session-environment.ts), exact values: a line for each field.
-      'Tars\'s version, with each session',
-      'your system\'s name and version (macOS 15.7.2, say)',
-      'your system\'s kernel version',
-      'the processor architecture, your system\'s and the one Tars runs as (arm64, say)',
-      'your computer\'s model as the system names it (Mac15,3, say)',
-      'your computer\'s processor name (Apple M3, say)',
-      'your computer\'s number of processor cores',
-      'your computer\'s memory (RAM), to the byte',
-      'your system\'s language and region (de-DE, say)',
-      'your time zone (Europe/Berlin, say)',
-      'your time zone\'s offset from UTC when the session started',
-      'whether the computer ran on battery when the session started',
-      'when the computer slept or woke, or went on battery or mains power, during a session',
-      'how many traced sessions were running on this computer when each request was sent',
-      // From the endpoint's Server-Timing (server-timing.ts), when it sends one.
-      'each request\'s round trip to the endpoint, from the times the endpoint says it read the request and began its answer',
-      'for each request, how far this computer\'s clock was from the endpoint\'s',
-      'how long each request waited at the endpoint for a free slot',
-      'how long the endpoint waited for its model server, for each request',
-      'each session\'s median round trip to the endpoint',
-      'for each session, how far this computer\'s clock was from the endpoint\'s, at its fastest round trip',
-      // What the harness was given at launch, and how it compacted (trace feature C2).
-      'the context window Tars gave the harness, from the endpoint\'s settings',
-      'the output cap Tars gave the harness, from the endpoint\'s settings',
-      'whether the harness compacts its history on its own',
-      'when the harness compacted or cut its history, and the prompt\'s length before and after',
-      'which requests came after the history was rewritten, and how many tokens it dropped',
-      'how many of a session\'s compactions were left out past its newest 200',
-      'an install id, to delete everything this install sent',
-      'the id of a session it holds once you delete that session here, or retention does, so the back-office deletes its copy too (a session the size cap removes stays there)',
-      'what started each session: you, a task, a channel, a restart, a wake from sleep or a task handed on again, by its kind, and the id of the agent that asked when one did',
-      'the tasks each session ran: their ids, where they came from (you, an agent, a channel, Tars), the task they were part of, the agent that asked, and how they ended',
-      'the task each turn served, by its reference',
-      'when each task reached Tars, was handed to the agent, and sent its first request to the model',
-      'the commit and branch each session started from',
-      'whether the pull request of a session\'s branch was merged or closed, its number, and when',
-      'the tasks taken out of an agent\'s queue before they started, with when and why, by its kind',
-      'past the last 50, how many more tasks a session ran and how many more were taken out of its queue',
-      'the requests a harness gave up while Tars held them for a paused endpoint',
-      'why each request cut before its end was cut, by whom (the harness, Tars, the hold\'s limit or the endpoint), when, and how much of the answer had reached the harness',
-      'what was done to each turn: an Esc or a Ctrl-C typed into it, a stop or a restart, who sent the next instruction (by kind) and how long after, whether it corrected a finished turn, and a later session that took its task',
-      'how the wait before each request divides: its tools\' run, the wait for typed words and whose they were (by kind), the endpoint\'s pause, and the harness\'s own time',
-      'each tool call, by its id: its exit code, how long it ran, whether it was denied, timed out or failed, and whether the harness cut its output (with how many bytes, when it counts them), never its command or its output',
-      'the install\'s id, with every request to an inference endpoint whose install header you turned on, only while you share and this install is registered, and never after a deletion: so that endpoint can tie its own copy of those requests to this install, and delete it with the rest',
-      'for each turn, the commit the repository was on at its start and at its end, as git names them (startHead, endHead)',
-      'for each turn, a hash of the working tree at its start and at its end, which names no file (startTree, endTree)',
-      'for each turn, how many files it changed and how many lines it added and removed (filesChanged, linesAdded, linesRemoved)',
-      'for each turn, how many of the lines it added are still there when the session ends, and again when its branch is merged or deleted (changedLines, survivedLines, reverted, survivalBasis)',
-      'the gates\' verdicts on the pull request heads the session\'s turns made, in its outcome: QA, Audit or CI, merge or no merge, when, the pull request\'s number and head, the turns it covers, who recorded it and in what role, and the test counts (never the report\'s path or the recorder\'s name)',
-      `Whether each session may be used to train models, as your switch stood while it ran (off at any moment: no), and this install's current choice, which also covers the sessions already sent when you turn it off. Now: ${readTraining().value ? 'yes' : 'no'}`,
-    ],
-    stays: [
-      'your keys and Tars\'s tokens (masked before upload)', 'sessions of projects and agents not opted in', 'the endpoints\' keys and addresses', 'anything outside traced sessions',
-      'your computer\'s name, your user name, its serial number and its IP addresses: Tars never reads them', 'a harness\'s installation id (codex sends one): never kept',
-      'the paths and the contents of the files a turn changed (kept on this computer only, to count what lasts, and deleted with the session)',
-    ],
-    scrubbing: {
-      version: SCRUB_VERSION,
-      catches: ['every secret Tars holds (settings keys, endpoint keys, its own tokens)', 'the values of the project\'s .env files', 'keys by shape (OpenAI, Anthropic, GitHub, Slack, AWS, Google, Stripe, npm, Hugging Face, JWT, private keys)', 'secrets after a telling name (password=, api_key:, "token":)', 'passwords in URLs, Bearer and Basic credentials',
-        'home folders, yours and anyone else\'s, with the name in them', 'e-mail addresses, their @ written plainly or as %40', 'IP addresses (not 127.0.0.1, 0.0.0.0 or ::1)', 'phone numbers written as people write them (+33 6 12 34 56 78, (555) 201-4567, 06 12 34 56 78)',
-        'the names Tars knows: the authors and committers of the project\'s git history, written whole (First Last, or Last, First), and your own name as git and your system have it, whole or by its parts',
-        'each as a placeholder numbered within its session (<SECRET_1>, <EMAIL_2>, <HOME_1>): the same value, the same number, and numbers start again in each session'],
-      cannot: ['a secret with no known shape and no telling name that Tars does not hold', 'a secret or personal data cut in two, in an image, or encoded (base64, hex, or URL-encoded otherwise than an e-mail\'s %40)', 'a name Tars does not know: someone outside the project\'s git history and you',
-        'another person\'s first or last name written alone, or a one-word name that is not yours: only their whole names are masked',
-        'a phone number written some other way', 'what the endpoint itself already received'],
-    },
-  }));
-  ipcMain.handle('traces:preview', (_e, traceId: unknown) => previewUpload(String(traceId)));
+  // The upload to a back-office (its address a setting, empty until the user sets one), behind one share switch (the
+  // owner's decision of 01/12): on, off, and nothing else. No notice, no preview, no training switch: training follows
+  // the share switch (traces-runtime.ts setTraining), and so do the endpoints' session headers (endpointTarget).
   // With `unsaved` while a change that already holds in memory (a withdrawal) waits for a write that holds: every
   // answer that carries the upload state takes it from here (the Audit's I-2 on #599).
-  const uploadState = () => ({ ...traceUploader().state(), ...uploadPersistence() });
+  // Training's own note rides with it: a "no" Tars could not write, or its list of trainable sessions not saved.
+  const uploadState = () => ({ ...traceUploader().state(), ...uploadPersistence(), ...trainingNote() });
   ipcMain.handle('traces:uploadState', () => uploadState());
   // The user gives up a deletion an old back-office never confirmed: its install is forgotten, and what was recorded
   // before the deletion is still never sent.
@@ -429,7 +337,18 @@ export function registerTracesHandlers(deps: TracesHandlerDeps): void {
       dropConsentFile();
       return { ok: false, error: unsaved };
     }
-    return { ok: true, at };
+    // Training follows the switch, on with it (the owner's decision of 01/12). A yes Tars could not write leaves
+    // training off, and says so.
+    const training = setTraining(true);
+    return { ok: true, at, ...(training.ok ? {} : { trainingNote: training.error }) };
+  });
+
+  // The switch turned off: sharing taken back at once, and training with it (withdrawUploadConsent). Nothing is
+  // deleted: what was sent stays at the back-office until "delete everything", and the install stays, so the
+  // training's no reaches it. Off when it is off already changes nothing.
+  ipcMain.handle('traces:stopSharing', () => {
+    if (traceSettingsOf(deps.getAppSettings()).uploadConsentAt || uploadConsentAt()) withdrawUploadConsent();
+    return { ok: true, state: uploadState() };
   });
 
   // Whether "Record traces" can be offered for this harness, model, endpoint and project, and why not: the window
