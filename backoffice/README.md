@@ -60,8 +60,9 @@ temporary folder, a unix socket only, set `PG_BIN` if `initdb` is not found) and
 drives them over HTTP, and leaves `.runs/<time>/asserted.json`, `server.log` and `reproduce.txt`.
 
 The browser test (`npm run test:browser`, `test/browser.test.ts`) signs the owner in to the pages with Chromium,
-through the repository's Playwright (its root `node_modules`), and submits one form of each kind: a setting, a token
-created, a token revoked, and a form from another origin, which must be refused. It needs Playwright's Chromium
-installed (`npx playwright install chromium-headless-shell` at the repository's root), or `BACKOFFICE_CHROMIUM` set
-to a Chromium or headless shell already on the machine. The E2E's fetch calls set a form's Origin by hand, so they
+through the back-office's own `playwright-core` (a devDependency, pinned), and submits one form of each kind: a
+setting, a token created, a token revoked, and a form from another origin, which must be refused. It needs that
+Playwright's browser, installed once here with `npx playwright-core install chromium-headless-shell` (the CI adds
+`--with-deps` for the system's libraries), or `BACKOFFICE_CHROMIUM` set to a Chromium or headless shell already on
+the machine. The E2E's fetch calls set a form's Origin by hand, so they
 cannot see what a browser sends: this test is the one that does.
