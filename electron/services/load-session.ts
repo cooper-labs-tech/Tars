@@ -262,27 +262,34 @@ export function makeLoadHome(home: string, o: { fresh: boolean }): string {
 /** What a load session started from: the hash of its prompt and of the instruction files its CLI loads at every start. */
 export interface LoadStartContext {
   sha256: string;
-  /** Each file, `~` for the home folder, and the hash of its content, or null when there is none. */
+  /**
+   * Each file, relative to its root (`~` for the session's home, `$CODEX_HOME` and the like for a CLI's own folder),
+   * never absolute, and the hash of its content, or null when there is none.
+   */
   files: Array<{ path: string; sha256: string | null }>;
 }
 
 /** The instruction files each CLI loads at every start, outside the project, from its own folder. */
-function globalInstructionFiles(provider: string, home: string, env: Record<string, string | undefined>): string[] {
+/**
+ * Each file, and the name it is shown by: relative to the root its CLI reads it from, that root named by its variable
+ * (`$CODEX_HOME`) or, under the session's own home, `~`. Never an absolute path: one outside the session's home
+ * would carry the owner's account and folder names into the trace and its upload (the Audit's I-2 on the read API).
+ */
+function globalInstructionFiles(provider: string, home: string, env: Record<string, string | undefined>): Array<{ file: string; shown: string }> {
+  const root = (variable: string, fallback: string[]) => (env[variable]
+    ? { dir: env[variable] as string, shown: `$${variable}` }
+    : { dir: path.join(home, ...fallback), shown: path.join('~', ...fallback) });
+  const under = (r: { dir: string; shown: string }, names: string[], sub: string[] = []) =>
+    names.map(f => ({ file: path.join(r.dir, ...sub, f), shown: path.join(r.shown, ...sub, f) }));
   switch (provider) {
-    case 'codex': {
-      const dir = env.CODEX_HOME || path.join(home, '.codex');
-      return ['AGENTS.override.md', 'AGENTS.md'].map(f => path.join(dir, f));
-    }
-    case 'qwen-code': {
-      const dir = env.QWEN_HOME || path.join(home, '.qwen');
-      return ['QWEN.md', 'AGENTS.md'].map(f => path.join(dir, f));
-    }
-    case 'pi': {
-      const dir = env.PI_CODING_AGENT_DIR || path.join(home, '.pi', 'agent');
-      return ['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => path.join(dir, f));
-    }
+    case 'codex':
+      return under(root('CODEX_HOME', ['.codex']), ['AGENTS.override.md', 'AGENTS.md']);
+    case 'qwen-code':
+      return under(root('QWEN_HOME', ['.qwen']), ['QWEN.md', 'AGENTS.md']);
+    case 'pi':
+      return under(root('PI_CODING_AGENT_DIR', ['.pi', 'agent']), ['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md']);
     case 'opencode':
-      return [path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'AGENTS.md')];
+      return under(root('XDG_CONFIG_HOME', ['.config']), ['AGENTS.md'], ['opencode']);
     default:
       return [];
   }
@@ -296,10 +303,9 @@ const sha256 = (text: string | Buffer) => createHash('sha256').update(text).dige
  * session wrote into one of those files, changes it. Recorded with the session's trace (traces-runtime.ts).
  */
 export function startContextOf(provider: string, prompt: string, where: { home: string; env: Record<string, string | undefined> } = { home: os.homedir(), env: process.env }): LoadStartContext {
-  const files = globalInstructionFiles(provider, where.home, where.env).map((file) => {
+  const files = globalInstructionFiles(provider, where.home, where.env).map(({ file, shown }) => {
     let content: Buffer | undefined;
     try { content = fs.readFileSync(file); } catch { /* none */ }
-    const shown = file === where.home || file.startsWith(`${where.home}${path.sep}`) ? `~${file.slice(where.home.length)}` : file;
     return { path: shown, sha256: content === undefined ? null : sha256(content) };
   });
   return { sha256: sha256(JSON.stringify({ provider, prompt, files })), files };

@@ -470,7 +470,9 @@ After a quit or a crash, the next start removes the worktrees the private state 
 
 The trace of a load session records the hash of its starting context (`outcome.load.startContext`): the prompt and the
 instruction files its CLI loads at every start (codex's `AGENTS.md`, qwen-code's `QWEN.md`, pi's, opencode's). Two
-sessions of the same task share it. A load agent in bypass can still read or write any file on purpose (SECURITY.md).
+sessions of the same task share it. Each file is named relative to the root its CLI reads it from (`~/.qwen/QWEN.md`
+under the session's home, `$CODEX_HOME/AGENTS.md`), never by an absolute path; the upload masks any other to its
+file name (`<path>/AGENTS.md`). A load agent in bypass can still read or write any file on purpose (SECURITY.md).
 
 **Setup, test, tags and stops** (`services/load-engine.ts`, `services/load-steps.ts`). A task's setup lines and its
 test_cmd come from the approved snapshot only, and run unattended in its worktree (standard input closed, through the

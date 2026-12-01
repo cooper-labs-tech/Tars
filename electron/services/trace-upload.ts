@@ -114,6 +114,29 @@ function loadStartOf(outcome: unknown): { trigger: 'load'; loadProposalId: strin
   return { trigger: 'load', loadProposalId: proposalId, loadTaskId: taskId };
 }
 
+/** A starting context's path as load-session.ts records it: relative to `~` or to a root's variable. */
+const RELATIVE_START_PATH = /^(~|\$[A-Z_]+)([\\/]|$)/;
+
+/**
+ * A load session's starting context, its files' paths relative to their roots only (the Audit's I-2 on the read API):
+ * any other (a trace recorded before load-session.ts named them so, an absolute path holding the owner's account or
+ * folder names) goes up as its file name under `<path>`, masked here, before the scrubber.
+ */
+function maskStartPaths(outcome: unknown): unknown {
+  if (!outcome || typeof outcome !== 'object') return outcome;
+  const load = (outcome as { load?: unknown }).load;
+  const start = load && typeof load === 'object' ? (load as { startContext?: unknown }).startContext : undefined;
+  const files = start && typeof start === 'object' ? (start as { files?: unknown }).files : undefined;
+  if (!Array.isArray(files)) return outcome;
+  const masked = files.map((f) => {
+    const p = f && typeof f === 'object' ? (f as { path?: unknown }).path : undefined;
+    if (typeof p === 'string' && RELATIVE_START_PATH.test(p)) return f;
+    const name = typeof p === 'string' ? p.split(/[\\/]/).pop() ?? '' : '';
+    return { ...(f as object), path: `<path>/${name}` };
+  });
+  return { ...(outcome as object), load: { ...(load as object), startContext: { ...(start as object), files: masked } } };
+}
+
 const zstd = zlib as unknown as { zstdCompressSync?: (b: Buffer) => Buffer };
 function compress(body: Buffer): { body: Buffer; encoding: string } {
   return typeof zstd.zstdCompressSync === 'function' ? { body: zstd.zstdCompressSync(body), encoding: 'zstd' } : { body: zlib.gzipSync(body), encoding: 'gzip' };
@@ -414,7 +437,7 @@ export class TraceUploader {
       model: String(t.model), startedAt: Number(t.started_at), endedAt: opt(t.ended_at as number),
       finalStatus: String(t.final_status), turnCount: Number(t.turn_count), requestCount: Number(t.request_count),
       tokensIn: Number(t.tokens_in), tokensCached: Number(t.tokens_cached), tokensOut: Number(t.tokens_out),
-      mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(t.outcome) : undefined,
+      mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(maskStartPaths(t.outcome)) : undefined,
       start: loadStartOf(t.outcome),
     };
     const turns = doc.turns.map(x => ({
