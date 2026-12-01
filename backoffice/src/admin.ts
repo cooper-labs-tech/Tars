@@ -47,7 +47,7 @@ form.inline{display:inline}input,select,button{font:inherit;padding:4px 8px;bord
 function layout(title: string, body: string, csrf?: string): string {
   const nav = csrf
     ? `<nav><strong>Trace back-office</strong><a href="/admin">Overview</a><a href="/admin/installs">Installs</a><a href="/admin/readers">Readers</a>
-       <a href="/admin/settings">Settings</a><a href="/admin/deletions">Deletions</a>
+       <a href="/admin/proposers">Proposers</a><a href="/admin/settings">Settings</a><a href="/admin/deletions">Deletions</a>
        <form class="inline" method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${esc(csrf)}"><button>Sign out</button></form></nav>`
     : '<nav><strong>Trace back-office</strong></nav>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -112,7 +112,8 @@ export async function admin(ctx: Ctx, req: IncomingMessage, res: ServerResponse,
 
   if (path === '/admin' && !post) return send(res, 200, layout('Overview', flash + (await overview(ctx)), s.csrf));
   if (path === '/admin/installs' && !post) return send(res, 200, layout('Installs', flash + (await installs(ctx, s.csrf)), s.csrf));
-  if (path === '/admin/readers' && !post) return send(res, 200, layout('Readers', flash + (await readers(ctx, s.csrf)), s.csrf));
+  if (path === '/admin/readers' && !post) return send(res, 200, layout('Readers', flash + (await holders(ctx, HOLDERS.reader, s.csrf)), s.csrf));
+  if (path === '/admin/proposers' && !post) return send(res, 200, layout('Proposers', flash + (await holders(ctx, HOLDERS.proposer, s.csrf)), s.csrf));
   if (path === '/admin/settings' && !post) return send(res, 200, layout('Settings', flash + (await settingsPage(ctx, s.csrf)), s.csrf));
   if (path === '/admin/deletions' && !post) return send(res, 200, layout('Deletions', flash + (await deletions(ctx)), s.csrf));
   if (!post || !f) throw new HttpError(404, 'not_found');
@@ -121,22 +122,24 @@ export async function admin(ctx: Ctx, req: IncomingMessage, res: ServerResponse,
     await ctx.db.query('DELETE FROM admin_sessions WHERE id_hash = $1', [s.idHash]);
     return redirect(res, '/admin/login', { 'set-cookie': `${cookieName(ctx)}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict${secure(ctx) ? '; Secure' : ''}` });
   }
-  if (path === '/admin/readers') {
-    const name = (f.get('name') ?? '').trim().slice(0, 80);
-    if (!name) return redirect(res, '/admin/readers?msg=' + encodeURIComponent('Give the reader a name.'));
-    const id = randomUUID();
-    const { token, hash } = mintToken('reader');
-    await ctx.db.query('INSERT INTO readers (id, name, token_hash) VALUES ($1, $2, $3)', [id, name, hash]);
-    // Shown once, in this answer only: never in a URL, never stored.
-    return send(res, 200, layout('Reader created', `<p>The token for <strong>${esc(name)}</strong>. Copy it now: it is shown once, and only its hash is kept.</p>
-      <p><code id="new-token">${esc(token)}</code></p><p data-reader="${esc(id)}"><a href="/admin/readers">Back to readers</a></p>`, s.csrf));
+  for (const h of Object.values(HOLDERS)) {
+    if (path === `/admin/${h.table}`) {
+      const name = (f.get('name') ?? '').trim().slice(0, 80);
+      if (!name) return redirect(res, `/admin/${h.table}?msg=` + encodeURIComponent(`Give the ${h.one} a name.`));
+      const id = randomUUID();
+      const { token, hash } = mintToken(h.kind);
+      await ctx.db.query(`INSERT INTO ${h.table} (id, name, token_hash) VALUES ($1, $2, $3)`, [id, name, hash]);
+      // Shown once, in this answer only: never in a URL, never stored.
+      return send(res, 200, layout(`${h.One} created`, `<p>The token for <strong>${esc(name)}</strong>. Copy it now: it is shown once, and only its hash is kept.</p>
+        <p><code id="new-token">${esc(token)}</code></p><p data-${h.kind}="${esc(id)}"><a href="/admin/${h.table}">Back to ${h.table}</a></p>`, s.csrf));
+    }
+    const r = new RegExp(`^/admin/${h.table}/([0-9a-f-]{36})/revoke$`).exec(path);
+    if (r && UUID.test(r[1]!)) {
+      await ctx.db.query(`UPDATE ${h.table} SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, [r[1]]);
+      return redirect(res, `/admin/${h.table}?msg=` + encodeURIComponent('Revoked. The token opens nothing from now on.'));
+    }
   }
-  let m = /^\/admin\/readers\/([0-9a-f-]{36})\/revoke$/.exec(path);
-  if (m && UUID.test(m[1]!)) {
-    await ctx.db.query('UPDATE readers SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [m[1]]);
-    return redirect(res, '/admin/readers?msg=' + encodeURIComponent('Revoked. The token opens nothing from now on.'));
-  }
-  m = /^\/admin\/installs\/([0-9a-f-]{36})\/(block|unblock|delete|quota)$/.exec(path);
+  const m = /^\/admin\/installs\/([0-9a-f-]{36})\/(block|unblock|delete|quota)$/.exec(path);
   if (m && UUID.test(m[1]!)) {
     const [, id, action] = m;
     if (action === 'block') await ctx.db.query('UPDATE installs SET blocked_at = now() WHERE id = $1', [id]);
@@ -243,13 +246,21 @@ async function installs(ctx: Ctx, csrf: string): Promise<string> {
   </tbody></table>`;
 }
 
-async function readers(ctx: Ctx, csrf: string): Promise<string> {
-  const rows = (await ctx.db.query('SELECT id, name, created_at, last_used_at, revoked_at FROM readers ORDER BY created_at DESC')).rows;
-  return `<p>A reader token opens the read API (<code>/v1/read/*</code>) and nothing else. It is shown once when created.</p>
-  <form method="post" action="/admin/readers">${hidden(csrf)}<label>Name <input name="name" maxlength="80" required></label> <button>Create a reader token</button></form>
+// The two kinds of token the owner issues here, each in its own table: a reader's reads traces, a proposer's
+// proposes load windows (API.md § 9). Neither opens the other's routes.
+const HOLDERS = {
+  reader: { kind: 'reader', table: 'readers', one: 'reader', One: 'Reader', opens: 'the read API (<code>/v1/read/*</code>)' },
+  proposer: { kind: 'proposer', table: 'proposers', one: 'proposer', One: 'Proposer', opens: 'the load window proposals (<code>/v1/propose/*</code>)' },
+} as const;
+type Holder = (typeof HOLDERS)[keyof typeof HOLDERS];
+
+async function holders(ctx: Ctx, h: Holder, csrf: string): Promise<string> {
+  const rows = (await ctx.db.query(`SELECT id, name, created_at, last_used_at, revoked_at FROM ${h.table} ORDER BY created_at DESC`)).rows;
+  return `<p>A ${h.one} token opens ${h.opens} and nothing else. It is shown once when created.</p>
+  <form method="post" action="/admin/${h.table}">${hidden(csrf)}<label>Name <input name="name" maxlength="80" required></label> <button>Create a ${h.one} token</button></form>
   <table><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
   ${rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${when(r.created_at)}</td><td>${when(r.last_used_at)}</td><td>${r.revoked_at ? `revoked ${when(r.revoked_at)}` : 'active'}</td>
-    <td>${r.revoked_at ? '' : `<form class="inline" method="post" action="/admin/readers/${esc(r.id)}/revoke">${hidden(csrf)}<button>Revoke</button></form>`}</td></tr>`).join('')}
+    <td>${r.revoked_at ? '' : `<form class="inline" method="post" action="/admin/${h.table}/${esc(r.id)}/revoke">${hidden(csrf)}<button>Revoke</button></form>`}</td></tr>`).join('')}
   </tbody></table>`;
 }
 

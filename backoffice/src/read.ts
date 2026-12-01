@@ -38,20 +38,20 @@ function session(r: QueryResultRow) {
   };
 }
 
-function q(url: URL, k: string, re?: RegExp): string | undefined {
+export function q(url: URL, k: string, re?: RegExp): string | undefined {
   const v = url.searchParams.get(k);
   if (v === null || v === '') return undefined;
   if (re && !re.test(v)) throw new HttpError(400, 'bad_request', `${k} is malformed`);
   return v;
 }
 
-function cursorOf(url: URL): bigint {
+export function cursorOf(url: URL): bigint {
   const c = decodeCursor(url.searchParams.get('cursor'));
   if (c === null) throw new HttpError(400, 'bad_request', 'cursor is malformed');
   return c;
 }
 
-function limitOf(url: URL): number {
+export function limitOf(url: URL): number {
   const l = url.searchParams.get('limit');
   if (l === null) return 100;
   const n = Number(l);
@@ -64,7 +64,7 @@ function limitOf(url: URL): number {
  * cursor is the highest change committed when the page was read: under the lock of db.ts, no change
  * numbered at or below it can still be on its way, so a filtered reader never rescans.
  */
-async function page(ctx: Ctx, table: 'sessions' | 'tombstones' | 'install_consent_changes', seqCol: string, select: string, where: string[], args: unknown[], cursor: bigint, limit: number) {
+export async function page(ctx: Ctx, table: 'sessions' | 'tombstones' | 'install_consent_changes' | 'load_proposals', seqCol: string, select: string, where: string[], args: unknown[], cursor: bigint, limit: number) {
   return inTx(ctx.db, async (tx) => {
     await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const top = (await tx.query<{ n: string | null }>(`SELECT max(${seqCol})::text AS n FROM ${table}`)).rows[0]!.n;

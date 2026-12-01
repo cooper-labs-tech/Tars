@@ -101,4 +101,19 @@ export async function authReader(ctx: Ctx, req: IncomingMessage): Promise<string
   return row.id;
 }
 
+/** The proposer the token names (API.md § 9): its own table, its own prefix, so no reader token ever passes here. */
+export async function authProposer(ctx: Ctx, req: IncomingMessage): Promise<string> {
+  const hash = bearerHash(req.headers.authorization, 'proposer');
+  if (!hash) throw new HttpError(401, 'unauthorized');
+  const r = await ctx.db.query<{ id: string; stale: boolean }>(
+    `SELECT id, (last_used_at IS NULL OR last_used_at < now() - interval '1 minute') AS stale
+       FROM proposers WHERE token_hash = $1 AND revoked_at IS NULL`, [hash]);
+  const row = r.rows[0];
+  if (!row) throw new HttpError(401, 'unauthorized');
+  const t = ctx.limiter.take(`p:${row.id}`, { perMinute: 600, burst: 200 });
+  if (!t.ok) throw new HttpError(429, 'rate_limited', undefined, { retryAfter: t.retryAfter });
+  if (row.stale) await ctx.db.query('UPDATE proposers SET last_used_at = now() WHERE id = $1', [row.id]);
+  return row.id;
+}
+
 export const ms = (d: Date | null | undefined) => (d ? d.getTime() : undefined);
