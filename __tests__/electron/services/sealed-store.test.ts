@@ -97,9 +97,11 @@ describe('sealed store', () => {
     const file = path.join(dir, 'e.sealed');
     const s = sealedStore(file, fakeSafeStorage());
     s.write(SECRET);
-    const raw = fs.readFileSync(file);
-    raw[raw.length - 2] ^= 0xff;
-    fs.writeFileSync(file, raw);
+    // One character of the sealed text changed for another base64 one, in the middle (the end may be padding, which
+    // decoding drops, and would change nothing).
+    const raw = fs.readFileSync(file, 'utf8');
+    const at = Math.floor(raw.length / 2);
+    fs.writeFileSync(file, raw.slice(0, at) + (raw[at] === 'A' ? 'B' : 'A') + raw.slice(at + 1));
     const r = s.read();
     expect(r.ok).toBe(false);
     const other = sealedStore(file, fakeSafeStorage());
