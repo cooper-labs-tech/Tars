@@ -79,6 +79,11 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      tasks (the setup's 10 minutes and the work before its clock, then the session, the test's wait for the slot and
  *      the test, each within that cap): a step that outlives its own cap (a sleep, a step that ignores its kill) must
  *      be stopped there, and nothing before it.
+ *  E24. (The outside project's request of 01/12, written before the code.) A task with `instruction_files: false` has
+ *      its agent prepared with its instruction files on, or a session starts while a file the option cannot switch off
+ *      is there (load-session.ts instructionFilesLeft: the owner's codex AGENTS.md, a repository's .qwen/rules): found
+ *      before the setup, a step still runs; written during the setup, the session still starts; or the arrival's end
+ *      does not name the file. A task without the option is checked at all, or prepared with them off.
  *  E23. (The outside project's request of 01/12, written before the code: no text written by Claude in what it trains
  *      on.) A task's own `preamble` is not what its session is sent first: Tars's own is, or the two are joined, or an
  *      empty one still sends Tars's. With a preamble: it, a blank line, the prompt, byte for byte; with an empty one:
@@ -663,6 +668,52 @@ describe('the test (part 3)', () => {
 });
 
 describe('the trace and the stops (part 3)', () => {
+  it('E24: under instruction_files false, its agent prepared with them off, and no session while a file the option cannot switch off is there', async () => {
+    const left: string[][] = [];
+    const prepared: Array<{ instructionFiles: boolean }> = [];
+    let files: string[] = [];
+    const run = async (over: Partial<LoadTask>) => {
+      f.launches = []; f.steps = []; f.log = []; left.length = 0; prepared.length = 0;
+      const p = plan([task({ setup: ['echo one'], ...over })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+      const e = createLoadEngine(deps(p, {
+        prepare: (agentId, worktreePath, o) => { prepared.push(o); f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; },
+        instructionFilesLeft: (agentId, worktreePath) => { left.push([agentId, worktreePath]); return files; },
+      }));
+      e.start(RUN);
+      await c.advance(T0 + 1000);
+      await e.stop(RUN);
+      return f.log.filter(l => l.end !== undefined).at(-1) as Record<string, unknown> | undefined;
+    };
+    // None left: prepared with them off, checked before the setup and at launch, the session started.
+    files = [];
+    await run({ instruction_files: false });
+    expect(prepared).toEqual([{ instructionFiles: false }]);
+    expect(left.length).toBe(2);
+    expect(f.steps.map(s => s.command)).toEqual(['echo one']);
+    expect(f.launches).toHaveLength(1);
+    // The owner's codex AGENTS.md there: no step, no session, the file named.
+    files = ['$CODEX_HOME/AGENTS.md'];
+    const refused = await run({ instruction_files: false });
+    expect(f.steps).toEqual([]);
+    expect(f.launches).toEqual([]);
+    expect(refused?.end).toBe('error');
+    expect(String(refused?.endDetail)).toContain('$CODEX_HOME/AGENTS.md');
+    // Written during the setup: found at launch, no session.
+    files = [];
+    f.step = async () => { files = ['.qwen/rules/style.md']; return ok(); };
+    const late = await run({ instruction_files: false });
+    expect(f.steps.map(s => s.command)).toEqual(['echo one']);
+    expect(f.launches).toEqual([]);
+    expect(String(late?.endDetail)).toContain('.qwen/rules/style.md');
+    // Without the option: never checked, prepared with them on, whatever is there.
+    files = ['$CODEX_HOME/AGENTS.md'];
+    f.step = async () => ok();
+    await run({});
+    expect(left).toEqual([]);
+    expect(prepared).toEqual([{ instructionFiles: true }]);
+    expect(f.launches).toHaveLength(1);
+  });
+
   it('E23: the first instruction is the task\'s own preamble and its prompt, verbatim; the prompt alone when it is empty; Tars\'s own when it has none', async () => {
     const own = '  Work in this repository only.\n\tKeep it short.  ';
     for (const [over, want] of [

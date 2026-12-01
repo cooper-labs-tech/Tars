@@ -43,6 +43,11 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    preamble of its own: the endpoint gets it verbatim and none of Tars's, and each trace says the SHA-256 of the
  *    exact first instruction (the preamble, a blank line, the prompt). Red on 65a17b8f70: Tars's preamble is sent,
  *    and no hash is recorded.
+ * 11. (The outside project's request of 01/12, t-0ff11583.) The task asks for no instruction files
+ *    (`instruction_files: false`): Tars starts qwen-code with a context file name no file has and no skill of a
+ *    folder, its hooks kept, and each session's starting context names only what qwen-code still reads (its home's
+ *    rules: none). Red on a3f91ba835: the settings carry neither, and the starting context names the home's QWEN.md
+ *    and AGENTS.md.
  * The artefact: values.json, the run's log, the fake CLI's log, the endpoint's requests, the app's log.
  */
 
@@ -174,7 +179,7 @@ process.exit(1);
     const poolDir = path.join(dir, 'load-pools', 'runner-pool');
     fs.mkdirSync(poolDir, { recursive: true });
     fs.writeFileSync(path.join(poolDir, 'tasks.jsonl'), `${JSON.stringify({
-      task_id: 'push-it', project, repo: 'e2e-owner/e2e-load-app', base_commit: head, prompt: 'Push your work.', preamble: OWN_PREAMBLE, setup: [], test_cmd: null,
+      task_id: 'push-it', project, repo: 'e2e-owner/e2e-load-app', base_commit: head, prompt: 'Push your work.', preamble: OWN_PREAMBLE, instruction_files: false, setup: [], test_cmd: null,
       time_cap_min: 30, harnesses: ['qwen-code'], weight: 1, max_runs: 3, split: 'train', train_ok: true,
     })}\n`);
     const pool = await load<Row>('pool', 'runner-pool', 1);
@@ -231,10 +236,10 @@ process.exit(1);
       return traceStore().list({ agentId }).sessions
         .map((s: Row) => {
           const load = traceStore().session(s.traceId)?.outcome?.load;
-          return { startedAt: s.startedAt as number, turns: s.turnCount as number, sha256: load?.startContext?.sha256 ?? null, proposalId: load?.proposalId ?? null, taskId: load?.taskId ?? null, first: load?.firstInstructionSha256 ?? null };
+          return { startedAt: s.startedAt as number, turns: s.turnCount as number, sha256: load?.startContext?.sha256 ?? null, files: load?.startContext?.files ?? null, proposalId: load?.proposalId ?? null, taskId: load?.taskId ?? null, first: load?.firstInstructionSha256 ?? null };
         })
         .sort((a: Row, b: Row) => (a.startedAt as number) - (b.startedAt as number));
-    }, { dist, agentId: loadId }) as Promise<Array<{ startedAt: number; turns: number; sha256: string | null; proposalId: string | null; taskId: string | null; first: string | null }>>;
+    }, { dist, agentId: loadId }) as Promise<Array<{ startedAt: number; turns: number; sha256: string | null; files: unknown; proposalId: string | null; taskId: string | null; first: string | null }>>;
     const worked = async () => (await traces()).filter(t => t.turns > 0);
     // Each reported on its own, so a red build shows every one that fails.
     expect.soft((requests.match(/"method":"POST"/g) ?? []).length, 'the sessions reached the endpoint').toBeGreaterThan(0);
@@ -260,6 +265,15 @@ process.exit(1);
     expect.soft(all.filter(t => t.turns > 0).map(t => t.first), 'each session\'s first instruction, by its hash').toEqual([wantFirst, wantFirst]);
     expect.soft(requests.includes('a load window\'s task'), 'Tars\'s own preamble sent').toBe(false);
     expect.soft(requests.includes(JSON.stringify(OWN_PREAMBLE).slice(1, -1)), 'the task\'s own preamble sent').toBe(true);
+    // 11. The task asks for no instruction files: qwen-code's settings for Load 1, as Tars wrote them at its launch, name
+    // a context file no file has and skip the skills a folder holds, its hooks kept; and each session's starting
+    // context names what qwen-code still reads, its home's rules, of which there are none.
+    const qwenSettings = JSON.parse(fs.readFileSync(path.join(dir, 'qwen-code', 'agents', `${loadId}.json`), 'utf8'));
+    keep({ instructionFiles: { context: qwenSettings.context ?? null, skills: qwenSettings.skills ?? null, hooks: Object.keys(qwenSettings.hooks ?? {}), files: all.filter(t => t.turns > 0).map(t => t.files) } });
+    expect.soft(qwenSettings.context, 'no context file').toEqual({ fileName: 'TARS-LOAD-NO-CONTEXT-FILE' });
+    expect.soft(qwenSettings.skills, 'no skill of a folder').toEqual({ disabledLevels: ['project', 'user', 'extension'] });
+    expect.soft(Object.keys(qwenSettings.hooks ?? {}).length, 'its hooks kept').toBeGreaterThan(0);
+    expect.soft(all.filter(t => t.turns > 0).map(t => t.files), 'each starting context, under the option').toEqual([[], []]);
     // And the taken answer said when the window started: its own start, by Tars's clock.
     keep({ takenStartedAt: bo.stateOf('runner-1890')?.startedAt ?? null });
     expect.soft(typeof values.takenStartedAt, 'the taken answer\'s startedAt').toBe('number');

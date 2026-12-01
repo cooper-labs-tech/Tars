@@ -36,6 +36,9 @@ import {
  *     or changed (trimmed, joined), or taken when it is not a string, past 4,096 characters, or holding a control
  *     character but a line feed or a tab (C0, DEL, C1) or a bidi one; or its refusal echoes it. An empty one is kept
  *     (no preamble at all). A task without one keeps Tars's own.
+ * 11. (The outside project's request of 01/12, written before the code.) A task's `instruction_files` (false: its
+ *     session's CLI starts with no instruction file at all, load-session.ts) is taken when it is not true or false,
+ *     or a task without it is read as false.
  */
 
 const BASE = 'a'.repeat(40);
@@ -92,6 +95,15 @@ describe('tasks.jsonl', () => {
       expect(r.tasks, JSON.stringify(bad)).toEqual([]);
       expect(r.refused[0]?.reason, JSON.stringify(bad)).toContain('preamble');
       if (typeof bad === 'string') expect(r.refused[0]?.reason).not.toContain(bad);
+    }
+    // 11: instruction_files, true or false; absent, the CLI's own files as before.
+    expect(parseTasksJsonl(task({ instruction_files: false })).tasks[0]?.instruction_files).toBe(false);
+    expect(parseTasksJsonl(task({ instruction_files: true })).tasks[0]?.instruction_files).toBe(true);
+    expect(parseTasksJsonl(task()).tasks[0]?.instruction_files).toBe(true);
+    for (const bad of [0, 'false', null, []]) {
+      const r = parseTasksJsonl(task({ instruction_files: bad }));
+      expect(r.tasks, JSON.stringify(bad)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(bad)).toContain('instruction_files');
     }
     // A task_id seen on an earlier line: the later one is refused, naming the earlier.
     const dup = parseTasksJsonl(`${task()}\n${task()}\n`);
