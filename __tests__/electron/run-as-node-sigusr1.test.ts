@@ -11,7 +11,8 @@ import { sharedNodeArgs, ensureSharedMcp, stopSharedMcp } from '../../electron/s
  *
  * The inspect fuse covers Electron's main process only, so Tars starts its MCP servers with `--disable-sigusr1`, which
  * the Node inside Tars (24) takes: measured on the fuses PR's packed app, the signal then opens nothing and the process
- * goes on.
+ * goes on. On macOS and Linux; Windows has no SIGUSR1, and its per-agent servers run on the PATH's `node` (OPERATIONS.md,
+ * Signing and notarization).
  *
  * How it fails, written before the code:
  *  1. An MCP server started through Tars's launcher (`~/.tars/bin/tars-mcp-node`, the app's branch) opens an
