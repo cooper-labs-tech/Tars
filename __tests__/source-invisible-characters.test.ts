@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 /**
  * Trojan Source: no invisible direction or zero-width character in the source.
@@ -30,7 +31,10 @@ import * as path from 'node:path';
  *    .sql migrations were never read, and #700's raw bidi characters passed;
  *    backoffice/.runs, the back office's run folder, is skipped by its path, never
  *    a .runs anywhere else);
- * 3. an emoji or a byte-order mark is flagged, where it is harmless.
+ * 3. an emoji or a byte-order mark is flagged, where it is harmless;
+ * 4. a top-level folder is neither read nor skipped for a stated reason: a folder
+ *    added later, or one that was never listed, holds code that runs (the state
+ *    mod, the Hermes plugins, the CI's workflows) and nothing reads it (01/12).
  */
 
 const ROOT = path.resolve(__dirname, '..');
@@ -65,6 +69,8 @@ const SOURCE_DIRS = ['electron', 'src', 'hooks', 'scripts', 'e2e', '__tests__', 
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.next', 'out', '__screenshots__', 'test-results', 'report', 'release']);
 /** Skipped by its path from the root, not its name: the back office's E2E run folders hold what a test sent. */
 const SKIPPED_PATHS = new Set(['backoffice/.runs']);
+/** Top-level folders not read, each with why (4). */
+const NOT_SOURCE = new Map<string, string>();
 const TEXT_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|json|md|sh|css|html|yml|yaml|py|txt|sql)$/;
 
 function walk(dir: string, base = ROOT): string[] {
@@ -161,7 +167,8 @@ describe('the source holds no invisible direction or zero-width character', () =
     // Spelled with `/` whatever the platform's separator, as the names below are.
     const rel = new Set(files.map(f => path.relative(ROOT, f).split(path.sep).join('/')));
     // A scan that reads nothing passes: the file where they were found must be in it, and the tree must be all there.
-    for (const known of ['electron/utils/waiting-on.ts', 'src/app/chat/page.tsx', 'hooks/session-start.sh', 'e2e/surfaces.mjs', '__tests__/source-invisible-characters.test.ts', 'CLAUDE.md']) {
+    for (const known of ['electron/utils/waiting-on.ts', 'src/app/chat/page.tsx', 'hooks/session-start.sh', 'e2e/surfaces.mjs', '__tests__/source-invisible-characters.test.ts', 'CLAUDE.md',
+      '.github/workflows/ci.yml', 'mods/tars-state/hooks/hooks.json', 'hermes-plugins/tars-relay/__init__.py', 'mcp-shared/package.json']) {
       expect(rel.has(known), `${known} was not read`).toBe(true);
     }
     // Where the back office is (its own stack), its source and its .sql migrations are read too (2).
@@ -171,5 +178,12 @@ describe('the source holds no invisible direction or zero-width character', () =
     }
     expect(files.length).toBeGreaterThan(500);
     expect(invisibleCharacters(files)).toEqual([]);
+  });
+
+  it('reads every top-level folder of the tree, or says why it does not (4)', () => {
+    const folders = execFileSync('git', ['ls-tree', '-d', '--name-only', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+    const unclassified = folders.filter(d => !SOURCE_DIRS.includes(d) && !d.startsWith('mcp-') && !NOT_SOURCE.has(d));
+    expect(unclassified, 'top-level folders neither read nor skipped for a reason').toEqual([]);
+    expect([...NOT_SOURCE].filter(([, why]) => !why.trim()).map(([d]) => d), 'a folder skipped with no reason').toEqual([]);
   });
 });
