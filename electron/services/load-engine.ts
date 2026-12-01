@@ -88,7 +88,7 @@ export interface LoadEngineDeps {
    * Under a task's `instruction_files: false`, the instruction files the agent's CLI would still load there, which no
    * switch reaches (load-session.ts instructionFilesLeft): none, or no session starts.
    */
-  instructionFilesLeft?(agentId: string, worktreePath: string): string[];
+  instructionFilesLeft(agentId: string, worktreePath: string): string[];
   release(agentId: string): void;
   /** A fresh session of the agent on the prompt (core/agent-launch.ts, resumeSessionId null). */
   launch(agentId: string, prompt: string, resumeSessionId: null): Promise<{ ok: boolean; error?: string }>;
@@ -360,11 +360,11 @@ export function createLoadEngine(deps: LoadEngineDeps) {
 
   /**
    * Under a task's `instruction_files: false`, why its session may not start: the files its CLI would still load,
-   * which no switch reaches, named; or no way to look (fails closed). Undefined when it may, or without the option.
+   * which no switch reaches, named; or that they could not be looked for (fails closed). Undefined when it may, or
+   * without the option.
    */
   function instructionFilesLeftOf(task: LoadTask, agentId: string, where: string): string | undefined {
     if (task.instruction_files !== false) return undefined;
-    if (!deps.instructionFilesLeft) return 'instruction files asked for none, and none could be looked for';
     let left: string[];
     try { left = deps.instructionFilesLeft(agentId, where); } catch (err) { return `instruction files not looked for: ${(err as Error).message}`; }
     return left.length ? `instruction files no switch reaches: ${left.join(', ')}` : undefined;
