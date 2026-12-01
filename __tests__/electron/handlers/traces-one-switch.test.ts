@@ -258,7 +258,7 @@ describe('an endpoint\'s earlier "no" is asked again, once (the owner\'s ruling 
     withEndpoints([approved(EP, false)]);
     runtime.stopTracesRuntime();
     const getAgent = () => undefined;
-    runtime.configureTraces({ getSettings: () => memory, setSettings: (s) => { memory = s; }, writeSettings: () => {}, getAgent, emit: () => {} });
+    runtime.startTracesRuntime({ getSettings: () => memory, setSettings: (s) => { memory = s; }, writeSettings: () => {}, getAgent, emit: () => {} });
     expect(runtime.uploadConsentAt()).toBeUndefined();
     expect(fs.existsSync(ASKED)).toBe(true);
   });

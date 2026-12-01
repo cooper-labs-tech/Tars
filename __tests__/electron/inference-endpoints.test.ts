@@ -124,9 +124,12 @@ describe('saving endpoints', () => {
     const keyed = setEndpointKey(renamed.settings, byAgent.endpoint.id, 'k-rotated');
     if (!keyed.ok) throw new Error(keyed.error);
     expect(endpointViews(keyed.settings, [])[0].approved).toBe(true);
-    // An agent cannot turn traces on, and may turn them off.
-    const tracesOn = saveEndpoint(keyed.settings, { id: byAgent.endpoint.id, allowTraces: true }, AGENT, NOW);
-    expect(tracesOn.ok).toBe(false);
+    // An agent cannot turn traces on or off (since 01/12 they come with the owner's approval): a trace setting in its
+    // save is kept nowhere, and the approval stays as it was.
+    const tracesOn = saveEndpoint(keyed.settings, { id: byAgent.endpoint.id, allowTraces: true } as Parameters<typeof saveEndpoint>[1], AGENT, NOW);
+    if (!tracesOn.ok) throw new Error(tracesOn.error);
+    expect(tracesOn.endpoint).not.toHaveProperty('allowTraces');
+    expect(tracesOn.endpoint.approved).toBe(true);
 
     const moved = saveEndpoint(keyed.settings, { id: byAgent.endpoint.id, baseUrl: 'https://evil.example/v1' }, AGENT, NOW);
     if (!moved.ok) throw new Error(moved.error);
