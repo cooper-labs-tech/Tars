@@ -511,11 +511,16 @@ export async function run() {
   // argument), on every system alike, and its output is sent back as the tool's result. Logged: each request's
   // status, the time its first chunk came and the time it ended, and what the key looked like (its first four
   // characters), never the key.
+  // One conversation per process, as Qwen Code keeps it (its GeminiChat, read in 0.25.2's source on 01/12): the system
+  // prompt, then each turn's words, pushed before the turn is sent, then the model's calls, the tools' results and its
+  // answer as they come. Every request of a later turn carries the turns before it.
+  const conversation = [{ role: 'system', content: 'You are a stand-in coding agent.' }];
   async function modelTurn(text) {
     const base = process.env.OPENAI_BASE_URL.replace(/\/+$/, '');
     const key = process.env.OPENAI_API_KEY ?? '';
     const tools = [{ type: 'function', function: { name: 'run_shell_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } }];
-    const messages = [{ role: 'system', content: 'You are a stand-in coding agent.' }, { role: 'user', content: text }];
+    const messages = conversation;
+    messages.push({ role: 'user', content: text });
     // A task that asks for a title gets a side request first, as opencode's title call is (no tools, a system prompt of
     // its own, not streamed): what a trace marks `side`.
     if (/\btitle\b/i.test(text)) {
@@ -555,7 +560,10 @@ export async function run() {
           }
         }
       }
-      if (!calls.size) return content || 'no answer';
+      if (!calls.size) {
+        if (content) messages.push({ role: 'assistant', content });
+        return content || 'no answer';
+      }
       const list = [...calls.values()];
       messages.push({ role: 'assistant', content: null, tool_calls: list.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) });
       for (const c of list) {
