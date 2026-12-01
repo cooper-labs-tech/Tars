@@ -11,7 +11,7 @@ import type { LoadHarness, LoadSplit, LoadWindowParams, PlannedArrival, RefusedL
  * worktrees it used (cleanup works from them, never from a name pattern), and the reason it stopped.
  */
 
-export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error'] as const;
+export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'withdrawn'] as const;
 export type LoadStopReason = typeof LOAD_STOP_REASONS[number];
 /** Why an arrival could not start: recorded and dropped, never queued. */
 export const LOAD_BLOCK_REASONS = ['max_concurrent', 'busy_cap', 'heavy_slot', 'no_harness'] as const;
@@ -76,7 +76,10 @@ export interface LoadRunRecord {
   writtenAt: number;
   snapshotSha256: string;
   approvedAt: number;
-  approvedBy: 'owner';
+  /** The owner's click (the card, until part 4), or the owner's standing approval of a back office's proposal. */
+  approvedBy: 'owner' | 'standing';
+  /** The back office's proposal the standing approval took (part 4). */
+  proposalId?: string;
   window: LoadWindowParams;
   endsAt: number;
   tasks: LoadRunTask[];
