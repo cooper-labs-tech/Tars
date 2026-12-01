@@ -6,7 +6,7 @@ type Spec =
   | { t: 'int' } | { t: 'bool' } | { t: 'enum'; of: readonly string[] } | { t: 'obj'; maxBytes: number }
   | { t: 'msgs' } | { t: 'count'; max: number } | { t: 'env' } | { t: 'events' }
   | { t: 'shape'; shape: Shape } | { t: 'list'; shape: Shape; max: number }
-  | { t: 're'; re: RegExp; desc: string } | { t: 'cancel' } | { t: 'start' }
+  | { t: 're'; re: RegExp; desc: string } | { t: 'cancel' } | { t: 'start' } | { t: 'text' }
   | { t: 'num' } | { t: 'true' } | { t: 'ms'; signed: boolean } | { t: 'range'; min: number; max: number };
 type Shape = { [k: string]: Spec & { req?: boolean } };
 
@@ -59,6 +59,11 @@ const COMMIT = { t: 're', re: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, desc: '40 or 64
 const enumOf = (...of: string[]) => ({ t: 'enum', of }) as const;
 // An id as the API forms every id: a proposal's, a pool task's.
 const API_ID = { t: 're', re: /^[A-Za-z0-9._:-]{1,128}$/, desc: '^[A-Za-z0-9._:-]{1,128}$' } as const;
+// The endpoint class (01/12, API.md § 5): who serves a session's model, comparable across installs, where endpointKey
+// is per install. A provider off this list is stored as other; a host off the list of public API hosts as nothing,
+// so a private or LAN host is never stored. A host is compared lowercase and whole: no port, no path, no user.
+export const PROVIDERS: readonly string[] = ['openai', 'anthropic', 'openrouter', 'google', 'deepseek', 'local', 'other'];
+export const PUBLIC_API_HOSTS: readonly string[] = ['api.openai.com', 'api.anthropic.com', 'openrouter.ai', 'generativelanguage.googleapis.com', 'api.deepseek.com'];
 // What started a session: its trigger and how it came, by kind, and what is known of its task and its commit. A load
 // window's session (01/12, API.md § 9) has trigger "load" with its proposal's and its pool task's ids, and only it.
 const START: Shape = {
@@ -115,7 +120,8 @@ const INTERVENTIONS: Shape = {
 
 const SESSION: Shape = {
   sessionId: r(id), agentId: id, projectKey: { t: 'hex', max: 64 }, harness: r(str(40)), harnessVersion: str(40),
-  nativeSessionId: str(128), endpointKey: str(64), endpointName: str(60), model: r(str(200)), startedAt: r(int), endedAt: int,
+  nativeSessionId: str(128), endpointKey: str(64), endpointName: str(60), endpointProvider: { t: 'text' }, endpointHost: { t: 'text' },
+  model: r(str(200)), startedAt: r(int), endedAt: int,
   finalStatus: r({ t: 'enum', of: ['open', 'done', 'failed', 'abandoned'] }), turnCount: r(int), requestCount: r(int),
   tokensIn: r(int), tokensCached: r(int), tokensOut: r(int), mixed: bool, unknownTurns: int, outcome: { t: 'obj', maxBytes: 16 * 1024 },
   environment: { t: 'env' }, events: { t: 'events' },
@@ -171,6 +177,7 @@ function checkValue(s: Spec, v: unknown): string | null {
     case 'hash': return typeof v === 'string' && HASH.test(v) ? null : 'a sha256 (64 lowercase hex)';
     case 'hex': return typeof v === 'string' && v.length <= s.max && /^[0-9a-f]+$/.test(v) ? null : `lowercase hex, at most ${s.max}`;
     case 'str': return typeof v === 'string' && v.length <= s.max ? null : `a string of at most ${s.max}`;
+    case 'text': return typeof v === 'string' ? null : 'a string';
     case 'int': return isInt(v) ? null : 'an integer >= 0';
     case 'bool': return typeof v === 'boolean' ? null : 'a boolean';
     case 'enum': return typeof v === 'string' && s.of.includes(v) ? null : `one of ${s.of.join(', ')}`;
@@ -285,6 +292,10 @@ export function validateBatch(body: unknown): Batch | { errors: string[] } {
   for (const s of out.sessions) {
     const start = s.start as { branch?: string } | undefined;
     if (start?.branch !== undefined) start.branch = cutToBytes(start.branch, 255);
+    // The endpoint class (the Audit's C2): a value off its list is stored as other, or as nothing, never refused.
+    const e = s as { endpointProvider?: string | null; endpointHost?: string | null };
+    if (typeof e.endpointProvider === 'string') e.endpointProvider = PROVIDERS.includes(e.endpointProvider) ? e.endpointProvider : 'other';
+    if (typeof e.endpointHost === 'string') e.endpointHost = PUBLIC_API_HOSTS.includes(e.endpointHost.toLowerCase()) ? e.endpointHost.toLowerCase() : null;
   }
   return out;
 }
