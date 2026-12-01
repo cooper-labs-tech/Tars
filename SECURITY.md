@@ -1202,20 +1202,19 @@ else.
 The owner can turn that default off in Settings. The window warns that the providers' terms may forbid training on
 their outputs.
 
-**Session headers.** `X-Session-Id` and `X-Agent-Id` name the agent and its session to the endpoint. The proxy adds
-them only for an endpoint whose "send session headers" option is on, which is off by default.
+**Session headers.** `X-Session-Id` and `X-Agent-Id` name the agent and its session to the endpoint. They follow the
+owner's one share switch (the owner's decision of 01/12): the proxy adds them while sharing is on, and only for an
+endpoint whose traces the owner allowed, which only the window turns on (`endpointTarget` in
+`services/inference-endpoints.ts`). An endpoint has no header switch of its own any more.
 
 **Install header** (trace feature A4). An endpoint may keep its own copy of every request it serves, uploaded or not.
-With the owner's "send install id" switch on for that endpoint, the proxy adds `X-Install-Id` to every request: the
-install's back-office id, a pseudonymous uuid the back-office gave at registration, in lower case, so that a deletion of the whole
-install at the back-office can be passed on to that copy. What leaves, and what does not:
+With the session headers, the proxy adds `X-Install-Id` to every request: the install's back-office id, a pseudonymous
+uuid the back-office gave at registration, in lower case, so that a deletion of the whole install at the back-office
+can be passed on to that copy. What leaves, and what does not:
 - the id only, never the install's token, its HMAC secret, a machine id or anything else;
-- only from the window: an agent's save that turns it on is refused, and turning it on is a grant like the session
-  headers (written before it applies);
-- only with the session headers: a save asking for it without them is refused, and turning them off turns it off;
-- only while sharing is on, since the upload notice the user agreed to is what names it, and the install is registered
-  with the back-office the settings name now (`currentInstallId` in `services/trace-upload.ts`): an install never
-  registered sends nothing;
+- only with the session headers: so only while sharing is on, and only to an endpoint whose traces the owner allowed;
+- only while the install is registered with the back-office the settings name now (`currentInstallId` in
+  `services/trace-upload.ts`): an install never registered sends nothing;
 - never while a deletion is owed, never an install deleted or forgotten (a 401), and never one registered before the
   latest deletion's moment, so an install file a full or read-only folder kept after a deletion is not told again
   after a restart either, nor one the back-office forgot (a 401 takes the consent back). A new registration sends the
@@ -1255,15 +1254,14 @@ would be sent.
   passwd entry gives, the login name; none read on Windows but git's and the login). Another person's name is masked
   when written whole ("First Last" or "Last, First"); the account's own by its parts too. So a given name or a family
   name that is also a word ("Will this compile?", a class Price) stays, and so does another person's name written
-  alone by its given or family name, which the notice says. Not used: GitHub handles, co-authors in commit messages,
-  names typed in chats or channels, agents' names, an address book. A name Tars does not know passes, and the notice
-  says so. They are read before a session is built and before its preview, so the preview is the document sent; the
-  consent is read again after that read, before the session goes.
+  alone by its given or family name. Not used: GitHub handles, co-authors in commit messages, names typed in chats or
+  channels, agents' names, an address book. A name Tars does not know passes. They are read before a session is
+  built, and the consent is read again after that read, before the session goes.
 - Projects and endpoints go as HMAC keys of a secret that never leaves the install, never their paths or addresses.
 - Neither the agent's name nor the endpoint's goes: both are free labels that may name a person or a host (L1).
 - A turn's author goes by kind (user, orchestrator, agent), never a name.
 - A session's environment goes as exact values (the owner's decision of 27/11): the machine's model, chip, cores and
-  memory, the system, Tars's version, the locale and the time zone, each on its own line of the notice.
+  memory, the system, Tars's version, the locale and the time zone.
 - A gate's verdict (`POST /api/verdicts`, the tool `record_verdict`) is recorded by an agent with its own token, in
   its own name and for its own project: the shared token, Tars's pass and a gateway's secret are refused, and so is a
   body naming another agent. Any agent of a project may record a `qa` or `audit` verdict, never on its own work (one of
@@ -1311,7 +1309,7 @@ used to train models", stands beside sharing. What leaves, and who decides:
   trainable only when that list names it and its stamp in the trace store says yes. The store is under `~/.tars`,
   which every agent is handed: an agent that sets a stamp back to yes, or copies a session under a new id, makes
   nothing trainable. One rule decides it wherever the field leaves (`trace-store.ts` summaryOf): the external
-  reader's session document and change list, the export, the upload and the preview.
+  reader's session document and change list, the export and the upload.
 - The list is read once per run and held in memory. A change is written at once, and again every minute until a write
   holds, and the window is told while it does not. A list that cannot be read is set aside (`.unreadable-<time>`) and
   a new one started: none of the sessions recorded before counts as trainable, and the window is told. The sweep
@@ -1325,13 +1323,18 @@ used to train models", stands beside sharing. What leaves, and who decides:
   `{ training }` alone and the install token), and with the registration. It covers the sessions already sent. A change
   the back-office has not taken stays owed across a restart, is sent again until a 2xx, and goes with sharing off
   too, since it carries no session.
-- On by default (`TRAINING_DEFAULT` in `services/traces-runtime.ts`, the owner's ruling of 11/11).
-- Only the window's `traces:setTraining` sets it. It lives in `~/.tars-private/traces-training.json` (0600), which
-  no agent is handed, and which neither the settings' save nor an agent writing `app-settings.json` reaches. No API
-  route reads or writes it. A file that cannot be read as one counts as off.
+- It follows the one share switch (the owner's decision of 01/12): on with sharing by default (`TRAINING_DEFAULT` in
+  `services/traces-runtime.ts`, the owner's ruling of 11/11), off with it. Turning sharing off withdraws it at once for
+  the sessions running and, through the install's value, for those already sent. A session opened while sharing is
+  off is never trainable, even once sharing is on again.
+- Only the switch sets it (`traces:giveUploadConsent`, `traces:stopSharing`). It lives in
+  `~/.tars-private/traces-training.json` (0600), which no agent is handed, and which neither the settings' save nor
+  an agent writing `app-settings.json` reaches. No API route reads or writes it. A file that cannot be read as one
+  counts as off.
 - Off is a revoke and applies at once. On a disk that refuses the write, it holds for the run and is written again
-  every minute, and the window is told. A restart before that write holds reads the switch as it was: this one case
-  does not fail closed. On is a grant: written first, and refused when it cannot be.
+  every minute, and the window is told (`trainingNote` in the upload state). A restart before that write holds reads
+  training as it was: this one case does not fail closed (sharing itself stays off, its own file gone). On is a
+  grant: written first, and when it cannot be, sharing goes on without training, and the answer says so.
 - What it does not do: what a reader of the back-office does with the value is the reader's. Tars records it and
   sends it; it cannot make anyone honour it.
 - When the back-office no longer knows the install (a 401: the user's deletion, or its operator's), Tars never
@@ -1391,7 +1394,8 @@ Measured by:
 - `trace-scrub.test.ts`, `trace-scrub-personal.test.ts` (its failures listed first: what passes, what must stay, the
   overlaps with secrets, the numbering, Unicode) and `trace-upload.test.ts` (the upload, against a stand-in
   back-office);
-- `e2e/trace-personal-data.spec.ts` (the window's preview of a real session holding personal data);
+- `e2e/trace-personal-data.spec.ts` (the upload document of a real session holding personal data, read in the main
+  process);
 - `e2e/traces-native.spec.ts` (the whole chain against a stand-in endpoint on loopback);
 - `__tests__/electron/load-approval-boundary.test.ts` (who reaches the approval and the grants), `services/load-window.test.ts`,
   and `e2e/load-window-approval.spec.ts` (an agent's token, a forged run record and a stale hash, in the real app).

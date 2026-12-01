@@ -232,12 +232,13 @@ token as its key. Measured on 19/11 against a stand-in endpoint, a tool call eac
 
 The proxy:
 - swaps the token for the endpoint's key;
-- adds `X-Session-Id` (the trace id) and `X-Agent-Id` when the endpoint's "send session headers" is on (off by
-  default);
-- adds `X-Install-Id` (that exact name), the install's back-office id as a lower-case canonical uuid (any other id sends no header, and the log says so once), when the endpoint's "send install id" is on too (off by default,
-  the owner's in the window, refused without the session headers), only while sharing is on and the install is
-  registered with the back-office, and never after a deletion (`TraceUploader.currentInstallId`); a harness's own is always dropped. So a
-  deletion of the whole install can reach the endpoint's own copy of what it served;
+- adds `X-Session-Id` (the trace id) and `X-Agent-Id` while the owner's one share switch is on, to an endpoint whose
+  traces the owner allowed (the owner's decision of 01/12: the endpoint has no header switch of its own); never
+  while sharing is off, never to an endpoint with traces off;
+- adds `X-Install-Id` (that exact name), the install's back-office id as a lower-case canonical uuid (any other id
+  sends no header, and the log says so once), with the session headers only, while the install is registered with
+  the back-office, and never after a deletion (`TraceUploader.currentInstallId`); a harness's own is always dropped.
+  So a deletion of the whole install can reach the endpoint's own copy of what it served;
 - adds the endpoint's extra headers, a fixed map of at most 16 (`extraHeaders`), to every request, over a harness's
   header of the same name. None may be the credential (Authorization, x-api-key, Cookie), the connection's own or the
   body's framing (Host, Content-Length, Content-Type, Transfer-Encoding, Connection, Accept-Encoding, any hop-by-hop
@@ -431,30 +432,35 @@ consent, opted-in sessions are uploaded:
   stays unsent and is tried again on the backoff, never sent without the mark;
 - each session with its environment, its power events, the harness's own session id, its median round trip and its
   clock offset, what the harness was given, its compactions and how many were left out, and each request with its live count, its round
-  trip, its clock offset, the endpoint's queue and upstream times and its `contextReset`, each field on its own line
-  of the notice; the back-office takes them before Tars sends them, as
-  for `side`. A harness version over 40 characters or a session id over 128, the back-office's limits, is left out,
+  trip, its clock offset, the endpoint's queue and upstream times and its `contextReset`; the back-office takes them
+  before Tars sends them, as for `side`. A harness version over 40 characters or a session id over 128, the back-office's limits, is left out,
   never cut;
 - a session's `start` and `lostDemand`, a request's `cancel`, `gap` and `toolCalls` (at most 64 per request, and
   only a call whose id is letters, digits and `_ . : -`, 1 to 128 of them: the id is the one string of a call, sent
   unscrubbed, and the back-office caps it at 128; any other is left out whole, never cut; the rest counted in
-  `toolCallsOmitted`) and a turn's `interventions`, each with its line in the notice. The back-office takes them
-  before a Tars that sends them, as it took `side`;
-- each session with `consent: { training }` (trace feature A5): the owner's switch "May be used to train models" as
-  it stood while the session ran, false once it was off at any moment, false for a session recorded before it existed.
-  True only for a session on the private list of those Tars opened while training was on
-  (`~/.tars-private/traces-training-allowed.json`), whatever the store's stamp says: one rule (`trace-store.ts`
-  summaryOf) for the export's `traces` row, the read API's session document and change list, the upload and the
-  preview. The back-office is #678's, which takes the field first;
+  `toolCallsOmitted`) and a turn's `interventions`. The back-office takes them before a Tars that sends them, as it
+  took `side`;
+- each session with `consent: { training }` (trace feature A5): whether it may be used to train models, as the share
+  switch stood while it ran: true only for a session opened while sharing was on and never turned off since, false
+  for one recorded while sharing was off, or before the field existed. True only for a session on the private list
+  of those Tars opened while training was on (`~/.tars-private/traces-training-allowed.json`), whatever the store's
+  stamp says: one rule (`trace-store.ts` summaryOf) for the export's `traces` row, the read API's session document
+  and change list, and the upload. The back-office is #678's, which takes the field first;
 - resumed after a restart, with backoff.
 
-**Training consent** (trace feature A5). The switch is on by default (`TRAINING_DEFAULT`), set by the window's
-`traces:setTraining` alone, and kept in `~/.tars-private/traces-training.json`. The install's value goes to the
-back-office with the registration (`consent: { training }`) and on every change (`PUT /v1/installs/me/consent`,
-`{ training }`, the install token), first in a pass (before the per-session deletes owed), with sharing off too. A
-change not taken stays owed across a restart. Off applies at once to every session running and is written after; on
-is written first. The upload notice says where it stands, in a line of its own, and the preview shows the consent a
-session would carry.
+**One switch** (the owner's decision of 01/12). The window has one share switch: on is `traces:giveUploadConsent`,
+off is `traces:stopSharing`, which takes the consent back at once and deletes nothing (that is `deleteEverywhere`).
+There is no notice of what leaves, no preview, no training switch and no header switch: the outside project reads
+what the back-office holds through its API.
+
+**Training consent** (trace feature A5). Training follows the share switch, on with it by default
+(`TRAINING_DEFAULT`), off with it, and nothing else sets it; it is kept in `~/.tars-private/traces-training.json`.
+The install's value goes to the back-office with the registration (`consent: { training }`) and on every change
+(`PUT /v1/installs/me/consent`, `{ training }`, the install token), first in a pass (before the per-session deletes
+owed), with sharing off too, so turning sharing off withdraws training for the sessions already sent. A change not
+taken stays owed across a restart. Off applies at once to every session running and is written after; on is written
+first, and a yes that cannot be written leaves training off, said in the answer and in the upload state
+(`trainingNote`).
 
 `deleteEverywhere` asks the back-office to delete all of it. A session sent and then deleted here, by the user or by
 retention, is owed a `DELETE /v1/sessions/{sessionId}`: sent first in each pass, retried as every other call, with the
