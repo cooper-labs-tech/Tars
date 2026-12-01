@@ -65,7 +65,11 @@ import {
   pluginPtyProcesses,
   endAllTerminals,
   setFieldProbe,
+  setMessageRecorder,
 } from './core/pty-manager';
+import { dialogShown } from './core/agent-launch';
+import { agentInbox } from './services/agent-inbox';
+import { inboxRecorder } from './services/agent-inbox-recorder';
 import { startErrorReports } from './services/error-reports';
 import { lastLocalCommandAt } from './services/agent-truth';
 
@@ -759,6 +763,15 @@ app.whenReady().then(async () => {
   const restarted = startRestartRecovery(previousRun);
   recovery = restarted;
   startAgentWatch();
+  // The agent inbox (services/agent-inbox.ts): every message handed to an agent with a sender is recorded where it is
+  // handed over, and followed to its end; the agent reads it again with inbox_read, the window lists it.
+  setMessageRecorder(inboxRecorder(agentInbox(), {
+    sessionOf: (id) => agents.get(id)?.currentSessionId ?? undefined,
+    dialogOn: (id, terminal) => {
+      const agent = agents.get(id);
+      return agent ? dialogShown(agent, terminal) : false;
+    },
+  }));
   // Requests still out from the run before: what was queued or typed into a
   // terminal that is gone never ran, and each requester is told (the Audit's
   // R3). The one in hand stays only for a worker the resume restarts (after an
@@ -1103,6 +1116,8 @@ app.on('before-quit', (event) => {
       // A `claude auth status` the accounts list started just before the
       // quit: it wrote .claude.json into the home after Tars was gone.
       ['endAuthCommands', endAuthCommands],
+      // The agents' inboxes, written now rather than a moment after their last change.
+      ['flushAgentInbox', () => agentInbox().flush()],
       // Last: what is owed on disk, and the run marked as ended cleanly, so
       // the next launch resumes nobody.
       ['endRestartRecovery', () => endRestartRecovery(recovery)],
