@@ -26,6 +26,25 @@
 //     out only the columns of the migrations already gone down, and the schema after it must be the schema
 //     before the downs less exactly what those migrations' up files add.
 //
+// Load window proposals (the owner's decision of 01/12, API.md § 9): the ways they can fail, written before the code.
+// P1. A reader or install token proposes, or a proposer token reads traces, uploads, or reads an install's proposals.
+// P2. The proposer token is not issued on the owner's own page, shown once and kept as a hash, or it still opens
+//     anything once revoked.
+// P3. A malformed proposal (a fraction, an unknown field, a notAfter more than 24 hours after notBefore) is stored,
+//     or one addressed to an install that does not exist, or (I-1) one whose model holds a control or bidi character.
+// P4. The same proposal sent again is not 200 and unchanged, or another body under the same id is not 409.
+// P5. An install sees, or answers, a proposal addressed to another; or its feed misses one addressed to it, or gives
+//     one change twice.
+// P6. A move the states do not allow (stopped from proposed, refused after taken, stopped after withdrawn) is
+//     applied instead of 409 with the proposal as it stands; a malformed answer is not 422; a repeat is not 200.
+// P7. The proposer's feed does not show each answer with its reason and times, or a withdrawal of a running
+//     window does not reach the install's feed.
+// P8. A 21st open proposal on one install is taken, or a final one still counts as open, or a taken (running) one
+//     no longer counts.
+// P9. An install's proposals outlive its deletion.
+// P10. (#700's Audit, M1) Proposers are not kept apart: a second proposer token reads another's proposal, finds it in
+//      its feed, withdraws it, or learns from a PUT under its id that the id is taken (409 where an unknown is 404).
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -264,6 +283,7 @@ describe('trace back-office, end to end', () => {
   let installA = { id: '', token: '' };
   let installB = { id: '', token: '' };
   const reader = { id: '', token: '' };
+  const proposer = { id: '', token: '' };
   let cursor = '';
 
   before(async () => {
@@ -824,13 +844,13 @@ describe('trace back-office, end to end', () => {
       // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
       const downs = [...MIGRATION_ADDS].reverse();
       const steps = downs.map((_, i) => downs.slice(0, i + 1));
-      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['008', '007', '006', '005', '004', '003', '002']);
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['009', '008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
         (await client.query('SELECT request_id, live_sessions FROM requests WHERE live_sessions IS NOT NULL ORDER BY 1')).rows.map((r) => [r.request_id, r.live_sessions]),
       ];
-      assert.ok(downs.every((m) => m.columns.length > 0), 'every up file read added a column');
+      assert.ok(downs.every((m) => m.columns.length + m.tables.length > 0), 'every up file read added a column or a table');
       // Before any down, the digests each step will be held to: the same rows, without what that step's downs dropped.
       note('migrate.withData.before', await rows([]));
       const expected: Record<string, string>[] = [];
@@ -863,7 +883,7 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 008, 007, 006, 005, 004, 003, then 002.
+      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 009, 008, 007, 006, 005, 004, 003, then 002.
       for (const [i, gone] of steps.entries()) {
         const v = downs[i]!.version;
         note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());
@@ -894,6 +914,131 @@ describe('trace back-office, end to end', () => {
     assert.equal(older.status, 200, String(older.buf));
     const d2 = await call('GET', `/v1/read/sessions/${installA.id}/sess-1`, { token: reader.token });
     assert.deepEqual(d2.json.requests.map((r: any) => [r.requestId, r.side]), [['req-1', null], ['req-2', null], ['req-t', null]]);
+  });
+
+  it('takes load window proposals from a proposer, hands each to its install alone, and keeps their states honest', async () => {
+    // P2. The owner issues a proposer token on its own page: shown once, then never again.
+    const pp = await page('/admin/proposers');
+    assert.equal(pp.status, 200);
+    const made = await form('/admin/proposers', { name: 'lab proposer', csrf: csrfOf(pp.html) });
+    assert.equal(made.status, 200);
+    proposer.token = /<code id="new-token">(tbp_[A-Za-z0-9_-]{43})<\/code>/.exec(made.html)?.[1] ?? '';
+    proposer.id = /data-proposer="([0-9a-f-]{36})"/.exec(made.html)?.[1] ?? '';
+    assert.ok(proposer.token && proposer.id, 'the new proposer token is shown');
+    const listed = await page('/admin/proposers');
+    assert.ok(listed.html.includes('lab proposer') && !listed.html.includes(proposer.token), 'shown once only');
+    const W = {
+      install: installA.id, model: 'open-model-a', endpointId: 'ep-0a1b2c', ratePerHour: 6, maxConcurrent: 3, lengthMinutes: 60,
+      poolSha256: 'c'.repeat(64), notBefore: T0, notAfter: T0 + 3_600_000,
+    };
+    const propose = (id: string, body: unknown, token = proposer.token) => call('PUT', `/v1/propose/proposals/${id}`, { token, body });
+    const answer = (inst: { token: string }, id: string, body: unknown) => call('PUT', `/v1/installs/me/proposals/${id}`, { token: inst.token, body });
+    // P1. Each token opens its own prefix only.
+    const wrong = [
+      (await propose('w-1', W, reader.token)).status, (await propose('w-1', W, installA.token)).status,
+      (await call('GET', '/v1/propose/proposals', { token: reader.token })).status, (await call('GET', '/v1/propose/proposals', { token: installA.token })).status,
+      (await call('GET', '/v1/read/sessions', { token: proposer.token })).status, (await call('GET', '/v1/installs/me/proposals', { token: proposer.token })).status,
+      (await call('PUT', '/v1/batches/p-1', { token: proposer.token, body: { schema: 1 } })).status, (await call('GET', '/v1/installs/me', { token: proposer.token })).status,
+    ];
+    assert.deepEqual(note('proposals.wrongTokens', wrong), [401, 401, 401, 401, 401, 401, 401, 401]);
+    // P3. Malformed, or to nobody: refused, and nothing stored.
+    const bad = [];
+    for (const b of [{ ...W, ratePerHour: 1.5 }, { ...W, project: 'p' }, { ...W, notAfter: W.notBefore + 86_400_001 }, { ...W, notAfter: W.notBefore },
+      { ...W, model: 'open-model-a\u{202E}\n' }]) {
+      const r = await propose('w-bad', b);
+      bad.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('proposals.malformed', bad), Array(5).fill([422, 'invalid_proposal']));
+    assert.equal((await propose('w-bad', { ...W, install: '00000000-0000-4000-8000-000000000000' })).status, 404);
+    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: proposer.token })).json.proposals, []);
+    // P4. Stored once; the same body again is a repeat; another body under the id is a conflict.
+    const p1 = await propose('w-1', W);
+    assert.equal(p1.status, 201, String(p1.buf));
+    const { proposedAt, ...shown } = p1.json;
+    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, endedAt: null });
+    assert.equal(typeof proposedAt, 'number');
+    const again = await propose('w-1', W);
+    assert.deepEqual([again.status, again.json.proposedAt], [200, proposedAt]);
+    const other = await propose('w-1', { ...W, ratePerHour: 7 });
+    assert.deepEqual(note('proposals.conflict', [other.status, other.json.error]), [409, 'proposal_conflict']);
+    // P5. Each install sees its own, and answers its own only.
+    assert.equal((await propose('w-2', { ...W, install: installB.id })).status, 201);
+    const feedA = await call('GET', '/v1/installs/me/proposals', { token: installA.token });
+    const feedB = await call('GET', '/v1/installs/me/proposals', { token: installB.token });
+    assert.deepEqual(note('proposals.feeds', [feedA.json.proposals.map((p: any) => p.proposalId), feedB.json.proposals.map((p: any) => p.proposalId)]), [['w-1'], ['w-2']]);
+    let cursorA = feedA.json.nextCursor;
+    assert.deepEqual((await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token })).json.proposals, []);
+    assert.equal((await answer(installA, 'w-2', { state: 'taken' })).status, 404);
+    assert.equal((await answer(installA, 'w-none', { state: 'taken' })).status, 404);
+    // P6. Only the allowed moves; a malformed answer is 422; a repeat is 200 and changes nothing.
+    const early = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
+    assert.deepEqual(note('proposals.stopFromProposed', [early.status, early.json.error, early.json.proposal?.state]), [409, 'proposal_state', 'proposed']);
+    const malformed = [];
+    for (const b of [{ state: 'taken', reason: 'ended' }, { state: 'refused' }, { state: 'refused', reason: 'ended' }, { state: 'withdrawn' }]) {
+      const r = await answer(installA, 'w-1', b);
+      malformed.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('proposals.malformedAnswers', malformed), Array(4).fill([422, 'invalid_answer']));
+    const taken = await answer(installA, 'w-1', { state: 'taken' });
+    assert.deepEqual([taken.status, taken.json.state, typeof taken.json.decidedAt, taken.json.endedAt], [200, 'taken', 'number', null]);
+    const takenAgain = await answer(installA, 'w-1', { state: 'taken' });
+    assert.deepEqual([takenAgain.status, takenAgain.json.decidedAt], [200, taken.json.decidedAt]);
+    const late = await answer(installA, 'w-1', { state: 'refused', reason: 'rate_over' });
+    assert.deepEqual([late.status, late.json.error, late.json.proposal?.state], [409, 'proposal_state', 'taken']);
+    const seenA = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
+    assert.deepEqual(seenA.json.proposals.map((p: any) => [p.proposalId, p.state]), [['w-1', 'taken']], 'the change once, the repeat not');
+    cursorA = seenA.json.nextCursor;
+    // P7. B refuses with its code; the proposer withdraws A's running window, and A's feed shows it.
+    const refusedB = await answer(installB, 'w-2', { state: 'refused', reason: 'too_late' });
+    assert.deepEqual([refusedB.status, refusedB.json.state, refusedB.json.reason], [200, 'refused', 'too_late']);
+    const pulled = await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token });
+    assert.deepEqual([pulled.status, pulled.json.state, typeof pulled.json.endedAt], [200, 'withdrawn', 'number']);
+    assert.equal((await call('DELETE', '/v1/propose/proposals/w-1', { token: proposer.token })).status, 200, 'a repeat');
+    const pulledB = await call('DELETE', '/v1/propose/proposals/w-2', { token: proposer.token });
+    assert.deepEqual([pulledB.status, pulledB.json.proposal?.state], [409, 'refused']);
+    const afterPull = await answer(installA, 'w-1', { state: 'stopped', reason: 'ended' });
+    assert.deepEqual([afterPull.status, afterPull.json.proposal?.state], [409, 'withdrawn']);
+    const seenPull = await call('GET', `/v1/installs/me/proposals?cursor=${cursorA}`, { token: installA.token });
+    assert.deepEqual(note('proposals.installSeesWithdrawal', seenPull.json.proposals.map((p: any) => [p.proposalId, p.state])), [['w-1', 'withdrawn']]);
+    const all = await call('GET', '/v1/propose/proposals', { token: proposer.token });
+    assert.deepEqual(note('proposals.proposerFeed', all.json.proposals.map((p: any) => [p.proposalId, p.install === installA.id ? 'A' : 'B', p.state, p.reason])),
+      [['w-2', 'B', 'refused', 'too_late'], ['w-1', 'A', 'withdrawn', null]]);
+    assert.deepEqual((await call('GET', `/v1/propose/proposals?install=${installB.id}`, { token: proposer.token })).json.proposals.map((p: any) => p.proposalId), ['w-2']);
+    const one = await call('GET', '/v1/propose/proposals/w-2', { token: proposer.token });
+    assert.deepEqual([one.status, one.json.reason, typeof one.json.decidedAt], [200, 'too_late', 'number']);
+    // P8. Twenty open on one install at most; a final one does not count.
+    const opened = [];
+    for (let i = 3; i <= 23; i++) opened.push((await propose(`w-${i}`, { ...W, install: installB.id })).status);
+    assert.deepEqual(note('proposals.openCap', opened), [...Array(20).fill(201), 429]);
+    assert.equal((await propose('w-23', { ...W, install: installB.id })).json.error, 'too_many_open');
+    assert.equal((await answer(installB, 'w-3', { state: 'refused', reason: 'window_running' })).status, 200);
+    assert.equal((await propose('w-23', { ...W, install: installB.id })).status, 201);
+    // A taken window is still open: it keeps its place among the twenty.
+    assert.equal((await answer(installB, 'w-4', { state: 'taken' })).status, 200);
+    assert.equal((await propose('w-24', { ...W, install: installB.id })).status, 429, 'a taken window still counts');
+    // P10. A second proposer, made from the shell, sees nothing of the first's and touches nothing of it.
+    const second = /^token (tbp_[A-Za-z0-9_-]{43})$/m.exec(runCli(['proposer', 'create', 'second proposer'], env))?.[1] ?? '';
+    assert.ok(second, 'the CLI shows the new token');
+    const apart = [
+      (await call('GET', '/v1/propose/proposals/w-23', { token: second })).status,
+      (await call('DELETE', '/v1/propose/proposals/w-23', { token: second })).status,
+      (await propose('w-23', { ...W, install: installB.id }, second)).status,
+      (await propose('w-23', { ...W, install: installB.id, ratePerHour: 7 }, second)).status,
+    ];
+    assert.deepEqual(note('proposals.secondProposerOnFirsts', apart), [404, 404, 404, 404]);
+    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: second })).json.proposals, [], 'its feed holds none of the first\'s');
+    assert.equal((await call('GET', '/v1/propose/proposals/w-23', { token: proposer.token })).json.state, 'proposed', 'the first\'s is untouched');
+    // Its own proposal, the other way round.
+    assert.equal((await propose('s-1', { ...W, install: installA.id }, second)).status, 201);
+    assert.deepEqual((await call('GET', '/v1/propose/proposals', { token: second })).json.proposals.map((p: any) => p.proposalId), ['s-1']);
+    assert.equal((await call('GET', '/v1/propose/proposals/s-1', { token: proposer.token })).status, 404);
+    assert.equal((await call('DELETE', '/v1/propose/proposals/s-1', { token: proposer.token })).status, 404);
+    const firstFeed = (await call('GET', '/v1/propose/proposals', { token: proposer.token })).json.proposals.map((p: any) => p.proposalId);
+    assert.ok(!firstFeed.includes('s-1'), 'the first\'s feed holds none of the second\'s');
+    // The install sees and answers both proposers' alike.
+    const mine = (await call('GET', '/v1/installs/me/proposals', { token: installA.token })).json.proposals.map((p: any) => p.proposalId);
+    assert.ok(mine.includes('s-1'));
+    assert.equal((await answer(installA, 's-1', { state: 'refused', reason: 'no_approval' })).status, 200);
   });
 
   it('holds each install to its quota and its rate', async () => {
@@ -1053,6 +1198,10 @@ describe('trace back-office, end to end', () => {
     assert.ok(log.html.includes(d.json.receipt), 'the receipt is in the owner\'s deletion log');
     const left = await call('GET', '/v1/read/sessions', { token: reader.token });
     assert.deepEqual(left.json.sessions.map((x: any) => x.sessionId), ['b-new']);
+    // P9. A's proposals went with it; B's stay.
+    assert.equal(note('delete.proposalOfA', (await call('GET', '/v1/propose/proposals/w-1', { token: proposer.token })).status), 404);
+    const kept = await call('GET', '/v1/propose/proposals', { token: proposer.token });
+    assert.ok(kept.json.proposals.length > 0 && kept.json.proposals.every((p: any) => p.install === installB.id), 'only B\'s proposals are left');
   });
 
   it('revokes a reader token at once, and shows installs and volumes to the owner', async () => {
@@ -1064,6 +1213,12 @@ describe('trace back-office, end to end', () => {
     const rv = await form(`/admin/readers/${reader.id}/revoke`, { csrf: csrfOf(readers.html) });
     assert.equal(rv.status, 303);
     assert.equal(note('reader.afterRevoke', (await call('GET', '/v1/read/sessions', { token: reader.token })).status), 401);
+    // P2. A revoked proposer token proposes nothing more, and its proposals stay as they were.
+    const proposers = await page('/admin/proposers');
+    assert.equal((await form(`/admin/proposers/${proposer.id}/revoke`, { csrf: csrfOf(proposers.html) })).status, 303);
+    const afterRevoke = await call('PUT', '/v1/propose/proposals/w-after', { token: proposer.token, body: { install: installB.id } });
+    assert.equal(note('proposer.afterRevoke', afterRevoke.status), 401);
+    assert.ok((await call('GET', '/v1/installs/me/proposals', { token: installB.token })).json.proposals.length > 0);
     await form('/admin/logout', { csrf: csrfOf(readers.html) });
     assert.equal((await page('/admin/installs')).status, 303);
     assert.ok(existsSync(blobDir));

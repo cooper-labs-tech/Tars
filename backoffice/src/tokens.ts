@@ -3,9 +3,12 @@
 // SHA-256 is enough: there is nothing to guess, and a lookup by hash needs no comparison loop.
 import { createHash, randomBytes } from 'node:crypto';
 
-export type TokenKind = 'install' | 'reader';
-const PREFIX: Record<TokenKind, string> = { install: 'tbi_', reader: 'tbr_' };
-const SHAPE: Record<TokenKind, RegExp> = { install: /^tbi_[A-Za-z0-9_-]{43}$/, reader: /^tbr_[A-Za-z0-9_-]{43}$/ };
+// A proposer's token (API.md § 9) is a kind of its own: it proposes load windows, and reads no trace.
+export type TokenKind = 'install' | 'reader' | 'proposer';
+const PREFIX: Record<TokenKind, string> = { install: 'tbi_', reader: 'tbr_', proposer: 'tbp_' };
+const SHAPE: Record<TokenKind, RegExp> = {
+  install: /^tbi_[A-Za-z0-9_-]{43}$/, reader: /^tbr_[A-Za-z0-9_-]{43}$/, proposer: /^tbp_[A-Za-z0-9_-]{43}$/,
+};
 
 export function hashToken(token: string): Buffer {
   return createHash('sha256').update(token, 'utf8').digest();

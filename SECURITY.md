@@ -1053,6 +1053,7 @@ opted in send it their agent traces, and readers its operator trusts read them. 
 |---|---|---|
 | An install | `tbi_` token, returned once at registration, kept by Tars in `~/.tars-private` | Its own uploads, its own usage, the deletion of all its data. Never another install's data, never a read route |
 | A reader | `tbr_` token, issued by the operator in the pages, shown once | `/v1/read/*`, read only. No write |
+| A proposer | `tbp_` token, issued by the operator in the pages, shown once, in a table of its own | `/v1/propose/*`: load window proposals to an install, and their states. No trace, no read route, no install route |
 | The operator | Cloudflare Access identity, then the app's own password | `/admin/*` |
 
 - **Tokens at rest:** only SHA-256 hashes. They are 32 random bytes, so a hash cannot be reversed
@@ -1060,6 +1061,15 @@ opted in send it their agent traces, and readers its operator trusts read them. 
   the `installs` table and checks no token is in it.
 - **A token opens only its prefix:** an install token on a read route, a reader token on a write,
   is `401`. A revoked reader token is refused at its next request (no cache).
+- **A proposal is a proposal, nothing more** (API.md § 9): the back-office stores it and holds its
+  state to § 9.3; it never reaches an install. The install polls with its own token, checks every
+  field against the approval its user gave on the machine, and answers. A reader token cannot
+  propose, a proposer token reads no trace and cannot answer for an install, and an install sees
+  and answers only the proposals addressed to it (another's is `404`). Proposers are kept apart the
+  same way: each reads, lists and withdraws its own proposals only, another's is `404` as an
+  unknown one is, and a `PUT` under another's id is `404` too, so an id tells nothing. Every number is whole and
+  bounded twice, in the code and in the table's checks; a proposal's start range is 24 hours at
+  most. A withdrawal and an install's stop are never held back by the disk floor.
 - **Every write is authenticated, but one:** registration. An install cannot hold a token
   before it has one. It is **closed on a fresh deploy** until the operator opens it, then
   limited per source address and in all. An install that uploads nothing within 7 days is

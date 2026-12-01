@@ -20,10 +20,11 @@ records (an upstream request id, the session and agent ids) is a generic, option
 |---|---|---|
 | An install | `Authorization: Bearer tbi_...`, returned once by `POST /v1/installs` | `/v1/installs/me`, `/v1/sessions/*`, `/v1/blobs/*`, `/v1/batches/*`, and that install's data only |
 | A reader | `Authorization: Bearer tbr_...`, issued by the operator in the back-office pages, shown once | `/v1/read/*`, read only |
+| A proposer | `Authorization: Bearer tbp_...`, issued by the operator in the back-office pages, shown once | `/v1/propose/*` only: load window proposals (§ 9) |
 | The operator | the back-office login (and Cloudflare Access in front, when configured) | `/admin/*` |
 
-- A token opens only its own prefix. An install token on `/v1/read/*` and a reader token on any
-  write get `401`.
+- A token opens only its own prefix. An install token on `/v1/read/*`, a reader token on any
+  write, and a proposer token anywhere but `/v1/propose/*` (or any other token there) get `401`.
 - The server keeps only the SHA-256 of each token. A lost token cannot be shown again: the install
   registers anew, or the operator issues a new reader token.
 - Revoked or unknown tokens get `401 {"error":"unauthorized"}`. A blocked install gets
@@ -39,10 +40,10 @@ Every error is `{"error": "<code>", "message"?: "<text>", ...}` with these statu
 | 401 | `unauthorized` | No token, an unknown or revoked one, or the wrong kind |
 | 403 | `install_blocked`, `registration_closed` | The operator blocked the install, or registration is closed (it is, on a fresh deploy, until the operator opens it) |
 | 404 | `not_found` | |
-| 409 | `batch_conflict` | A `batchId` already applied with a different body |
+| 409 | `batch_conflict`, `proposal_conflict`, `proposal_state` | A `batchId` already applied with a different body; a `proposalId` used with another body; a proposal state change § 9.3 does not allow |
 | 413 | `too_large` | Body over the limit, before or after decompression |
-| 422 | `hash_mismatch`, `unknown_session`, `invalid_batch` | The content does not match its hash, a row names a session the install never sent, or a field fails validation (`details` lists them) |
-| 429 | `rate_limited`, `quota_exceeded` | Too many requests (`Retry-After` in seconds), or the install's stored bytes are at its quota |
+| 422 | `hash_mismatch`, `unknown_session`, `invalid_batch`, `invalid_proposal`, `invalid_answer` | The content does not match its hash, a row names a session the install never sent, or a field fails validation (`details` lists them) |
+| 429 | `rate_limited`, `quota_exceeded`, `too_many_open` | Too many requests (`Retry-After` in seconds), the install's stored bytes are at its quota, or the install has 20 open proposals (§ 9) |
 | 503 | `unavailable` | The server is shutting down (`Retry-After`) |
 | 507 | `disk_full` | The server is below its free-disk floor and takes no write, registrations included (`Retry-After`). Reads go on |
 
@@ -471,3 +472,163 @@ before the clients.
 | 27/11/2026 | the timings (`rttMedianMs`, `clockOffsetMs` on a session; `rttMs`, `clockOffsetMs`, `queueMs`, `upstreamMs` on a request) and a turn's workspace, migration `006_timing_and_workspace` |
 | 27/11/2026 | the training consent: `consent` on registration and on a session, `PUT /v1/installs/me/consent`, `installConsent` on session reads, the feed `GET /v1/read/install-consent` (§ 6.6), migration `007_training_consent` |
 | 28/11/2026 | what the harness was given and its compactions on a session (`contextWindowGiven`, `outputCapGiven`, `autoCompaction`, `compactions`, `compactionsOmitted`); `contextReset`, `gap`, `toolCalls` and `toolCallsOmitted` on a request, migration `008_context_and_tool_calls` |
+| 01/12/2026 | load window proposals: the proposer token, `/v1/propose/*`, `GET` and `PUT /v1/installs/me/proposals` (§ 9), migration `009_load_proposals` |
+
+## 9. Load window proposals
+
+A load window is a period during which an install runs tasks from a pool against an endpoint, within limits its
+user approved once on that install. A proposer the operator trusts proposes windows here; the install reads the
+proposals addressed to it, checks every field against its own approval, and says what it did. The back-office
+decides nothing: it stores proposals, keeps their state honest, and opens no path from a proposer to an install
+other than this one. The install polls; it is never called.
+
+### 9.1 Credential
+
+| Who | Credential | Opens |
+|---|---|---|
+| A proposer | `Authorization: Bearer tbp_...`, issued by the operator in the back-office pages (Proposers) or with `node src/cli.ts proposer create <name>`, shown once | `/v1/propose/*` only |
+
+- A proposer token is a kind of its own. It cannot read traces, and a reader token cannot propose: a reader token
+  or an install token on `/v1/propose/*` gets `401`, and so does a proposer token on `/v1/read/*`, on
+  `/v1/installs/*` or on any upload route.
+- Revoking a proposer token stops its proposing at once. Proposals already made stay, in their state.
+- Each proposer sees and withdraws its own proposals only. Another proposer's is `404 not_found` on every
+  proposer route, exactly as an unknown id is, and never in its feed; a `PUT` under an id another proposer holds is
+  `404` too, so nothing tells that the id is taken. An install sees and answers every proposal addressed to it,
+  whoever made it.
+
+### 9.2 A proposal
+
+| Field | Type | Rule |
+|---|---|---|
+| `proposalId` | id | In the path, chosen by the proposer, `^[A-Za-z0-9._:-]{1,128}$`, unique on the instance |
+| `install` | uuid | The install it is addressed to; an unknown one is `404 not_found` |
+| `model` | string | 1 to 200 characters, none of them a control or bidi character (C0, DEL, C1, U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069): an install may show it to its user |
+| `endpointId` | id | `^[A-Za-z0-9._:-]{1,128}$` |
+| `ratePerHour` | whole number | 1 to 3600: new tasks per hour, on average |
+| `maxConcurrent` | whole number | 1 to 16: tasks running at once, at most |
+| `lengthMinutes` | whole number | 1 to 1440 |
+| `poolSha256` | hash | 64 lowercase hex: the SHA-256 of the pool the install must run, and no other |
+| `notBefore` | ms | A whole number of ms since the epoch, 0 or more: the install starts no earlier |
+| `notAfter` | ms | A whole number of ms, above `notBefore` and at most 24 hours (86 400 000 ms) after it: the install starts no later, and refuses the proposal `too_late` past it |
+
+The proposal names no project: the projects are the approved pool's, which the install checks against its approval.
+The install keeps `proposalId` on the window it runs, so its traces can be joined to the proposal.
+
+Every number is a whole number: `1.5`, `"6"`, `true` and `null` are refused. A body with a field missing or a field
+not listed here is `422 invalid_proposal` with `details`, as a batch is (§ 8).
+
+What the back-office adds, read back on every route:
+
+| Field | Meaning |
+|---|---|
+| `state` | `proposed`, `taken`, `refused`, `stopped` or `withdrawn` |
+| `reason` | `null`, or the install's code for `refused` and `stopped` (§ 9.5) |
+| `proposedAt` | ms, when the back-office stored it |
+| `decidedAt` | ms when it was taken or refused, else `null` |
+| `endedAt` | ms when it was stopped or withdrawn, else `null` |
+
+### 9.3 States
+
+```
+proposed --install--> taken --install--> stopped
+    |                   |
+    |                   +--proposer--> withdrawn   (the install stops the window when it reads this)
+    +--install--> refused
+    +--proposer--> withdrawn
+```
+
+- `refused`, `stopped` and `withdrawn` are final. A change from a final state, or one the table does not allow,
+  is `409 proposal_state` with the proposal as it stands.
+- The same change sent again (same state, same reason) is `200` and changes nothing: every route here is
+  idempotent, so a retry is safe.
+
+### 9.4 Proposer routes
+
+`PUT /v1/propose/proposals/{proposalId}`: propose. Body: the fields of § 9.2 but `proposalId`.
+
+- `201` with the proposal when it is new; `200` when the same body is sent again; `409 proposal_conflict` when
+  this proposer used the id with another body; `404` when another proposer holds it (§ 9.1).
+- At most 20 proposals per install are open (`proposed` or `taken`); one more is `429 too_many_open`.
+
+`DELETE /v1/propose/proposals/{proposalId}`: withdraw. `200` with the proposal, `withdrawn`; `409 proposal_state`
+when it is already `refused` or `stopped`.
+
+`GET /v1/propose/proposals/{proposalId}`: one of the proposer's own proposals.
+
+`GET /v1/propose/proposals?cursor=...&limit=...&install=...`: every proposal of this proposer's that is new or changed since the
+cursor, oldest change first, each once per change, with the same cursor rules as § 6.1 (`limit` 1 to 500, default
+100; `install` filters on one install).
+
+```json
+{ "proposals": [ { "proposalId": "w-0001", "install": "...", "model": "...", "endpointId": "...",
+                   "ratePerHour": 6, "maxConcurrent": 3, "lengthMinutes": 60, "poolSha256": "...",
+                   "notBefore": 1764600000000, "notAfter": 1764643200000, "state": "taken", "reason": null,
+                   "proposedAt": 1764590000000, "decidedAt": 1764590030000, "endedAt": null } ],
+  "nextCursor": "...", "more": false }
+```
+
+### 9.5 Install routes (install token)
+
+The install uses the token it uploads traces with (`tbi_`), for both reading its proposals and saying what it did.
+It never holds a proposer token, and the proposer never holds its token.
+
+`GET /v1/installs/me/proposals?cursor=...&limit=...`: the proposals addressed to this install, new or changed
+since the cursor, the same shape and cursor rules as above. An install polls it; without a cursor it gets every
+proposal addressed to it still on the instance.
+
+`PUT /v1/installs/me/proposals/{proposalId}`: what the install did, one of:
+
+```json
+{ "state": "taken" }
+{ "state": "refused", "reason": "rate_over" }
+{ "state": "stopped", "reason": "ended" }
+```
+
+- `taken` and `refused` from `proposed` only; `stopped` from `taken` only. Anything else is `409 proposal_state`.
+- A proposal addressed to another install is `404 not_found`, as an unknown one is.
+- `reason` is required with `refused` and `stopped`, refused with `taken`, and one of the codes below. The
+  back-office checks only that the code is in the list for that state; what it means is the install's. Any other
+  body (another state, a missing or misplaced reason, another key) is `422 invalid_answer` with `details`.
+- Neither this route nor the proposer's withdrawal is held back by the free-disk floor: a stop or a withdrawal is
+  always recorded. A new proposal is, like every other write (`507`).
+- The install takes one window at a time: a proposal that arrives while another runs is refused `window_running`.
+
+`refused`, the install's own check of every field against its user's standing approval and the machine:
+
+| Code | Meaning |
+|---|---|
+| `invalid` | The install could not read the proposal as one |
+| `no_approval` | Its user has given no standing approval |
+| `withdrawn` | Its user withdrew the approval; every proposal waiting is refused so |
+| `stopped` | Its user pressed stop; every proposal waiting is refused so, and the approval stays |
+| `pool_changed` | `poolSha256` is not the approved pool's, or the pool changed since the approval |
+| `project_not_allowed` | The pool's work names a project the approval does not hold |
+| `project_not_ready` | An approved project no longer qualifies on the install (its repository, traces or endpoint) |
+| `model_not_allowed` | `model` is not the one the approval holds for the endpoint |
+| `endpoint_not_allowed` | `endpointId` is not an endpoint the approval holds |
+| `rate_over` | `ratePerHour` is over the approval's limit |
+| `concurrent_over` | `maxConcurrent` is over the approval's limit |
+| `window_too_long` | `lengthMinutes` is over the approval's limit |
+| `windows_per_day` | The approval's windows for the day are used |
+| `window_running` | Another window is running |
+| `disk_floor` | The install's machine is short of disk |
+| `too_late` | The install read it after `notAfter` |
+
+`stopped`, why a taken window ended:
+
+| Code | Meaning |
+|---|---|
+| `ended` | It ran its length, or its work was done |
+| `stopped` | Its user pressed stop |
+| `withdrawn` | Its user withdrew the approval |
+| `disk_floor` | The machine ran short of disk |
+| `restarted` | The install restarted during the window |
+| `error` | The window failed on the install |
+
+A window the proposer withdrew while it ran stays `withdrawn` (the state, the proposer's): the install stops it and
+sends nothing more. The reason `withdrawn` is the install's user withdrawing the approval, a different thing.
+
+### 9.6 Deletion
+
+An install's proposals are deleted with it (§ 3). A proposer then gets `404` for them; nothing else names them.

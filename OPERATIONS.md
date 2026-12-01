@@ -2977,6 +2977,10 @@ its first line. Take a backup before an update that carries a migration.
 - **Overview page:** installs, sessions, disk, the last 14 days.
 - **Readers:** create a token (shown once), revoke one. `node src/cli.ts reader create <name>`
   does the same from the shell.
+- **Proposers:** the same, for a token that proposes load windows to installs (`backoffice/API.md`
+  § 9) and opens nothing else. `node src/cli.ts proposer create <name>` and `proposer revoke <id>`
+  from the shell. Revoking one stops its proposing at once; its proposals stay as they are, and an
+  install still stops a window that was withdrawn.
 - **Retention:** Settings, in days. It runs hourly, and on demand from the same page.
 - **Deletions:** every deletion with its receipt and counts. An install's own deletion, of
   everything it sent or of one session (`DELETE /v1/sessions/{sessionId}`, which Tars sends for a

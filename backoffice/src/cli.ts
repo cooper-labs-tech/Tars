@@ -3,6 +3,7 @@
 //   node src/cli.ts hash-password            (reads the password on stdin, prints its scrypt hash)
 //   node src/cli.ts reader create <name>     (prints the token once)
 //   node src/cli.ts reader list | revoke <id>
+//   node src/cli.ts proposer create <name> | revoke <id>   (load window proposals, API.md § 9)
 //   node src/cli.ts retention run
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -44,11 +45,19 @@ async function main(): Promise<void> {
     } else if (cmd === 'reader' && sub === 'revoke' && rest[0]) {
       const r = await db.query('UPDATE readers SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [rest[0]]);
       console.log(r.rowCount ? 'revoked' : 'no active reader with that id');
+    } else if (cmd === 'proposer' && sub === 'create' && rest[0]) {
+      const { token, hash } = mintToken('proposer');
+      const id = randomUUID();
+      await db.query('INSERT INTO proposers (id, name, token_hash) VALUES ($1, $2, $3)', [id, rest.join(' ').slice(0, 80), hash]);
+      console.log(`proposer ${id}\ntoken ${token}\n(shown once: only its hash is kept)`);
+    } else if (cmd === 'proposer' && sub === 'revoke' && rest[0]) {
+      const r = await db.query('UPDATE proposers SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [rest[0]]);
+      console.log(r.rowCount ? 'revoked' : 'no active proposer with that id');
     } else if (cmd === 'retention' && sub === 'run') {
       const cfg = loadConfig();
       console.log(JSON.stringify(await sweep(makeCtx(db, cfg, new BlobStore(cfg.dataDir)))));
     } else {
-      throw new Error('usage: migrate up|down [--all]|status, hash-password, reader create <name>|list|revoke <id>, retention run');
+      throw new Error('usage: migrate up|down [--all]|status, hash-password, reader create <name>|list|revoke <id>, proposer create <name>|revoke <id>, retention run');
     }
   } finally {
     await db.end();

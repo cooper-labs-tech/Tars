@@ -7,6 +7,7 @@ import { makeCtx, json, type Ctx } from './http.ts';
 import { HttpError } from './body.ts';
 import { register, me, deleteMe, deleteOneSession, missingBlobs, putBlob, putBatch, putConsent } from './ingest.ts';
 import { listSessions, listDeletions, listConsentChanges, getSession, findRequests, getBlob } from './read.ts';
+import { putProposal, withdrawProposal, getProposal, listProposals, listMyProposals, answerProposal } from './proposals.ts';
 import { admin } from './admin.ts';
 import { sweep } from './purge.ts';
 
@@ -34,6 +35,15 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse): Promi
   if (p === '/v1/read/install-consent' && m === 'GET') return listConsentChanges(ctx, req, res, url);
   if (p === '/v1/read/requests' && m === 'GET') return findRequests(ctx, req, res, url);
   if ((x = /^\/v1\/read\/blobs\/([^/]+)$/.exec(p)) && m === 'GET') return getBlob(ctx, req, res, x[1]!);
+  // Load window proposals (API.md § 9): the proposer's routes, then the install's.
+  if (p === '/v1/propose/proposals' && m === 'GET') return listProposals(ctx, req, res, url);
+  if ((x = /^\/v1\/propose\/proposals\/([^/]+)$/.exec(p))) {
+    if (m === 'PUT') return putProposal(ctx, req, res, x[1]!);
+    if (m === 'DELETE') return withdrawProposal(ctx, req, res, x[1]!);
+    if (m === 'GET') return getProposal(ctx, req, res, x[1]!);
+  }
+  if (p === '/v1/installs/me/proposals' && m === 'GET') return listMyProposals(ctx, req, res, url);
+  if ((x = /^\/v1\/installs\/me\/proposals\/([^/]+)$/.exec(p)) && m === 'PUT') return answerProposal(ctx, req, res, x[1]!);
   throw new HttpError(404, 'not_found');
 }
 
