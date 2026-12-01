@@ -21,6 +21,10 @@
 // M1. Its up gives the requests from before it a mark: `false` would pass a side request off as a
 //     main one. They must read back `null`, every other value as it was.
 // M2. Its down loses a request, or a value of one, along with the marks it is meant to drop.
+// M3. (QA, 01/12) A down drops more than its own up added: 008's down also dropping 006's requests.upstream_ms.
+//     A comparison that leaves out every migration's columns at every step cannot see it, so each step leaves
+//     out only the columns of the migrations already gone down, and the schema after it must be the schema
+//     before the downs less exactly what those migrations' up files add.
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -114,7 +118,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -194,12 +198,16 @@ const TOOL_CALLS = [
   { toolCallId: 'call_3f9a8b7c6d5e4f3a2b1c0d9e', exit: 0, ms: 1200, denied: false, timedOut: false, failed: false, truncated: true, truncatedBytes: 4096 },
   { toolCallId: 'call_0a1b2c3d4e5f6a7b8c9d0e1f', exit: null, ms: null, denied: true, timedOut: false, failed: false, truncated: false },
 ];
-// The columns migration 008 adds, left out where a migration step compares every other value.
-const WAVE_EIGHT_COLUMNS = ['context_window_given', 'output_cap_given', 'auto_compaction', 'compactions', 'compactions_omitted', 'context_reset', 'gap', 'tool_calls', 'tool_calls_omitted'];
-const WAVE_FOUR_COLUMNS = [
-  'rtt_median_ms', 'clock_offset_ms', 'rtt_ms', 'queue_ms', 'upstream_ms', 'start_head', 'end_head', 'start_tree', 'end_tree',
-  'files_changed', 'lines_added', 'lines_removed', 'changed_lines', 'survived_lines', 'reverted', 'survival_basis',
-];
+// What each migration after 001 adds, read from its own up file: the tables it creates and, per table, the columns.
+// The migration step leaves out of its comparison only what the migrations already gone down added (M3).
+const MIGRATION_ADDS = readdirSync(join(ROOT, 'migrations')).filter((f) => /^\d{3}_.+\.up\.sql$/.test(f) && f >= '002').sort().map((f) => {
+  const sql = readFileSync(join(ROOT, 'migrations', f), 'utf8');
+  return {
+    version: f.slice(0, 3),
+    tables: [...sql.matchAll(/CREATE TABLE (\w+)/g)].map((m) => m[1]),
+    columns: [...sql.matchAll(/ALTER TABLE (\w+) ADD COLUMN (\w+)/g)].map((m) => `${m[1]}.${m[2]}`),
+  };
+});
 // How a session was masked, and what was done to a turn.
 const MASK = { maskingVersion: 'tars-scrub-2', maskCounts: { SECRET: 2, EMAIL: 1, IP: 0, PERSON: 3, HOME: 4, PHONE: 0 } };
 const INTERVENTIONS = {
@@ -791,22 +799,42 @@ describe('trace back-office, end to end', () => {
     const client = new pg.Client({ host: db.env.PGHOST, port: Number(db.env.PGPORT), user: db.env.PGUSER, database: db.env.PGDATABASE });
     await client.connect();
     try {
-      // Every table's rows, compared without the columns 002 and 003 add: a count and a digest per table.
-      const rows = async () => {
-        const tables = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('schema_migrations', 'install_consent_changes') ORDER BY 1")).rows.map((r) => r.tablename as string);
+      // M3. Every table's rows, a count and a digest per table, compared without only what the migrations
+      // in `gone` added: their tables, and their columns on the table they were added to.
+      type Adds = typeof MIGRATION_ADDS;
+      const rows = async (gone: Adds) => {
+        const skip = new Set(['schema_migrations', ...gone.flatMap((m) => m.tables)]);
+        const tables = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")).rows.map((r) => r.tablename as string).filter((t) => !skip.has(t));
         const out: Record<string, string> = {};
         for (const t of tables) {
-          const r = (await client.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(x, '|' ORDER BY x), '')) AS d FROM (SELECT (to_jsonb(t) - 'side' - 'environment' - 'events' - 'live_sessions' - 'start' - 'lost_demand' - 'lost_demand_omitted' - 'cancel' - 'task_ref' - 'masking_version' - 'mask_counts' - 'interventions' - ${WAVE_FOUR_COLUMNS.map((c) => `'${c}'`).join(' - ')} - 'consent' - 'consent_training' - 'consent_at' - ${WAVE_EIGHT_COLUMNS.map((c) => `'${c}'`).join(' - ')})::text AS x FROM "${t}" t) s`)).rows[0];
+          const left = gone.flatMap((m) => m.columns).filter((c) => c.startsWith(`${t}.`)).map((c) => ` - '${c.slice(t.length + 1)}'`).join('');
+          const r = (await client.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(x, '|' ORDER BY x), '')) AS d FROM (SELECT (to_jsonb(t)${left})::text AS x FROM "${t}" t) s`)).rows[0];
           out[t] = `${r.n}:${r.d}`;
         }
         return out;
       };
+      // The schema, every public table.column, and what it must be once the migrations in `gone` are down.
+      const schema = async () => (await client.query("SELECT table_name || '.' || column_name AS c FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1")).rows.map((r) => r.c as string);
+      const fullSchema = await schema();
+      const schemaWithout = (gone: Adds) => {
+        const tables = gone.flatMap((m) => m.tables);
+        const columns = new Set(gone.flatMap((m) => m.columns));
+        return fullSchema.filter((c) => !columns.has(c) && !tables.includes(c.split('.')[0]));
+      };
+      // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
+      const downs = [...MIGRATION_ADDS].reverse();
+      const steps = downs.map((_, i) => downs.slice(0, i + 1));
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
         (await client.query('SELECT request_id, live_sessions FROM requests WHERE live_sessions IS NOT NULL ORDER BY 1')).rows.map((r) => [r.request_id, r.live_sessions]),
       ];
-      const before = note('migrate.withData.before', await rows());
+      assert.ok(downs.every((m) => m.columns.length > 0), 'every up file read added a column');
+      // Before any down, the digests each step will be held to: the same rows, without what that step's downs dropped.
+      note('migrate.withData.before', await rows([]));
+      const expected: Record<string, string>[] = [];
+      for (const gone of steps) expected.push(await rows(gone));
       assert.deepEqual(note('migrate.withData.marksBefore', await marks()), [['req-1', false], ['req-2', true], ['req-t', true]]);
       assert.deepEqual(note('migrate.withData.waveOneBefore', await waveOne()), [[['sess-1', ENV.chip, EVENTS.length]], [['req-1', 3]]]);
       const waveTwo = async () => [
@@ -835,23 +863,16 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // X6, C8, T6, K6, L6, E8, M2. Down through 008, 007, 006, 005, 004, 003, then 002.
-      note('migrate.withData.down008', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown008', await rows()), before, 'the down of 008 kept every row and value but its own');
-      note('migrate.withData.down007', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown007', await rows()), before, 'the down of 007 kept every row and value but its own');
-      note('migrate.withData.down006', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown006', await rows()), before, 'the down of 006 kept every row and value but its own');
-      note('migrate.withData.down005', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown005', await rows()), before, 'the down of 005 kept every row and value but its own');
-      note('migrate.withData.down004', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown004', await rows()), before, 'the down of 004 kept every row and value but its own');
-      note('migrate.withData.down003', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown003', await rows()), before, 'the down of 003 kept every row and value but its own');
-      note('migrate.withData.down002', runCli(['migrate', 'down'], env).trim());
-      assert.deepEqual(note('migrate.withData.afterDown', await rows()), before, 'the down of 002 kept every request and value but the marks');
+      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 008, 007, 006, 005, 004, 003, then 002.
+      for (const [i, gone] of steps.entries()) {
+        const v = downs[i]!.version;
+        note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());
+        assert.deepEqual(note(`migrate.withData.schemaAfterDown${v}`, await schema()), schemaWithout(gone), `the down of ${v} dropped exactly what its up added`);
+        assert.deepEqual(note(`migrate.withData.afterDown${v}`, await rows(gone)), expected[i], `the down of ${v} kept every row and value but its own`);
+      }
       note('migrate.withData.up', runCli(['migrate', 'up'], env).trim());
-      assert.deepEqual(await rows(), before, 'the up kept every request and value');
+      assert.deepEqual(await schema(), fullSchema, 'the up gave back every column');
+      assert.deepEqual(await rows(downs), expected.at(-1), 'the up kept every request and value');
       assert.deepEqual(note('migrate.withData.marksAfterUp', await marks()), [['req-1', null], ['req-2', null], ['req-t', null]]);
       assert.deepEqual(note('migrate.withData.waveOneAfterUp', await waveOne()), [[], []]);
       assert.deepEqual(note('migrate.withData.waveTwoAfterUp', await waveTwo()), [[], []]);
