@@ -108,6 +108,8 @@
 // S6. An install's token reads them.
 // S7. (The Audit's read, 01/12) An hour's concurrency leaves out the requests carried into it, open across its start,
 //     or counts what they did before it.
+// S8. (#725's Audit, I-2) A range's first minutes undercount: the requests started before `from` and still in flight
+//     at it are left out of the concurrency.
 //
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
@@ -1131,6 +1133,9 @@ describe('trace back-office, end to end', () => {
       [hourKey(HB - HOUR), 5, { p50: null, p95: null, max: 5 }],
       [hourKey(HB), 5, { p50: 5, p95: 5, max: 10 }],
     ]);
+    // S8. The range starting at HB itself: the 5 requests started before it, open across it, still count from it.
+    const fromHB = (await call('GET', `/v1/read/stats?from=${HB}&to=${HB + HOUR}&groupBy=hour&metrics=concurrency`, { token: reader.token })).json.groups;
+    assert.deepEqual(note('stats.openAtRangeStart', fromHB.map((x: any) => [x.key.hour, x.installs, x.concurrency])), [[hourKey(HB), 5, { p50: 5, p95: 5, max: 10 }]]);
     // These installs go, so the later steps count as they did.
     for (const inst of [...shared, lone, off]) assert.equal((await call('DELETE', '/v1/installs/me', { token: inst.token })).status, 200);
   });

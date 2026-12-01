@@ -13,9 +13,11 @@
 // 5. (The Audit's read of the contract, 01/12) A group's range bounds its counts too: requests that overlap each other
 //    only before the range (or after it) raise its `max`; or a group whose requests all lie outside its range gets
 //    numbers instead of null. Ties: an end and a start at the same millisecond count together (item 4 holds the case).
+// 6. (#725's Audit, I-3) One request with a huge `totalMs` counts as in flight for all of it: it raises `max` in every
+//    hour of a long range, with requests far past its first two hours.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStatsQuery, concurrencyOf, GROUPS, METRICS } from '../../src/stats.ts';
+import { parseStatsQuery, concurrencyOf, GROUPS, METRICS, MAX_SPAN_MS } from '../../src/stats.ts';
 
 const DAY = 86_400_000;
 const T = Date.UTC(2026, 10, 1);
@@ -89,4 +91,15 @@ test('5. a group\'s range bounds its counts: what overlaps outside it raises not
   assert.equal(concurrencyOf(reqs, T + 10 * M, T + 20 * M), null);
   // A request open across the range's start counts from it (the carry into a bucket, API.md § 6.9).
   assert.deepEqual(concurrencyOf([{ start: T - 30_000, totalMs: M }, { start: T + 10_000, totalMs: 1_000 }], T, T + 60 * M), { p50: 1, p95: 1, max: 2 });
+});
+
+test('6. a request counts as in flight for 2 hours at most, whatever its totalMs', () => {
+  const H = 3_600_000;
+  assert.equal(MAX_SPAN_MS, 2 * H);
+  // Ten hours long: in flight for its first two only, so not with a request three hours on, nor in the hour after.
+  const long = { start: T, totalMs: 10 * H };
+  assert.deepEqual(concurrencyOf([long, { start: T + 3 * H, totalMs: 60_000 }], T, T + 4 * H)?.max, 1);
+  assert.equal(concurrencyOf([long], T + 3 * H, T + 4 * H), null);
+  // Within its two hours, it still counts.
+  assert.deepEqual(concurrencyOf([long, { start: T + H, totalMs: 60_000 }], T, T + 4 * H)?.max, 2);
 });
