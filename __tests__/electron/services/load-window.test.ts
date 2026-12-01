@@ -109,6 +109,12 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  S12. The back office refuses Tars's taken answer (a 422: a clock more than 5 minutes off): the window runs on,
  *      unseen there. It must stop at once, its sessions ended and its stop kept, and the refusal be shown, with a
  *      reason of Tars's own words, never the back office's text.
+ * A window's end (the orchestrator's decision of 01/12, API.md § 9.5 "When a window ends", written before the code):
+ *  S13. At `endsAt` the window's stop (`ended`) is posted while its sessions and tests still run, so the proposer would
+ *      close its serving under them; or something new starts after it; or another window is taken while its tasks run.
+ *      Its stop must come once its last task has ended (the engine has nothing under way), and not before.
+ *  S14. Something of it still runs at its bound, `endsAt` + 12 minutes + 3 times its tasks' longest `time_cap_min`
+ *      (after a sleep, a step that outlived its cap): it must be stopped there and the window end, and not before.
  */
 
 let dir: string;
@@ -729,6 +735,47 @@ describe('the standing approval (part 4)', () => {
     expect(view.refused[0]).toMatchObject({ proposalId: 'prop-1', code: 'invalid', detail: expect.stringMatching(/back office refused .*clock/) });
     // A second time changes nothing.
     expect(w.notTaken('prop-1')).toEqual({ stopped: false });
+  });
+
+  it('S13: at its end a window starts nothing more, and its stop waits for its last task: ended once it is done, never while it runs', async () => {
+    let busy = true;
+    const ended: Array<[string, string]> = [];
+    const shown = nightly();
+    const w = createLoadWindow(sdeps({ busy: () => busy, ended: (id, reason) => { ended.push([id, reason]); } }));
+    await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+    const r = await w.accept(proposal(shown)) as { runId: string };
+    now += 61 * 60_000;
+    // Nothing new starts; it is still the window, its tasks running within their caps; nothing posted.
+    expect(w.isRunning(r.runId)).toBe(false);
+    expect((await w.windows()).running.map(x => x.runId)).toEqual([r.runId]);
+    expect(await w.accept(proposal(shown, { proposalId: 'prop-2' }))).toMatchObject({ ok: false, code: 'window_running' });
+    expect(ended).toEqual([]);
+    // Its last task ends: ended, once, at that moment; nothing was stopped.
+    busy = false;
+    now += 30_000;
+    await w.windows();
+    await w.windows();
+    expect(ended).toEqual([['prop-1', 'window_end']]);
+    expect((await w.windows()).ended.find(x => x.runId === r.runId)?.stop).toMatchObject({ reason: 'window_end', at: now });
+    expect(stopped).toEqual([]);
+  });
+
+  it('S14: at its bound, endsAt + 12 minutes + 3 times its longest cap, what still runs is stopped and the window ends; not before', async () => {
+    const p = writePool('caps', [line({ task_id: 'pub-1', time_cap_min: 30 }), line({ task_id: 'pub-2', line: 2, time_cap_min: 45 })]);
+    const shown = sha(fs.readFileSync(path.join(p, 'tasks.jsonl')));
+    const ended: Array<[string, string]> = [];
+    const w = createLoadWindow(sdeps({ busy: () => true, ended: (id, reason) => { ended.push([id, reason]); } }));
+    await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'caps', sha256: shown });
+    const r = await w.accept(proposal(shown)) as { runId: string; startedAt: number };
+    const bound = r.startedAt + 60 * 60_000 + (12 + 3 * 45) * 60_000;
+    now = bound - 1;
+    await w.windows();
+    expect(stopped).toEqual([]);
+    expect(ended).toEqual([]);
+    now = bound;
+    await w.windows();
+    expect(stopped).toEqual([r.runId]);
+    expect(ended).toEqual([['prop-1', 'window_end']]);
   });
 
   describe('S7: the owner acts while a proposal is decided', () => {

@@ -71,6 +71,14 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      worktree (its files would count as the session's), or not fresh (an earlier arrival's left in it); not handed
  *      to each step; a link the session puts in its place followed by the test after it, or by the cleanup; left
  *      behind when its worktree goes, after a restart too.
+ * A window's end (the orchestrator's decision of 01/12, API.md § 9.5 "When a window ends" and the Audit's #715 I-3,
+ * written before the code):
+ *  E21. The window cannot tell whether its run still has anything under way (a setup, a session, a test), so it posts
+ *      its end while one runs, or never.
+ *  E22. Something of a window runs past its bound, `endsAt` + 12 minutes + 3 times the longest `time_cap_min` of its
+ *      tasks (the setup's 10 minutes and the work before its clock, then the session, the test's wait for the slot and
+ *      the test, each within that cap): a step that outlives its own cap (a sleep, a step that ignores its kill) must
+ *      be stopped there, and nothing before it.
  *  E20. (#715's contract, API.md § 5, and the Audit's L1 on #705, written before the code.) A load window's session goes
  *      up as the owner's own traffic: its trace is not marked, when its session starts, with the proposal's id and the
  *      task's (`trigger: "load"`, `loadProposalId`, `loadTaskId` in its upload's `start`).
@@ -702,6 +710,46 @@ describe('the trace and the stops (part 3)', () => {
     expect(f.launches).toHaveLength(1);
     await vi.waitFor(() => expect(worktrees()).toEqual([]));
     expect(f.leases.taken).toBe(f.leases.released);
+  });
+
+  it('E21: the run has something under way while a session runs and while its test runs; nothing once it is cleaned', async () => {
+    const p = plan([task({ test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    let release!: () => void;
+    let inTest = false;
+    f.step = (o) => { inTest = true; return new Promise((resolve) => { release = () => resolve(ok(0)); o.signal.addEventListener('abort', () => resolve({ exitCode: null, atCap: false, aborted: true, durationMs: 0 })); }); };
+    const e = createLoadEngine(deps(p));
+    expect(e.busy(RUN)).toBe(false);
+    e.start(RUN);
+    await c.advance(T0);
+    expect(e.busy(RUN)).toBe(true);
+    await sessionEnds('a1', T0 + 1000);
+    await vi.waitFor(() => expect(inTest).toBe(true));
+    expect(e.busy(RUN)).toBe(true);
+    release();
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'passed' } }));
+    await vi.waitFor(() => expect(e.busy(RUN)).toBe(false));
+  });
+
+  it('E22: past its bound, endsAt + 12 minutes + 3 times its longest cap, what still runs is stopped; not a moment before', async () => {
+    // Caps of 10 and 25 minutes: the bound is endsAt + (12 + 75) minutes.
+    const p = plan([task({ test_cmd: 'npm test' }), task({ task_id: 'longer', line: 2, time_cap_min: 25 })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const bound = p.endsAt + (12 + 3 * 25) * 60_000;
+    // A test that ends only when it is killed: it outlived its own cap (a sleep, a step that ignores its kill).
+    f.step = (o) => new Promise((resolve) => { o.signal.addEventListener('abort', () => resolve({ exitCode: null, atCap: false, aborted: true, durationMs: 0 })); });
+    const e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    await sessionEnds('a1', T0 + 1000);
+    // The window's time is over; its last test still runs, past its caps.
+    f.running = false;
+    await c.advance(bound - 1);
+    expect(last(1)).toMatchObject({ end: 'done', phase: 'test' });
+    expect(last(1)?.test).toBeUndefined();
+    expect(e.busy(RUN)).toBe(true);
+    await c.advance(bound);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: { result: 'not_run', reason: 'stopped' } }));
+    await vi.waitFor(() => expect(e.busy(RUN)).toBe(false));
+    expect(worktrees()).toEqual([]);
   });
 
   it('E18: at the window\'s end by time a running session keeps its cap and its test; nothing arrives after', async () => {
