@@ -104,12 +104,10 @@ import { hasPosixModes } from '../setup/platform-limits';
  * 43. (The outside project's request of 01/12, written before the code.) A load session's `start` does not say the
  *     SHA-256 of the exact first instruction it was sent (`firstInstructionSha256`, 64 lowercase hex), so a reader
  *     cannot check byte for byte which text began it; or a malformed one is sent (the batch would be refused).
- * 44. (The outside project's request of 01/12, written before the code; the shape agreed with the Database Engineer.)
- *     A load session's `start` lacks its starting context (`startContext: { sha256, files: [{ path, sha256 }] }`), so a
- *     join cannot accept a session by its start files; or it carries a key beyond those, an absolute path (masked as
- *     in the outcome, `<path>/<name>`, a `..` segment included), or a malformed one: a hash not 64 lowercase hex, a
- *     file's hash neither that nor null, a path not text, more than 200 files (the back office refuses the batch; it
- *     goes without its starting context instead).
+ * 44. (The orchestrator's decision of 01/12, written before the code: #715 takes `firstInstructionSha256` alone in a
+ *     start, and refuses any other key with the whole batch.) A load session's `start` carries a key beyond `trigger`,
+ *     `loadProposalId`, `loadTaskId` and `firstInstructionSha256`: its starting context above all, which stays in its
+ *     outcome (`outcome.load.startContext`, masked as before).
  */
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: Buffer };
@@ -816,45 +814,20 @@ describe('forgetting the progress after a DELETE that went through, on a full di
     expect(bo.sessions.get('bad')!.start).toBeUndefined();
   });
 
-  it('44: a load session\'s start carries its starting context, exactly the agreed shape, masked; a malformed one is left out', async () => {
+  it('44: a load session\'s start carries the trigger, both ids and the first instruction\'s hash, and nothing else; its starting context stays in its outcome', async () => {
     const h = (c: string) => c.repeat(64);
-    const start = (traceId: string) => bo.sessions.get(traceId)!.start as Record<string, unknown>;
-    const mark = (traceId: string, startContext: unknown) => {
-      seed(traceId, 'first');
-      store.mergeLoadOutcome(traceId, { proposalId: 'w-0001', taskId: 'fix-retry', startContext } as never);
-    };
-    mark('good', {
-      sha256: h('a'), extra: 'dropped',
-      files: [
-        { path: '~/.codex/AGENTS.md', sha256: h('b'), size: 3 },
-        { path: '$CODEX_HOME/AGENTS.override.md', sha256: null },
-        { path: '/Users/someone/.pi/agent/AGENTS.md', sha256: h('c') },
-        { path: '~/../someone/AGENTS.md', sha256: null },
-      ],
-    });
-    mark('bad-hash', { sha256: 'A'.repeat(64), files: [] });
-    mark('bad-file-hash', { sha256: h('a'), files: [{ path: '~/x', sha256: 'zz' }] });
-    mark('bad-path', { sha256: h('a'), files: [{ path: 3, sha256: null }] });
-    mark('too-many', { sha256: h('a'), files: Array.from({ length: 201 }, (_, i) => ({ path: `~/f${i}.md`, sha256: null })) });
-    mark('two-hundred', { sha256: h('a'), files: Array.from({ length: 200 }, (_, i) => ({ path: `~/f${i}.md`, sha256: null })) });
+    const startContext = { sha256: h('a'), files: [{ path: '~/.codex/AGENTS.md', sha256: h('b') }, { path: '/Users/someone/.pi/agent/AGENTS.md', sha256: null }] };
+    seed('whole', 'first');
+    store.mergeLoadOutcome('whole', { proposalId: 'w-0001', taskId: 'fix-retry', firstInstructionSha256: h('c'), startContext });
+    seed('no-hash', 'first');
+    store.mergeLoadOutcome('no-hash', { proposalId: 'w-0001', taskId: 'fix-retry', startContext });
     await uploader().runOnce();
-    expect(start('good')).toEqual({
-      trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry',
-      startContext: {
-        sha256: h('a'),
-        files: [
-          { path: '~/.codex/AGENTS.md', sha256: h('b') },
-          { path: '$CODEX_HOME/AGENTS.override.md', sha256: null },
-          { path: '<path>/AGENTS.md', sha256: h('c') },
-          { path: '<path>/AGENTS.md', sha256: null },
-        ],
-      },
+    expect(bo.sessions.get('whole')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry', firstInstructionSha256: h('c') });
+    expect(bo.sessions.get('no-hash')!.start).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
+    // In the outcome, as before: its paths masked when absolute.
+    expect((bo.sessions.get('whole')!.outcome as { load: { startContext: unknown } }).load.startContext).toEqual({
+      sha256: h('a'), files: [{ path: '~/.codex/AGENTS.md', sha256: h('b') }, { path: '<path>/AGENTS.md', sha256: null }],
     });
-    for (const id of ['bad-hash', 'bad-file-hash', 'bad-path', 'too-many']) {
-      expect(start(id), id).toEqual({ trigger: 'load', loadProposalId: 'w-0001', loadTaskId: 'fix-retry' });
-    }
-    expect((start('two-hundred').startContext as { files: unknown[] }).files).toHaveLength(200);
-    expect(JSON.stringify([...bo.sessions.values()].map(s => s.start))).not.toContain('/Users/someone');
   });
 
   it('43: a load session\'s start says the SHA-256 of its first instruction; a malformed one is left out', async () => {

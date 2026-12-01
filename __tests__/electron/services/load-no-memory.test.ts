@@ -31,8 +31,7 @@ import * as path from 'node:path';
  *      CLI reads it from, `~` (the session's home) or that root's variable.
  *  N9. The hash is missing from the trace's outcome when the load session ends, or is in a session that is not one.
  *      (The outside project's request of 01/12, written before the code:) or the hash of the exact first instruction
- *      sent (`firstInstructionSha256`) is not in it from the session's start, so its first upload lacks it; or the
- *      starting context is not either (its upload's `start` carries it too, t-0ff11583).
+ *      sent (`firstInstructionSha256`) is not in it from the session's start, so its first upload lacks it.
  *  N10. A load agent's tool use is recorded among its project's observations (memory-webhook-routes.test.ts).
  *  N11. A load agent is a member of its project's room (bus-room-title.test.ts).
  *  N12. A load session finds what the session before it left in its TMPDIR (agent-tmp.test.ts).
@@ -239,13 +238,13 @@ describe('the starting context in the trace (N9)', () => {
     const work = runtime.openEndpointSession('work-1');
     const loadTrace = runtime.liveTraceOf('load-1')!;
     const workTrace = runtime.liveTraceOf('work-1')!;
-    // The first instruction's hash and the starting context (the outside project's requests of 01/12): in the trace
-    // at once, so its first upload carries them in its start, and kept at its end.
+    // The first instruction's hash (the outside project's request of 01/12): in the trace at once, so its first upload
+    // carries it in its start, and kept at its end; the starting context only at the end, in the outcome alone.
     const first = 'b'.repeat(64);
     runtime.noteLoadStartContext('load-1', ctx, first);
     runtime.noteLoadStartContext('work-1', ctx, first);
     const outcome = (traceId: string) => runtime.traceStore().session(traceId)?.outcome;
-    expect(outcome(loadTrace)?.load).toEqual({ startContext: ctx, firstInstructionSha256: first });
+    expect(outcome(loadTrace)?.load).toEqual({ firstInstructionSha256: first });
     expect(outcome(workTrace)?.load).toBeUndefined();
     runtime.closeEndpointSession(load.token);
     runtime.closeEndpointSession(work.token);
