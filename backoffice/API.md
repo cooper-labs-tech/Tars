@@ -492,6 +492,10 @@ other than this one. The install polls; it is never called.
   or an install token on `/v1/propose/*` gets `401`, and so does a proposer token on `/v1/read/*`, on
   `/v1/installs/*` or on any upload route.
 - Revoking a proposer token stops its proposing at once. Proposals already made stay, in their state.
+- Each proposer sees and withdraws its own proposals only. Another proposer's is `404 not_found` on every
+  proposer route, exactly as an unknown id is, and never in its feed; a `PUT` under an id another proposer holds is
+  `404` too, so nothing tells that the id is taken. An install sees and answers every proposal addressed to it,
+  whoever made it.
 
 ### 9.2 A proposal
 
@@ -544,15 +548,15 @@ proposed --install--> taken --install--> stopped
 `PUT /v1/propose/proposals/{proposalId}`: propose. Body: the fields of § 9.2 but `proposalId`.
 
 - `201` with the proposal when it is new; `200` when the same body is sent again; `409 proposal_conflict` when
-  the id was used with another body.
+  this proposer used the id with another body; `404` when another proposer holds it (§ 9.1).
 - At most 20 proposals per install are open (`proposed` or `taken`); one more is `429 too_many_open`.
 
 `DELETE /v1/propose/proposals/{proposalId}`: withdraw. `200` with the proposal, `withdrawn`; `409 proposal_state`
 when it is already `refused` or `stopped`.
 
-`GET /v1/propose/proposals/{proposalId}`: one proposal.
+`GET /v1/propose/proposals/{proposalId}`: one of the proposer's own proposals.
 
-`GET /v1/propose/proposals?cursor=...&limit=...&install=...`: every proposal that is new or changed since the
+`GET /v1/propose/proposals?cursor=...&limit=...&install=...`: every proposal of this proposer's that is new or changed since the
 cursor, oldest change first, each once per change, with the same cursor rules as § 6.1 (`limit` 1 to 500, default
 100; `install` filters on one install).
 

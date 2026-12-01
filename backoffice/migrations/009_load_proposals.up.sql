@@ -10,10 +10,12 @@ CREATE TABLE proposers (
   revoked_at timestamptz
 );
 
--- One proposal, addressed to one install, deleted with it. Every number is whole and in its bounds here too, so a
--- row the code did not check cannot hold anything the API refuses.
+-- One proposal, made by one proposer and addressed to one install, deleted with the install. Every number is whole
+-- and in its bounds here too, so a row the code did not check cannot hold anything the API refuses. A proposer sees
+-- and withdraws its own proposals only (#700's Audit, M1): another's is not found, as an unknown one is.
 CREATE TABLE load_proposals (
   proposal_id text PRIMARY KEY CHECK (proposal_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
+  proposer_id uuid NOT NULL REFERENCES proposers (id),
   install_id uuid NOT NULL REFERENCES installs (id) ON DELETE CASCADE,
   model text NOT NULL CHECK (length(model) BETWEEN 1 AND 200),
   endpoint_id text NOT NULL CHECK (endpoint_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
@@ -32,6 +34,6 @@ CREATE TABLE load_proposals (
   change_seq bigint NOT NULL
 );
 CREATE INDEX load_proposals_install_change ON load_proposals (install_id, change_seq);
-CREATE INDEX load_proposals_change ON load_proposals (change_seq);
+CREATE INDEX load_proposals_proposer_change ON load_proposals (proposer_id, change_seq);
 -- The open ones per install, for the cap of 20.
 CREATE INDEX load_proposals_open ON load_proposals (install_id) WHERE state IN ('proposed', 'taken');

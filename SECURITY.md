@@ -1065,7 +1065,9 @@ opted in send it their agent traces, and readers its operator trusts read them. 
   state to § 9.3; it never reaches an install. The install polls with its own token, checks every
   field against the approval its user gave on the machine, and answers. A reader token cannot
   propose, a proposer token reads no trace and cannot answer for an install, and an install sees
-  and answers only the proposals addressed to it (another's is `404`). Every number is whole and
+  and answers only the proposals addressed to it (another's is `404`). Proposers are kept apart the
+  same way: each reads, lists and withdraws its own proposals only, another's is `404` as an
+  unknown one is, and a `PUT` under another's id is `404` too, so an id tells nothing. Every number is whole and
   bounded twice, in the code and in the table's checks; a proposal's start range is 24 hours at
   most. A withdrawal and an install's stop are never held back by the disk floor.
 - **Every write is authenticated, but one:** registration. An install cannot hold a token

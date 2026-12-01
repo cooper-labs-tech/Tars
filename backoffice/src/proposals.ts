@@ -106,7 +106,7 @@ function idOf(raw: string): string {
 
 /** PUT /v1/propose/proposals/{proposalId}: a new proposal (201), the same again (200), or another under the id (409). */
 export async function putProposal(ctx: Ctx, req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
-  await authProposer(ctx, req);
+  const proposer = await authProposer(ctx, req);
   const id = idOf(raw);
   const { value } = await smallJson(req);
   const p = checkProposal(value);
@@ -114,7 +114,9 @@ export async function putProposal(ctx: Ctx, req: IncomingMessage, res: ServerRes
   await assertRoom(ctx);
   const out = await inTx(ctx.db, async (tx) => {
     const known = async () => {
-      const r = (await tx.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1`, [id])).rows[0];
+      const r = (await tx.query(`SELECT ${COLS}, proposer_id FROM load_proposals WHERE proposal_id = $1`, [id])).rows[0];
+      // Another proposer's id answers as an unknown install does: nothing tells that the id is taken, or by whom.
+      if (r && r.proposer_id !== proposer) throw new HttpError(404, 'not_found');
       if (r && !sameBody(r, p)) throw new HttpError(409, 'proposal_conflict', 'this proposal id was used with another body');
       return r;
     };
@@ -126,20 +128,22 @@ export async function putProposal(ctx: Ctx, req: IncomingMessage, res: ServerRes
     if (open >= MAX_OPEN) throw new HttpError(429, 'too_many_open', `an install has ${MAX_OPEN} open proposals at most`);
     const seq = await nextChange(tx);
     const made = (await tx.query(
-      `INSERT INTO load_proposals (proposal_id, install_id, model, endpoint_id, rate_per_hour, max_concurrent, length_minutes, pool_sha256, not_before, not_after, change_seq)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (proposal_id) DO NOTHING RETURNING ${COLS}`,
-      [id, p.install, p.model, p.endpointId, p.ratePerHour, p.maxConcurrent, p.lengthMinutes, p.poolSha256, p.notBefore, p.notAfter, seq])).rows[0];
+      `INSERT INTO load_proposals (proposal_id, install_id, model, endpoint_id, rate_per_hour, max_concurrent, length_minutes, pool_sha256, not_before, not_after, change_seq, proposer_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (proposal_id) DO NOTHING RETURNING ${COLS}`,
+      [id, p.install, p.model, p.endpointId, p.ratePerHour, p.maxConcurrent, p.lengthMinutes, p.poolSha256, p.notBefore, p.notAfter, seq, proposer])).rows[0];
     // Another request stored the same id first: this one is its repeat, or a conflict.
     return made ? { status: 201, row: made } : { status: 200, row: (await known())! };
   });
   json(res, out.status, shown(out.row));
 }
 
-/** Moves one proposal to `next` under the rules of § 9.3, in one transaction; `who` limits it to one install. */
-async function move(ctx: Ctx, id: string, next: Mark, install?: string) {
+/**
+ * Moves one proposal to `next` under the rules of § 9.3, in one transaction. `owner` is who may move it: the install
+ * it is addressed to, or the proposer that made it; anyone else's is not found.
+ */
+async function move(ctx: Ctx, id: string, next: Mark, owner: { column: 'install_id' | 'proposer_id'; id: string }) {
   return inTx(ctx.db, async (tx) => {
-    const r = (await tx.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1${install ? ' AND install_id = $2' : ''} FOR UPDATE`,
-      install ? [id, install] : [id])).rows[0];
+    const r = (await tx.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1 AND ${owner.column} = $2 FOR UPDATE`, [id, owner.id])).rows[0];
     if (!r) throw new HttpError(404, 'not_found');
     const verdict = nextState({ state: r.state, reason: r.reason ?? null }, next);
     if (verdict === 'repeat') return r;
@@ -158,22 +162,24 @@ async function move(ctx: Ctx, id: string, next: Mark, install?: string) {
  * floor: a withdrawal is how a running window is called off.
  */
 export async function withdrawProposal(ctx: Ctx, req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
-  await authProposer(ctx, req);
-  json(res, 200, shown(await move(ctx, idOf(raw), { state: 'withdrawn', reason: null })));
+  const proposer = await authProposer(ctx, req);
+  json(res, 200, shown(await move(ctx, idOf(raw), { state: 'withdrawn', reason: null }, { column: 'proposer_id', id: proposer })));
 }
 
+/** GET /v1/propose/proposals/{proposalId}: one of the proposer's own; another's is not found. */
 export async function getProposal(ctx: Ctx, req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
-  await authProposer(ctx, req);
-  const r = (await ctx.db.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1`, [idOf(raw)])).rows[0];
+  const proposer = await authProposer(ctx, req);
+  const r = (await ctx.db.query(`SELECT ${COLS} FROM load_proposals WHERE proposal_id = $1 AND proposer_id = $2`, [idOf(raw), proposer])).rows[0];
   if (!r) throw new HttpError(404, 'not_found');
   json(res, 200, shown(r));
 }
 
-/** GET /v1/propose/proposals: every proposal new or changed since the cursor, the § 6.1 cursor rules. */
+/** GET /v1/propose/proposals: the proposer's own proposals new or changed since the cursor, the § 6.1 cursor rules. */
 export async function listProposals(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  await authProposer(ctx, req);
+  const proposer = await authProposer(ctx, req);
   const install = q(url, 'install', UUID);
-  const p = await page(ctx, 'load_proposals', 'change_seq', COLS, install ? ['install_id = $2'] : [], install ? [install] : [], cursorOf(url), limitOf(url));
+  const p = await page(ctx, 'load_proposals', 'change_seq', COLS, ['proposer_id = $2', ...(install ? ['install_id = $3'] : [])],
+    [proposer, ...(install ? [install] : [])], cursorOf(url), limitOf(url));
   json(res, 200, { proposals: p.rows.map(shown), nextCursor: p.nextCursor, more: p.more });
 }
 
@@ -194,5 +200,5 @@ export async function answerProposal(ctx: Ctx, req: IncomingMessage, res: Server
   const { value } = await smallJson(req);
   const a = checkAnswer(value);
   if ('errors' in a) throw new HttpError(422, 'invalid_answer', 'the answer does not match API.md § 9.5', { details: a.errors });
-  json(res, 200, shown(await move(ctx, id, a, inst.id)));
+  json(res, 200, shown(await move(ctx, id, a, { column: 'install_id', id: inst.id })));
 }
