@@ -89,20 +89,6 @@ import { keepSecrets, secretStates, setSecret, settingsForWindow, type SecretFie
 import { isSecretFile, mayBeProject, windowMayRead, windowMayWrite } from '../utils/window-file-access';
 import { mcpConfigPathFor } from '../services/mcp-roles';
 
-/**
- * Normalize a JIRA domain value to a full hostname.
- * Handles both legacy subdomain-only values (e.g. "mycompany") and
- * full hostnames (e.g. "mycompany.atlassian.net", "issues.example.com").
- */
-function normalizeJiraHost(domain: string): string {
-  let host = domain.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  // Legacy: bare subdomain without dots → append .atlassian.net
-  if (!host.includes('.')) {
-    host = `${host}.atlassian.net`;
-  }
-  return host;
-}
-
 // Dependencies interface for dependency injection
 export interface IpcHandlerDependencies {
   // State
@@ -2209,38 +2195,6 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
       return { success: true };
     } catch (err) {
       console.error('Slack send test failed:', err);
-      return { success: false, error: String(err) };
-    }
-  });
-
-  // ============== JIRA IPC Handlers ==============
-
-  ipcMain.handle('jira:test', async () => {
-    const appSettings = getAppSettings();
-    if (!appSettings.jiraDomain || !appSettings.jiraEmail || !appSettings.jiraApiToken) {
-      return { success: false, error: 'JIRA domain, email, and API token are all required' };
-    }
-
-    try {
-      const auth = Buffer.from(`${appSettings.jiraEmail}:${appSettings.jiraApiToken}`).toString('base64');
-      const jiraHost = normalizeJiraHost(appSettings.jiraDomain);
-      const res = await fetch(`https://${jiraHost}/rest/api/3/myself`, {
-        headers: {
-          'Authorization': `Basic ${auth}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        return { success: true, displayName: data.displayName, email: data.emailAddress };
-      } else {
-        const text = await res.text();
-        return { success: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` };
-      }
-    } catch (err) {
-      console.error('JIRA test failed:', err);
       return { success: false, error: String(err) };
     }
   });
