@@ -143,14 +143,18 @@ test('each traced turn records what it changed in the repository, and how much o
       return res.json() as Promise<Record<string, unknown>>;
     };
 
-    // Three turns.
+    // Three turns. The later two are typed as a person types them into the pane: the words, then Enter on its own.
+    const say = async (words: string) => {
+      await api('agent', 'sendInput', { id: Q, input: words });
+      await api('agent', 'sendInput', { id: Q, input: '\r' });
+    };
     const turn1 = files({ write: { 'a.txt': 'a1\na2\na3\n', 'b.txt': 'b1\nb2\n' }, commit: 'c1' });
     await api('agent', 'start', { id: Q, prompt: `turn one ${turn1}` });
     await until(answers, n => n >= 1, 60_000, 'the first turn');
     const c1 = git('rev-parse', 'HEAD');
-    await api('agent', 'sendInput', { id: Q, input: `turn two ${files({ write: { 'a.txt': 'a1\na3\nn1\nn2\n' } })}\r` });
+    await say(`turn two ${files({ write: { 'a.txt': 'a1\na3\nn1\nn2\n' } })}`);
     await until(answers, n => n >= 2, 60_000, 'the second turn');
-    await api('agent', 'sendInput', { id: Q, input: `turn three ${files({ write: { 'a.txt': 'a1\na3\n' } })}\r` });
+    await say(`turn three ${files({ write: { 'a.txt': 'a1\na3\n' } })}`);
     await until(answers, n => n >= 3, 60_000, 'the third turn');
     await stepShot(page, '01-three-turns');
     await api('agent', 'stop', Q);

@@ -121,18 +121,30 @@ describe('the recorder', () => {
   const write = (rel: string, text: string) => fs.writeFileSync(path.join(repo, rel), text);
   const T = 1_800_000_000_000;
 
-  /** A turn-opening request at `at`, so the store has the turn the recorder's boundary names. */
+  /** Each session's conversation so far, as its harness sends it: the system prompt, then every turn's words and answer. */
+  const sent = new Map<string, unknown[]>();
+
+  /**
+   * A turn-opening request at `at`, so the store has the turn the recorder's boundary names. It carries the turns
+   * before it, words and answers: a request with its words alone would read as a rewrite of the session's history
+   * (trace feature C2), which opens no turn unless the words were typed through Tars.
+   */
   function turnAt(traceId: string, at: number, text: string) {
     const body = (v: unknown) => Buffer.from(JSON.stringify(v));
+    const history = sent.get(traceId) ?? [{ role: 'system', content: 's' }];
+    history.push({ role: 'user', content: text });
+    sent.set(traceId, history);
     store.ingest({
       traceId, agentId: 'agent-1', surface: 'openai_chat', startedAt: at, endedAt: at + 50, status: 200, contentType: 'application/json',
-      requestBody: body({ model: 'm', messages: [{ role: 'system', content: 's' }, { role: 'user', content: text }], tools: [{ type: 'function', function: { name: 'bash' } }] }),
+      requestBody: body({ model: 'm', messages: [...history], tools: [{ type: 'function', function: { name: 'bash' } }] }),
       responseBody: body({ choices: [{ message: { role: 'assistant', content: 'done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }),
       attempts: 1, heldMs: 0,
     });
+    history.push({ role: 'assistant', content: 'done' });
   }
 
   beforeEach(() => {
+    sent.clear();
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-ws-'));
     repo = path.join(home, 'repo');
     fs.mkdirSync(repo);

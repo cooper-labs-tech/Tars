@@ -608,11 +608,23 @@ export async function run() {
     return null;
   }
 
+  // One conversation per process, as Qwen Code keeps it (its GeminiChat, read in 0.25.2's source on 01/12): the system
+  // prompt, then each turn's words, pushed before the turn is sent, then the model's calls, the tools' results and its
+  // answer as they come. Every request of a later turn carries the turns before it. An answer an Esc cuts keeps the
+  // text that had come, and the words stay.
+  const conversation = [{ role: 'system', content: 'You are a stand-in coding agent.' }];
+  // The text of a streamed answer so far, from its data lines.
+  const streamedText = (raw) => raw.split('\n\n')
+    .map((block) => block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join(''))
+    .filter((data) => data && data !== '[DONE]')
+    .flatMap((data) => { try { return JSON.parse(data).choices ?? []; } catch { return []; } })
+    .map((c) => c.delta?.content ?? '').join('');
   async function modelTurn(text, endpoint) {
     const base = endpoint.base.replace(/\/+$/, '');
     const key = endpoint.key;
     const tools = [{ type: 'function', function: { name: 'run_shell_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } }];
-    const messages = [{ role: 'system', content: 'You are a stand-in coding agent.' }, { role: 'user', content: text }];
+    const messages = conversation;
+    messages.push({ role: 'user', content: text });
     // A task that asks for a title gets a side request first, as opencode's title call is (no tools, a system prompt of
     // its own, not streamed): what a trace marks `side`.
     if (/\btitle\b/i.test(text)) {
@@ -654,7 +666,11 @@ export async function run() {
           raw += Buffer.from(value).toString('utf8');
         }
       } catch (err) {
-        if (call.signal.aborted) return interrupted(firstChunkAt);
+        if (call.signal.aborted) {
+          const partial = streamedText(raw);
+          if (partial) messages.push({ role: 'assistant', content: partial });
+          return interrupted(firstChunkAt);
+        }
         throw err;
       }
       modelCall = null;
@@ -678,7 +694,10 @@ export async function run() {
           }
         }
       }
-      if (!calls.size) return content || 'no answer';
+      if (!calls.size) {
+        if (content) messages.push({ role: 'assistant', content });
+        return content || 'no answer';
+      }
       const list = [...calls.values()];
       messages.push({ role: 'assistant', content: null, tool_calls: list.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) });
       // Each command as its words say (e2e/fake-command.mjs, no shell), one after the other as Qwen Code 0.25.2 runs
