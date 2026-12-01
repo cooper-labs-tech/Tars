@@ -473,6 +473,9 @@ sessions, by cursor, so a reader need not fetch each session to see its requests
   it, again included) gives it a new place in the change sequence. A reader that keeps `nextCursor` gets each new or
   changed request once per change, oldest change first.
 - No content: no `messages`, and no message hash. Content stays behind § 6.2 and § 6.3.
+- No consent either: a request carries no `installConsent`, and the feed returns the requests of every install,
+  those whose training consent is off included. A reader that uses requests for training takes each install's
+  consent from § 6.6 (or from a session's `installConsent`, § 6.2), by `install`.
 - Every Request field reads back as § 6.2 reads it, the fields of the waves `null` when the install did not send them.
 - A deleted request leaves the feed with its session; § 6.4 says which.
 
