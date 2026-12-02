@@ -22,17 +22,68 @@ export interface EgressProxy {
   close(): Promise<void>;
 }
 
-/** Not a public address: loopback, private, link-local, CGNAT, unspecified, multicast or broadcast, IPv6 unique-local or a mapped one. */
+/** An address as its 16 bytes, an IPv4 one as ::ffff:a.b.c.d; null for what is no address. Read by number, never by spelling. */
+function bytesOf(ip: string): number[] | null {
+  if (net.isIPv4(ip)) return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, ...ip.split('.').map(Number)];
+  if (!net.isIPv6(ip)) return null;
+  let text = ip.toLowerCase().split('%')[0];
+  // A trailing IPv4 part (::ffff:1.2.3.4, ::1.2.3.4): its four bytes, the rest read as two groups of zeros.
+  const v4 = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (v4) text = `${v4[1]}0:0`;
+  const [head, tail] = text.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail === undefined ? null : tail ? tail.split(':') : [];
+  const groups = t === null ? h : [...h, ...new Array<string>(8 - h.length - t.length).fill('0'), ...t];
+  if (groups.length !== 8) return null;
+  const bytes = groups.flatMap(g => { const n = parseInt(g, 16); return [n >> 8, n & 0xff]; });
+  if (v4) bytes.splice(12, 4, ...v4[2].split('.').map(Number));
+  return bytes;
+}
+
+/**
+ * The IPv4 address an IPv6 one carries, which reaches it: mapped (::ffff:0:0/96), compatible (::/96 but :: and ::1),
+ * NAT64 (64:ff9b::/96, the IPv4 address behind the gateway) and 6to4 (2002::/16).
+ */
+function carriedV4(b: number[]): number[] | null {
+  const zero = (from: number, to: number) => b.slice(from, to).every(x => x === 0);
+  if (zero(0, 10) && b[10] === 0xff && b[11] === 0xff) return b.slice(12);
+  if (zero(0, 12) && !(zero(12, 15) && b[15] <= 1)) return b.slice(12);
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12)) return b.slice(12);
+  if (b[0] === 0x20 && b[1] === 0x02) return b.slice(2, 6);
+  return null;
+}
+
+/** Not public, an IPv4 address: unspecified, private, loopback, CGNAT, link-local, 192.0.0.0/24, benchmarking, multicast or reserved. */
+function v4NotPublic([a, b, c]: number[]): boolean {
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0 && c === 0)
+    || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+}
+
+/** Not public, an IPv6 address: unspecified, loopback, unique-local, link-local, site-local, multicast, local-use NAT64. */
+function v6NotPublic(b: number[]): boolean {
+  if (b.slice(0, 15).every(x => x === 0) && b[15] <= 1) return true;
+  if ((b[0] & 0xfe) === 0xfc || b[0] === 0xff) return true;
+  if (b[0] === 0xfe && (b[1] & 0x80) === 0x80) return true;
+  return b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b[4] === 0x00 && b[5] === 0x01;
+}
+
+/**
+ * Not a public address, read by its number: what an IPv6 address carries is held to the IPv4 rules (the Audit's I-1 on
+ * #739, measured: `64:ff9b::a00:1` reaches 10.0.0.1 behind a NAT64 gateway). Anything that is no address is not public.
+ */
 export function notPublic(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
-      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  if (v.startsWith('::ffff:')) return notPublic(v.slice(7));
-  return v === '::' || v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe8') || v.startsWith('fe9')
-    || v.startsWith('fea') || v.startsWith('feb') || v.startsWith('ff');
+  const b = bytesOf(ip);
+  if (!b) return true;
+  const v4 = carriedV4(b);
+  return v4 ? v4NotPublic(v4) : v6NotPublic(b);
+}
+
+/** Whether two addresses are the same, by number. */
+function sameAddress(a: string, b: string): boolean {
+  const x = bytesOf(a);
+  const y = bytesOf(b);
+  return !!x && !!y && x.every((v, i) => v === y[i]);
 }
 
 export function startEgressProxy(o: {
@@ -93,6 +144,14 @@ export function startEgressProxy(o: {
       client.on('close', () => upstream.destroy());
       upstream.on('close', () => client.destroy());
       upstream.once('connect', () => {
+        // Where the connection ended up, checked again before a byte goes up: the address checked, and public.
+        const remote = upstream.remoteAddress ?? '';
+        if (notPublic(remote) || !sameAddress(remote, address)) {
+          log(`refused tunnel ${host}: it reached an address that is not the one checked`);
+          upstream.destroy();
+          client.destroy();
+          return;
+        }
         upstream.write(r.hello);
         if (r.rest.length) upstream.write(r.rest);
         upstream.pipe(client);

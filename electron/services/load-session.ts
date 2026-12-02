@@ -361,7 +361,8 @@ const NO_PROXY = '127.0.0.1,localhost,::1';
 export function egressEnv(port: number | undefined): Record<string, string> {
   if (port === undefined) return {};
   const url = `http://127.0.0.1:${port}`;
-  return { HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url, NO_PROXY, no_proxy: NO_PROXY };
+  // NODE_USE_ENV_PROXY: Node's own fetch takes the variables only when told (the Audit's I-3 on #739).
+  return { HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url, NO_PROXY, no_proxy: NO_PROXY, NODE_USE_ENV_PROXY: '1' };
 }
 
 /**

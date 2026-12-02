@@ -1272,14 +1272,22 @@ proposes the windows, each checked against that approval before it runs.
     to the owner's config, no proxy of the owner's. The only secret-like variables are the two Tars mints for the
     terminal: its agent's own token for Tars's API, and its endpoint's token for the proxy.
   - Its network is its arrival's own egress proxy (`services/egress-proxy.ts`, the sandbox plan's C4), named in its
-    environment (`HTTPS_PROXY` and its kin; Tars's own addresses on loopback, its API and the endpoint proxy, go
-    direct). The proxy opens a tunnel only to a host of its task's `network` list, on 443, when every address the host
-    resolves to is public (it goes to the address checked) and the TLS ClientHello names that very host, read as a
-    server reads it, over several records if need be, with no ECH (`services/egress-hello.ts`); the host is then sent
-    that ClientHello as one record. Plain HTTP is refused; a task with no list reaches no host. Chromium-based clients
-    send ECH by default and are refused, by design. An allowed host is a channel both ways: a package registry takes
-    uploads too. Until the sandbox is in, a process that ignores the proxy variables still reaches the network on its
-    own: the variables are the arrival's route, not yet its wall.
+    environment (`HTTPS_PROXY` and its kin, and `NODE_USE_ENV_PROXY=1` so that Node's own fetch takes it; Tars's own
+    addresses on loopback, its API and the endpoint proxy, go direct). The proxy opens a tunnel only to a host of its
+    task's `network` list, on 443, when:
+    - every address the host resolves to is public, read by its number: an IPv6 address that carries an IPv4 one
+      (mapped, compatible, NAT64, 6to4) is held to the IPv4 address's rules, and site-local, unique-local,
+      link-local, 192.0.0.0/24 and 198.18.0.0/15 are not public. The tunnel goes to the address checked, and the
+      connection's own remote address is checked again before a byte goes up;
+    - the TLS ClientHello names that very host, read as a server reads it, over several records if need be, with no
+      ECH or draft ESNI (`services/egress-hello.ts`); the host is then sent that ClientHello as one record.
+
+    Plain HTTP is refused; a task with no list reaches no host. Chromium-based clients send ECH by default and are
+    refused, by design. An allowed host is a channel both ways: a package registry takes uploads too. The proxy checks
+    the TLS name, not what goes inside TLS: a front that routes by an inner Host header, a server that answers for
+    other names on the same connection (HTTP/2 coalescing), or a name changed after a HelloRetryRequest can reach
+    another site, always at the checked address of a listed host. Until the sandbox is in, a process that ignores the
+    proxy variables still reaches the network on its own: the variables are the arrival's route, not yet its wall.
   - Its `HOME` is the arrival's own folder beside its worktree, made fresh before its setup and removed with it (a link
     put in its place is removed, never followed). The owner's dotfiles, gh's stored login, `~/.npmrc`, `~/.aws`,
     `~/.docker`, `~/.netrc`, `~/.gitconfig` and the login shell's profile are not read. Windows' profile folders are in

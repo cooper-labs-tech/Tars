@@ -83,6 +83,8 @@ function parseClientHello(h: Buffer): { sni: string } | { refuse: string } {
       if (seen.has(type)) return { refuse: 'an extension twice' };
       seen.add(type);
       if (type === 0xfe0d) return { refuse: 'ECH' };
+      // Its draft (encrypted_server_name), which hides the name as ECH does.
+      if (type === 0xffce) return { refuse: 'ESNI' };
       if (type !== 0x0000) continue;
       if (body.length < 5 || body.readUInt16BE(0) !== body.length - 2) return { refuse: 'a malformed server_name' };
       if (body[2] !== 0x00) return { refuse: 'a server_name that is not a host name' };
