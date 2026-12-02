@@ -11,10 +11,11 @@ import { b64u, pointOf } from './pair-crypto';
  * again with a new Mac key. The sealed store refuses a file edited since it sealed it (its digest, sealed with the
  * value), so the record keeps no digest of its own.
  *
- * Each write raises the record's generation, and Tars keeps the highest it read or wrote in this run: an older sealed
- * copy put back while Tars runs is refused with why (S15). Across a restart it still opens, until each phone pins the
- * generation the Mac signs into its answers (the plan's PR 3 and PR 6). And where the system's store is no boundary against an agent
- * (below), an agent can seal a record of its own.
+ * Each write raises the record's generation, and Tars keeps the highest it read or wrote in this run, reading the record
+ * once as it starts (mobile-service.ts): an older sealed copy put back after that is refused with why (S15), and the
+ * words point to "Forget all phones", never a restart, which would read the older copy. Across a restart it still
+ * opens, until the phones pin what the Mac signs into its answers (the plan's PR 3 and PR 6). And where the system's
+ * store is no boundary against an agent (below), an agent can seal a record of its own.
  *
  * The Mac's pairing key (P-256) is made once, inside the sealed record: every phone pinned it at pairing.
  */
@@ -108,8 +109,9 @@ const newMacKey = (): string =>
   crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
 
 const NOT_THE_FORM = 'The paired phones\' record is not in the form Tars writes, so it is not read.';
+/** Never "restart": a restart reads the older copy, and brings back a phone revoked since (the Audit's N18 on #747). */
 const OLDER = 'The paired phones\' record is older than the one Tars last read or wrote: an earlier copy was put back in '
-  + 'its place, so it is not read.';
+  + 'its place, so it is not read. Choose Forget all phones, then pair your phones again.';
 
 export function deviceRegistry(store: SealedFile, opts: { now: () => number; lapseMs?: number; max?: number }) {
   const lapseMs = opts.lapseMs ?? LAPSE_MS;

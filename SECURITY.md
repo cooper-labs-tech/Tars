@@ -1102,8 +1102,10 @@ that is not this Tars cannot answer for it.
 #726, which refuses a file edited since it sealed it. A file written in clear
 or edited by hand does not open, and the window says why;
 "Forget all phones" writes a new one with a new pairing key. Each write raises
-the record's generation, and while Tars runs it refuses a record older than the
-last one it read or wrote, and says why. At most 3 phones are paired at once.
+the record's generation. Tars reads the record as it starts, and from then on
+refuses a record older than the last one it read or wrote: the window says why,
+and to choose "Forget all phones", since a restart would read the older copy.
+At most 3 phones are paired at once.
 
 **What it does not prove.** Where the system's store is no boundary against an
 agent, which is every system until the fuses are in and measured, the window

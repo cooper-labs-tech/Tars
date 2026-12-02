@@ -22,6 +22,9 @@ const macName = (): string => os.hostname().replace(/\.local$/i, '');
 
 function create() {
   const registry = deviceRegistry(sealedStore(privatePath('mobile-devices.sealed'), sealBackend(PRIVATE_DIR)), { now: Date.now });
+  // Read once now, before the API answers: the registry keeps the highest generation it read, so an older copy put
+  // back after Tars starts is refused from the start, not only after the first read (the Audit's N17 on #747).
+  registry.active();
   const verifier = proofVerifier({ now: Date.now, startedAt: STARTED_AT, find: (id) => registry.lookup(id) });
   const name = macName();
   const version = app.getVersion();
