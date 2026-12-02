@@ -35,6 +35,12 @@ import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-bas
  *  B11. Windows or Linux run it unsandboxed, or macOS without sandbox-exec does: each must refuse.
  *  B12. The toolchain's reads take the owner's home or one of its ancestors, the project or one of its ancestors, a
  *      relative or missing PATH entry; or miss the CLI's package, the interpreter its first line names, or node's.
+ *      (Added after the code: three mutants survived.) Or take the owner's home when the project is elsewhere, or a
+ *      PATH entry inside the project; or miss an interpreter no other binary names.
+ *  B13. (Found by the runner spec in the real app, written before its code.) A Homebrew prefix on the PATH: its `bin`
+ *      holds links into its `Cellar`, which the sandbox does not read, so none of its tools runs (gh was not found and
+ *      the shell took the next one on the PATH). Its `Cellar` and `opt` must be read and mapped; its `etc` and `var`
+ *      (configurations, databases) never.
  */
 
 // ---- A tiny reader of the profile's S-expressions, to check its rules as sandbox-exec reads them.
@@ -251,6 +257,30 @@ describe.skipIf(process.platform === 'win32')('B12: the toolchain\'s reads', () 
     const home = mk(path.join(root, 'h3'));
     const tool = mk(path.join(home, 'tool'), '');
     expect(toolchainReads({ path: '', binaries: [tool], ownerHome: home, project: path.join(home, 'p') })).toEqual([]);
+  });
+
+  // Added after the code: their mutants survived (the home's check, the project's inside, the interpreter alone).
+  it('the owner\'s home is refused when the project is elsewhere; a folder inside the project too', () => {
+    const home = mk(path.join(root, 'h4'));
+    const project = mk(path.join(root, 'elsewhere', 'app'));
+    const inside = mk(path.join(project, 'node_modules', '.bin'));
+    expect(toolchainReads({ path: [home, inside].join(':'), binaries: [], ownerHome: home, project })).toEqual([]);
+  });
+
+  it('the interpreter a script names, when no other binary names it', () => {
+    const home = mk(path.join(root, 'h5'));
+    const prefix = mk(path.join(root, 'node-v2'));
+    const node = mk(path.join(prefix, 'bin', 'node'), '');
+    const script = mk(path.join(root, 'fake2', 'cli'), `#!${node}\n`);
+    expect(toolchainReads({ path: '', binaries: [script], ownerHome: home, project: path.join(home, 'p') }).sort()).toEqual([prefix, path.join(root, 'fake2')].sort());
+  });
+
+  it('B13: a Homebrew prefix on the PATH: its Cellar and opt, never its etc or var', () => {
+    const home = mk(path.join(root, 'h6'));
+    const brew = path.join(root, 'brew');
+    for (const d of ['bin', 'Cellar', 'opt', 'etc', 'var']) mk(path.join(brew, d));
+    const got = toolchainReads({ path: path.join(brew, 'bin'), binaries: [], ownerHome: home, project: path.join(home, 'p') });
+    expect(got.sort()).toEqual([path.join(brew, 'bin'), path.join(brew, 'Cellar'), path.join(brew, 'opt')].sort());
   });
 });
 
