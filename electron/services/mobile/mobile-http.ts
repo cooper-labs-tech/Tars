@@ -1,0 +1,138 @@
+import type * as http from 'http';
+import type { MobileDevice, MobileRight } from './device-registry';
+import { signAnswer, signPairAnswer } from './pair-crypto';
+import { mobileService } from './mobile-service';
+
+/**
+ * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
+ * bearer token is read (api-server.ts): no route here reads an `Authorization` header, so the shared token, an agent's
+ * token and Tars's pass open nothing here, and a phone's headers open nothing anywhere else.
+ *
+ * - `POST /api/mobile/v1/pair` is gated by the one-time code and the owner's approval instead of a token. Its body is
+ *   capped at 8 KB, and it says 404, and nothing else, while no pairing window is open (pairing-window.ts).
+ * - Every other route takes a paired phone's proof (device-auth.ts), with a 64 KB cap.
+ * - The Mac signs its answers with its sealed pairing key: a pairing answer under `tars-pair-v1/answer`, a phone's
+ *   answer under `tars-answer-v1`, and only when the phone's proof held (S6). A 404, a 401 and a 413 are never signed.
+ */
+
+const PAIR_PATH = '/api/mobile/v1/pair';
+const PAIR_BODY_MAX = 8 * 1024;
+const BODY_MAX = 64 * 1024;
+
+interface Route {
+  method: string;
+  path: string;
+  need: 'read' | 'act';
+  right?: MobileRight;
+  run(device: MobileDevice): { status: number; body: Record<string, unknown> };
+}
+
+const ROUTES: Route[] = [
+  {
+    method: 'GET', path: '/api/mobile/v1/state', need: 'read', right: 'read',
+    run: (device) => {
+      const svc = mobileService();
+      return { status: 200, body: { mac: { name: svc.macName, version: svc.version }, device: { id: device.id, name: device.name, rights: device.rights } } };
+    },
+  },
+  {
+    // The phone unpairs itself: any right, either key.
+    method: 'DELETE', path: '/api/mobile/v1/device', need: 'read',
+    run: (device) => {
+      const done = mobileService().registry.revoke(device.id);
+      return done.ok ? { status: 200, body: { state: 'revoked' } } : { status: 500, body: { error: done.why } };
+    },
+  },
+];
+
+/** Past this, a body is not even read to its end: the connection is cut, with no answer. */
+const DRAIN_MAX = 1024 * 1024;
+
+/**
+ * The body, or null past `cap`. A body past the cap is still read to its end, kept nowhere, so the 413 reaches the
+ * sender (leaving the stream early cuts the socket before the answer); past DRAIN_MAX the connection is cut.
+ */
+async function readCapped(req: http.IncomingMessage, cap: number): Promise<Buffer | null | 'cut'> {
+  const chunks: Buffer[] = [];
+  let received = 0;
+  for await (const chunk of req) {
+    received += (chunk as Buffer).length;
+    if (received > DRAIN_MAX) {
+      req.destroy();
+      return 'cut';
+    }
+    if (received <= cap) chunks.push(chunk as Buffer);
+  }
+  return received > cap ? null : Buffer.concat(chunks);
+}
+
+function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => string | null): void {
+  const text = JSON.stringify(body);
+  const signature = sign?.(text) ?? null;
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+    ...(signature ? { 'Tars-Answer-Signature': signature } : {}),
+  });
+  res.end(text);
+}
+
+export async function handleMobileRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const svc = mobileService();
+  const rawUrl = req.url || '/';
+  const pathname = new URL(rawUrl, 'http://localhost').pathname;
+  const isPair = pathname === PAIR_PATH;
+  const body = await readCapped(req, isPair ? PAIR_BODY_MAX : BODY_MAX);
+  if (body === 'cut') return;
+  if (body === null) {
+    send(res, 413, { error: 'Request body too large' });
+    return;
+  }
+
+  if (isPair) {
+    if (req.method !== 'POST') {
+      send(res, 404, { error: 'Not found' });
+      return;
+    }
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(body.toString('utf8'));
+    } catch {
+      parsed = null;
+    }
+    const step = parsed && typeof parsed === 'object' ? (parsed as { step?: unknown }).step : undefined;
+    const answer = step === 'commit' ? svc.windows.commit(parsed)
+      : step === 'reveal' ? svc.windows.reveal(parsed)
+        : step === 'wait' ? await svc.windows.wait(parsed)
+          : svc.windows.status().open ? { status: 400, body: { error: 'A pairing request names its step: commit, reveal or wait.' } } : { status: 404, body: { error: 'Not found' } };
+    const mac = answer.status === 404 ? null : svc.registry.macKey();
+    send(res, answer.status, answer.body, (text) => (mac?.ok ? signPairAnswer(mac.privateKey, body, answer.status, text) : null));
+    return;
+  }
+
+  const route = ROUTES.find((r) => r.method === req.method && r.path === pathname);
+  if (!route) {
+    send(res, 404, { error: 'Not found' });
+    return;
+  }
+  const checked = svc.verifier.verify({
+    method: req.method ?? '', rawUrl, body, deviceHeader: req.headers['tars-device'], proofHeader: req.headers['tars-proof'],
+    need: route.need, right: route.right,
+  });
+  if (!checked.ok && checked.status === 401) {
+    send(res, 401, { error: checked.error });
+    return;
+  }
+  const mac = svc.registry.macKey();
+  const signer = (device: MobileDevice, canonical: string, status: number) => (text: string) =>
+    (mac.ok ? signAnswer(mac.privateKey, { deviceId: device.id, canonical, status, body: text }) : null);
+  if (!checked.ok) {
+    const said = checked.status === 410 ? { state: checked.standing } : { error: checked.error };
+    send(res, checked.status, said, signer(checked.device, checked.canonical, checked.status));
+    return;
+  }
+  svc.registry.touch(checked.device.id);
+  const out = route.run(checked.device);
+  send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
+}

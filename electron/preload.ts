@@ -1072,6 +1072,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     state: () => ipcRenderer.invoke('keepAwake:state'),
   },
 
+  // The phone's pairing and the paired phones (handlers/mobile-handlers.ts; reports/mobile/PLAN.md, PR 1).
+  mobile: {
+    pairStart: (rights: string[]) => ipcRenderer.invoke('mobile:pair:start', rights),
+    pairStatus: () => ipcRenderer.invoke('mobile:pair:status'),
+    pairApprove: (comparison: string) => ipcRenderer.invoke('mobile:pair:approve', comparison),
+    pairRefuse: () => ipcRenderer.invoke('mobile:pair:refuse'),
+    onPairChanged: (callback: (status: unknown) => void) => {
+      const listener = (_: unknown, status: unknown) => callback(status);
+      ipcRenderer.on('mobile:pair:changed', listener);
+      return () => ipcRenderer.removeListener('mobile:pair:changed', listener);
+    },
+    devices: () => ipcRenderer.invoke('mobile:devices'),
+    revoke: (id: string) => ipcRenderer.invoke('mobile:revoke', id),
+    forgetAll: () => ipcRenderer.invoke('mobile:forgetAll'),
+  },
+
   // Platform info
   platform: process.platform,
 });

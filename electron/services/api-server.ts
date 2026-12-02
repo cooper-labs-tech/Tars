@@ -44,6 +44,7 @@ import { TOOL_TOPIC } from './agent-guide';
 import { agents } from '../core/agent-manager';
 import { getProvider } from '../providers';
 import { apiAnswerForError } from '../core/pty-pool';
+import { handleMobileRequest } from './mobile/mobile-http';
 export { agentStatusEmitter };
 
 let apiServer: http.Server | null = null;
@@ -327,6 +328,15 @@ export function startApiServer(
     const url = new URL(req.url || '/', `http://localhost:${API_PORT}`);
     const pathname = url.pathname;
 
+    // The path as it was received, spelled one way: a path the URL parser reads as another (a dot segment, a dot
+    // percent-encoded, two slashes first, a backslash) is a 404, so the path every check reads is the one the
+    // request names. Tars's own callers send what fetch and new URL() write, which this leaves as it is.
+    if ((req.url || '/').split('?')[0] !== pathname) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Not found' }));
+      return;
+    }
+
     // Auth check: two local-only endpoints are exempt, and nothing else.
     // /api/kanban/complete was one and had no caller at all: unauthenticated,
     // it marked any task done and deleted the agent the task had created. The
@@ -347,6 +357,14 @@ export function startApiServer(
     if (origin && origin !== 'app://-' && origin !== 'http://localhost:3000') {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Forbidden origin' }));
+      return;
+    }
+
+    // The paired phones' door (services/mobile/mobile-http.ts, reports/mobile/PLAN.md § 3.2): a phone's proof, or for
+    // the pairing the one-time code and the owner's approval, never a bearer token. Taken before the token is read,
+    // so no token opens it, and a phone's headers open nothing past this line. Its own body caps.
+    if (pathname.startsWith('/api/mobile/')) {
+      await handleMobileRequest(req, res);
       return;
     }
 

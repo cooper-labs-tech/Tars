@@ -1,0 +1,180 @@
+/**
+ * A phone for the E2E specs (reports/mobile/PLAN.md § 6, PR 1): the Tars app's side of the pairing and of every
+ * request, written apart from Tars's own code (electron/services/mobile/), so a spec checks that the two agree on
+ * every byte, as the store app will have to.
+ *
+ * It holds two P-256 keys, a read key and an act key (on a real phone both live in the Secure Enclave or the Keystore,
+ * and the act key asks Face ID at each use), and its 32-byte nonce. It commits before it sees the Mac's key, reveals
+ * after (the Audit's M8), signs every request (M7) and checks every answer against the Mac key it pinned, refusing
+ * one that does not verify. With `k` from the QR it checks the Mac's key against it first, and stops on a mismatch.
+ */
+
+import * as crypto from 'node:crypto';
+
+export const PAIR_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const TAG = 'tars-pair-v1';
+
+export const b64u = {
+  encode: (buf) => Buffer.from(buf).toString('base64url'),
+  decode: (s) => Buffer.from(String(s), 'base64url'),
+};
+
+const sha256 = (...parts) => {
+  const h = crypto.createHash('sha256');
+  for (const p of parts) h.update(p);
+  return h.digest();
+};
+const label = (what) => Buffer.from(`${TAG}/${what}`, 'utf8');
+
+/** A P-256 public key as its 65-byte uncompressed point. */
+export function pointOf(publicKey) {
+  const jwk = publicKey.export({ format: 'jwk' });
+  return Buffer.concat([Buffer.from([4]), b64u.decode(jwk.x), b64u.decode(jwk.y)]);
+}
+
+/** The 65-byte point back into a key to verify with. */
+export function keyOfPoint(point) {
+  return crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: b64u.encode(point.subarray(1, 33)), y: b64u.encode(point.subarray(33, 65)) }, format: 'jwk' });
+}
+
+export const sign = (privateKey, data) => crypto.sign('sha256', data, { key: privateKey, dsaEncoding: 'ieee-p1363' });
+export const verify = (point, data, sig) => crypto.verify('sha256', data, { key: keyOfPoint(point), dsaEncoding: 'ieee-p1363' }, sig);
+
+export const commitmentOf = (readKey, actKey, np) => sha256(label('commit'), readKey, actKey, np);
+
+/** The 8 characters both screens show: 40 bits of the transcript, in the pairing alphabet. */
+export function comparisonCode({ macKey, readKey, actKey, nm, np, code }) {
+  const digest = sha256(label('compare'), macKey, readKey, actKey, nm, np, Buffer.from(code, 'ascii'));
+  let v = BigInt(`0x${digest.subarray(0, 5).toString('hex')}`);
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out = PAIR_ALPHABET[Number(v & 31n)] + out;
+    v >>= 5n;
+  }
+  return `${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+export const extrasDigest = ({ name, platform, pushToken }) =>
+  sha256(Buffer.from(JSON.stringify([name, platform, pushToken ?? '']), 'utf8'));
+
+export function revealTranscript({ code, commitment, macKey, nm, readKey, actKey, np, extras }) {
+  return Buffer.concat([label('reveal'), sha256(Buffer.from(code, 'ascii')), commitment, macKey, nm, readKey, actKey, np, extras]);
+}
+
+/** What the Mac's signature on a pairing answer covers: its own tag, the request's body, the status, the answer's body. */
+export const pairAnswerInput = (requestBody, status, body) =>
+  Buffer.concat([Buffer.from(`${TAG}/answer\n${status}\n`, 'utf8'), sha256(Buffer.from(requestBody, 'utf8')), sha256(Buffer.from(body, 'utf8'))]);
+
+/** A request's canonical string: what its proof signed, the device apart (the Audit's M7 and S6). */
+export const canonicalOf = ({ m, p, t, n, h }) => [m, p, String(t), n, h].join('\n');
+
+/** What the Mac's signature on a device's answer covers (S6): the tag, the device, the request, the status, the body. */
+export const deviceAnswerInput = ({ deviceId, canonical, status, body }) =>
+  Buffer.concat([Buffer.from(`tars-answer-v1\n${deviceId}\n${canonical}\n${status}\n`, 'utf8'), sha256(Buffer.from(body, 'utf8'))]);
+
+export class FakePhone {
+  /** @param {{ base: string, name?: string, platform?: 'ios' | 'android', pushToken?: string }} o */
+  constructor({ base, name = 'Fake phone', platform = 'ios', pushToken = crypto.randomBytes(32).toString('hex') }) {
+    this.base = base;
+    this.name = name;
+    this.platform = platform;
+    this.pushToken = pushToken;
+    this.read = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    this.act = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    this.readKey = pointOf(this.read.publicKey);
+    this.actKey = pointOf(this.act.publicKey);
+    this.np = crypto.randomBytes(32);
+    this.commitment = commitmentOf(this.readKey, this.actKey, this.np);
+    /** Every answer whose signature did not verify against the pinned key. */
+    this.unverified = [];
+  }
+
+  async post(body) {
+    const text = JSON.stringify(body);
+    const r = await fetch(`${this.base}/api/mobile/v1/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+    const answer = await r.text();
+    return { status: r.status, body: answer ? JSON.parse(answer) : null, raw: answer, signature: r.headers.get('tars-answer-signature'), sent: text };
+  }
+
+  signedByMac(r, macKey = this.macKey) {
+    return !!(macKey && r.signature && verify(macKey, pairAnswerInput(r.sent, r.status, r.raw), b64u.decode(r.signature)));
+  }
+
+  /** Step 1: the code and the commitment. With `k` (the QR path), the Mac's key is checked against it. */
+  async commit(code, { k } = {}) {
+    this.code = String(code).replace(/[\s-]/g, '').toUpperCase();
+    const r = await this.post({ step: 'commit', code: this.code, commitment: b64u.encode(this.commitment), name: this.name, platform: this.platform });
+    if (r.status !== 200) return r;
+    const macKey = b64u.decode(r.body.macKey);
+    if (k !== undefined && b64u.encode(sha256(macKey)) !== k) return { ...r, refusedKey: true };
+    if (!this.signedByMac(r, macKey)) this.unverified.push('commit');
+    this.macKey = macKey;
+    this.nm = b64u.decode(r.body.nm);
+    this.txid = r.body.txid;
+    return r;
+  }
+
+  /** Step 2: the keys and the nonce, signed by the act key over the whole transcript. */
+  async reveal({ signer, nameSigned } = {}) {
+    const extras = extrasDigest({ name: nameSigned ?? this.name, platform: this.platform, pushToken: this.pushToken });
+    const transcript = revealTranscript({ code: this.code, commitment: this.commitment, macKey: this.macKey, nm: this.nm, readKey: this.readKey, actKey: this.actKey, np: this.np, extras });
+    const r = await this.post({
+      step: 'reveal', txid: this.txid, readKey: b64u.encode(this.readKey), actKey: b64u.encode(this.actKey), np: b64u.encode(this.np),
+      pushToken: this.pushToken, signature: b64u.encode(sign(signer ?? this.act.privateKey, transcript)),
+    });
+    this.checkAnswer('reveal', r);
+    return r;
+  }
+
+  /** The code this phone shows. */
+  comparison() {
+    return comparisonCode({ macKey: this.macKey, readKey: this.readKey, actKey: this.actKey, nm: this.nm, np: this.np, code: this.code });
+  }
+
+  /** Step 3: wait for the owner's decision. */
+  async waitForDecision() {
+    for (let i = 0; i < 20; i++) {
+      const r = await this.post({ step: 'wait', txid: this.txid });
+      this.checkAnswer('wait', r);
+      if (r.status !== 200 || r.body.state !== 'pending') {
+        if (r.body?.deviceId) this.deviceId = r.body.deviceId;
+        return r;
+      }
+    }
+    throw new Error('the decision never came');
+  }
+
+  checkAnswer(what, r) {
+    if (r.status === 404) return;
+    if (!this.signedByMac(r)) this.unverified.push(what);
+  }
+
+  /** A signed proof for one request, with the fields it signed. */
+  proof(method, pathAndQuery, body = '', kid = 'read', deviceId = this.deviceId) {
+    const header = b64u.encode(Buffer.from(JSON.stringify({ alg: 'ES256', typ: 'tars-proof', kid })));
+    const fields = {
+      d: deviceId, m: method, p: pathAndQuery, t: Math.floor(Date.now() / 1000), n: b64u.encode(crypto.randomBytes(16)),
+      h: b64u.encode(sha256(Buffer.from(body, 'utf8'))),
+    };
+    const payload = b64u.encode(Buffer.from(JSON.stringify(fields)));
+    const key = kid === 'act' ? this.act.privateKey : this.read.privateKey;
+    return { header: `${header}.${payload}.${b64u.encode(sign(key, Buffer.from(`${header}.${payload}`)))}`, fields };
+  }
+
+  /**
+   * One request, signed; `proof` sends a given proof again (a replay). `signed` says whether the answer verified
+   * against the pinned key over this request (S6); an answer to a refused proof carries no signature.
+   */
+  async request(method, pathAndQuery, { body, kid = 'read', proof, headers = {} } = {}) {
+    const text = body === undefined ? '' : JSON.stringify(body);
+    const p = proof ?? this.proof(method, pathAndQuery, text, kid);
+    const r = await fetch(`${this.base}${pathAndQuery}`, {
+      method, headers: { 'Tars-Device': this.deviceId ?? '', 'Tars-Proof': p.header, ...(text ? { 'Content-Type': 'application/json' } : {}), ...headers }, ...(text ? { body: text } : {}),
+    });
+    const raw = await r.text();
+    const signature = r.headers.get('tars-answer-signature');
+    const input = deviceAnswerInput({ deviceId: this.deviceId, canonical: canonicalOf(p.fields), status: r.status, body: raw });
+    const signed = !!(this.macKey && signature && verify(this.macKey, input, b64u.decode(signature)));
+    return { status: r.status, body: raw ? JSON.parse(raw) : null, signed, hasSignature: !!signature, proof: p };
+  }
+}

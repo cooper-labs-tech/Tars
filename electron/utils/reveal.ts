@@ -64,6 +64,23 @@ export function reveal(input: string): { text: string; hidden: number } {
   return { text, hidden };
 }
 
+/**
+ * The text without the characters reveal() writes out, on one line: a name another device chose, which the window
+ * shows as a name (a paired phone's, services/mobile/pairing-window.ts). Tabs, line ends and runs of spaces become one
+ * space, and the ends are trimmed. An emoji keeps its joiners and its variation selector.
+ */
+export function withoutHidden(input: string): string {
+  const chars = Array.from(input);
+  return chars
+    .filter((ch, i) => {
+      const cp = ch.codePointAt(0)!;
+      return !hiddenCodePoint(cp) || partOfEmoji(chars, i, cp);
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const QUOTE_LIMIT = 60;
 
 /**
