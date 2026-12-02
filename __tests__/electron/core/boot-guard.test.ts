@@ -21,6 +21,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  * G9. a port given up by the server (phase 'failed', services/api-server.ts) now says the boot's sentence, or rejects,
  *     where it answered false and its callers said NOT_LISTENING;
  * G10. a boot that finishes is changed: the phase is the server's, as before.
+ * G11. the sentence carries this machine or a secret off it: the Slack and Discord bots echo a failed start's error to
+ *      their channels and start before the API server (the Audit's C1 on #734), and a step's error can name the
+ *      home folder (S4's names <home>/.tars-private/api-token), the host, or quote a token. It goes out as an error
+ *      report would send it: the home as ~, the host and the user masked, secrets masked, quoted prose by its length.
  *
  * The steps, main.ts from noteApiPhase('starting') to initApiServer(), read one by one at 6fac0172b (PR #734's body
  * gives the file:line of each), and which can throw out to the boot:
@@ -53,6 +57,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
 vi.mock('electron', () => ({
@@ -159,6 +164,25 @@ describe('the guard around the boot', () => {
     noteApiPhase('starting');
     noteApiPhase('failed');
     expect(await settled(apiListening())).toEqual({ value: false });
+  });
+
+  it('G11: the sentence leaves as an error report would: no home, host, user or secret in it', async () => {
+    const token = `ghp_${'a1B2c3D4'.repeat(5)}`;
+    const home = os.homedir();
+    const host = os.hostname();
+    await guardBoot(async (boot) => {
+      boot.at('starting the API server');
+      throw new Error(`EACCES: permission denied, open '${path.join(home, '.tars-private', 'api-token')}' on ${host}, token ${token}`);
+    }).catch(() => {});
+    const message = ((await settled(apiListening())) as { error?: Error }).error?.message ?? '';
+    expect(message).toMatch(/^Tars did not finish starting: starting the API server failed \(EACCES: permission denied, open '~[/\\]\.tars-private[/\\]api-token'/);
+    expect(message).not.toContain(home);
+    expect(message).not.toContain(token);
+    expect(message).toContain('[redacted]');
+    if (host.length >= 3) {
+      expect(message).not.toMatch(new RegExp(`(?<![A-Za-z0-9._-])${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9._-])`, 'i'));
+      expect(message).toContain('<host>');
+    }
   });
 
   it('G10: a boot that finishes leaves the phase to the server', async () => {
