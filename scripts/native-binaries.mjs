@@ -9,8 +9,15 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-/** The packages allowed to carry native code. */
+/** The packages allowed to carry native code, and required to: Tars loads both. */
 export const ALLOWED_NATIVE = ['better-sqlite3', 'node-pty'];
+
+/**
+ * Native files allowed by their exact path in the resources folder, not required: the proxy Tars builds
+ * (scripts/cliproxy/build.mjs), placed there by extraResources. The same binary at another path, or another native file
+ * in its folder, is not allowed.
+ */
+export const ALLOWED_NATIVE_PATHS = ['cliproxy/cli-proxy-api', 'cliproxy/cli-proxy-api.exe'];
 
 /** The resources folder of an .app, or of the folder an executable sits in (Windows, Linux). */
 export function resourcesOf(app) {
