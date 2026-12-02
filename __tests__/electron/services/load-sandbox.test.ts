@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as net from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { arrivalProfile, sandboxedCommand, toolchainReads, LoadSandboxRefused, type LoadArrival } from '../../../electron/services/load-sandbox';
+import { arrivalProfile, sandboxedCommand, toolchainReads, testOpenOf, LoadSandboxRefused, type LoadArrival } from '../../../electron/services/load-sandbox';
 import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-base';
 
 /**
@@ -41,6 +41,10 @@ import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-bas
  *      holds links into its `Cellar`, which the sandbox does not read, so none of its tools runs (gh was not found and
  *      the shell took the next one on the PATH). Its `Cellar` and `opt` must be read and mapped; its `etc` and `var`
  *      (configurations, databases) never.
+ *  B14. (The orchestrator's review of the design, written before the code.) A test build's open folders
+ *      (DOROTHY_E2E_LOAD_SANDBOX_OPEN) are taken by a packaged build or outside DOROTHY_E2E; or they open more than
+ *      the exact folders named: a relative one, `/`, the owner's home or a parent of it must refuse the arrival, and an
+ *      opened folder must not open its sibling or let its parent be listed.
  */
 
 // ---- A tiny reader of the profile's S-expressions, to check its rules as sandbox-exec reads them.
@@ -206,6 +210,25 @@ describe('the profile, as sandbox-exec reads it', () => {
     const p = arrivalProfile(synthetic({ open: [`${U}/e2e/fake`] }));
     const w = rules(p).filter(r => r.action === 'allow' && r.ops.some(o => o.startsWith('file-write')));
     expect(pathsOf(w.flatMap(r => r.filters))).toContain(`${U}/e2e/fake`);
+  });
+});
+
+describe('B14: a test build\'s open folders', () => {
+  const home = '/Users/someone';
+  const value = ['/tmp/e2e-x/open', '/tmp/e2e-x/bin', '/tmp/e2e-x/fake-cli.jsonl'].join(':');
+  it('a packaged build, or a build outside the E2E, takes none', () => {
+    expect(testOpenOf({ packaged: true, e2e: '1', value, ownerHome: home })).toEqual([]);
+    expect(testOpenOf({ packaged: false, e2e: undefined, value, ownerHome: home })).toEqual([]);
+    expect(testOpenOf({ packaged: false, e2e: '0', value, ownerHome: home })).toEqual([]);
+  });
+  it('a test build takes exactly the folders named', () => {
+    expect(testOpenOf({ packaged: false, e2e: '1', value, ownerHome: home })).toEqual(['/tmp/e2e-x/open', '/tmp/e2e-x/bin', '/tmp/e2e-x/fake-cli.jsonl']);
+    expect(testOpenOf({ packaged: false, e2e: '1', value: undefined, ownerHome: home })).toEqual([]);
+  });
+  it('a relative folder, the root, the owner\'s home or a parent of it refuses the arrival', () => {
+    for (const bad of ['relative/open', '/', home, '/Users', `${home}/`]) {
+      expect(() => testOpenOf({ packaged: false, e2e: '1', value: `/tmp/e2e-x/open:${bad}`, ownerHome: home }), bad).toThrow(LoadSandboxRefused);
+    }
   });
 });
 
@@ -394,6 +417,21 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     expect(inside.projectFile).not.toBe('0');
     expect(inside.otherWorktree).not.toBe('0');
     expect({ gitStatus: inside.gitStatus, gitLog: inside.gitLog, gitDiff: inside.gitDiff, node: inside.node }).toEqual({ gitStatus: '0', gitLog: '0', gitDiff: '0', node: '0' });
+  }, 30_000);
+
+  it('B14: a test build\'s opened folder is read and written; its sibling is not, nor is its parent listed', () => {
+    const opened = path.join(root, 'outside', 'opened');
+    fs.mkdirSync(opened, { recursive: true });
+    fs.writeFileSync(path.join(opened, 'in.txt'), 'x\n');
+    fs.writeFileSync(path.join(root, 'outside', 'sibling.txt'), 'x\n');
+    const c = sandboxedCommand({ ...arrival, open: [opened] }, '/bin/sh', ['-c', [
+      `cat '${opened}/in.txt' >/dev/null 2>&1; echo read=$?`,
+      `touch '${opened}/w' 2>/dev/null; echo write=$?`,
+      `cat '${root}/outside/sibling.txt' >/dev/null 2>&1; echo sibling=$?`,
+      `ls '${root}/outside' >/dev/null 2>&1; echo parent=$?`,
+    ].join('\n')], { platform: 'darwin' });
+    const r = spawnSync(c.file, c.args, { cwd: arrival.worktree, env: { PATH: '/usr/bin:/bin', HOME: arrival.home }, encoding: 'utf8', timeout: 30_000 });
+    expect(Object.fromEntries(r.stdout.trim().split('\n').map(l => l.split('=')))).toEqual({ read: '0', write: '0', sibling: '1', parent: '1' });
   }, 30_000);
 
   it('writes: the worktree, the home and the temporary folder, never outside', () => {
