@@ -261,9 +261,12 @@ describe('each step that can throw on a user\'s machine, for real', () => {
 describe('main.ts names each step it takes after its window opens', () => {
   const main = fs.readFileSync(path.resolve('electron/main.ts'), 'utf8');
   const from = main.indexOf('app.whenReady().then(');
-  /** Where main.ts says `boot.at('<name>');`, in either quotes, after its whenReady; -1 when it does not. */
+  /**
+   * Where main.ts says `boot.at('<name>');`, in either quotes, after its whenReady, as code on a line of its own (not
+   * in a comment: a step name commented out survived the first form of this check); -1 when it does not.
+   */
   const marker = (name: string): number => {
-    const said = new RegExp(`boot\\.at\\((['"])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1\\);`, 'g');
+    const said = new RegExp(`^[ \\t]*boot\\.at\\((['"])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1\\);`, 'gm');
     said.lastIndex = from;
     return said.exec(main)?.index ?? -1;
   };
@@ -278,6 +281,7 @@ describe('main.ts names each step it takes after its window opens', () => {
       const at = marker(name);
       expect(at, `no boot.at for "${name}"`).toBeGreaterThan(last);
       const next = i + 1 < STEPS.length ? marker(STEPS[i + 1][0]) : main.indexOf('boot.apiStarted();', from);
+      expect(next, `no boot.at for "${i + 1 < STEPS.length ? STEPS[i + 1][0] : 'boot.apiStarted()'}"`).toBeGreaterThan(at);
       const callAt = main.indexOf(call, at);
       expect(callAt, `${call} is not under "${name}"`).toBeGreaterThan(at);
       expect(callAt, `${call} is not under "${name}"`).toBeLessThan(next);
