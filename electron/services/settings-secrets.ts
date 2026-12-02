@@ -74,7 +74,7 @@ function ofItsKind(field: string, value: unknown): boolean {
   if (MAP_FIELDS.includes(field) ? isMap : typeof value === 'string') return true;
   if (!saidWrongKind.has(field)) {
     saidWrongKind.add(field);
-    const kind = Array.isArray(value) ? 'a list' : value === null ? 'null' : `a ${typeof value}`;
+    const kind = Array.isArray(value) ? 'a list' : value === null ? 'null' : typeof value === 'object' ? 'an object' : `a ${typeof value}`;
     console.warn(`[secrets] ${field} is ${kind}, not ${MAP_FIELDS.includes(field) ? 'a map' : 'a string'}: read as unset`);
   }
   return false;
