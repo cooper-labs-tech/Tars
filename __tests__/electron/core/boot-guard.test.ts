@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 /**
  * A boot step that throws before the API server starts no longer hangs every agent start (the root cause behind
@@ -22,11 +22,54 @@ import { describe, it, expect, beforeEach } from 'vitest';
  *     where it answered false and its callers said NOT_LISTENING;
  * G10. a boot that finishes is changed: the phase is the server's, as before.
  *
- * The steps themselves, and which of them can throw, are listed in STEPS below.
+ * The steps, main.ts from noteApiPhase('starting') to initApiServer(), read one by one at 6fac0172b (file:line of each
+ * definition in reports/boot-failed-phase/inventory.md), and which can throw out to the boot:
+ * - Before the window opens (uncaught.windowOpened(), right after createWindow): a throw there makes Tars quit, code 1,
+ *   and the next launch reports the abrupt end (core/uncaught-guard.ts, the Audit's L1 on #474): nothing waits, so
+ *   nothing hangs. Of ensureDataDir, ensureSecretFileMode, narrowDataDir, the two migrations out of agents' reach,
+ *   closeSecretsToOtherAccounts (async: it can only reject), ensureAgentInstructions, the status line (in a try),
+ *   migrateFromClaudeManager, useTestPtyMax, loadAgents, sweepRunTokenFolders, beginRun, readSamples, startHealthMonitor,
+ *   registerDiagnosticHandlers, startAgentAutosave, setupProtocolHandler and createWindow, only ensureDataDir throws on
+ *   a user's machine (~/.tars missing and its home not writable, or the disk full); the others catch their own errors,
+ *   or throw only on a programming error (a channel or a protocol registered twice).
+ * - After the window opens, a throw hung every agent start until this guard. Of the window's notice,
+ *   installDesktopShell, setUtilsMainWindow, initTray, the Node check, registerIpcHandlers and every other handler
+ *   registration, setAccountEnvResolver, readAccountsSettings, startOverseerWatch, initVaultDb (since #732),
+ *   startRelayRouting, onRelayStatus, startHermesSessionWatch and initSlackBot, none throws but on a programming error.
+ *   Four throw on data a user's machine can hold, each measured below for real (S1 to S4):
+ *   S1. registerChatHandlers: an agent of agents.json whose taskQueue is not a list (loadAgents passes it through),
+ *       "queue.filter is not a function" (services/chat-history.ts queueOf);
+ *   S2. startHermesRelay: ~/.tars-private/relay-outbox.json holding `null` (a parse error is caught, a null is not),
+ *       even with the relay off;
+ *   S3. startDiscordBot: Discord on and a bot token that is not a string in settings-secrets.json (`.trim()`);
+ *   S4. initApiServer: no usable api-token and ~/.tars-private not a folder (or not writable, or the disk full):
+ *       initApiToken throws before the server notes any phase.
+ * How the wiring can fail:
+ * W1. a step is not named, or under another step's name: main.ts names each one just before it (boot.at);
+ * W2. a step taken after the window opened is under no name: the first boot.at comes right after windowOpened();
+ * W3. the API server's own start is not the boot's (initApiServer can throw before it notes a phase), or a step after
+ *     it is: boot.apiStarted() comes right after initApiServer(), not before.
  */
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+vi.mock('node-pty', () => ({ spawn: vi.fn() }));
+vi.mock('electron', () => ({
+  app: { getPath: () => process.cwd(), getAppPath: () => process.cwd(), isPackaged: false, getVersion: () => '2.0.0', on: vi.fn() },
+  BrowserWindow: Object.assign(vi.fn(), { getAllWindows: () => [] }),
+  Notification: vi.fn(),
+  ipcMain: { handle: vi.fn(), on: vi.fn(), removeHandler: vi.fn() },
+}));
+// The Discord step's own fault comes before any call to Discord: a client that does nothing.
+vi.mock('discord.js', () => {
+  class Client { on() { return this; } once() { return this; } login() { return Promise.resolve(''); } destroy() { return Promise.resolve(); } }
+  return { Client, Events: { ClientReady: 'ready', Error: 'error', MessageCreate: 'messageCreate' }, GatewayIntentBits: {}, Partials: {} };
+});
 
 import { noteApiPhase, apiListening, NOT_LISTENING } from '../../../electron/core/api-listening';
 import { guardBoot } from '../../../electron/core/boot-guard';
+import { DATA_DIR, PRIVATE_DIR } from '../../../electron/constants';
 
 const SAID = /^Tars did not finish starting: (.+) failed \((.+)\), so no agent starts until Tars is restarted$/;
 
@@ -124,5 +167,134 @@ describe('the guard around the boot', () => {
     expect(await settled(waiting)).toBe('pending');
     noteApiPhase('listening');
     expect(await settled(waiting)).toEqual({ value: true });
+  });
+});
+
+/** The names main.ts gives the steps taken after its window opens, in order, each with the call it names first. */
+const STEPS: Array<[name: string, call: string]> = [
+  ['setting up the window', 'installDesktopShell('],
+  ['registering the handlers', 'registerIpcHandlers(deps)'],
+  ['loading the chats', 'registerChatHandlers('],
+  ["starting the overseer's watch", 'startOverseerWatch('],
+  ['opening the vault', 'initVaultDb('],
+  ['registering the vault, review and queue handlers', 'registerVaultHandlers('],
+  ['starting the Hermes relay', 'startHermesRelay('],
+  ['starting the Slack bot', 'initSlackBot('],
+  ['starting the Discord bot', 'startDiscordBot('],
+  ['starting the API server', 'initApiServer('],
+];
+const nameOf = (call: string): string => STEPS.find(([, c]) => c === call)![0];
+
+/** Runs one real step inside the guard, under the name main.ts gives it, and gives back what a start is answered. */
+async function bootFailingAt(name: string, step: () => unknown): Promise<{ thrown: unknown; answer: Awaited<ReturnType<typeof settled>> }> {
+  let thrown: unknown;
+  await guardBoot(async (boot) => { boot.at(name); step(); }).catch((err) => { thrown = err; });
+  return { thrown, answer: await settled(apiListening()) };
+}
+
+function expectRefusedFor(result: Awaited<ReturnType<typeof bootFailingAt>>, name: string, words: RegExp): void {
+  expect(result.thrown, 'the step did not throw: the inventory is wrong').toBeDefined();
+  expect(result.answer).not.toBe('pending');
+  const message = (result.answer as { error?: Error }).error?.message ?? '';
+  expect(message).toMatch(SAID);
+  expect(message.match(SAID)![1]).toBe(name);
+  expect(message.match(SAID)![2]).toMatch(words);
+}
+
+describe('each step that can throw on a user\'s machine, for real', () => {
+  it('S1: the chats, with an agent whose taskQueue is not a list', async () => {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const project = fs.mkdtempSync(path.join(DATA_DIR, 'project-'));
+    fs.writeFileSync(path.join(DATA_DIR, 'agents.json'), JSON.stringify({
+      version: 4,
+      agents: [{ id: 'a1', name: 'Harbor Builder', projectPath: project, status: 'idle', skills: [], taskQueue: {} }],
+    }));
+    const { loadAgents, agents } = await import('../../../electron/core/agent-manager');
+    const { registerChatHandlers } = await import('../../../electron/handlers/chat-handlers');
+    loadAgents();
+    expect(agents.get('a1')?.taskQueue).toEqual({});
+    const result = await bootFailingAt(nameOf('registerChatHandlers('), () => registerChatHandlers({ agents, file: path.join(project, 'chats.json') }));
+    expectRefusedFor(result, 'loading the chats', /is not a function/);
+    agents.clear();
+  });
+
+  it('S2: the Hermes relay, with an outbox holding null, the relay off', async () => {
+    fs.mkdirSync(PRIVATE_DIR, { recursive: true });
+    fs.writeFileSync(path.join(PRIVATE_DIR, 'relay-outbox.json'), 'null');
+    const { startHermesRelay, stopHermesRelay } = await import('../../../electron/services/hermes-relay');
+    try {
+      const result = await bootFailingAt(nameOf('startHermesRelay('), () => startHermesRelay({ enabled: () => false, pollMs: 0 }));
+      expectRefusedFor(result, 'starting the Hermes relay', /null/);
+    } finally {
+      fs.rmSync(path.join(PRIVATE_DIR, 'relay-outbox.json'), { force: true });
+      try { stopHermesRelay(); } catch { /* its own outbox is gone now */ }
+    }
+  });
+
+  it('S3: the Discord bot, on, with a token that is not a string', async () => {
+    const { initDiscordBot, stopDiscordBot } = await import('../../../electron/services/discord-bot');
+    try {
+      const settings = { discordEnabled: true, discordBotToken: { a: 1 } } as never;
+      const result = await bootFailingAt(nameOf('startDiscordBot('), () => initDiscordBot(() => settings, () => {}, null));
+      expectRefusedFor(result, 'starting the Discord bot', /trim is not a function/);
+    } finally {
+      stopDiscordBot();
+    }
+  });
+
+  it('S4: the API server, with no token and ~/.tars-private not a folder', async () => {
+    fs.rmSync(PRIVATE_DIR, { recursive: true, force: true });
+    fs.writeFileSync(PRIVATE_DIR, 'a file where the private folder goes');
+    try {
+      const api = await import('../../../electron/services/api-server');
+      const result = await bootFailingAt(nameOf('initApiServer('), () => api.startApiServer(
+        null, {} as never, () => null, null, null, () => {}, () => {}, async () => 'pty', () => ({}) as never,
+      ));
+      expectRefusedFor(result, 'starting the API server', /ENOTDIR|EEXIST|not a directory/);
+      expect(api.getApiServerState().phase, 'the server noted nothing before it threw').toBe('stopped');
+    } finally {
+      fs.rmSync(PRIVATE_DIR, { force: true });
+    }
+  });
+});
+
+describe('main.ts names each step it takes after its window opens', () => {
+  const main = fs.readFileSync(path.resolve('electron/main.ts'), 'utf8');
+  const from = main.indexOf('app.whenReady().then(');
+  /** Where main.ts says `boot.at('<name>');`, in either quotes, after its whenReady; -1 when it does not. */
+  const marker = (name: string): number => {
+    const said = new RegExp(`boot\\.at\\((['"])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1\\);`, 'g');
+    said.lastIndex = from;
+    return said.exec(main)?.index ?? -1;
+  };
+
+  it('runs its boot inside the guard', () => {
+    expect(main).toContain('app.whenReady().then(() => guardBoot(async (boot) => {');
+  });
+
+  it('W1: each name comes just before its step, in order, with no other name between', () => {
+    let last = from;
+    for (const [i, [name, call]] of STEPS.entries()) {
+      const at = marker(name);
+      expect(at, `no boot.at for "${name}"`).toBeGreaterThan(last);
+      const next = i + 1 < STEPS.length ? marker(STEPS[i + 1][0]) : main.indexOf('boot.apiStarted();', from);
+      const callAt = main.indexOf(call, at);
+      expect(callAt, `${call} is not under "${name}"`).toBeGreaterThan(at);
+      expect(callAt, `${call} is not under "${name}"`).toBeLessThan(next);
+      last = at;
+    }
+  });
+
+  it('W2: the first name comes right after the window opens', () => {
+    const opened = main.indexOf('uncaught.windowOpened();', from);
+    const between = main.slice(opened + 'uncaught.windowOpened();'.length, marker(STEPS[0][0]));
+    expect(between.split('\n').filter(line => line.trim() && !line.trim().startsWith('//'))).toEqual([]);
+  });
+
+  it('W3: the API server\'s start is the boot\'s, and what follows it is not', () => {
+    const started = main.indexOf('initApiServer();', from);
+    const handed = main.indexOf('boot.apiStarted();', from);
+    expect(handed).toBeGreaterThan(started);
+    expect(main.slice(started + 'initApiServer();'.length, handed).trim()).toBe('');
   });
 });
