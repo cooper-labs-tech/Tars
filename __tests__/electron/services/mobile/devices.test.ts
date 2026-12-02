@@ -14,8 +14,9 @@
  *  6. A request is taken without its device and proof headers, with a proof not signed by the device's key, or with
  *     a proof whose device, method, path or body differ from the request's (M7).
  *  7. The path is read two ways: the proof names one spelling and the route reads another (a decoded `%2F`).
- *  8. A proof older or newer than 60 s, or dated before Tars's start, is taken (a request captured just before a
- *     restart replayed after it, since the nonce memory dies with the restart).
+ *  8. A proof older or newer than 60 s, or dated before Tars's start or in its first minute, is taken: a request made
+ *     just before a restart, by a phone whose clock runs up to 60 s ahead, replayed after it, since the nonce memory
+ *     dies with the restart (the Audit's L2 of #747).
  *  9. The same proof is taken twice (replay).
  * 10. An act signed by the read key is taken (the act key is the one whose every use asks Face ID).
  * 11. A right the phone was not paired with is not refused, or is refused as if the proof were bad.
@@ -27,6 +28,14 @@
  * 14. A revoked or lapsed phone is answered as if it were unknown, so it never learns to forget the computer; or it is
  *     told "revoked" without its proof holding. Its proof checked against its own keys, it gets 410 and its
  *     standing, which the Mac signs (S6: the app forgets the computer only on a signed "revoked").
+ *
+ * Added for the Audit's gate of #747, before their code:
+ * 15. An older copy of the sealed registry, put back in its place while Tars runs, is read: a phone revoked since
+ *     answers again (S15). Tars must keep the highest generation it read or wrote in this run, refuse a lower one with
+ *     why, and still let "Forget all phones" start again.
+ * 16. A registry changed inside its seal is read: the record leaves it to the store to notice a change. It carries its
+ *     own digest, checked at every read, so a byte flipped anywhere is refused whatever the store does (S16).
+ * 17. A push token outside its store's alphabet is kept: hex for APNs, FCM's own characters for Android (N13).
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -34,17 +43,37 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { sealedStore, e2eSealBackend } from '../../../../electron/services/sealed-store';
+import { sealedStore, e2eSealBackend, type SealBackend } from '../../../../electron/services/sealed-store';
 import { deviceRegistry, MAX_DEVICES, LAPSE_MS, type MobileDevice } from '../../../../electron/services/mobile/device-registry';
 import { proofVerifier } from '../../../../electron/services/mobile/device-auth';
 import { pointOf, signRaw, signAnswer, verifyAnswer, b64u } from '../../../../electron/services/mobile/pair-crypto';
 
 const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
-function store() {
+/** A push token as APNs issues one: 32 bytes in hex. */
+const APNS_TOKEN = 'a1'.repeat(32);
+
+/** A store that only encrypts: the registry checks itself, whatever store seals it. */
+function encryptOnlyBackend(): SealBackend {
+  const key = crypto.randomBytes(32);
+  return {
+    available: () => ({ ok: true }),
+    encrypt(plain) {
+      const iv = crypto.randomBytes(16);
+      const c = crypto.createCipheriv('aes-256-cbc', key, iv);
+      return Buffer.concat([iv, c.update(plain, 'utf8'), c.final()]);
+    },
+    decrypt(sealed) {
+      const d = crypto.createDecipheriv('aes-256-cbc', key, sealed.subarray(0, 16));
+      return Buffer.concat([d.update(sealed.subarray(16)), d.final()]).toString('utf8');
+    },
+  };
+}
+
+function store(backend?: SealBackend) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-mobile-registry-'));
   const file = path.join(dir, 'mobile-devices.sealed');
-  return { dir, file, sealed: sealedStore(file, e2eSealBackend(path.join(dir, 'key'))) };
+  return { dir, file, sealed: sealedStore(file, backend ?? e2eSealBackend(path.join(dir, 'key'))) };
 }
 
 function newDevice(over: Partial<MobileDevice> = {}) {
@@ -54,7 +83,7 @@ function newDevice(over: Partial<MobileDevice> = {}) {
     keys: { read, act },
     device: {
       name: 'iPhone', platform: 'ios' as const, readKey: b64u.encode(pointOf(read.publicKey)), actKey: b64u.encode(pointOf(act.publicKey)),
-      rights: ['read', 'write', 'answer'] as MobileDevice['rights'], pushToken: 'tok', ...over,
+      rights: ['read', 'write', 'answer'] as MobileDevice['rights'], pushToken: APNS_TOKEN, ...over,
     },
   };
 }
@@ -136,11 +165,63 @@ describe('the registry of paired phones', () => {
     if (!key.ok || !fresh.ok) throw new Error('mac key');
     expect(fresh.point.equals(key.point)).toBe(false);
   });
+
+  it('15. an older copy put back while Tars runs is refused with why, and "forget all" still starts again', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const a = r.add(newDevice({ name: 'kept' }).device);
+    const b = r.add(newDevice({ name: 'lost' }).device);
+    if (!a.ok || !b.ok) throw new Error('add');
+    const older = fs.readFileSync(s.file);
+    expect(r.revoke(b.device.id).ok).toBe(true);
+    fs.writeFileSync(s.file, older);
+    const active = r.active();
+    expect(active.ok).toBe(false);
+    if (!active.ok) expect(active.why).toMatch(/older/);
+    expect(r.lookup(b.device.id)).toBeUndefined();
+    expect(r.find(b.device.id)).toBeUndefined();
+    expect(r.add(newDevice().device).ok).toBe(false);
+    expect(r.forgetAll().ok).toBe(true);
+    expect(r.active()).toEqual({ ok: true, devices: [] });
+    fs.writeFileSync(s.file, older);
+    expect(r.active().ok).toBe(false);
+  });
+
+  it('16. on a store that only encrypts, every byte flipped is refused', () => {
+    const s = store(encryptOnlyBackend());
+    const r = deviceRegistry(s.sealed, { now });
+    const a = r.add(newDevice().device);
+    if (!a.ok) throw new Error(a.why);
+    expect(r.revoke(a.device.id).ok).toBe(true);
+    const raw = fs.readFileSync(s.file, 'utf8');
+    const head = raw.slice(0, raw.indexOf(':') + 1);
+    const bytes = Buffer.from(raw.slice(head.length), 'base64');
+    const opened: number[] = [];
+    for (let at = 0; at < bytes.length; at++) {
+      const edited = Buffer.from(bytes);
+      edited[at] ^= 0x01;
+      fs.writeFileSync(s.file, head + edited.toString('base64'));
+      if (deviceRegistry(s.sealed, { now }).active().ok) opened.push(at);
+    }
+    expect(opened, `bytes whose flip still opened, of ${bytes.length}`).toEqual([]);
+  });
+
+  it('17. a push token outside its store\'s alphabet is refused', () => {
+    const r = deviceRegistry(store().sealed, { now });
+    for (const bad of ['tok', 'a1'.repeat(31), `${'a1'.repeat(32)} `, `${'a1'.repeat(31)}zz`, 'a1'.repeat(101)]) {
+      expect(r.add(newDevice({ pushToken: bad }).device).ok, bad).toBe(false);
+    }
+    expect(r.add(newDevice({ platform: 'android', pushToken: `${'x'.repeat(40)}‮` }).device).ok).toBe(false);
+    expect(r.add(newDevice({ platform: 'android', pushToken: `fXk3:APA91b${'Qz_-9'.repeat(28)}` }).device).ok).toBe(true);
+    expect(r.add(newDevice({ pushToken: 'A1'.repeat(32) }).device).ok).toBe(true);
+    expect(r.add(newDevice({ pushToken: undefined }).device).ok).toBe(true);
+  });
 });
 
 describe('the proof every request carries', () => {
   const startedAt = 50_000_000;
-  let t = startedAt + 5_000;
+  // Past Tars's first minute, when a phone's proofs are taken (item 8).
+  let t = startedAt + 120_000;
   let devices: Map<string, MobileDevice>;
   let keys: ReturnType<typeof newDevice>['keys'];
   // One verifier per case: its memory of nonces is what a replay meets.
@@ -148,7 +229,7 @@ describe('the proof every request carries', () => {
   const verifier = () => current;
 
   beforeEach(() => {
-    t = startedAt + 5_000;
+    t = startedAt + 120_000;
     const made = newDevice({ rights: ['read', 'answer'] });
     keys = made.keys;
     devices = new Map([['dv1', { ...made.device, id: 'dv1', pairedAt: 1, lastSeenAt: t } as MobileDevice]]);
@@ -188,11 +269,17 @@ describe('the proof every request carries', () => {
     expect(check(proof({ p: '/api/mobile/v1/state?x=1' }), { rawUrl: '/api/mobile/v1/state?x=1' }).ok).toBe(true);
   });
 
-  it('8. a proof out of 60 s, or dated before Tars started, is refused', () => {
+  it('8. a proof out of 60 s, or dated before Tars started or in its first minute, is refused', () => {
     expect(check(proof({ t: Math.floor(t / 1000) - 61 })).ok).toBe(false);
     expect(check(proof({ t: Math.floor(t / 1000) + 61 })).ok).toBe(false);
     t = startedAt + 2_000;
     expect(check(proof({ t: Math.floor(startedAt / 1000) - 1 })).ok).toBe(false);
+    // Made 30 s before the restart by a phone 50 s ahead: dated after the start, within 60 s of now.
+    t = startedAt + 10_000;
+    expect(check(proof({ t: Math.floor(startedAt / 1000) + 20 })).ok).toBe(false);
+    expect(check(proof({ t: Math.floor(startedAt / 1000) + 59 })).ok).toBe(false);
+    t = startedAt + 60_000;
+    expect(check(proof({ t: Math.floor(startedAt / 1000) + 60 })).ok).toBe(true);
   });
 
   it('9. the same proof twice is a replay', () => {

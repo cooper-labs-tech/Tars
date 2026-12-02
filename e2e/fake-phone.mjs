@@ -54,8 +54,8 @@ export function comparisonCode({ macKey, readKey, actKey, nm, np, code }) {
   return `${out.slice(0, 4)}-${out.slice(4)}`;
 }
 
-export const extrasDigest = ({ name, platform, pushToken, replaces }) =>
-  sha256(Buffer.from(JSON.stringify([name, platform, pushToken ?? '', replaces ?? '']), 'utf8'));
+export const extrasDigest = ({ name, platform, pushToken }) =>
+  sha256(Buffer.from(JSON.stringify([name, platform, pushToken ?? '']), 'utf8'));
 
 export function revealTranscript({ code, commitment, macKey, nm, readKey, actKey, np, extras }) {
   return Buffer.concat([label('reveal'), sha256(Buffer.from(code, 'ascii')), commitment, macKey, nm, readKey, actKey, np, extras]);
@@ -74,7 +74,7 @@ export const deviceAnswerInput = ({ deviceId, canonical, status, body }) =>
 
 export class FakePhone {
   /** @param {{ base: string, name?: string, platform?: 'ios' | 'android', pushToken?: string }} o */
-  constructor({ base, name = 'Fake phone', platform = 'ios', pushToken = 'push-token-1' }) {
+  constructor({ base, name = 'Fake phone', platform = 'ios', pushToken = crypto.randomBytes(32).toString('hex') }) {
     this.base = base;
     this.name = name;
     this.platform = platform;

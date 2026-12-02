@@ -29,6 +29,17 @@
  * 15. The status the window shows does not say why a window ended (wrong codes, a second presentation, a mismatch,
  *     the time, the owner's refusal), so the owner cannot see something hostile.
  * 16. The Mac key's fingerprint `k` in the QR does not name the key the Mac answers with.
+ *
+ * Added for the Audit's gate of #747, before their code:
+ * 17. The approval pairs a phone other than the one the owner saw: given without the comparison code the window
+ *     showed, or with another one, it pairs (N11).
+ * 18. A phone's name keeps characters that do not show (controls, bidi and zero-width marks), so the window shows a
+ *     name other than the one it holds (N12). The name is cleaned for the window and the registry, an emoji keeping
+ *     its joiners; a name of hidden characters only is no name; the reveal is still checked over the name as sent.
+ * 19. A push token outside its store's alphabet is taken at the reveal: hex for APNs, FCM's own characters for
+ *     Android (N13). It is a 400 that ends nothing.
+ * 20. The pairing window lasts longer than 5 minutes, or the E2E knob that shortens it is read by a packaged build
+ *     (N10).
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -37,10 +48,13 @@ import {
   PAIR_ALPHABET, newPairCode, normalizePairCode, displayPairCode, commitmentOf, comparisonCode, revealTranscript,
   extrasDigest, pointOf, signRaw, macKeyFingerprint, b64u,
 } from '../../../../electron/services/mobile/pair-crypto';
-import { PairingWindows, type PairingDeps } from '../../../../electron/services/mobile/pairing-window';
+import { PairingWindows, pairWindowMs, type PairingDeps } from '../../../../electron/services/mobile/pairing-window';
 import type { MobileDevice, MobileRight } from '../../../../electron/services/mobile/device-registry';
 
 const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+/** A push token as APNs issues one: 32 bytes in hex. */
+const APNS_TOKEN = '0f'.repeat(32);
 
 /** A phone as the plan describes it: two keys, its nonce, its commitment. */
 function phone(name = 'iPhone', platform = 'ios') {
@@ -55,7 +69,7 @@ function phone(name = 'iPhone', platform = 'ios') {
 type Phone = ReturnType<typeof phone>;
 
 function revealBody(p: Phone, code: string, answer: { macKey: string; nm: string; txid: string }, opts: { signer?: crypto.KeyObject; pushToken?: string; signedName?: string } = {}) {
-  const extras = { name: opts.signedName ?? p.name, platform: p.platform, pushToken: opts.pushToken ?? 'tok-1' };
+  const extras = { name: opts.signedName ?? p.name, platform: p.platform, pushToken: opts.pushToken ?? APNS_TOKEN };
   const transcript = revealTranscript({
     code, commitment: p.C, macKey: b64u.decode(answer.macKey, 65)!, nm: b64u.decode(answer.nm, 32)!,
     readKey: p.readKey, actKey: p.actKey, np: p.np, extras: extrasDigest(extras),
@@ -188,7 +202,9 @@ describe('the pairing window', () => {
     expect(h.w.status().ended).toBe('second-presentation');
     const reveal = revealBody(a, s.code, first.body as { macKey: string; nm: string; txid: string });
     expect(h.w.reveal(reveal).status).toBe(404);
-    expect(h.w.approve().ok).toBe(false);
+    const answered = first.body as { macKey: string; nm: string };
+    const onA = comparisonCode({ macKey: b64u.decode(answered.macKey, 65)!, readKey: a.readKey, actKey: a.actKey, nm: b64u.decode(answered.nm, 32)!, np: a.np, code: s.code });
+    expect(h.w.approve(onA).ok).toBe(false);
     expect(h.added).toHaveLength(0);
   });
 
@@ -269,10 +285,10 @@ describe('the pairing window', () => {
     const early = await h.w.wait({ step: 'wait', txid: answer.txid }, 10);
     expect(early.body).toEqual({ state: 'pending' });
     const waiting = h.w.wait({ step: 'wait', txid: answer.txid }, 5_000);
-    const approved = h.w.approve();
+    const approved = h.w.approve(mine);
     expect(approved.ok).toBe(true);
     expect((await waiting).body).toMatchObject({ state: 'approved', deviceId: 'dv1' });
-    expect(h.added[0]).toMatchObject({ name: 'iPhone', platform: 'ios', rights: ['write', 'answer'], pushToken: 'tok-1' });
+    expect(h.added[0]).toMatchObject({ name: 'iPhone', platform: 'ios', rights: ['write', 'answer'], pushToken: APNS_TOKEN });
     expect(h.added[0].readKey).toBe(b64u.encode(p.readKey));
     expect(h.added[0].actKey).toBe(b64u.encode(p.actKey));
   });
@@ -282,10 +298,11 @@ describe('the pairing window', () => {
     const p = phone();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     h.w.reveal(revealBody(p, s.code, answer));
+    const shown = h.w.status().pending?.comparison;
     const waiting = h.w.wait({ step: 'wait', txid: answer.txid }, 5_000);
     h.w.refuse();
     expect((await waiting).body).toEqual({ state: 'refused' });
-    expect(h.w.approve().ok).toBe(false);
+    expect(h.w.approve(shown).ok).toBe(false);
     expect(h.added).toHaveLength(0);
   });
 
@@ -297,5 +314,72 @@ describe('the pairing window', () => {
     expect(h.w.status()).toMatchObject({ open: true, wrongCodes: 0 });
     expect(h.w.status().expiresAt).toBeGreaterThan(0);
     expect(s.limit).toBe('the limit words');
+  });
+
+  /** A window with one phone revealed and waiting: its answer and what the window shows. */
+  const revealed = (p = phone(), body?: (answer: { macKey: string; nm: string; txid: string }, code: string) => Record<string, unknown>) => {
+    const s = opened();
+    const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
+    const r = h.w.reveal(body ? body(answer, s.code) : revealBody(p, s.code, answer));
+    return { s, answer, r };
+  };
+
+  it('17. the approval names the comparison code the owner saw; another one pairs nothing', () => {
+    const { r } = revealed();
+    expect(r.status).toBe(200);
+    const shown = h.w.status().pending!.comparison;
+    const other = `${PAIR_ALPHABET[(PAIR_ALPHABET.indexOf(shown[0]) + 1) % 32]}${shown.slice(1)}`;
+    for (const wrong of [undefined, '', other, shown.replace('-', ''), 42]) {
+      const refused = h.w.approve(wrong);
+      expect(refused.ok, String(wrong)).toBe(false);
+      if (!refused.ok) expect(refused.why).toMatch(/code/);
+    }
+    expect(h.added).toHaveLength(0);
+    expect(h.w.status().phase).toBe('pending');
+    expect(h.w.approve(shown).ok).toBe(true);
+    expect(h.added).toHaveLength(1);
+  });
+
+  it('18. the name is shown and kept without the characters that do not show; the reveal is checked as sent', () => {
+    const { r } = revealed(phone('Pho​ne‮ A\u0007'));
+    expect(r.status).toBe(200);
+    const pending = h.w.status().pending!;
+    expect(pending.name).toBe('Phone A');
+    expect(h.w.approve(pending.comparison).ok).toBe(true);
+    expect(h.added[0].name).toBe('Phone A');
+    const emoji = revealed(phone('\u{1F469}‍\u{1F4BB} Dev'));
+    expect(emoji.r.status).toBe(200);
+    expect(h.w.status().pending?.name).toBe('\u{1F469}‍\u{1F4BB} Dev');
+    const s = opened();
+    const hidden = h.w.commit(commitBody(phone('‮​⁦'), s.code));
+    expect(hidden.status).toBe(400);
+    expect(h.w.status()).toMatchObject({ open: true, wrongCodes: 0 });
+  });
+
+  it('19. a push token outside its store\'s alphabet is a 400 at the reveal, and ends nothing', () => {
+    const p = phone();
+    const { s, answer, r } = revealed(p, (a, code) => revealBody(p, code, a, { pushToken: 'tok-1' }));
+    expect(r.status).toBe(400);
+    expect(h.w.status()).toMatchObject({ open: true, phase: 'committed' });
+    expect(h.w.reveal(revealBody(p, s.code, answer)).status).toBe(200);
+    const pixel = phone('Pixel', 'android');
+    const fcm = `fXk3:APA91b${'Qz_-9'.repeat(28)}`;
+    expect(revealed(pixel, (a, code) => revealBody(pixel, code, a, { pushToken: fcm })).r.status).toBe(200);
+    const other = phone('Pixel', 'android');
+    expect(revealed(other, (a, code) => revealBody(other, code, a, { pushToken: `${fcm} x` })).r.status).toBe(400);
+  });
+});
+
+describe('the pairing window\'s length', () => {
+  it('20. 5 minutes; an E2E run may only shorten it, and a packaged build never reads the knob', () => {
+    const five = 5 * 60_000;
+    const e2e = (ms: string) => ({ DOROTHY_E2E: '1', DOROTHY_PAIR_WINDOW_MS: ms });
+    expect(pairWindowMs({}, false)).toBe(five);
+    expect(pairWindowMs(e2e('8000'), false)).toBe(8000);
+    expect(pairWindowMs(e2e('8000'), true)).toBe(five);
+    expect(pairWindowMs(e2e(String(60 * 60_000)), false)).toBe(five);
+    expect(pairWindowMs(e2e('1000'), false)).toBe(five);
+    expect(pairWindowMs(e2e('soon'), false)).toBe(five);
+    expect(pairWindowMs({ DOROTHY_PAIR_WINDOW_MS: '8000' }, false)).toBe(five);
   });
 });

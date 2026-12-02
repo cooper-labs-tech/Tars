@@ -28,6 +28,9 @@ import { FakePhone, PAIR_ALPHABET, pointOf, b64u } from './fake-phone.mjs';
  *    hold gets 401 and nothing signed;
  * 8. a registry file written by hand is refused with why, and so is every phone, until "forget all phones";
  * 9. a window left alone ends at its time.
+ * From the Audit's gate of #747: an approval given with another code than the one the window shows pairs nothing
+ * (N11); phone B's name, sent with characters that do not show, reads back without them (N12); a proof dated in Tars's
+ * first minute is refused, unsigned, and the same phone is answered once the minute is over (L2).
  * Every answer of the pair route a phone took was signed by the key it pinned.
  * The artefact: values.json (every status, code and answer asserted), the app's trace with E2E_TRACE=on.
  * Red before the code: no `electronAPI.mobile`, and the route is 401 to everyone.
@@ -38,7 +41,7 @@ type Status = { open: boolean; phase?: string; wrongCodes?: number; ended?: stri
 type Mobile = {
   pairStart: (rights: string[]) => Promise<Started>;
   pairStatus: () => Promise<Status>;
-  pairApprove: () => Promise<{ ok: boolean; deviceId?: string; why?: string }>;
+  pairApprove: (comparison: string) => Promise<{ ok: boolean; deviceId?: string; why?: string }>;
   pairRefuse: () => Promise<unknown>;
   devices: () => Promise<{ ok: true; devices: Array<{ id: string; name: string; rights: string[] }> } | { ok: false; why: string }>;
   revoke: (id: string) => Promise<{ ok: boolean }>;
@@ -54,7 +57,7 @@ const mobile = <K extends keyof Mobile>(page: Page, name: K, ...args: Parameters
 const randomCode = () => Array.from(crypto.randomBytes(12), (b) => PAIR_ALPHABET[b % 32]).join('');
 
 test('a phone pairs by a one-time code, with the owner\'s approval, and signs every request', async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-mobile-pairing-'));
   fs.mkdirSync(path.join(home, '.tars'), { recursive: true });
   fs.writeFileSync(path.join(home, '.tars', 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false }));
@@ -63,6 +66,8 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
   const values: Record<string, unknown> = { home, port };
   const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
 
+  // Before the launch: Tars's start, from which its first minute counts, is later than this.
+  const launchedAt = Date.now();
   const app: ElectronApplication = await launchSandboxed(electron, home, {
     env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_PAIR_WINDOW_MS: '8000' },
   });
@@ -83,9 +88,12 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
       const committed = await p.commit(s.display, { k });
       const revealed = await p.reveal();
       const status = await mobile(page, 'pairStatus');
-      const approved = await mobile(page, 'pairApprove');
+      const shown = status.pending?.comparison ?? '';
+      const other = `${shown.startsWith('2') ? '3' : '2'}${shown.slice(1)}`;
+      const otherCode = await mobile(page, 'pairApprove', other);
+      const approved = await mobile(page, 'pairApprove', shown);
       const decision = await p.waitForDecision();
-      return { s, committed, revealed, status, approved, decision };
+      return { s, committed, revealed, status, otherCode, approved, decision };
     };
 
     // 1. No window: 404 and nothing more; a body past the cap; the shared token and a device's headers elsewhere.
@@ -103,9 +111,20 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
     // 2. Paired with write and answer: no read.
     const a = phoneOf('Phone A');
     const pa = await pair(a, ['write', 'answer']);
+    // Tars's first minute (L2): a proof dated in it is refused, unsigned; the same phone is answered once it is over.
+    const firstProof = a.proof('GET', '/api/mobile/v1/state');
+    const inFirstMinute = firstProof.fields.t < Math.floor(launchedAt / 1000) + 60;
+    const early = await a.request('GET', '/api/mobile/v1/state', { proof: firstProof });
+    await expect.poll(async () => (await a.request('GET', '/api/mobile/v1/state')).status, { timeout: 90_000, intervals: [2_000] }).not.toBe(401);
     const aState = await a.request('GET', '/api/mobile/v1/state');
+    keep({ firstMinute: { inFirstMinute, proofT: firstProof.fields.t, launchedAt, status: early.status, signed: early.hasSignature } });
+    if (inFirstMinute) {
+      expect(early.status).toBe(401);
+      expect(early.hasSignature).toBe(false);
+    }
     const elsewhere = await fetch(`${base}/api/agents`, { headers: { 'Tars-Device': a.deviceId ?? '', 'Tars-Proof': a.proof('GET', '/api/agents').header } });
-    keep({ a: { commit: pa.committed.status, refusedKey: pa.committed.refusedKey === true, reveal: pa.revealed.status, onWindow: pa.status.pending?.comparison, onPhone: a.comparison(), approved: pa.approved, decision: pa.decision.body, state: aState }, deviceOnOtherRoute: elsewhere.status, limit: pa.s.limit });
+    keep({ a: { commit: pa.committed.status, refusedKey: pa.committed.refusedKey === true, reveal: pa.revealed.status, onWindow: pa.status.pending?.comparison, onPhone: a.comparison(), otherCode: pa.otherCode, approved: pa.approved, decision: pa.decision.body, state: aState }, deviceOnOtherRoute: elsewhere.status, limit: pa.s.limit });
+    expect(pa.otherCode.ok).toBe(false);
     expect(pa.committed.status).toBe(200);
     expect(pa.committed.refusedKey).not.toBe(true);
     expect(pa.revealed.status).toBe(200);
@@ -117,8 +136,8 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
     expect(elsewhere.status).toBe(401);
     expect(pa.s.limit).toMatch(/approve other agents' permission requests/);
 
-    // 3. Paired with read: /state, signed; a replay.
-    const b = phoneOf('Phone B');
+    // 3. Paired with read: /state, signed; a replay. Its name sent with a zero-width space and a right-to-left override.
+    const b = phoneOf('Phone​ B‮');
     const pb = await pair(b, ['read']);
     const bState = await b.request('GET', '/api/mobile/v1/state');
     const replay = await b.request('GET', '/api/mobile/v1/state', { proof: bState.proof });
