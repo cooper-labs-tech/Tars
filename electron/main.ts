@@ -9,7 +9,9 @@
  * - MCP orchestrator integration
  */
 
-// First of all: a test build on the account's own home stops before anything reads it.
+// First of all: a packaged release started with Chromium's remote debugging quits (core/debugging-guard.ts).
+import './core/debugging-guard';
+// Then: a test build on the account's own home stops before anything reads it.
 import { SANDBOX_BUILD } from './core/sandbox-guard';
 // Then: every module required after it is compiled from the cache it keeps.
 import './core/compile-cache';

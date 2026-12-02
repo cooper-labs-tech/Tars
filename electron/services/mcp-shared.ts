@@ -60,6 +60,14 @@ export function setSharedMcpTarget(name: string, target: Target | undefined): vo
 const START_WAIT_MS = 15_000;
 const RESTARTS_PER_MINUTE = 5;
 
+/**
+ * How a shared server is run on the app's own Node: with SIGUSR1's inspector off, which the release fuses leave on for
+ * a Tars run as Node (the fuses PR's measurement). Its Node is the one inside Tars (24), which takes the flag.
+ */
+export function sharedNodeArgs(bundle: string): string[] {
+  return ['--disable-sigusr1', bundle];
+}
+
 function startOne(name: string, host: Host, env: { apiUrl: string; instanceId: string }): Promise<boolean> {
   const secret = crypto.randomBytes(32).toString('hex');
   // On the app's own Node (as tars-slot and the hooks run), with nothing of Tars's environment but what it needs: no
@@ -68,7 +76,7 @@ function startOne(name: string, host: Host, env: { apiUrl: string; instanceId: s
     NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH ?? '', HOME: os.homedir(), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
     ELECTRON_RUN_AS_NODE: '1', TARS_MCP_SHARED: '1', CLAUDE_MGR_API_URL: env.apiUrl, TARS_INSTANCE_ID: env.instanceId,
   };
-  const child: ChildProcess = spawn(process.execPath, [host.bundle], {
+  const child: ChildProcess = spawn(process.execPath, sharedNodeArgs(host.bundle), {
     env: childEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,

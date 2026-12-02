@@ -624,8 +624,10 @@ const RENDERING_ARGS = ['--lang=fr-FR', ...(onWindows ? ['--disable-lcd-text'] :
 export async function launchSandboxed(electron, sandboxHome, { env = {}, profile = 'electron-profile', ...options } = {}) {
   const app = await electron.launch({
     ...options,
-    // A packed app (executablePath, e2e/sandbox-build.packed.spec.ts) runs its own code: no '.' to name it.
-    args: [...(options.executablePath ? [] : ['.']), `--user-data-dir=${path.join(sandboxHome, profile)}`, ...RENDERING_ARGS],
+    // A packed app (executablePath, e2e/sandbox-build.packed.spec.ts) runs its own code: no '.' to name it. It never asks
+    // the login keychain either: Chromium on macOS reads "<product name> Safe Storage" there, so a packed Tars named after
+    // the owner's would reach for the owner's item (--use-mock-keychain).
+    args: [...(options.executablePath ? ['--use-mock-keychain'] : ['.']), `--user-data-dir=${path.join(sandboxHome, profile)}`, ...RENDERING_ARGS],
     env: withSandboxPath({ ...inheritable(process.env), PATH: sandboxPath(sandboxHome), DOROTHY_TAILSCALE_BIN: writeFakeTailscale(sandboxHome), ...env, ...windowsHome(sandboxHome), HOME: sandboxHome, CFFIXED_USER_HOME: sandboxHome }, env),
   });
   // What the app inherited, checked the way its folders are below: a run

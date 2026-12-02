@@ -636,13 +636,75 @@ app would boot with no hooks and a blank window.
 ```xml
 com.apple.security.cs.allow-jit                      true
 com.apple.security.cs.allow-unsigned-executable-memory true
-com.apple.security.cs.disable-library-validation      true
-com.apple.security.cs.allow-dyld-environment-variables true
 ```
 
-All four are load-bearing: V8 needs JIT and unsigned executable memory, `better-sqlite3` and
-`node-pty` are unsigned native `.node` files (library validation), and `node-pty` spawns login
-shells that inherit `DYLD_*` from the environment.
+V8 needs JIT and unsigned executable memory. `allow-dyld-environment-variables` and
+`disable-library-validation` are left out on purpose, and the plist says why: under library
+validation, Tars's signed binary loads only native code signed with Tars's own Team ID, run as Node
+included. The release build signs `better-sqlite3` and `node-pty` with the
+same Developer ID, so they load under library validation. That is measured on the signed build
+before each release; a test build (`electron:pack`) is unsigned, so library validation is not
+enforced there. Library validation is macOS's: Windows and Linux have no equivalent in this build.
+
+`build.electronFuses` sets the Electron fuses on every build, macOS, Windows and Linux alike:
+
+| fuse | value | what Tars does |
+|---|---|---|
+| `runAsNode` | on | runs its MCP servers, the shared servers, the heavy-run slot and `tars-slot` on its own binary as Node |
+| `enableNodeOptionsEnvironmentVariable` | off | ignores `NODE_OPTIONS` |
+| `enableNodeCliInspectArguments` | off | takes no `--inspect` or SIGUSR1 inspector in its main process |
+| `enableEmbeddedAsarIntegrityValidation` | on | on macOS and Windows, checks its code against the hash in the binary; Electron does not check it on Linux, where the asar is as writable as the install |
+| `onlyLoadAppFromAsar` | on | loads its code from its asar only |
+| `resetAdHocDarwinSignature` | on | re-signs an unsigned test build ad hoc after the fuses change its bytes, or macOS kills it at start; the release signing replaces it |
+
+The test build (`npm run electron:pack`, "Tars Sandbox") turns the inspect fuse back on in its own
+build command, and carries `tarsSandbox: true` in the package.json of its asar: Playwright
+drives a packed app with `--inspect=0` and `--remote-debugging-port=0`
+(`e2e/sandbox-build.packed.spec.ts`). A release does neither. The asar is checked on macOS and
+Windows only, so on Linux that mark is as writable as the install it sits in.
+
+A packaged build's windows (the main window, the tray panel) set `webPreferences.devTools` to
+`!app.isPackaged`: no DevTools, whatever switch it was started with
+(`--auto-open-devtools-for-tabs`). A development run keeps them.
+
+No fuse covers Chromium's `--remote-debugging-port`, `--remote-debugging-pipe` and
+`--remote-debugging-address`: a packaged release quits when started with one
+(`electron/core/debugging-guard.ts`, main.ts's first import). A development run and a test build do
+not.
+
+The inspect fuse covers the main process only, so Tars starts its MCP servers with
+`--disable-sigusr1`, by platform:
+
+| | per-agent servers (`~/.tars/bin/tars-mcp-node`) | shared servers (`services/mcp-shared.ts`) |
+|---|---|---|
+| macOS, Linux | the app's Node with the flag; once the app is gone, the PATH's `node` with the flag when it takes it (22.14 or later), without it otherwise | the app's Node with the flag |
+| Windows | the PATH's `node`, without the flag (no launcher; Windows has no SIGUSR1, and Node's Windows debugging entry was not measured with the flag) | the app's Node with the flag |
+
+A process an agent starts on Tars's binary itself, as Node, chooses its own flags: these settings
+are about the processes Tars starts.
+
+To check a build, signed or not:
+
+```bash
+node scripts/check-release-fuses.mjs release/mac-arm64/Tars.app --json fuses.json
+```
+
+It reads the fuse wire, then probes the binary: run as Node works, `NODE_OPTIONS --require` runs
+nothing, SIGUSR1 opens no inspector on a server started as Tars starts them, `--inspect` opens no
+port on the main process, and `--remote-debugging-port` serves nothing (it starts the app on a
+throwaway HOME, profile and API port for those two). Run it on a release's config: a test build
+keeps the inspect fuse and the debugging switches on purpose. It also lists the
+packages that carry native code inside the asar and beside it, known by each file's first bytes
+(Mach-O, ELF, PE; `scripts/native-binaries.mjs`), never by its name: node-pty's `spawn-helper` has no
+extension. It fails on any but `better-sqlite3` and `node-pty`: the release signs every binary of the bundle with
+Tars's Team ID, so any other would load under library validation. `build.files` keeps next's
+`@next/swc-*`, `sharp` and sharp's `@img/sharp-*` out, which come in as next's optional dependencies and
+which Tars never loads; `__tests__/build/release-fuses.test.ts` (case 10) walks the dependency tree
+electron-builder packs and fails on a native package no negation of `build.files` keeps out, and on
+`sharp` shipping while nothing in `electron/` requires it. It runs the same probes
+on the stock Electron of `node_modules` as the witness that each can fail, and exits 1 on any
+failure. On the signed build, also start the app and open a vault document and an agent terminal:
+that is `better-sqlite3` and `node-pty` loading under library validation.
 
 `scripts/notarize.js` exports an `afterSign` hook that calls `@electron/notarize`: using the
 keychain profile named `Tars` when `APPLE_ID` is unset, otherwise

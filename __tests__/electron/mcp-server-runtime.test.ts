@@ -194,7 +194,8 @@ describe('the program Tars runs its MCP servers on', { timeout: 30_000 }, () => 
 
     expect(command).toBe(launcher());
     expect(path.isAbsolute(command)).toBe(true);
-    expect(run(command, ['/some/bundle.js', '--flag'])).toEqual({ runAsNode: '1', args: ['/some/bundle.js', '--flag'] });
+    // --disable-sigusr1 first: the app's Node runs the server with SIGUSR1's inspector off (run-as-node-sigusr1.test.ts).
+    expect(run(command, ['/some/bundle.js', '--flag'])).toEqual({ runAsNode: '1', args: ['--disable-sigusr1', '/some/bundle.js', '--flag'] });
   });
 
   it.skipIf(skipOnWindows(LAUNCHER_NOT_RUNNABLE))('3. survives an app path with a space, a quote and $(...), and runs none of it', () => {
@@ -202,7 +203,7 @@ describe('the program Tars runs its MCP servers on', { timeout: 30_000 }, () => 
 
     const command = mcpNodeCommand(app, 'linux', true);
 
-    expect(run(command, ['x'])).toEqual({ runAsNode: '1', args: ['x'] });
+    expect(run(command, ['x'])).toEqual({ runAsNode: '1', args: ['--disable-sigusr1', 'x'] });
     expect(fs.existsSync(path.join(process.cwd(), 'pwned'))).toBe(false);
   });
 
@@ -352,7 +353,8 @@ describe('the gate of #201', { timeout: 30_000 }, () => {
 
     const out = execFileSync(launcher(), ['/some/bundle.js'], { env: { PATH: `${bin}:/usr/bin:/bin` } }).toString();
 
-    expect(out.trim()).toBe("the PATH's node: /some/bundle.js");
+    // This stand-in answers 0 to `--disable-sigusr1 -e 0`, as a Node that takes the flag does (run-as-node-sigusr1.test.ts).
+    expect(out.trim()).toBe("the PATH's node: --disable-sigusr1 /some/bundle.js");
   });
 
   it('14. names the AppImage file, not its mount point, on Linux', () => {

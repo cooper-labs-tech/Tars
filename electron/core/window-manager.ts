@@ -134,6 +134,8 @@ export function createWindow() {
       nodeIntegration: false,
       // No renderer of ours ever needs to reach out on its own.
       webviewTag: false,
+      // No DevTools in a packaged build, whatever switch it was started with (--auto-open-devtools-for-tabs).
+      devTools: isDevBuild(),
       // An unfocused window is throttled by default, which for a test run
       // means frames arriving late or not at all under the screenshot.
       backgroundThrottling: e2e ? false : undefined,
