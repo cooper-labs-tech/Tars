@@ -91,6 +91,11 @@ export interface LoadEngineDeps {
    * switch reaches (load-session.ts instructionFilesLeft): none, or no session starts.
    */
   instructionFilesLeft(agentId: string, worktreePath: string): string[];
+  /**
+   * The project config files the agent's CLI would read there that no session starts on, whatever its task says
+   * (load-session.ts projectConfigLeft: codex's .codex/config.toml): none, or no session starts.
+   */
+  configLeft(agentId: string, worktreePath: string): string[];
   release(agentId: string): void;
   /** A fresh session of the agent on the prompt (core/agent-launch.ts, resumeSessionId null). */
   launch(agentId: string, prompt: string, resumeSessionId: null): Promise<{ ok: boolean; error?: string }>;
@@ -429,6 +434,10 @@ export function createLoadEngine(deps: LoadEngineDeps) {
    * without the option.
    */
   function instructionFilesLeftOf(task: LoadTask, agentId: string, where: string): string | undefined {
+    // Whatever the task says: a project config its CLI would read (I-1 on #737).
+    let config: string[];
+    try { config = deps.configLeft(agentId, where); } catch (err) { return `project config not looked for: ${(err as Error).message}`; }
+    if (config.length) return `a project config its CLI would read: ${config.join(', ')}`;
     if (task.instruction_files !== false) return undefined;
     let left: string[];
     try { left = deps.instructionFilesLeft(agentId, where); } catch (err) { return `instruction files not looked for: ${(err as Error).message}`; }

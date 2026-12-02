@@ -436,7 +436,13 @@ export async function run() {
   }
 
   const permissionMode = opts.bypass ? 'bypassPermissions' : 'default';
-  log({ launch: true, argv, cwd, token: !!process.env.CLAUDE_MGR_API_TOKEN, instance: !!process.env.TARS_INSTANCE_ID, sid, prompt: opts.prompt, oneShot: opts.oneShot, question, loggedIn, servers: Object.keys(mcpServers()) });
+  // pi's folders as it was given them, and whether Tars's endpoint provider was in its models.json there (the sandbox
+  // plan's step 7: a load session's are in its arrival's home).
+  const piDir = kind === 'pi' ? (process.env.PI_CODING_AGENT_DIR ?? null) : undefined;
+  const piFolders = kind === 'pi'
+    ? { agentDir: piDir, sessionDir: process.env.PI_CODING_AGENT_SESSION_DIR ?? null, endpointInModels: !!piDir && /tars-endpoint/.test(fs.existsSync(path.join(piDir, 'models.json')) ? fs.readFileSync(path.join(piDir, 'models.json'), 'utf8') : '') }
+    : undefined;
+  log({ launch: true, argv, cwd, token: !!process.env.CLAUDE_MGR_API_TOKEN, instance: !!process.env.TARS_INSTANCE_ID, sid, prompt: opts.prompt, oneShot: opts.oneShot, question, loggedIn, servers: Object.keys(mcpServers()), ...(piFolders ? { piFolders } : {}) });
 
   let dialog = null;
   function ask(tag) {

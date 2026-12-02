@@ -23,7 +23,7 @@ import { oweToFirstMessage, ptyProcesses, setDialogProbe, setCliProbe, setTurnPr
 import { keptSender } from '../services/agent-queues';
 import { dialogOpen, dialogShown } from './agent-launch';
 import type * as pty from 'node-pty';
-import { cliStoppedIn, spawnAgentPty, agentShell, codexLaunching } from './agent-pty';
+import { cliStoppedIn, spawnAgentPty, agentShell, codexLaunching, agentPtyEnv } from './agent-pty';
 import { killPty } from './pty-kill';
 import { withPath, type DirectLaunch, type Launch } from '../platform';
 import { buildFullPath } from '../utils/path-builder';
@@ -1223,7 +1223,7 @@ export async function launchIntoTerminal(
   if (start.platform === 'win32') return startCliInTerminal(agent, start, opts);
   if (opts.ready) await opts.ready(ptyProcess);
   // codex typed into a shell already there, one reused too: noted as it starts (core/agent-pty.ts).
-  if (getProvider(agent.provider).binaryName === 'codex') codexLaunching(agent.id, start.cwd);
+  if (getProvider(agent.provider).binaryName === 'codex') codexLaunching(agent.id, start.cwd, agentPtyEnv(ptyProcess)?.CODEX_HOME);
   if (opts.delayMs) {
     await new Promise<void>((resolve) => {
       setTimeout(() => {
@@ -1355,7 +1355,7 @@ async function spawnShell(agent: AgentStatus): Promise<{ ptyProcess: pty.IPty; c
       // its instruction files).
       ...(agent.load === true
         ? loadTerminalEnv(agentProvider.id, {
-          inherited: withPath(process.env, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome(agent), { fresh: false }),
+          inherited: withPath(process.env, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome(agent), { fresh: false, cli: agentProvider.id }),
           instructionFiles: agent.loadInstructionFiles,
         })
         : { ...withPath(process.env, fullPath, process.platform), ...providerEnvVars }),

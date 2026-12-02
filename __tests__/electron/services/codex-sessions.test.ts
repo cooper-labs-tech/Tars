@@ -67,6 +67,10 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
  * 17. (the DB brief fix-answer-per-task-2810.md, before the code) A turn's answer is codex's last message alone
  *    (`last_agent_message`): a closing line after the report replaces it, as 1212's orchestrator read on 28/10. The
  *    answer is the turn's report, its longest message, and what codex wrote after it.
+ * 18. (The sandbox plan's step 7, written before the code.) A load session's codex keeps its sessions in its
+ *    arrival's own CODEX_HOME, and the watch reads one home: that session's turns are never seen, and its arrival runs
+ *    to its cap. Each launch is read in the home its codex was given, while a launch on Tars's own home is read there;
+ *    a session in one launch's home is never another launch's.
  */
 
 import { CodexSessionWatch, codexEventOf, type HookPost } from '../../../electron/services/codex-sessions';
@@ -109,9 +113,9 @@ const user = (text: string) => line('event_msg', { type: 'item_completed', item:
 const aborted = (turn: string) => line('event_msg', { type: 'turn_aborted', turn_id: turn, reason: 'interrupted' });
 const done = (turn: string, message: string | null, error?: string) => line('event_msg', { type: 'task_complete', turn_id: turn, last_agent_message: message, ...(error ? { error: { message: error } } : {}) });
 
-function rollout(id: string, lines: string[], partial = ''): string {
+function rollout(id: string, lines: string[], partial = '', home = root): string {
   const d = new Date(now);
-  const dir = path.join(root, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+  const dir = path.join(home, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `rollout-2026-10-18T15-46-06-${id}.jsonl`);
   fs.writeFileSync(file, lines.map(l => `${l}\n`).join('') + partial);
@@ -188,6 +192,35 @@ beforeEach(() => {
 });
 
 const agentSays = (text: string) => line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: `m-${text.length}`, phase: 'final', content: [{ type: 'text', text }] } });
+
+describe('a launch on a home of its own (18)', () => {
+  it('18. its session is read in that home, while a launch on Tars\'s own home is read there, and neither is the other\'s', async () => {
+    const arrival = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-arrival-home-'));
+    const loadProject = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-project-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-project-'));
+    watch.noteLaunch(AGENT, loadProject, arrival);
+    watch.noteLaunch(OTHER, project);
+    now += 1500;
+    const SESSION_2 = '01a14ed5-56c5-78e0-9779-9be42587f6e7';
+    own(rollout(SESSION, [meta(SESSION, loadProject), started('t1'), user('the arrival\'s task'), done('t1', 'Done in the arrival.')], '', arrival));
+    own(rollout(SESSION_2, [meta(SESSION_2, project), started('t1'), user('another task'), done('t1', 'Done at home.')]), OTHER);
+    await watch.tick();
+    expect(outputsOf(AGENT)).toEqual(['Done in the arrival.']);
+    expect(outputsOf(OTHER)).toEqual(['Done at home.']);
+  });
+
+  it('18. a session in Tars\'s own home, in the same folder and naming the agent, is not the launch\'s of its arrival\'s home (added after the code: its mutant survived)', async () => {
+    const arrival = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-arrival-home-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-project-'));
+    watch.noteLaunch(AGENT, project, arrival);
+    // Another agent's launch on Tars's own home, elsewhere: that home is read too.
+    watch.noteLaunch(OTHER, fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-project-')));
+    now += 1500;
+    rollout(SESSION, [meta(SESSION, project), started('t1'), user(`[Tars: you are agent "Load 1" (id ${AGENT}), worker of project ${project}.]\n\nwork`), done('t1', 'not the arrival\'s')]);
+    await watch.tick();
+    expect(postsFor(AGENT)).toEqual([]);
+  });
+});
 
 describe("a codex agent's turn", () => {
   it('17. ends with its report and what followed it, not its last line alone', async () => {

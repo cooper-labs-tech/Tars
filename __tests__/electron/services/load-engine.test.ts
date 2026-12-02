@@ -79,6 +79,10 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      tasks (the setup's 10 minutes and the work before its clock, then the session, the test's wait for the slot and
  *      the test, each within that cap): a step that outlives its own cap (a sleep, a step that ignores its kill) must
  *      be stopped there, and nothing before it.
+ *  E27. (The Audit's I-1 on #737, decided: refuse; written before the code.) A codex load task whose worktree holds a
+ *      `.codex/config.toml` (load-session.ts projectConfigLeft) starts a session, with or without `instruction_files`:
+ *      it must end in error before its setup, the file named, no step and no session; and one the setup wrote there is
+ *      found at launch the same way.
  *  E25. (The sandbox plan's C2, § 4, written before the code: Tars's own git on a load worktree.) Tars's git follows
  *      the `.git` the session can rewrite (it is in the worktree), so:
  *      - its `git add -A` stages the setup's files in the worktree's own index, so the session's `git status` shows
@@ -200,6 +204,7 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
     }).trim(),
     prepare: (agentId, worktreePath) => { f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; },
     release: (agentId) => { delete f.agents.find(a => a.id === agentId)!.worktreePath; },
+    configLeft: () => [],
     launch: async (agentId, prompt, resumeSessionId) => {
       const a = f.agents.find(x => x.id === agentId)!;
       f.launches.push({ agentId, prompt, resume: resumeSessionId, cwd: a.worktreePath });
@@ -860,6 +865,42 @@ describe('the test (part 3)', () => {
     await vi.waitFor(() => expect(last(1)).toMatchObject({ test: { result: 'not_run', reason: 'stopped' } }));
     expect(f.steps).toEqual([]);
     expect(f.leases).toEqual({ taken: 1, released: 1 });
+  });
+});
+
+describe('a project config its CLI would read (E27)', () => {
+  it('E27: a codex project config in the worktree ends the arrival before its setup, or at launch when the setup wrote it, the file named', async () => {
+    let files: string[] = ['.codex/config.toml'];
+    const asked: string[][] = [];
+    const run = async () => {
+      f.launches = []; f.steps = []; f.log = []; f.running = true; asked.length = 0;
+      const p = plan([task({ setup: ['echo one'] })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+      const e = createLoadEngine(deps(p, { configLeft: (agentId, worktreePath) => { asked.push([agentId, worktreePath]); return files; } }));
+      e.start(RUN);
+      await c.advance(T0 + 1000);
+      await e.stop(RUN);
+      return f.log.filter(l => l.end !== undefined).at(-1) as Record<string, unknown> | undefined;
+    };
+    // There from the start, without instruction_files: no step, no session, the file named.
+    const refused = await run();
+    expect(asked.length).toBeGreaterThan(0);
+    expect(f.steps).toEqual([]);
+    expect(f.launches).toEqual([]);
+    expect(refused?.end).toBe('error');
+    expect(String(refused?.endDetail)).toContain('.codex/config.toml');
+    // Written by the setup: found at launch, no session.
+    files = [];
+    f.step = async () => { files = ['.codex/config.toml']; return ok(); };
+    const late = await run();
+    expect(f.steps.map(s => s.command)).toEqual(['echo one']);
+    expect(f.launches).toEqual([]);
+    expect(late?.end).toBe('error');
+    expect(String(late?.endDetail)).toContain('.codex/config.toml');
+    // None: the session starts.
+    files = [];
+    f.step = async () => ok();
+    await run();
+    expect(f.launches).toHaveLength(1);
   });
 });
 

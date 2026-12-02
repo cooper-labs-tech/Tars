@@ -12,7 +12,7 @@ import { startEndpointProxy, stopEndpointProxy, type HoldEvent, type ProxySessio
 import { endpointLaunchFor, piModelsWithEndpoint, type EndpointLaunch } from './endpoint-harness';
 import { ENDPOINT_HARNESSES, endpointTarget, ensureDropFolder, transportOf } from './inference-endpoints';
 import { TraceStore, type TraceOutcome } from './trace-store';
-import type { LoadStartContext } from './load-session';
+import { piFoldersOf, type LoadStartContext } from './load-session';
 import { defaultTracePairs, traceDecision } from './trace-gate';
 import { projectEnvValues, type ScrubContext } from './trace-scrub';
 import { TraceUploader } from './trace-upload';
@@ -530,7 +530,8 @@ export function endpointLaunchForAgent(agentId: string | undefined, harness: str
   if (!onEndpoint(agent) || agent.provider !== harness || !agent.model) return null;
   const launch = endpointLaunchFor(harness, { proxyBase: PROXY_BASE, model: agent.model });
   if (launch && harness === 'pi') {
-    const file = path.join(process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent'), 'models.json');
+    // In the agent folder its pi is given: a load agent's arrival's own (services/load-session.ts piFoldersOf).
+    const file = path.join(piFoldersOf(agent).agentDir, 'models.json');
     const models = (deps.getSettings().inferenceEndpoints ?? []).filter(e => e.approved).flatMap(e => e.models ?? []);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });

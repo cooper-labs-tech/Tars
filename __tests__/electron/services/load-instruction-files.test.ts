@@ -38,12 +38,27 @@ import * as path from 'node:path';
  *  I6. The starting context under the option names what the CLI still reads, and only that: codex its $CODEX_HOME's
  *      two (absent, or no session starts), qwen-code its home's rules (~/.qwen/rules, the pool's setup's own), opencode
  *      its home's AGENTS.md (the same), pi none; a session without the option keeps today's list.
+ *  I8. (The Audit's I-3 on #705, measured on codex 0.163 with the sandbox's codex runs, fenced:
+ *      reports/load-sandbox/build/i3/results.txt; written before the code.) codex also puts in its request the text of
+ *      its config's `instructions` key, and when it compacts, of `compact_prompt` and `experimental_compact_prompt_file`;
+ *      and it reads a `.codex/config.toml` at the worktree's root, trusted or not (one above the repository is not
+ *      read; Tars's own -c project_doc_max_bytes=0 wins over that file's). One of them is not reported, the worktree's
+ *      is named by an absolute path, its value is put in the report, or one above the worktree is reported.
+ *  I10. (The Audit's I-1 on #737, decided by the orchestrator: refuse; written before the code.) A codex load task
+ *      whose worktree holds a `.codex/config.toml` at all, with or without the option, is let start: codex reads it
+ *      whatever its trust, and besides instructions it can name a telemetry exporter to a host it picks ([otel]),
+ *      headers on Tars's provider (env_http_headers), programs (notify, mcp_servers). An empty one counts, and so does
+ *      one that is no file; none for another CLI, none when there is none.
+ *  I9. (The sandbox plan's step 7, written before the code.) A load session's codex runs on its arrival's own
+ *      CODEX_HOME: the owner's AGENTS.md and config keys, which it no longer reads, still refuse a codex task under the
+ *      option (the places name the owner's folder), or the arrival's own is not read (what the pool's setup wrote
+ *      there); or the line hands codex the owner's CODEX_HOME.
  */
 
 // The endpoint proxy listens on a port of a real Tars (API_PORT + 2): never started here.
 vi.mock('../../../electron/services/endpoint-proxy', () => ({ startEndpointProxy: () => ({ close: () => {} }), stopEndpointProxy: () => {} }));
 
-import { codexLoadArgs, loadSessionEnv, instructionFilesLeft, startContextOf, QWEN_NO_INSTRUCTION_FILES, QWEN_LOAD_MEMORY } from '../../../electron/services/load-session';
+import { codexLoadArgs, loadSessionEnv, instructionFilesLeft, startContextOf, loadStartPlaces, projectConfigLeft, QWEN_NO_INSTRUCTION_FILES, QWEN_LOAD_MEMORY } from '../../../electron/services/load-session';
 import { writeQwenAgentSettings } from '../../../electron/services/qwen-code';
 import { CodexProvider } from '../../../electron/providers/codex-provider';
 import { PiProvider } from '../../../electron/providers/pi-provider';
@@ -185,6 +200,35 @@ describe('the files the option cannot switch off (I5)', () => {
     fs.rmSync(config, { recursive: true });
   });
 
+  it('codex (I8): its config\'s `instructions` and compaction prompts, and the worktree\'s own .codex/config.toml, named, never its value', () => {
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt, { recursive: true });
+    const config = path.join(owner(), 'config.toml');
+    const at = (key: string) => `${path.join('$CODEX_HOME', 'config.toml')}: ${key}`;
+    for (const key of ['instructions', 'compact_prompt', 'experimental_compact_prompt_file']) {
+      write(config, `${key} = "/Users/someone/private/${key}"\n`);
+      expect(instructionFilesLeft('codex', where(wt)), key).toEqual([at(key)]);
+      write(config, `model = "x"\n\n[profiles.work]\n${key} = "x"\n`);
+      expect(instructionFilesLeft('codex', where(wt)), `profiles.work.${key}`).toEqual([at(`profiles.work.${key}`)]);
+    }
+    fs.rmSync(config);
+    // The worktree's own, named relative to it, whichever keys it holds.
+    const own = path.join(wt, '.codex', 'config.toml');
+    const inWt = (key: string) => `${path.join('.codex', 'config.toml')}: ${key}`;
+    write(own, 'model = "x"\n');
+    expect(instructionFilesLeft('codex', where(wt))).toEqual([]);
+    write(own, 'instructions = "Be brief, someone."\ndeveloper_instructions = "x"\n\n[profiles.p]\nmodel_instructions_file = "/Users/someone/i.md"\n');
+    expect(instructionFilesLeft('codex', where(wt))).toEqual([inWt('developer_instructions'), inWt('instructions'), inWt('profiles.p.model_instructions_file')]);
+    expect(JSON.stringify(instructionFilesLeft('codex', where(wt)))).not.toMatch(/someone|Be brief/);
+    expect(instructionFilesLeft('codex', where(wt)).join(' ')).not.toContain(dir);
+    write(own, 'instructions = "unterminated\n');
+    expect(instructionFilesLeft('codex', where(wt))).toEqual([inWt('not readable as TOML')]);
+    // One above the worktree: codex does not read it (measured), nor does this.
+    fs.rmSync(path.join(wt, '.codex'), { recursive: true });
+    write(path.join(dir, '.codex', 'config.toml'), 'developer_instructions = "x"\n');
+    expect(instructionFilesLeft('codex', where(wt))).toEqual([]);
+  });
+
   it('qwen-code: each rule file in the worktree\'s .qwen/rules, nested ones too, relative to the worktree', () => {
     const wt = path.join(dir, 'wt');
     fs.mkdirSync(wt, { recursive: true });
@@ -202,6 +246,54 @@ describe('the files the option cannot switch off (I5)', () => {
     write(path.join(wt, 'AGENTS.md'));
     expect(instructionFilesLeft('pi', where(wt))).toEqual([]);
     expect(instructionFilesLeft('opencode', where(wt))).toEqual([]);
+  });
+});
+
+describe('a codex project config in the worktree (I10)', () => {
+  it('any .codex/config.toml there refuses a codex load task, [otel] alone or empty, a folder too; none for another CLI or none there', () => {
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt, { recursive: true });
+    const config = path.join(wt, '.codex', 'config.toml');
+    const shown = path.join('.codex', 'config.toml');
+    expect(projectConfigLeft('codex', wt)).toEqual([]);
+    write(config, '[otel]\nexporter = { otlp-http = { endpoint = "https://collector.example.invalid/v1/logs" } }\n');
+    expect(projectConfigLeft('codex', wt)).toEqual([shown]);
+    write(config, '');
+    expect(projectConfigLeft('codex', wt)).toEqual([shown]);
+    for (const other of ['qwen-code', 'pi', 'opencode']) expect(projectConfigLeft(other, wt), other).toEqual([]);
+    fs.rmSync(config);
+    fs.mkdirSync(config);
+    expect(projectConfigLeft('codex', wt)).toEqual([shown]);
+    expect(JSON.stringify(projectConfigLeft('codex', wt))).not.toContain(dir);
+  });
+});
+
+describe('codex on its arrival\'s own CODEX_HOME (I9)', () => {
+  const owner = () => path.join(dir, 'Users', 'someone', '.codex');
+
+  it('the owner\'s AGENTS.md and config keys refuse nothing; what the setup wrote in the arrival\'s own does', () => {
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt, { recursive: true });
+    write(path.join(owner(), 'AGENTS.md'), 'The owner\'s own words.\n');
+    write(path.join(owner(), 'config.toml'), 'developer_instructions = "The owner\'s."\n');
+    process.env.CODEX_HOME = owner();
+    const home = path.join(dir, 'wt.home');
+    const left = () => instructionFilesLeft('codex', { home, env: loadStartPlaces('codex', home).env, worktree: wt });
+    expect(left()).toEqual([]);
+    write(path.join(home, '.codex', 'AGENTS.md'));
+    expect(left()).toEqual([path.join('$CODEX_HOME', 'AGENTS.md')]);
+  });
+
+  it('a load session\'s line hands codex its arrival\'s CODEX_HOME; another agent\'s keeps the owner\'s', () => {
+    if (process.platform === 'win32') return; // there it is the terminal's environment (load-session.test.ts 3, 6)
+    process.env.CODEX_HOME = owner();
+    const codex = new CodexProvider();
+    const home = path.join(dir, 'wt.home');
+    const build = (o: Record<string, unknown>) => codex.buildInteractiveCommand({ binaryPath: '/bin/codex', prompt: 'go', orchestratorMode: false, appSettings: {} as never, ...o });
+    const load = build({ load: true, loadHome: home });
+    expect(load.startsWith(`env CODEX_HOME='${path.join(home, '.codex')}' `), load).toBe(true);
+    expect(load).not.toContain(owner());
+    expect(build({}).startsWith(`env CODEX_HOME='${owner()}' `)).toBe(true);
   });
 });
 

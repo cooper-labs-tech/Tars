@@ -477,18 +477,24 @@ comes at its time:
   upload's `start`), so a reader can check byte for byte which text began it;
   the CLI also loads instruction files at start, measured on codex 0.163.0, qwen-code 0.25.2, pi 1.7.0 and opencode
   1.19.6: the repository's AGENTS.md (all four) and .agents/skills (all but pi); codex its CODEX_HOME's AGENTS.md and
-  skills, the owner's; qwen-code the repository's QWEN.md and .qwen/rules; pi its folder's AGENTS.md, SYSTEM.md,
-  APPEND_SYSTEM.md and skills, the owner's, and an AGENTS.md or CLAUDE.md in every folder from the worktree up to `/`
+  skills (the arrival's own since the sandbox's step 7, below); qwen-code the repository's QWEN.md and .qwen/rules; pi
+  its folder's AGENTS.md, SYSTEM.md, APPEND_SYSTEM.md and skills (the arrival's own too), and an AGENTS.md or
+  CLAUDE.md in every folder from the worktree up to `/`
   (the owner's checkout's when the worktree has none of that name, the folders above the project); none of Tars's
   own. A task with `instruction_files: false` switches every one of them off (codex `project_doc_max_bytes=0` and
   `skills.include_instructions=false`; pi `--no-context-files`, `--no-skills`, `--no-prompt-templates`,
   `--no-extensions`, `--no-approve` and an empty system prompt and appendix; qwen-code a context file name no file has
   and no skill of a folder, its hooks kept, unless an administrator's settings say otherwise; opencode
   `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_DISABLE_EXTERNAL_SKILLS`). What no switch reaches, codex's
-  `$CODEX_HOME/AGENTS.md` or `AGENTS.override.md`, an instruction key of its `config.toml` (`developer_instructions`,
-  `experimental_instructions_file`, `model_instructions_file`, at its top level or in a profile; a config TOML cannot
+  `$CODEX_HOME/AGENTS.md` or `AGENTS.override.md`, an instruction key of its `config.toml` or of the worktree's own
+  `.codex/config.toml`, which codex 0.163 reads trusted or not (`developer_instructions`, `instructions`,
+  `experimental_instructions_file`, `model_instructions_file`, and the prompts it sends when it compacts,
+  `compact_prompt` and `experimental_compact_prompt_file`; at its top level or in a profile; a config TOML cannot
   parse counts too) and a repository's `.qwen/rules`, ends the arrival before its setup
-  (and at its launch), the file named. What the CLI still reads is in the arrival's home, the pool's setup's own. The
+  (and at its launch), the file named. Whatever the task says, a codex task whose worktree holds a `.codex/config.toml`
+  at all ends the same way (`projectConfigLeft`): codex reads it trusted or not, and besides instructions it can name a
+  telemetry exporter, headers on Tars's provider or programs. What the CLI still reads is in the arrival's home, the
+  pool's setup's own. The
   starting context names those files and their hashes, in the trace's outcome (`outcome.load.startContext`), never in
   its `start`, which carries the trigger, both ids and `firstInstructionSha256` alone;
   A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an
@@ -496,7 +502,11 @@ comes at its time:
   worktree (`<worktree>.home`, made fresh before the setup, removed with the worktree), gh's config an empty folder
   there (no login), git reads no system config and uses no credential helper, and every push goes nowhere
   (`url.<helper>.pushInsteadOf` given as `GIT_CONFIG_*` variables): no git config is written, no hook installed.
-  codex's `CODEX_HOME` and pi's agent folder stay where Tars writes their config;
+  Its CLI keeps its own folders in that home too (`loadCliFolders`, the sandbox plan's step 7: the sandbox lets a
+  session write its worktree and its home only): codex's `CODEX_HOME` (`.codex`, where Tars trusts the worktree and
+  reads its session's turns) and pi's agent folder (`.pi/agent`, where Tars writes its endpoint provider) with its
+  sessions' folder under it, made for its terminal and removed with the home; opencode runs with its file watcher and
+  default plugins off;
 - it ends when its turn does (`done`, `error`), at its cap (stopped, `at_cap`) or with the run (`stopped`). Its session
   is stopped, so the next task starts fresh, the agent handed back, and its worktree and branch removed, from the
   private state only.

@@ -143,7 +143,8 @@ import { endRestartRecovery, startRestartRecovery } from './services/restart-rec
 import { startStallWatch, stopStallWatch, readProcesses, cliProcess, processTreeOf } from './services/stall-watch';
 import { filesOpenBy, openFilesReadable } from './platform/open-files';
 import { startCodexSessionWatch, type HookPost } from './services/codex-sessions';
-import { startPiSessionWatch, piSessionDir } from './services/pi-sessions';
+import { startPiSessionWatch } from './services/pi-sessions';
+import { piFoldersOf } from './services/load-session';
 import { codexHome, codexSignInGap, loginShellCodexHome } from './providers/codex-cli';
 import { codexKeyConfig } from './services/cli-keys';
 import { getProvider } from './providers';
@@ -877,7 +878,8 @@ app.whenReady().then(async () => {
   });
   // pi's turns, read from its session file (services/pi-sessions.ts).
   startPiSessionWatch({
-    dirOf: (agentId) => piSessionDir(DATA_DIR, agentId),
+    // Where its pi was told to write them: a load agent's in its arrival's home (services/load-session.ts piFoldersOf).
+    dirOf: (agentId) => piFoldersOf(agents.get(agentId) ?? { id: agentId }, { dataDir: DATA_DIR }).sessionDir,
     post: postAsTerminal('pi-sessions'),
     interrupted: (agentId, sessionId) => turnInterrupted(agentId, sessionId),
   });

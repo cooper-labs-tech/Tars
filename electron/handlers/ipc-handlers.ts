@@ -435,7 +435,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
         // A load agent's terminal (services/load-session.ts): Tars's own environment by an allowlist, no login of the
         // owner's, a HOME of its own (no task runs in this one: its agent's folder), no push.
         env: config.load === true
-          ? loadTerminalEnv(agentProvider.id, { inherited: withPath(cleanEnv, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome({ id }), { fresh: false }) })
+          ? loadTerminalEnv(agentProvider.id, { inherited: withPath(cleanEnv, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome({ id }), { fresh: false, cli: agentProvider.id }) })
           : { ...withPath(cleanEnv, fullPath, process.platform), ...providerEnvVars },
       });
       // The keys this shell's environment carries, for the start that reuses it (core/agent-manager.ts).
@@ -865,6 +865,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       // BUG 5: an orchestrator cannot edit files.
       orchestratorMode: isSuperAgentCheck,
       load: loadSession,
+      // Its arrival's home, where its CLI keeps its own folders (services/load-session.ts loadCliFolders).
+      ...(loadSession ? { loadHome: loadSessionHome(agent) } : {}),
       // Its task's `instruction_files: false` (load-handlers.ts prepare): no instruction file at all.
       ...(loadSession && agent.loadInstructionFiles === false ? { instructionFiles: false } : {}),
     });
@@ -936,10 +938,10 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     }
     noteLaunch(cliProcess, launched);
     // What a load session started from, with its trace, open now that its terminal is (services/load-session.ts).
-    // Its CLI reads them from its own HOME, and codex's and pi's from the folders kept for them.
+    // Its CLI reads them from its own HOME, codex's and pi's from their folders there.
     // And the hash of the exact first instruction it was sent (load-engine.ts firstInstructionOf), for its upload's start.
     if (loadSession) {
-      const places = loadStartPlaces(cliProvider.id, loadSessionHome(agent), { codexHome: cliProvider.configDir });
+      const places = loadStartPlaces(cliProvider.id, loadSessionHome(agent));
       noteLoadStartContext(agent.id, startContextOf(cliProvider.id, promptWithMemory, places, { instructionFiles: agent.loadInstructionFiles }), firstInstructionSha256(promptWithMemory));
     }
     oweToFirstMessage(cliProcess, promptWithMemory ? '' : preamble);

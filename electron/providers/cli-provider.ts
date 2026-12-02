@@ -50,6 +50,11 @@ export interface InteractiveCommandParams {
    */
   instructionFiles?: boolean;
   /**
+   * A load session's home, its arrival's (services/load-session.ts loadSessionHome): its CLI keeps its own folders
+   * there (loadCliFolders: codex's CODEX_HOME). Read only with `load`.
+   */
+  loadHome?: string;
+  /**
    * A session to pick up where it left off, already checked against the
    * transcript on disk (see utils/resume-session.ts). Only the providers that
    * run a binary with a verified resume flag act on it; the rest ignore it and
