@@ -1,0 +1,1436 @@
+diff --git a/cmd/server/main.go b/cmd/server/main.go
+index 372b901..c5a20a0 100644
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -4,7 +4,9 @@
+ package main
+ 
+ import (
++	"bufio"
+ 	"context"
++	"encoding/base64"
+ 	"errors"
+ 	"flag"
+ 	"fmt"
+@@ -27,6 +29,7 @@ import (
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/homeplugins"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/managementasset"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/redisqueue"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+@@ -120,6 +123,7 @@ func run() (exitStatus int) {
+ 	var codexLogin bool
+ 	var codexDeviceLogin bool
+ 	var claudeLogin bool
++	var sealKeyStdin bool
+ 	var noBrowser bool
+ 	var oauthCallbackPort int
+ 	var loginProxyURL string
+@@ -152,6 +156,7 @@ func run() (exitStatus int) {
+ 	flag.BoolVar(&codexLogin, "codex-login", false, "Login to Codex using OAuth")
+ 	flag.BoolVar(&codexDeviceLogin, "codex-device-login", false, "Login to Codex using device code flow")
+ 	flag.BoolVar(&claudeLogin, "claude-login", false, "Login to Claude using OAuth")
++	flag.BoolVar(&sealKeyStdin, "seal-key-stdin", false, "Read the credential seal key (base64, 32 bytes) from the first line of stdin")
+ 	flag.BoolVar(&noBrowser, "no-browser", false, "Don't open browser automatically for OAuth")
+ 	flag.IntVar(&oauthCallbackPort, "oauth-callback-port", 0, "Override OAuth callback port (defaults to provider-specific port)")
+ 	flag.StringVar(&loginProxyURL, "login-proxy", "", "Proxy URL used for the OAuth login flow and saved as the new credential's proxy_url (http, https, socks5, socks5h)")
+@@ -218,6 +223,25 @@ func run() (exitStatus int) {
+ 	// Parse the command-line flags.
+ 	flag.Parse()
+ 
++	// Tars's patch: the credential seal key, one base64 line on stdin, read before anything else touches the auth
++	// folder. Never a flag value, an environment variable or a file.
++	if sealKeyStdin {
++		line, errRead := bufio.NewReader(os.Stdin).ReadString('\n')
++		if errRead != nil && !errors.Is(errRead, io.EOF) {
++			fmt.Fprintln(os.Stderr, "seal key: cannot read stdin:", errRead)
++			os.Exit(2)
++		}
++		key, errDecode := base64.StdEncoding.DecodeString(strings.TrimSpace(line))
++		if errDecode != nil {
++			fmt.Fprintln(os.Stderr, "seal key: not base64")
++			os.Exit(2)
++		}
++		if errSet := misc.SetSealKey(key); errSet != nil {
++			fmt.Fprintln(os.Stderr, "seal key:", errSet)
++			os.Exit(2)
++		}
++	}
++
+ 	if discoverGateways || discoverJSON {
+ 		cfgInclude, cfgExclude := cmd.LoadDiscoveryScanFilters(configPath)
+ 		include, exclude := cmd.ResolveDiscoveryInterfaceFilters(discoverInclude, discoverExclude, cfgInclude, cfgExclude)
+@@ -268,12 +292,9 @@ func run() (exitStatus int) {
+ 		return 1
+ 	}
+ 
+-	// Load environment variables from .env if present.
+-	if errLoad := godotenv.Load(filepath.Join(wd, ".env")); errLoad != nil {
+-		if !errors.Is(errLoad, os.ErrNotExist) {
+-			log.WithError(errLoad).Warn("failed to load .env file")
+-		}
+-	}
++	// Tars's patch: no .env is read. Tars builds the proxy's environment itself; a .env dropped in its working folder
++	// could turn on a remote token store (PGSTORE_DSN, GITSTORE_*, OBJECTSTORE_*) and send the credentials away.
++	_ = godotenv.Load
+ 
+ 	lookupEnv := func(keys ...string) (string, bool) {
+ 		for _, key := range keys {
+diff --git a/internal/api/handlers/management/auth_files_crud.go b/internal/api/handlers/management/auth_files_crud.go
+index 12d14b9..99fe7db 100644
+--- a/internal/api/handlers/management/auth_files_crud.go
++++ b/internal/api/handlers/management/auth_files_crud.go
+@@ -5,6 +5,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"io"
+ 	"mime/multipart"
+ 	"net/http"
+@@ -30,6 +31,11 @@ import (
+ 
+ // Download single auth file by name
+ func (h *Handler) DownloadAuthFile(c *gin.Context) {
++	// Tars's patch: no credential file leaves the proxy through its API. Tars never downloads one.
++	if misc.Sealing() {
++		c.JSON(403, gin.H{"error": "credential download is turned off"})
++		return
++	}
+ 	name := strings.TrimSpace(c.Query("name"))
+ 	if isUnsafeAuthFileName(name) {
+ 		c.JSON(400, gin.H{"error": "invalid name"})
+@@ -372,7 +378,7 @@ func (h *Handler) writeAuthFileBytesV8(dst string, data []byte, lockCodex bool)
+ 
+ func writeV8AuthFilePayload(dst string, data []byte) error {
+ 	if info, errLstat := os.Lstat(dst); errLstat == nil && info.Mode()&os.ModeSymlink != 0 {
+-		return os.WriteFile(dst, data, 0o600)
++		return misc.WriteFileAtomic(dst, data, 0o600)
+ 	}
+ 	dir := filepath.Dir(dst)
+ 	if errMkdir := os.MkdirAll(dir, 0o700); errMkdir != nil {
+@@ -445,10 +451,10 @@ func (h *Handler) shouldLockCodexAuthFileV8(dst string, metadata map[string]any,
+ func (h *Handler) writeAuthFileBytes(dst string, data []byte, auth *coreauth.Auth) error {
+ 	if h.shouldLockCodexAuthFile(auth) {
+ 		return codex.WithFileLock(dst, func() error {
+-			return os.WriteFile(dst, data, 0o600)
++			return misc.WriteFileAtomic(dst, data, 0o600)
+ 		})
+ 	}
+-	return os.WriteFile(dst, data, 0o600)
++	return misc.WriteFileAtomic(dst, data, 0o600)
+ }
+ 
+ func (h *Handler) shouldLockCodexAuthFile(auth *coreauth.Auth) bool {
+@@ -683,7 +689,7 @@ func (h *Handler) buildAuthFromFileData(path string, data []byte) (*coreauth.Aut
+ 	}
+ 	if data == nil {
+ 		var err error
+-		data, err = os.ReadFile(path)
++		data, err = misc.ReadSealed(path)
+ 		if err != nil {
+ 			return nil, fmt.Errorf("failed to read auth file: %w", err)
+ 		}
+@@ -835,7 +841,7 @@ func (h *Handler) buildAuthsFromFileDataV8(path string, data []byte) ([]*coreaut
+ 	}
+ 	if data == nil {
+ 		var errRead error
+-		data, errRead = os.ReadFile(path)
++		data, errRead = misc.ReadSealed(path)
+ 		if errRead != nil {
+ 			return nil, nil, fmt.Errorf("failed to read auth file: %w", errRead)
+ 		}
+diff --git a/internal/api/handlers/management/auth_files_oauth_callback.go b/internal/api/handlers/management/auth_files_oauth_callback.go
+index 554ed49..6c43d72 100644
+--- a/internal/api/handlers/management/auth_files_oauth_callback.go
++++ b/internal/api/handlers/management/auth_files_oauth_callback.go
+@@ -58,7 +58,7 @@ func startCallbackForwarder(port int, provider, targetBase string) (*callbackFor
+ 		stopForwarderInstance(port, prev)
+ 	}
+ 
+-	addr := fmt.Sprintf("0.0.0.0:%d", port)
++	addr := fmt.Sprintf("127.0.0.1:%d", port) // Tars's patch: loopback only
+ 	ln, err := net.Listen("tcp", addr)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to listen on %s: %w", addr, err)
+diff --git a/internal/api/handlers/management/claude_usage.go b/internal/api/handlers/management/claude_usage.go
+new file mode 100644
+index 0000000..63dc8b8
+--- /dev/null
++++ b/internal/api/handlers/management/claude_usage.go
+@@ -0,0 +1,104 @@
++// Tars's patch: one fixed route reads a Claude account's usage, in place of the generic api-call route (the CLIProxyAPI
++// plan, M33). It takes the account and nothing else: no method, URL, header, body or proxy of the caller's.
++package management
++
++import (
++	"bytes"
++	"crypto/tls"
++	"crypto/x509"
++	"io"
++	"net"
++	"net/http"
++	"strings"
++	"time"
++
++	"github.com/gin-gonic/gin"
++)
++
++// claudeUsageURL is the one URL the route reaches, fixed in the code. Only the test build (the tarstest tag,
++// tars_usage_seam_tarstest.go) points it, with claudeUsageRoots, at a local stand-in.
++var claudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
++
++// claudeUsageRoots is the root pool of the route's TLS: nil, the system's, outside the test build.
++var claudeUsageRoots *x509.CertPool
++
++const claudeUsageMaxBody = 1 << 20
++
++// claudeUsageClient goes direct, whatever the config, the account or the environment say, follows no redirect, and
++// attempts HTTP/2 itself (a transport given its own TLS config would otherwise stay on HTTP/1.1).
++func claudeUsageClient() *http.Client {
++	transport := &http.Transport{
++		Proxy:                 nil,
++		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
++		ForceAttemptHTTP2:     true,
++		TLSClientConfig:       &tls.Config{RootCAs: claudeUsageRoots, MinVersion: tls.VersionTLS12},
++		TLSHandshakeTimeout:   15 * time.Second,
++		ResponseHeaderTimeout: 30 * time.Second,
++		MaxIdleConns:          1,
++		IdleConnTimeout:       30 * time.Second,
++	}
++	return &http.Client{
++		Transport:     transport,
++		Timeout:       60 * time.Second,
++		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
++	}
++}
++
++// ClaudeUsage handles GET /v0/management/claude-usage?auth_index=<index>: Anthropic's usage of that Claude OAuth
++// account, its status and JSON body, never a header of its answer.
++func (h *Handler) ClaudeUsage(c *gin.Context) {
++	query := c.Request.URL.Query()
++	for name := range query {
++		if name != "auth_index" {
++			c.JSON(http.StatusBadRequest, gin.H{"error": "claude-usage takes auth_index and nothing else"})
++			return
++		}
++	}
++	if len(query["auth_index"]) != 1 || strings.TrimSpace(query.Get("auth_index")) == "" {
++		c.JSON(http.StatusBadRequest, gin.H{"error": "auth_index is required, once"})
++		return
++	}
++	if c.Request.Body != nil {
++		var one [1]byte
++		if n, _ := c.Request.Body.Read(one[:]); n > 0 {
++			c.JSON(http.StatusBadRequest, gin.H{"error": "claude-usage takes no body"})
++			return
++		}
++	}
++
++	auth := h.authByIndex(query.Get("auth_index"))
++	if auth == nil || !strings.EqualFold(strings.TrimSpace(auth.Provider), "claude") {
++		c.JSON(http.StatusNotFound, gin.H{"error": "no Claude account at that index"})
++		return
++	}
++	if auth.Attributes != nil && strings.TrimSpace(auth.Attributes["api_key"]) != "" {
++		c.JSON(http.StatusNotFound, gin.H{"error": "no Claude account at that index"})
++		return
++	}
++	token := strings.TrimSpace(stringValue(auth.Metadata, "access_token"))
++	if token == "" {
++		c.JSON(http.StatusNotFound, gin.H{"error": "no Claude account at that index"})
++		return
++	}
++
++	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, claudeUsageURL, nil)
++	if err != nil {
++		c.JSON(http.StatusInternalServerError, gin.H{"error": "usage request could not be made"})
++		return
++	}
++	req.Header.Set("Authorization", "Bearer "+token)
++	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
++
++	resp, err := claudeUsageClient().Do(req)
++	if err != nil {
++		c.JSON(http.StatusBadGateway, gin.H{"error": "Anthropic did not answer"})
++		return
++	}
++	defer func() { _ = resp.Body.Close() }()
++	body, err := io.ReadAll(io.LimitReader(resp.Body, claudeUsageMaxBody))
++	if err != nil {
++		c.JSON(http.StatusBadGateway, gin.H{"error": "Anthropic's answer could not be read"})
++		return
++	}
++	c.DataFromReader(resp.StatusCode, int64(len(body)), "application/json", bytes.NewReader(body), nil)
++}
+diff --git a/internal/api/handlers/management/claude_usage_release_test.go b/internal/api/handlers/management/claude_usage_release_test.go
+new file mode 100644
+index 0000000..71bb3a5
+--- /dev/null
++++ b/internal/api/handlers/management/claude_usage_release_test.go
+@@ -0,0 +1,18 @@
++//go:build !tarstest
++
++// Tars's patch: in a build without the test seam, the usage route reaches Anthropic's fixed URL, with the system's
++// roots, and nothing in the build can say otherwise.
++//
++// How it fails, written before the code: the URL or the root pool is anything else outside the tarstest build.
++package management
++
++import "testing"
++
++func TestClaudeUsageTargetIsAnthropicOutsideTheTestBuild(t *testing.T) {
++	if claudeUsageURL != "https://api.anthropic.com/api/oauth/usage" {
++		t.Fatalf("claudeUsageURL = %q", claudeUsageURL)
++	}
++	if claudeUsageRoots != nil {
++		t.Fatal("claudeUsageRoots is set outside the test build")
++	}
++}
+diff --git a/internal/api/handlers/management/claude_usage_test.go b/internal/api/handlers/management/claude_usage_test.go
+new file mode 100644
+index 0000000..829e932
+--- /dev/null
++++ b/internal/api/handlers/management/claude_usage_test.go
+@@ -0,0 +1,346 @@
++//go:build tarstest
++
++// Tars's patch: the fixed usage route (the CLIProxyAPI plan, M33), in the test build, whose seam
++// (tars_usage_seam_tarstest.go) points the route at a local stand-in, https://127.0.0.1:59999, signed by the seam's CA.
++//
++// How it fails, written before the code (the plan's PR 1, tests 2 to 6):
++//
++//  2. An unknown auth_index, a Claude API-key account, or another provider's account gets an answer, or a request
++//     leaves.
++//  3. Another query field, or a body, is taken; or a header, a Host, or anything else of the caller's reaches the
++//     request sent.
++//  4. A proxy-url in the config, on the account, or HTTPS_PROXY in the environment carries the request.
++//  5. A redirect is followed, so the token reaches another host.
++//  6. The request is not GET over HTTP/2 with exactly the route's two headers and Go's own two, and no body.
++package management
++
++import (
++	"context"
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++	"crypto/tls"
++	"crypto/x509"
++	"crypto/x509/pkix"
++	"io"
++	"math/big"
++	"net"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/gin-gonic/gin"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
++	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
++	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
++)
++
++// The stand-in's CA and certificate, made at test time (ECDSA P-256): no key is written anywhere. The CA is named as
++// the seam expects ("Tars Seam Test CA"), and handed to the route through the seam, trustSeamCA; the certificate is for
++// 127.0.0.1.
++var (
++	standInOnce sync.Once
++	standInTLS  tls.Certificate
++	standInErr  error
++)
++
++func standInCertificate(t *testing.T) tls.Certificate {
++	t.Helper()
++	standInOnce.Do(func() {
++		caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++		if err != nil {
++			standInErr = err
++			return
++		}
++		caTemplate := &x509.Certificate{
++			SerialNumber:          big.NewInt(1),
++			Subject:               pkix.Name{CommonName: "Tars Seam Test CA"},
++			NotBefore:             time.Now().Add(-time.Hour),
++			NotAfter:              time.Now().Add(24 * time.Hour),
++			IsCA:                  true,
++			BasicConstraintsValid: true,
++			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
++		}
++		caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
++		if err != nil {
++			standInErr = err
++			return
++		}
++		ca, err := x509.ParseCertificate(caDER)
++		if err != nil {
++			standInErr = err
++			return
++		}
++		leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++		if err != nil {
++			standInErr = err
++			return
++		}
++		leafTemplate := &x509.Certificate{
++			SerialNumber: big.NewInt(2),
++			Subject:      pkix.Name{CommonName: "127.0.0.1"},
++			IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
++			NotBefore:    time.Now().Add(-time.Hour),
++			NotAfter:     time.Now().Add(24 * time.Hour),
++			KeyUsage:     x509.KeyUsageDigitalSignature,
++			ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
++		}
++		leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, ca, &leafKey.PublicKey, caKey)
++		if err != nil {
++			standInErr = err
++			return
++		}
++		standInTLS = tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: leafKey}
++		standInErr = trustSeamCA(ca)
++	})
++	if standInErr != nil {
++		t.Fatalf("the stand-in's certificate: %v", standInErr)
++	}
++	return standInTLS
++}
++
++// seen is what a stand-in received.
++type seen struct {
++	mu       sync.Mutex
++	requests []*http.Request
++	bodies   []string
++}
++
++func (s *seen) record(r *http.Request) {
++	body, _ := io.ReadAll(r.Body)
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.requests = append(s.requests, r)
++	s.bodies = append(s.bodies, string(body))
++}
++
++func (s *seen) count() int {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	return len(s.requests)
++}
++
++// standIn starts a TLS server offering h2 on addr ("127.0.0.1:59999" for Anthropic's stand-in, "127.0.0.1:0" else).
++func standIn(t *testing.T, addr string, answer http.HandlerFunc) (*httptest.Server, *seen) {
++	t.Helper()
++	cert := standInCertificate(t)
++	got := &seen{}
++	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		got.record(r)
++		answer(w, r)
++	}))
++	l, err := net.Listen("tcp", addr)
++	if err != nil {
++		t.Fatalf("stand-in listen on %s: %v", addr, err)
++	}
++	_ = srv.Listener.Close()
++	srv.Listener = l
++	srv.EnableHTTP2 = true
++	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
++	srv.StartTLS()
++	t.Cleanup(srv.Close)
++	return srv, got
++}
++
++func usageAnswer(w http.ResponseWriter, _ *http.Request) {
++	w.Header().Set("Content-Type", "application/json")
++	_, _ = w.Write([]byte(`{"five_hour":{"utilization":12}}`))
++}
++
++// recorderListener counts connections and answers none: a proxy that must never be reached.
++func recorderListener(t *testing.T) (string, *atomic.Int32) {
++	t.Helper()
++	l, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	var n atomic.Int32
++	go func() {
++		for {
++			c, errAccept := l.Accept()
++			if errAccept != nil {
++				return
++			}
++			n.Add(1)
++			_ = c.Close()
++		}
++	}()
++	t.Cleanup(func() { _ = l.Close() })
++	return "http://" + l.Addr().String(), &n
++}
++
++// usageHandler holds three accounts: a Claude OAuth account, a Claude API-key account, another provider's.
++func usageHandler(t *testing.T, cfg *config.Config, proxyOnAccount string) (*Handler, map[string]string) {
++	t.Helper()
++	manager := coreauth.NewManager(nil, nil, nil)
++	ctx := context.Background()
++	accounts := []*coreauth.Auth{
++		{ID: "claude-oauth", Provider: "claude", ProxyURL: proxyOnAccount, Metadata: map[string]any{"type": "claude", "access_token": "tok-claude-oauth", "email": "a@example.invalid"}},
++		{ID: "claude-key", Provider: "claude", Attributes: map[string]string{"api_key": "sk-ant-api-key"}},
++		{ID: "codex-oauth", Provider: "codex", Metadata: map[string]any{"type": "codex", "access_token": "tok-codex"}},
++	}
++	index := map[string]string{}
++	for _, a := range accounts {
++		registered, err := manager.Register(ctx, a)
++		if err != nil {
++			t.Fatalf("register %s: %v", a.ID, err)
++		}
++		registered.EnsureIndex()
++		index[a.ID] = registered.Index
++	}
++	return &Handler{cfg: cfg, authManager: manager}, index
++}
++
++func callUsage(h *Handler, rawQuery string, body string, header http.Header) *httptest.ResponseRecorder {
++	router := gin.New()
++	router.GET("/v0/management/claude-usage", h.ClaudeUsage)
++	var reader io.Reader
++	if body != "" {
++		reader = strings.NewReader(body)
++	}
++	req := httptest.NewRequest(http.MethodGet, "/v0/management/claude-usage?"+rawQuery, reader)
++	for k, v := range header {
++		req.Header[k] = v
++	}
++	rec := httptest.NewRecorder()
++	router.ServeHTTP(rec, req)
++	return rec
++}
++
++func TestClaudeUsageAnswersOnlyForAClaudeOAuthAccount(t *testing.T) {
++	gin.SetMode(gin.TestMode)
++	_, got := standIn(t, "127.0.0.1:59999", usageAnswer)
++	h, index := usageHandler(t, &config.Config{}, "")
++	for name, q := range map[string]string{
++		"unknown index":    "auth_index=nope",
++		"Claude API key":   "auth_index=" + index["claude-key"],
++		"another provider": "auth_index=" + index["codex-oauth"],
++		"no index":         "",
++	} {
++		rec := callUsage(h, q, "", nil)
++		if name == "no index" {
++			if rec.Code != http.StatusBadRequest {
++				t.Errorf("%s: status %d, want 400", name, rec.Code)
++			}
++			continue
++		}
++		if rec.Code != http.StatusNotFound {
++			t.Errorf("%s: status %d, want 404; body %s", name, rec.Code, rec.Body.String())
++		}
++	}
++	if n := got.count(); n != 0 {
++		t.Fatalf("the stand-in received %d requests, want 0", n)
++	}
++}
++
++func TestClaudeUsageTakesNothingOfTheCaller(t *testing.T) {
++	gin.SetMode(gin.TestMode)
++	_, got := standIn(t, "127.0.0.1:59999", usageAnswer)
++	h, index := usageHandler(t, &config.Config{}, "")
++	idx := "auth_index=" + index["claude-oauth"]
++	for name, call := range map[string]func() *httptest.ResponseRecorder{
++		"another query field": func() *httptest.ResponseRecorder { return callUsage(h, idx+"&url=https://example.invalid/", "", nil) },
++		"the index twice":     func() *httptest.ResponseRecorder { return callUsage(h, idx+"&"+idx, "", nil) },
++		"a body":              func() *httptest.ResponseRecorder { return callUsage(h, idx, `{"url":"https://example.invalid/"}`, nil) },
++	} {
++		if rec := call(); rec.Code != http.StatusBadRequest {
++			t.Errorf("%s: status %d, want 400", name, rec.Code)
++		}
++	}
++	if n := got.count(); n != 0 {
++		t.Fatalf("after the refusals the stand-in received %d requests, want 0", n)
++	}
++	// The caller's headers are never copied: an accepted call carries none of them.
++	rec := callUsage(h, idx, "", http.Header{
++		"X-Leak":           {"caller-value"},
++		"X-Forwarded-Host": {"example.invalid"},
++		"Authorization":    {"Bearer caller-token"},
++		"Anthropic-Beta":   {"caller-beta"},
++	})
++	if rec.Code != http.StatusOK {
++		t.Fatalf("status %d, want 200; body %s", rec.Code, rec.Body.String())
++	}
++	r := got.requests[0]
++	if r.Header.Get("X-Leak") != "" || r.Header.Get("X-Forwarded-Host") != "" {
++		t.Fatalf("a caller header reached the request: %v", r.Header)
++	}
++	if r.Header.Get("Authorization") != "Bearer tok-claude-oauth" || r.Header.Get("Anthropic-Beta") != "oauth-2025-04-20" {
++		t.Fatalf("the caller's Authorization or anthropic-beta reached the request: %v", r.Header)
++	}
++	if r.Host != "127.0.0.1:59999" {
++		t.Fatalf("Host = %q, want the fixed URL's", r.Host)
++	}
++}
++
++func TestClaudeUsageGoesDirect(t *testing.T) {
++	gin.SetMode(gin.TestMode)
++	_, got := standIn(t, "127.0.0.1:59999", usageAnswer)
++	proxy, reached := recorderListener(t)
++	t.Setenv("HTTPS_PROXY", proxy)
++	t.Setenv("https_proxy", proxy)
++	t.Setenv("HTTP_PROXY", proxy)
++	t.Setenv("ALL_PROXY", proxy)
++	cfg := &config.Config{SDKConfig: sdkconfig.SDKConfig{ProxyURL: proxy}}
++	h, index := usageHandler(t, cfg, proxy)
++	rec := callUsage(h, "auth_index="+index["claude-oauth"], "", nil)
++	if rec.Code != http.StatusOK {
++		t.Fatalf("status %d, want 200; body %s", rec.Code, rec.Body.String())
++	}
++	if got.count() != 1 || reached.Load() != 0 {
++		t.Fatalf("stand-in %d requests, proxy %d connections: want 1 and 0", got.count(), reached.Load())
++	}
++}
++
++func TestClaudeUsageFollowsNoRedirect(t *testing.T) {
++	gin.SetMode(gin.TestMode)
++	elsewhere, other := standIn(t, "127.0.0.1:0", usageAnswer)
++	_, got := standIn(t, "127.0.0.1:59999", func(w http.ResponseWriter, r *http.Request) {
++		http.Redirect(w, r, elsewhere.URL+"/stolen", http.StatusFound)
++	})
++	h, index := usageHandler(t, &config.Config{}, "")
++	rec := callUsage(h, "auth_index="+index["claude-oauth"], "", nil)
++	if rec.Code != http.StatusFound {
++		t.Fatalf("status %d, want the 302 as it came", rec.Code)
++	}
++	if got.count() != 1 || other.count() != 0 {
++		t.Fatalf("first host %d, second host %d requests: want 1 and 0", got.count(), other.count())
++	}
++	if loc := rec.Header().Get("Location"); loc != "" {
++		t.Fatalf("a header of Anthropic's answer was returned: Location %q", loc)
++	}
++}
++
++func TestClaudeUsageSendsExactlyItsRequest(t *testing.T) {
++	gin.SetMode(gin.TestMode)
++	_, got := standIn(t, "127.0.0.1:59999", usageAnswer)
++	h, index := usageHandler(t, &config.Config{}, "")
++	rec := callUsage(h, "auth_index="+index["claude-oauth"], "", nil)
++	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "five_hour") {
++		t.Fatalf("status %d, body %s: want 200 and Anthropic's JSON", rec.Code, rec.Body.String())
++	}
++	r := got.requests[0]
++	if r.Proto != "HTTP/2.0" {
++		t.Fatalf("protocol %s, want HTTP/2.0", r.Proto)
++	}
++	if r.Method != http.MethodGet || got.bodies[0] != "" || r.URL.Path != "/api/oauth/usage" || r.URL.RawQuery != "" {
++		t.Fatalf("%s %s?%s with body %q: want GET /api/oauth/usage, no query, no body", r.Method, r.URL.Path, r.URL.RawQuery, got.bodies[0])
++	}
++	want := map[string]string{
++		"Authorization":   "Bearer tok-claude-oauth",
++		"Anthropic-Beta":  "oauth-2025-04-20",
++		"User-Agent":      "Go-http-client/2.0",
++		"Accept-Encoding": "gzip",
++	}
++	if len(r.Header) != len(want) {
++		t.Fatalf("headers %v, want exactly %v", r.Header, want)
++	}
++	for k, v := range want {
++		if got := r.Header.Values(k); len(got) != 1 || got[0] != v {
++			t.Fatalf("header %s = %v, want %q", k, got, v)
++		}
++	}
++}
+diff --git a/internal/api/handlers/management/tars_usage_seam_tarstest.go b/internal/api/handlers/management/tars_usage_seam_tarstest.go
+new file mode 100644
+index 0000000..913acdf
+--- /dev/null
++++ b/internal/api/handlers/management/tars_usage_seam_tarstest.go
+@@ -0,0 +1,37 @@
++//go:build tarstest
++
++// Tars's patch: the test build's seam (the CLIProxyAPI plan, P1). It points the usage route at a local stand-in,
++// passing two values only, the URL and the root pool, into the route's own transport code. A build tag, never a flag,
++// an environment variable or a config key: a release binary is built without it, and has nothing of it
++// (scripts/cliproxy/build.mjs checks go version -m, this file's name and its two literals).
++package management
++
++import (
++	"crypto/x509"
++	"fmt"
++)
++
++const (
++	seamStandInURL = "https://127.0.0.1:59999/api/oauth/usage"
++	seamCASubject  = "Tars Seam Test CA"
++)
++
++// seamCAName is the CA the seam accepts, set at init so that both literals are in the test build's binary: the release
++// check's witness looks for them there.
++var seamCAName string
++
++func init() {
++	claudeUsageURL = seamStandInURL
++	seamCAName = seamCASubject
++}
++
++// trustSeamCA makes the route trust the stand-in's CA, which the tests make at run time; no CA or key is kept.
++func trustSeamCA(ca *x509.Certificate) error {
++	if ca == nil || ca.Subject.CommonName != seamCAName {
++		return fmt.Errorf("the seam trusts %q only", seamCAName)
++	}
++	pool := x509.NewCertPool()
++	pool.AddCert(ca)
++	claudeUsageRoots = pool
++	return nil
++}
+diff --git a/internal/api/server_management.go b/internal/api/server_management.go
+index 1eabc9c..a285d94 100644
+--- a/internal/api/server_management.go
++++ b/internal/api/server_management.go
+@@ -31,19 +31,15 @@ func (s *Server) registerManagementRoutes() {
+ 		mgmt.GET("/config", s.mgmt.GetConfig)
+ 		mgmt.GET("/config.yaml", s.mgmt.GetConfigYAML)
+ 		mgmt.PUT("/config.yaml", s.mgmt.PutConfigYAML)
+-		mgmt.GET("/latest-version", s.mgmt.GetLatestVersion)
++		// Tars's patch: no latest-version (it asked GitHub) and no plugin store (it reached an outside registry and
++		// downloaded), here or on /v8.
+ 		mgmt.GET("/plugins", s.mgmt.ListPlugins)
+-		mgmt.GET("/plugin-store", s.mgmt.ListPluginStore)
+-		mgmt.POST("/plugin-store/:id/install", s.mgmt.InstallPluginFromStore)
+ 		mgmt.DELETE("/plugins/:id", s.mgmt.DeletePlugin)
+ 		mgmt.PATCH("/plugins/:id/enabled", s.mgmt.PatchPluginEnabled)
+ 		mgmt.GET("/plugins/:id/config", s.mgmt.GetPluginConfig)
+ 		mgmt.PUT("/plugins/:id/config", s.mgmt.PutPluginConfig)
+ 		mgmt.PATCH("/plugins/:id/config", s.mgmt.PatchPluginConfig)
+-		mgmt.GET("/plugins/:id/quota", s.mgmt.GetPluginQuota)
+-		mgmt.POST("/plugins/:id/quota", s.mgmt.FetchPluginQuota)
+-		mgmt.DELETE("/plugins/:id/quota", s.mgmt.ResetPluginQuota)
+-		mgmt.POST("/plugins/:id/quota/reset", s.mgmt.ResetPluginQuota)
++		// Tars's patch: no plugins/:id/quota routes; their probe put a token into a URL and a body it was given.
+ 
+ 		mgmt.GET("/debug", s.mgmt.GetDebug)
+ 		mgmt.PUT("/debug", s.mgmt.PutDebug)
+@@ -70,7 +66,8 @@ func (s *Server) registerManagementRoutes() {
+ 		mgmt.PATCH("/proxy-url", s.mgmt.PutProxyURL)
+ 		mgmt.DELETE("/proxy-url", s.mgmt.DeleteProxyURL)
+ 
+-		mgmt.POST("/api-call", s.mgmt.APICall)
++		// Tars's patch: no api-call (a request where its caller said, with an account's token); one fixed usage route.
++		mgmt.GET("/claude-usage", s.mgmt.ClaudeUsage)
+ 
+ 		mgmt.GET("/quota-exceeded/switch-project", s.mgmt.GetSwitchProject)
+ 		mgmt.PUT("/quota-exceeded/switch-project", s.mgmt.PutSwitchProject)
+@@ -82,7 +79,6 @@ func (s *Server) registerManagementRoutes() {
+ 		mgmt.POST("/reset-quota", s.mgmt.ResetQuota)
+ 
+ 		mgmt.GET("/quota/providers", s.mgmt.GetQuotaProviders)
+-		mgmt.POST("/quota/fetch", s.mgmt.FetchCredentialQuota)
+ 		mgmt.POST("/quota/reset", s.mgmt.ResetCredentialQuota)
+ 
+ 		mgmt.GET("/api-keys", s.mgmt.GetAPIKeys)
+diff --git a/internal/api/server_management_v8.go b/internal/api/server_management_v8.go
+index 1dff61e..eb7d079 100644
+--- a/internal/api/server_management_v8.go
++++ b/internal/api/server_management_v8.go
+@@ -30,8 +30,7 @@ func (s *Server) registerManagementV8Routes() {
+ 	}
+ 
+ 	v8.GET("/server/server-id", s.mgmt.GetServerID)
+-	v8.GET("/server/latest-version", s.mgmt.GetLatestVersion)
+-	v8.POST("/requests/api-call", s.mgmt.APICall)
++	// Tars's patch: no server/latest-version, no requests/api-call, as on /v0.
+ 	v8.POST("/routing/cooldown/reset", s.mgmt.ResetQuota)
+ 	mgmtV8 := s.mgmtV8
+ 	if mgmtV8 == nil {
+@@ -43,8 +42,7 @@ func (s *Server) registerManagementV8Routes() {
+ 	}
+ 	v8.DELETE("/routing/session-affinity", mgmtV8.DeleteSessionAffinity)
+ 	v8.GET("/routing/model-definitions/:channel", s.mgmt.GetStaticModelDefinitions)
+-	v8.POST("/routing/model-definitions/refresh", s.mgmt.RefreshModelDefinitions)
+-	v8.POST("/models/refresh", s.mgmt.RefreshModelDefinitions)
++	// Tars's patch: no model-definitions refresh; it fetched catalogs from the sources its caller named.
+ 
+ 	v8.GET("/observability/logs", s.mgmt.GetLogs)
+ 	v8.DELETE("/observability/logs", s.mgmt.DeleteLogs)
+@@ -75,9 +73,5 @@ func (s *Server) registerManagementV8Routes() {
+ 
+ 	v8.GET("/plugins", s.mgmt.ListPlugins)
+ 	v8.DELETE("/plugins/:id", s.mgmt.DeletePlugin)
+-	v8.GET("/plugins/store", s.mgmt.ListPluginStore)
+-	v8.POST("/plugins/store/:id/install", s.mgmt.InstallPluginFromStore)
+-	v8.GET("/plugins/:id/quota", s.mgmt.GetPluginQuota)
+-	v8.POST("/plugins/:id/quota", s.mgmt.FetchPluginQuota)
+-	v8.DELETE("/plugins/:id/quota", s.mgmt.ResetPluginQuota)
++	// Tars's patch: no plugin store and no plugins/:id/quota, as on /v0.
+ }
+diff --git a/internal/api/tars_download_test.go b/internal/api/tars_download_test.go
+new file mode 100644
+index 0000000..1612407
+--- /dev/null
++++ b/internal/api/tars_download_test.go
+@@ -0,0 +1,33 @@
++//go:build tarstest
++
++// Tars's patch: while sealing is on, no credential file leaves the proxy through its API, on /v0 or its /v8 twin.
++//
++// How it fails, written before the code: the download routes answer anything but 403 to the management key while a
++// seal key is set. (Test build only: the seal key is cleared after, through misc.ClearSealKey, which only that build
++// has.)
++package api
++
++import (
++	"net/http"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
++)
++
++func TestTarsCredentialDownloadIsRefusedWhileSealing(t *testing.T) {
++	s, cfg := tarsServer(t)
++	if err := os.WriteFile(filepath.Join(cfg.AuthDir, "claude-a.json"), []byte(`{"type":"claude"}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	if err := misc.SetSealKey(make([]byte, 32)); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(misc.ClearSealKey)
++	for _, path := range []string{"/v0/management/auth-files/download?name=claude-a.json", "/v8/management/credentials/download?name=claude-a.json"} {
++		if rec := tarsCall(s, http.MethodGet, path, tarsManagementKey); rec.Code != http.StatusForbidden {
++			t.Errorf("%s: status %d, want 403; body %s", path, rec.Code, rec.Body.String())
++		}
++	}
++}
+diff --git a/internal/api/tars_routes_test.go b/internal/api/tars_routes_test.go
+new file mode 100644
+index 0000000..a4ff66b
+--- /dev/null
++++ b/internal/api/tars_routes_test.go
+@@ -0,0 +1,143 @@
++// Tars's patch: the management routes a Tars proxy keeps and removes (the CLIProxyAPI plan, M33, and the Audit's
++// answer on PR 1).
++//
++// How it fails, written before the code:
++//
++//	1, 7, 8, 10, 11. A route that sends a request where its caller says (api-call), probes a quota with a token
++//	   (quota/fetch, plugins/:id/quota), asks GitHub (latest-version), reaches the plugin store (list, install), or
++//	   fetches model catalogs from the sources its caller names (v8 model-definitions refresh, models refresh) still
++//	   answers, on /v0 or its /v8 twin, even to the management key.
++//	The fixed usage route is not there for the management key.
++//	Condition 3. A route that starts a sign-in (every provider's, v0 and v8, and v8's SIWC bind) or verifies a
++//	   credential upstream answers to no key, a wrong key, or a client's API key.
++//	Condition 1. An OAuth callback is taken with no pending flow, or for another provider's flow, and writes anything.
++package api
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"strings"
++	"testing"
++
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/api/handlers/management"
++	proxyconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
++	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
++)
++
++const tarsManagementKey = "tars-management-key-0123456789abcdef"
++
++func tarsServer(t *testing.T) (*Server, *proxyconfig.Config) {
++	t.Helper()
++	t.Setenv("MANAGEMENT_PASSWORD", tarsManagementKey)
++	cfg := &proxyconfig.Config{SDKConfig: sdkconfig.SDKConfig{APIKeys: []string{"client-key"}}}
++	return newTestServerWithConfig(t, cfg), cfg
++}
++
++func tarsCall(s *Server, method, target, key string) *httptest.ResponseRecorder {
++	var body *strings.Reader
++	if method == http.MethodPost {
++		body = strings.NewReader(`{}`)
++	} else {
++		body = strings.NewReader("")
++	}
++	req := httptest.NewRequest(method, target, body)
++	req.RemoteAddr = "127.0.0.1:41000"
++	if method == http.MethodPost {
++		req.Header.Set("Content-Type", "application/json")
++	}
++	if key != "" {
++		req.Header.Set("Authorization", "Bearer "+key)
++	}
++	rec := httptest.NewRecorder()
++	s.engine.ServeHTTP(rec, req)
++	return rec
++}
++
++func TestTarsRemovedRoutesAnswer404ToTheManagementKey(t *testing.T) {
++	s, _ := tarsServer(t)
++	for _, r := range []struct{ method, path string }{
++		{http.MethodPost, "/v0/management/api-call"},
++		{http.MethodGet, "/v0/management/latest-version"},
++		{http.MethodPost, "/v0/management/quota/fetch"},
++		{http.MethodGet, "/v0/management/plugins/any/quota?auth_index=1"},
++		{http.MethodPost, "/v0/management/plugins/any/quota"},
++		{http.MethodDelete, "/v0/management/plugins/any/quota"},
++		{http.MethodPost, "/v0/management/plugins/any/quota/reset"},
++		{http.MethodGet, "/v0/management/plugin-store"},
++		{http.MethodPost, "/v0/management/plugin-store/any/install"},
++		{http.MethodPost, "/v8/management/requests/api-call"},
++		{http.MethodGet, "/v8/management/server/latest-version"},
++		{http.MethodGet, "/v8/management/plugins/any/quota?auth_index=1"},
++		{http.MethodPost, "/v8/management/plugins/any/quota"},
++		{http.MethodDelete, "/v8/management/plugins/any/quota"},
++		{http.MethodGet, "/v8/management/plugins/store"},
++		{http.MethodPost, "/v8/management/plugins/store/any/install"},
++		{http.MethodPost, "/v8/management/routing/model-definitions/refresh"},
++		{http.MethodPost, "/v8/management/models/refresh"},
++	} {
++		if rec := tarsCall(s, r.method, r.path, tarsManagementKey); rec.Code != http.StatusNotFound {
++			t.Errorf("%s %s: status %d, want 404; body %s", r.method, r.path, rec.Code, rec.Body.String())
++		}
++	}
++}
++
++func TestTarsUsageRouteIsThereForTheManagementKeyOnly(t *testing.T) {
++	s, _ := tarsServer(t)
++	if rec := tarsCall(s, http.MethodGet, "/v0/management/claude-usage", tarsManagementKey); rec.Code != http.StatusBadRequest {
++		t.Fatalf("with the key and no auth_index: status %d, want 400 (the route is there)", rec.Code)
++	}
++	for _, key := range []string{"", "wrong-key", "client-key"} {
++		if rec := tarsCall(s, http.MethodGet, "/v0/management/claude-usage?auth_index=1", key); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
++			t.Errorf("key %q: status %d, want 401 or 403", key, rec.Code)
++		}
++	}
++}
++
++func TestTarsSignInStartsRefuseAnyButTheManagementKey(t *testing.T) {
++	s, _ := tarsServer(t)
++	routes := []struct{ method, path string }{
++		{http.MethodGet, "/v0/management/anthropic-auth-url"},
++		{http.MethodGet, "/v0/management/codex-auth-url"},
++		{http.MethodGet, "/v0/management/antigravity-auth-url"},
++		{http.MethodGet, "/v0/management/kimi-auth-url"},
++		{http.MethodGet, "/v0/management/kimi-ai-auth-url"},
++		{http.MethodGet, "/v0/management/xai-auth-url"},
++		{http.MethodGet, "/v0/management/devin-auth-url"},
++		{http.MethodGet, "/v0/management/meta-auth-url"},
++		{http.MethodGet, "/v8/management/oauth/auth-url?provider=codex"},
++		{http.MethodPost, "/v8/management/oauth/auth-url"},
++		{http.MethodPost, "/v8/management/oauth/siwc/bind"},
++		{http.MethodPost, "/v8/management/credentials/verify"},
++	}
++	for _, r := range routes {
++		for _, key := range []string{"", "wrong-key", "client-key"} {
++			rec := tarsCall(s, r.method, r.path, key)
++			if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
++				t.Errorf("%s %s with key %q: status %d, want 401 or 403; body %s", r.method, r.path, key, rec.Code, rec.Body.String())
++			}
++		}
++	}
++}
++
++func TestTarsOAuthCallbacksNeedTheirOwnPendingFlow(t *testing.T) {
++	s, cfg := tarsServer(t)
++	if rec := tarsCall(s, http.MethodGet, "/v0/management/oauth-callback?state=tars-no-such-flow&code=c", ""); rec.Code != http.StatusNotFound {
++		t.Errorf("no pending flow: status %d, want 404", rec.Code)
++	}
++	if rec := tarsCall(s, http.MethodGet, "/v8/management/oauth/callback?state=tars-no-such-flow&code=c", ""); rec.Code < 400 || rec.Code >= 500 {
++		t.Errorf("v8, no pending flow: status %d, want a 4xx", rec.Code)
++	}
++	management.RegisterOAuthSession("tars-codex-flow", "codex")
++	t.Cleanup(func() { management.CancelOAuthSession("tars-codex-flow") })
++	if rec := tarsCall(s, http.MethodGet, "/v0/management/oauth-callback?state=tars-codex-flow&provider=anthropic&code=c", ""); rec.Code != http.StatusBadRequest {
++		t.Errorf("another provider's flow: status %d, want 400", rec.Code)
++	}
++	entries, err := os.ReadDir(cfg.AuthDir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(entries) != 0 {
++		t.Fatalf("the refused callbacks wrote %d files in the auth folder", len(entries))
++	}
++}
+diff --git a/internal/auth/claude/oauth_server.go b/internal/auth/claude/oauth_server.go
+index a6ebe2f..1b80586 100644
+--- a/internal/auth/claude/oauth_server.go
++++ b/internal/auth/claude/oauth_server.go
+@@ -87,7 +87,7 @@ func (s *OAuthServer) Start() error {
+ 	mux.HandleFunc("/success", s.handleSuccess)
+ 
+ 	s.server = &http.Server{
+-		Addr:         fmt.Sprintf(":%d", s.port),
++		Addr:         fmt.Sprintf("127.0.0.1:%d", s.port), // Tars's patch: loopback only
+ 		Handler:      mux,
+ 		ReadTimeout:  10 * time.Second,
+ 		WriteTimeout: 10 * time.Second,
+@@ -298,7 +298,7 @@ func (s *OAuthServer) sendResult(result *OAuthResult) {
+ // Returns:
+ //   - bool: True if the port is available, false otherwise
+ func (s *OAuthServer) isPortAvailable() bool {
+-	addr := fmt.Sprintf(":%d", s.port)
++	addr := fmt.Sprintf("127.0.0.1:%d", s.port) // Tars's patch: loopback only
+ 	listener, err := net.Listen("tcp", addr)
+ 	if err != nil {
+ 		return false
+diff --git a/internal/auth/claude/oauth_server_loopback_test.go b/internal/auth/claude/oauth_server_loopback_test.go
+new file mode 100644
+index 0000000..20318b2
+--- /dev/null
++++ b/internal/auth/claude/oauth_server_loopback_test.go
+@@ -0,0 +1,50 @@
++// Tars's patch: the Claude sign-in callback listens on loopback only (the CLIProxyAPI plan, M32).
++//
++// How it fails, written before the code: the callback server accepts a connection on an address of the machine other
++// than loopback.
++package claude
++
++import (
++	"context"
++	"fmt"
++	"net"
++	"testing"
++	"time"
++)
++
++func TestOAuthServerListensOnLoopbackOnly(t *testing.T) {
++	probe, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	port := probe.Addr().(*net.TCPAddr).Port
++	_ = probe.Close()
++
++	var outside string
++	addrs, _ := net.InterfaceAddrs()
++	for _, a := range addrs {
++		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil && !ipn.IP.IsLoopback() {
++			outside = ipn.IP.String()
++			break
++		}
++	}
++	if outside == "" {
++		t.Skip("no address but loopback on this machine")
++	}
++
++	s := NewOAuthServer(port)
++	if err := s.Start(); err != nil {
++		t.Fatalf("start: %v", err)
++	}
++	t.Cleanup(func() { _ = s.Stop(context.Background()) })
++
++	if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 2*time.Second); err != nil {
++		t.Fatalf("loopback refused: %v", err)
++	} else {
++		_ = c.Close()
++	}
++	if c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", outside, port), 2*time.Second); err == nil {
++		_ = c.Close()
++		t.Fatalf("the callback server answered on %s", outside)
++	}
++}
+diff --git a/internal/misc/credentials.go b/internal/misc/credentials.go
+index 7eb1c2c..f8f30c7 100644
+--- a/internal/misc/credentials.go
++++ b/internal/misc/credentials.go
+@@ -75,6 +75,12 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+ 	if perm == 0 {
+ 		perm = 0o600
+ 	}
++	// Tars's patch: every credential written here is sealed when a key is set (sealed.go).
++	sealed, errSeal := Seal(data)
++	if errSeal != nil {
++		return fmt.Errorf("failed to seal credential: %w", errSeal)
++	}
++	data = sealed
+ 
+ 	dir := filepath.Dir(path)
+ 	if errMkdir := os.MkdirAll(dir, 0o700); errMkdir != nil {
+diff --git a/internal/misc/sealed.go b/internal/misc/sealed.go
+new file mode 100644
+index 0000000..daed231
+--- /dev/null
++++ b/internal/misc/sealed.go
+@@ -0,0 +1,101 @@
++package misc
++
++// Tars's patch (C1 of the Audit's read of the plan): every credential file the proxy writes is sealed with AES-256-GCM
++// under a key Tars hands it on its standard input at start, never in argv, the environment or a file. A file read then
++// yields ciphertext. With no key set (the proxy as released), files are written and read as before.
++
++import (
++	"bytes"
++	"crypto/aes"
++	"crypto/cipher"
++	"crypto/rand"
++	"encoding/base64"
++	"errors"
++	"fmt"
++	"os"
++	"sync"
++)
++
++// sealedPrefix marks a sealed file: the version, then base64 of nonce || ciphertext || tag.
++var sealedPrefix = []byte("TARS-SEALED-1:")
++
++var (
++	sealMu   sync.RWMutex
++	sealAEAD cipher.AEAD
++)
++
++// SetSealKey sets the 32-byte key. Called once, from the server's start, with what stdin gave.
++func SetSealKey(key []byte) error {
++	if len(key) != 32 {
++		return fmt.Errorf("seal key must be 32 bytes, got %d", len(key))
++	}
++	block, err := aes.NewCipher(key)
++	if err != nil {
++		return err
++	}
++	aead, err := cipher.NewGCM(block)
++	if err != nil {
++		return err
++	}
++	sealMu.Lock()
++	sealAEAD = aead
++	sealMu.Unlock()
++	return nil
++}
++
++func sealer() cipher.AEAD {
++	sealMu.RLock()
++	defer sealMu.RUnlock()
++	return sealAEAD
++}
++
++// Sealing reports whether a key is set.
++func Sealing() bool { return sealer() != nil }
++
++// Seal returns data sealed, or data as it is when no key is set.
++func Seal(plain []byte) ([]byte, error) {
++	aead := sealer()
++	if aead == nil {
++		return plain, nil
++	}
++	nonce := make([]byte, aead.NonceSize())
++	if _, err := rand.Read(nonce); err != nil {
++		return nil, err
++	}
++	box := aead.Seal(nonce, nonce, plain, sealedPrefix)
++	out := make([]byte, 0, len(sealedPrefix)+base64.StdEncoding.EncodedLen(len(box)))
++	out = append(out, sealedPrefix...)
++	return base64.StdEncoding.AppendEncode(out, box), nil
++}
++
++// ErrNotSealed: a plain credential file found while sealing is on. Refused rather than read: Tars never writes one, so
++// it was put there by something else.
++var ErrNotSealed = errors.New("credential file is not sealed")
++
++// Open returns a sealed file's content, or data as it is when no key is set.
++func Open(data []byte) ([]byte, error) {
++	aead := sealer()
++	if aead == nil {
++		return data, nil
++	}
++	if !bytes.HasPrefix(data, sealedPrefix) {
++		return nil, ErrNotSealed
++	}
++	box, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(data[len(sealedPrefix):])))
++	if err != nil {
++		return nil, fmt.Errorf("sealed credential file: %w", err)
++	}
++	if len(box) < aead.NonceSize() {
++		return nil, errors.New("sealed credential file is too short")
++	}
++	return aead.Open(nil, box[:aead.NonceSize()], box[aead.NonceSize():], sealedPrefix)
++}
++
++// ReadSealed reads a credential file and opens it.
++func ReadSealed(path string) ([]byte, error) {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return nil, err
++	}
++	return Open(data)
++}
+diff --git a/internal/misc/sealed_tarstest.go b/internal/misc/sealed_tarstest.go
+new file mode 100644
+index 0000000..860f89f
+--- /dev/null
++++ b/internal/misc/sealed_tarstest.go
+@@ -0,0 +1,10 @@
++//go:build tarstest
++
++package misc
++
++// ClearSealKey turns sealing off again. The test build only: a release binary has no way to unset the key it was given.
++func ClearSealKey() {
++	sealMu.Lock()
++	sealAEAD = nil
++	sealMu.Unlock()
++}
+diff --git a/internal/misc/sealed_test.go b/internal/misc/sealed_test.go
+new file mode 100644
+index 0000000..4505359
+--- /dev/null
++++ b/internal/misc/sealed_test.go
+@@ -0,0 +1,87 @@
++package misc
++
++// Tars's patch: how the sealed store can fail, written before trusting it.
++//  1. A sealed file is not a round trip: what is read back differs from what was written.
++//  2. A file written while sealing is on holds the secret in clear.
++//  3. A plain file is read while sealing is on (it must be refused: Tars never writes one).
++//  4. A file sealed under one key opens under another.
++//  5. A file whose ciphertext or prefix was changed opens.
++//  6. A key of the wrong length is taken.
++
++import (
++	"bytes"
++	"crypto/rand"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func key(t *testing.T) []byte {
++	t.Helper()
++	k := make([]byte, 32)
++	if _, err := rand.Read(k); err != nil {
++		t.Fatal(err)
++	}
++	return k
++}
++
++func withKey(t *testing.T, k []byte) {
++	t.Helper()
++	if err := SetSealKey(k); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { sealMu.Lock(); sealAEAD = nil; sealMu.Unlock() })
++}
++
++const secret = `{"type":"claude","refresh_token":"REFRESH-SECRET-9137"}`
++
++func TestSealedRoundTripAndNothingInClear(t *testing.T) {
++	withKey(t, key(t))
++	path := filepath.Join(t.TempDir(), "claude-a.json")
++	if err := WriteFileAtomic(path, []byte(secret), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	raw, _ := os.ReadFile(path)
++	if bytes.Contains(raw, []byte("REFRESH-SECRET-9137")) || !bytes.HasPrefix(raw, sealedPrefix) {
++		t.Fatalf("2: the file is not sealed: %q", raw[:min(40, len(raw))])
++	}
++	back, err := ReadSealed(path)
++	if err != nil || string(back) != secret {
++		t.Fatalf("1: round trip: %v %q", err, back)
++	}
++}
++
++func TestPlainFileRefusedWhileSealing(t *testing.T) {
++	withKey(t, key(t))
++	path := filepath.Join(t.TempDir(), "claude-planted.json")
++	_ = os.WriteFile(path, []byte(secret), 0o600)
++	if _, err := ReadSealed(path); err != ErrNotSealed {
++		t.Fatalf("3: a plain file was read: %v", err)
++	}
++}
++
++func TestOtherKeyAndTamperRefused(t *testing.T) {
++	withKey(t, key(t))
++	sealed, _ := Seal([]byte(secret))
++	withKey(t, key(t))
++	if _, err := Open(sealed); err == nil {
++		t.Fatal("4: opened under another key")
++	}
++	k := key(t)
++	withKey(t, k)
++	sealed, _ = Seal([]byte(secret))
++	tampered := bytes.Clone(sealed)
++	tampered[len(tampered)-3] ^= 0x01
++	if _, err := Open(tampered); err == nil {
++		t.Fatal("5: a changed ciphertext opened")
++	}
++	if _, err := Open(append([]byte("TARS-SEALED-2:"), sealed[len(sealedPrefix):]...)); err == nil {
++		t.Fatal("5: a changed prefix opened")
++	}
++}
++
++func TestBadKeyLength(t *testing.T) {
++	if err := SetSealKey(make([]byte, 16)); err == nil {
++		t.Fatal("6: a 16-byte key was taken")
++	}
++}
+diff --git a/internal/watcher/auth_file_snapshot.go b/internal/watcher/auth_file_snapshot.go
+index 10c5697..5f92242 100644
+--- a/internal/watcher/auth_file_snapshot.go
++++ b/internal/watcher/auth_file_snapshot.go
+@@ -2,7 +2,7 @@ package watcher
+ 
+ import (
+ 	"fmt"
+-	"os"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"path/filepath"
+ 	"time"
+ 
+@@ -36,7 +36,7 @@ func (w *Watcher) SnapshotAuthFile(path string) ([]*coreauth.Auth, error) {
+ 	}
+ 	authDir = filepath.Clean(absoluteAuthDir)
+ 	path = filepath.Clean(absolutePath)
+-	data, errReadFile := os.ReadFile(path)
++	data, errReadFile := misc.ReadSealed(path)
+ 	if errReadFile != nil {
+ 		return nil, fmt.Errorf("read auth file: %w", errReadFile)
+ 	}
+diff --git a/internal/watcher/clients.go b/internal/watcher/clients.go
+index a8539af..f59b6c2 100644
+--- a/internal/watcher/clients.go
++++ b/internal/watcher/clients.go
+@@ -8,6 +8,7 @@ import (
+ 	"encoding/hex"
+ 	"errors"
+ 	"fmt"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"io/fs"
+ 	"maps"
+ 	"os"
+@@ -113,7 +114,7 @@ func (w *Watcher) reloadClients(rescanAuth bool, affectedOAuthProviders []string
+ 						continue
+ 					}
+ 					fullPath := filepath.Join(resolvedAuthDir, name)
+-					data, errReadFile := os.ReadFile(fullPath)
++					data, errReadFile := misc.ReadSealed(fullPath)
+ 					if errReadFile != nil {
+ 						if !errors.Is(errReadFile, fs.ErrNotExist) {
+ 							if incompleteRescanPaths == nil {
+@@ -316,7 +317,7 @@ func (w *Watcher) addOrUpdateClientLocked(path string) {
+ 		return
+ 	}
+ 	w.observeAuthFile(path)
+-	data, errRead := os.ReadFile(path)
++	data, errRead := misc.ReadSealed(path)
+ 	if errRead != nil {
+ 		log.Errorf("failed to read auth file %s: %v", filepath.Base(path), errRead)
+ 		return
+@@ -559,7 +560,7 @@ func (w *Watcher) loadFileClients(cfg *config.Config) int {
+ 		authFileCount++
+ 		log.Debugf("processing auth file %d: %s", authFileCount, name)
+ 		fullPath := filepath.Join(authDir, name)
+-		if data, errReadFile := os.ReadFile(fullPath); errReadFile == nil && len(data) > 0 {
++		if data, errReadFile := misc.ReadSealed(fullPath); errReadFile == nil && len(data) > 0 {
+ 			successfulAuthCount++
+ 		}
+ 	}
+diff --git a/internal/watcher/events.go b/internal/watcher/events.go
+index d3dd1ba..ce21563 100644
+--- a/internal/watcher/events.go
++++ b/internal/watcher/events.go
+@@ -6,6 +6,7 @@ import (
+ 	"context"
+ 	"crypto/sha256"
+ 	"encoding/hex"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"os"
+ 	"path/filepath"
+ 	"runtime"
+@@ -350,7 +351,7 @@ func (w *Watcher) observeAuthFile(path string) {
+ }
+ 
+ func (w *Watcher) authFileUnchanged(path string) (bool, error) {
+-	data, errRead := os.ReadFile(path)
++	data, errRead := misc.ReadSealed(path)
+ 	if errRead != nil {
+ 		return false, errRead
+ 	}
+diff --git a/internal/watcher/synthesizer/file.go b/internal/watcher/synthesizer/file.go
+index ddb841c..4a423c3 100644
+--- a/internal/watcher/synthesizer/file.go
++++ b/internal/watcher/synthesizer/file.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"io/fs"
+ 	"os"
+ 	"path/filepath"
+@@ -54,7 +55,7 @@ func (s *FileSynthesizer) Synthesize(ctx *SynthesisContext) ([]*coreauth.Auth, e
+ 			continue
+ 		}
+ 		full := filepath.Join(ctx.AuthDir, name)
+-		data, errRead := os.ReadFile(full)
++		data, errRead := misc.ReadSealed(full)
+ 		if errRead != nil {
+ 			if !errors.Is(errRead, fs.ErrNotExist) {
+ 				ctx.RecordIncompleteFile(full)
+diff --git a/sdk/auth/filestore.go b/sdk/auth/filestore.go
+index 6b1f124..afb058a 100644
+--- a/sdk/auth/filestore.go
++++ b/sdk/auth/filestore.go
+@@ -141,7 +141,7 @@ func (s *FileTokenStore) Save(ctx context.Context, auth *cliproxyauth.Auth) (str
+ 			if errMarshal != nil {
+ 				return "", fmt.Errorf("auth filestore: marshal metadata failed: %w", errMarshal)
+ 			}
+-			if existing, errRead := os.ReadFile(path); errRead == nil {
++			if existing, errRead := misc.ReadSealed(path); errRead == nil {
+ 				if jsonEqual(existing, raw) {
+ 					break
+ 				}
+@@ -260,7 +260,7 @@ func (s *FileTokenStore) resolveDeletePath(id string) (string, error) {
+ }
+ 
+ func (s *FileTokenStore) readAuthFiles(path, baseDir string) ([]*cliproxyauth.Auth, error) {
+-	data, err := os.ReadFile(path)
++	data, err := misc.ReadSealed(path)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("read file: %w", err)
+ 	}
+diff --git a/sdk/auth/manager.go b/sdk/auth/manager.go
+index 7c6831f..b6e2221 100644
+--- a/sdk/auth/manager.go
++++ b/sdk/auth/manager.go
+@@ -3,7 +3,7 @@ package auth
+ import (
+ 	"context"
+ 	"fmt"
+-	"os"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"path/filepath"
+ 	"strings"
+ 
+@@ -94,7 +94,7 @@ func (m *Manager) Login(ctx context.Context, provider string, cfg *config.Config
+ 			}
+ 			if targetFile != "" {
+ 				fullPath := filepath.Join(cfg.AuthDir, targetFile)
+-				if raw, errRead := os.ReadFile(fullPath); errRead == nil && len(raw) > 0 {
++				if raw, errRead := misc.ReadSealed(fullPath); errRead == nil && len(raw) > 0 {
+ 					var existingMap map[string]any
+ 					if errUnmarshal := json.Unmarshal(raw, &existingMap); errUnmarshal == nil && len(existingMap) > 0 {
+ 						coreauth.MergeExistingAuthMetadata(record, existingMap)
+diff --git a/sdk/cliproxy/service_lifecycle.go b/sdk/cliproxy/service_lifecycle.go
+index 831e1e7..31dde1c 100644
+--- a/sdk/cliproxy/service_lifecycle.go
++++ b/sdk/cliproxy/service_lifecycle.go
+@@ -11,7 +11,6 @@ import (
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/home"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/redisqueue"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+-	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
+ 	sdkaccess "github.com/router-for-me/CLIProxyAPI/v8/sdk/access"
+ 	sdkAuth "github.com/router-for-me/CLIProxyAPI/v8/sdk/auth"
+@@ -465,8 +464,9 @@ func (s *Service) startModelCatalogUpdaters(ctx context.Context) {
+ 		registry.StartModelCatalogUpdaters(ctx, cfg.Models, cfg.Home.Enabled)
+ 		proxyURL = cfg.ProxyURL
+ 	}
+-	executor.StartXAIVersionUpdater(ctx, proxyURL)
+-	sdkAuth.StartAntigravityVersionUpdaterWithProxyProvider(ctx, s.antigravityVersionProxyURL)
++	// Tars's patch: no Grok CLI version check (registry.npmjs.org) and no Antigravity updater check, every 3 h. Tars
++	// pools Claude accounts only; both told an outside host the machine's address and that it runs the proxy.
++	_ = proxyURL
+ }
+ 
+ func (s *Service) antigravityVersionProxyURL() string {
