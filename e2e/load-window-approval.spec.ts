@@ -24,7 +24,10 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    read, set with the public project, the bytes read and the limits.
  * 5. The back office proposes: one past the approval's rate is refused, its code posted back; one within it starts a
  *    window (the window is told, `taken` posted back), from the bytes approved, its seed from its id; the live pool
- *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`.
+ *    edited afterwards changes nothing of the run, and makes the next proposal refused `pool_changed`. Before the one
+ *    taken (the sandbox plan's I-6): an extraHeader written into the project's git config refuses the next proposal
+ *    `project_not_ready`, the key named in the window and the Projects view, its value nowhere (the app's log
+ *    included). Red on 955402d6aa (slice 2's head): that proposal is taken.
  * 6. The Stop ends the window (its run's reason `switch`), `stopped` with the code `stopped` posted back, with the
  *    window's report (API.md § 9.6, #724): the run record's counts, as the stand-in stored them after checking every key.
  *    Red on 32705f1c79: the stand-in's feed now carries `report` on every proposal, which Tars refused as unknown, and
@@ -200,6 +203,23 @@ process.exit(1);
     const fields = { model: 'open-coder-1', endpointId: EP, maxConcurrent: 2, lengthMinutes: 60, poolSha256: sha(approvedBytes), notBefore: now - 60_000, notAfter: now + 3_600_000 };
     bo.propose('w-over', { ...fields, ratePerHour: 13 });
     await expect.poll(() => bo.stateOf('w-over')?.state, { timeout: 30_000 }).toBe('refused');
+    // (The sandbox plan's I-6.) An extraHeader written into the public project's git config since the approval, which a
+    // load session could read: the next proposal is refused, the key named and never its value. Gone, the next is taken.
+    const gitPub = (...args: string[]) => execFileSync('git', args, { cwd: pub.path, encoding: 'utf8', env: { ...process.env, HOME: home } });
+    gitPub('config', 'http.https://github.com/.extraHeader', 'Authorization: Bearer e2e-fake-header-7f3a');
+    bo.propose('w-creds', { ...fields, ratePerHour: 12 });
+    await expect.poll(() => bo.stateOf('w-creds')?.state, { timeout: 30_000 }).toBe('refused');
+    const credsView = await load<{ projects?: Row[] }>('projects');
+    const credsWindows = await load<{ refused?: Row[] }>('windows');
+    gitPub('config', '--unset', 'http.https://github.com/.extraHeader');
+    keep({
+      credsAnswer: bo.stateOf('w-creds') ?? null, credsRefused: credsWindows.refused?.find(r => r.proposalId === 'w-creds') ?? null,
+      credsProject: credsView.projects?.find(x => x.path === pub.path) ?? null,
+    });
+    expect.soft(values.credsAnswer, 'a credential in the project\'s git config, posted back').toMatchObject({ state: 'refused', reason: 'project_not_ready' });
+    expect.soft(values.credsRefused, 'the refusal as the window shows it, the key named').toMatchObject({ code: 'project_not_ready', detail: expect.stringContaining('http.*.extraheader') });
+    expect.soft(values.credsProject, 'the project in the Projects view').toMatchObject({ allowed: false, state: 'git_credentials', reason: expect.stringContaining('http.*.extraheader') });
+    expect.soft(JSON.stringify([values.credsRefused, values.credsProject, bo.answers(), fs.existsSync(appLog) ? fs.readFileSync(appLog, 'utf8') : '']), 'its value, nowhere').not.toContain('e2e-fake-header');
     bo.propose('w-ok', { ...fields, ratePerHour: 12 });
     await expect.poll(() => bo.stateOf('w-ok')?.state, { timeout: 30_000 }).toBe('taken');
     const windows = await load<{ running: Row[]; refused: Row[] }>('windows');
@@ -225,7 +245,7 @@ process.exit(1);
     });
     expect.soft(values.takenStartedAt, 'the window\'s start, as the taken answer said it').toBe(approvals.find(a => a.proposalId === 'w-ok')?.approvedAt);
     expect.soft(bo.stateOf('w-over'), 'past the rate').toMatchObject({ state: 'refused', reason: 'rate_over' });
-    expect.soft(windows.refused?.[0], 'the refusal as the window shows it').toMatchObject({ proposalId: 'w-over', code: 'rate_over' });
+    expect.soft(windows.refused?.find(r => r.proposalId === 'w-over'), 'the refusal as the window shows it').toMatchObject({ code: 'rate_over' });
     expect.soft(started, 'the window told it started').toEqual([expect.objectContaining({ runId, proposalId: 'w-ok', tasks: 3, projects: ['public-app'] })]);
     expect.soft(windows.running[0]?.snapshotSha256, 'its snapshot').toBe(sha(approvedBytes));
     expect.soft(snapshot.equals(approvedBytes), 'the snapshot is the bytes approved').toBe(true);
