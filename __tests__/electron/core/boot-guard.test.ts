@@ -47,7 +47,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *   S2. startHermesRelay: ~/.tars-private/relay-outbox.json holding `null` threw here, even with the relay off, until
  *       the relay's lists were read as lists (__tests__/electron/services/relay-list-not-a-list.test.ts); nothing else
  *       it reads at boot can throw, so S2 now holds that the step starts on that file;
- *   S3. startDiscordBot: Discord on and a bot token that is not a string in settings-secrets.json (`.trim()`);
+ *   S3. startDiscordBot: Discord on and a bot token that is not a string (`.trim()`). settings-secrets.json handed one
+ *       until its read kept each secret of its own kind (__tests__/electron/services/secrets-wrong-type.test.ts); the
+ *       step still throws on one handed to it, which S3 does;
  *   S4. initApiServer: no usable api-token and ~/.tars-private not a folder (or not writable, or the disk full):
  *       initApiToken throws before the server notes any phase.
  * How the wiring can fail:
@@ -259,7 +261,7 @@ describe('each step that can throw on a user\'s machine, for real', () => {
     }
   });
 
-  it('S3: the Discord bot, on, with a token that is not a string', async () => {
+  it('S3: the Discord bot, on, handed a token that is not a string', async () => {
     const { initDiscordBot, stopDiscordBot } = await import('../../../electron/services/discord-bot');
     try {
       const settings = { discordEnabled: true, discordBotToken: { a: 1 } } as never;
