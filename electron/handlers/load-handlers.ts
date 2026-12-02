@@ -23,6 +23,7 @@ import { buildFullPath } from '../utils/path-builder';
 import { liveTraceOf, traceSettingsOf, traceStore, traceUploader } from '../services/traces-runtime';
 import { emptyAgentTmp } from '../services/agent-tmp';
 import { createLoadWindow, type LoadWindow, type LoadWindowDeps } from '../services/load-window';
+import { gitCredentialKeys } from '../services/load-git-credentials';
 import { checkGrant, readGrants, writeGrant, LOAD_GRANTS_FILE } from '../services/load-grants';
 import { readStanding } from '../services/load-standing';
 import { createProposalFeed } from '../services/load-proposal-feed';
@@ -232,6 +233,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       ...(a.endpointId ? { endpointId: a.endpointId } : {}), ...(a.model ? { model: a.model } : {}),
     })),
     git: (cwd, args) => safeGit(cwd, args, { timeout: 10_000 }).then(r => r.stdout),
+    gitCredentials: project => gitCredentialKeys(project, (cwd, args) => safeGit(cwd, args, { timeout: 10_000 }).then(r => r.stdout)),
     gh,
     now: deps.now ?? Date.now,
     emit: tell,

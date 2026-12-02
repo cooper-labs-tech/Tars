@@ -354,6 +354,17 @@ A project runs only when every one of these holds, checked in this order:
 - it is one of Tars's projects;
 - it is opted into traces;
 - it is a git work tree;
+- its git config holds no credential a load session could read (`services/load-git-credentials.ts`): no URL with
+  credentials in it (a remote's url or pushurl, an insteadOf's base, any other value), no http.*.extraHeader, no
+  credential helper but the system's stores (osxkeychain, manager, manager-core, wincred, libsecret) or the empty
+  reset, no sendemail.smtpPass or imap.pass, no key whose name holds pass, pwd, token, secret, api-key, access-key or
+  private-key with more than yes or no as its value, and no value that starts as a known token (GitHub's, GitLab's,
+  Slack's, AWS's, Google's, Anthropic's, OpenAI's, npm's, Hugging Face's). Read in every config file under the project's common dir: `.git/config`, the main
+  worktree's and each linked worktree's `config.worktree`, each submodule's own (nested ones and a linked worktree's
+  included), and every file they include, whatever an includeIf's condition; an include Tars cannot resolve as git
+  does is refused. Else the state is `git_credentials`, its
+  reason naming the keys (a subsection only when plain, so `url.*.insteadof`), never a value; a config that cannot be
+  read is refused the same way. A session reads the project's `.git` whole;
 - the owner chose its endpoint, an approved one, a model it serves, and one harness or more;
 - its repository is public, as gh says, unless the owner allowed it by name;
 - the owner turned load windows on for it.
@@ -380,6 +391,10 @@ owner's click alone and kept in `~/.tars-private/load-standing.json` (0600):
   window's length in minutes (1 to 1440);
 - the pool, by its name and the sha256 the owner read (`load:pool`): a pool changed since is never approved unseen, and
   a pool that changes afterwards makes every proposal refused (`pool_changed`) until a new approval.
+
+What the owner approves includes this: a load session reads its project's whole git history, every branch included
+(its sandbox reads the project's `.git`, so that git status, log and diff work in its worktree), and for that reason
+no credential may be in its git config (above).
 
 Withdrawn, it stays on file with the moment, and nothing runs until a new one.
 

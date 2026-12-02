@@ -126,6 +126,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      approval), takes 'withdrawn' too, the back office's own withdrawal, whose stop is never answered: an owner's act
  *      called with it would go up unanswered. Nothing calls it so today, so the red is the type check, run here on a
  *      snippet with TypeScript's compiler (the tests themselves are not type-checked).
+ *  S18. (The sandbox plan's I-6, the Audit's second read; written before the code.) A project whose git config holds a
+ *      credential a load session could read (load-git-credentials.ts finds the keys) still shows allowed, holds its
+ *      switch, is approved, or has its next proposal taken; or one whose config cannot be read is; or the refusal
+ *      names no key, or a value; or the check is made at the approval only, so a credential added since is let through.
  */
 
 let dir: string;
@@ -161,6 +165,8 @@ let now: number;
 /** Each project's git remote (none: not a git work tree), and each repository's visibility as gh says (none: gh fails). */
 let remotes: Record<string, string>;
 let visibilityOf: Record<string, 'PUBLIC' | 'PRIVATE'>;
+/** The keys of each project's git config that hold a credential, as load-git-credentials.ts names them (none: none). */
+let credentialsOf: Record<string, string[] | 'unreadable'>;
 
 /** A grant: the switch on, the shared endpoint and its model. */
 const g = (p: string, harnesses: LoadGrant['harnesses'], allowedByName = false): LoadGrant =>
@@ -184,6 +190,11 @@ function deps(over: Partial<LoadWindowDeps> = {}): LoadWindowDeps {
       if (args[0] === 'remote') return `origin\t${remotes[cwd]} (fetch)\norigin\t${remotes[cwd]} (push)\n`;
       if (args[0] === 'cat-file') { if (args[2].startsWith(HEAD)) return ''; throw new Error('missing'); }
       throw new Error(`unexpected git ${args.join(' ')}`);
+    },
+    gitCredentials: async (p) => {
+      const c = credentialsOf[p];
+      if (c === 'unreadable') throw new Error('fatal: bad config line 1');
+      return c ?? [];
     },
     gh: async (args) => {
       ghCalls.push(args);
@@ -231,6 +242,7 @@ beforeEach(() => {
     'example-org/pub': 'PUBLIC', 'example-org/priv': 'PRIVATE', 'example-org/named': 'PRIVATE', 'example-org/fresh': 'PUBLIC',
     'example-org/off': 'PUBLIC', 'example-org/bare': 'PUBLIC',
   };
+  credentialsOf = {};
   grantsFile = path.join(dir, 'private', 'load-grants.json');
   grants = [g(projects.pub, ['codex', 'qwen-code']), g(projects.priv, ['codex']), g(projects.named, ['opencode'], true), g(projects.untraced, ['codex'])];
   traced = [projects.pub, projects.priv, projects.named, projects.fresh, projects.off, projects.ghfail, projects.bare];
@@ -668,6 +680,31 @@ describe('the standing approval (part 4)', () => {
     expect((await w.windows()).today).toEqual({ windows: 2, max: 2 });
     now += 24 * 60 * 60_000;
     expect(await w.accept(proposal(shown, { proposalId: 'd' }))).toMatchObject({ ok: true });
+  });
+
+  it('S18: a project whose git config holds a credential a session could read: refused in the view, its switch, the approval and each proposal, the key named', async () => {
+    const shown = nightly();
+    const w = createLoadWindow(sdeps());
+    credentialsOf[projects.pub] = ['remote.origin.url', 'http.*.extraheader'];
+    const pub = async () => (await w.projects()).projects.find(x => x.path === projects.pub)!;
+    expect(await pub()).toMatchObject({ allowed: false, state: 'git_credentials', reason: expect.stringContaining('remote.origin.url, http.*.extraheader') });
+    expect(await w.settle(g(projects.pub, ['codex']))).toMatchObject({ enabled: false });
+    expect(await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: shown })).toMatchObject({ ok: false, error: expect.stringContaining('remote.origin.url') });
+
+    // Approved while its config was clean; a credential written since refuses the next proposal, checked at each one.
+    delete credentialsOf[projects.pub];
+    expect(await w.setStanding({ projects: [projects.pub], limits: LIMITS, pool: 'nightly', sha256: shown })).toEqual({ ok: true });
+    credentialsOf[projects.pub] = ['url.*.insteadof'];
+    expect(await w.accept(proposal(shown))).toMatchObject({ ok: false, code: 'project_not_ready', detail: expect.stringContaining('url.*.insteadof') });
+    // A config that cannot be read: nothing tells it holds none.
+    credentialsOf[projects.pub] = 'unreadable';
+    expect(await pub()).toMatchObject({ allowed: false, state: 'git_credentials', reason: expect.stringContaining('could not be read') });
+    expect(await w.accept(proposal(shown, { proposalId: 'prop-2' }))).toMatchObject({ ok: false, code: 'project_not_ready' });
+    expect(started).toEqual([]);
+    expect((await w.windows()).refused.map(x => x.code)).toEqual(['project_not_ready', 'project_not_ready']);
+    // Removed: the next one is taken.
+    delete credentialsOf[projects.pub];
+    expect(await w.accept(proposal(shown, { proposalId: 'prop-3' }))).toMatchObject({ ok: true });
   });
 
   it('S17: stopAll takes the owner\'s two acts and not the back office\'s withdrawal, as TypeScript checks the main process', async () => {

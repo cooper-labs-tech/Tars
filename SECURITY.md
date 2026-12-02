@@ -1319,6 +1319,27 @@ proposes the windows, each checked against that approval before it runs.
 - **A private repository is not sent to an endpoint by accident.** A standing approval takes a project only when gh
   says its repository is public (a project allowed by name is refused there), and every proposal asks gh again. A gh
   that cannot tell refuses the project. Nothing is fetched: a base_commit must already be in the project.
+- **A load session reads its project's `.git` whole: its whole history, every branch, and its config** (the sandbox
+  reads it so that git status, log and diff work; what the owner approves includes it, SPECS.md). So a project whose git config holds a
+  credential is refused, at the Projects view, the switch, the approval and every proposal (the sandbox plan's I-6,
+  `services/load-git-credentials.ts`):
+  - a URL with credentials in it anywhere (a remote's url or pushurl, an insteadOf's base, which git keeps in the key,
+    a proxy, a submodule's url; a user alone counts but on ssh, where `git@` names no secret);
+  - any http.*.extraHeader;
+  - a credential helper other than the system's stores (osxkeychain, manager, manager-core, wincred, libsecret, with no
+    argument) or the empty value that resets the list: an inline one holds its secret as text, and `store` or `cache`
+    keep theirs in a file or a socket;
+  - sendemail.smtpPass, an identity's, and imap.pass, and any key whose name holds pass, pwd, token, secret, api-key,
+    access-key or private-key with a value that is more than yes or no;
+  - under any key, a value that starts as a known token (GitHub's, GitLab's, Slack's, AWS's, Google's, Anthropic's,
+    OpenAI's, npm's, Hugging Face's).
+
+  Read in every config file under the common dir: `.git/config`, the main worktree's and each linked worktree's
+  `config.worktree`, each submodule's own (`modules/<path>/config`, nested ones, a linked worktree's), and every file
+  they include, whatever an includeIf's condition (the session reads the file, where git's own reading would skip it),
+  each path resolved as git resolves it; an include Tars cannot resolve so is refused.
+  git parses each file, through safe-git. The refusal names the keys, never a value, and a subsection only when plain.
+  A config that cannot be read is refused too.
 - What it does not stop: an agent can write a pool that the owner approves without reading it. The pool's view shows
   every setup line and test command as they will run, and each project's repository and verdict. Within the approval,
   the back office chooses when windows run, up to its limits, without asking again: that is what the owner approved.
@@ -1331,7 +1352,8 @@ Measured by:
 - `trace-scrub.test.ts` and `trace-upload.test.ts` (the upload, against a stand-in back-office);
 - `e2e/traces-native.spec.ts` (the whole chain against a stand-in endpoint on loopback);
 - `__tests__/electron/load-approval-boundary.test.ts` (who reaches the approval and the grants), `services/load-window.test.ts`,
-  `services/load-proposals.test.ts` (every field of a proposal, each refusal), `services/load-proposal-feed.test.ts`
+  `services/load-proposals.test.ts` (every field of a proposal, each refusal), `services/load-git-credentials.test.ts`
+  (a project's git config read for a credential, with real git), `services/load-proposal-feed.test.ts`
   (the token's address, the answers, a restart, the bounds), and `e2e/load-window-approval.spec.ts` (an agent's token, a
   forged run record, a stale hash, and the proposals of a stand-in back office, taken, refused, stopped, in the real
   app);
