@@ -36,6 +36,8 @@
  * 16. A registry changed inside its seal is read: the record leaves it to the store to notice a change. It carries its
  *     own digest, checked at every read, so a byte flipped anywhere is refused whatever the store does (S16).
  * 17. A push token outside its store's alphabet is kept: hex for APNs, FCM's own characters for Android (N13).
+ * 18. After a restart, "Forget all phones" writes a generation below the record it replaces when Tars could not read
+ *     that record (damaged, or put back): a copy from before put back after it then opens while Tars runs (S15).
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -215,6 +217,24 @@ describe('the registry of paired phones', () => {
     expect(r.add(newDevice({ platform: 'android', pushToken: `fXk3:APA91b${'Qz_-9'.repeat(28)}` }).device).ok).toBe(true);
     expect(r.add(newDevice({ pushToken: 'A1'.repeat(32) }).device).ok).toBe(true);
     expect(r.add(newDevice({ pushToken: undefined }).device).ok).toBe(true);
+  });
+
+  it('18. after a restart, "forget all" writes above every record before it, even one that did not open', () => {
+    const s = store();
+    const before = deviceRegistry(s.sealed, { now });
+    const a = before.add(newDevice().device);
+    if (!a.ok) throw new Error(a.why);
+    const older = fs.readFileSync(s.file);
+    fs.writeFileSync(s.file, 'damaged');
+    t += 60_000;
+    const r = deviceRegistry(s.sealed, { now });
+    expect(r.active().ok).toBe(false);
+    expect(r.forgetAll().ok).toBe(true);
+    fs.writeFileSync(s.file, older);
+    const back = r.active();
+    expect(back.ok).toBe(false);
+    if (!back.ok) expect(back.why).toMatch(/older/);
+    expect(r.find(a.device.id)).toBeUndefined();
   });
 });
 
