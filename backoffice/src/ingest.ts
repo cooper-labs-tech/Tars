@@ -168,7 +168,7 @@ const T = (f: string, c: string): Col => [f, c, 'time'];
 const SESSION_COLS: Col[] = [
   ['agentId', 'agent_id', 'text'], ['projectKey', 'project_key', 'text'], ['harness', 'harness', 'text'],
   ['harnessVersion', 'harness_version', 'text'], ['nativeSessionId', 'native_session_id', 'text'], ['endpointKey', 'endpoint_key', 'text'],
-  ['endpointName', 'endpoint_name', 'text'], ['model', 'model', 'text'], T('startedAt', 'started_at'), T('endedAt', 'ended_at'),
+  ['model', 'model', 'text'], T('startedAt', 'started_at'), T('endedAt', 'ended_at'),
   ['finalStatus', 'final_status', 'text'], ['turnCount', 'turn_count', 'int'], ['requestCount', 'request_count', 'int'],
   ['tokensIn', 'tokens_in', 'bigint'], ['tokensCached', 'tokens_cached', 'bigint'], ['tokensOut', 'tokens_out', 'bigint'],
   ['mixed', 'mixed', 'bool'], ['unknownTurns', 'unknown_turns', 'int'], ['outcome', 'outcome', 'jsonb'],
