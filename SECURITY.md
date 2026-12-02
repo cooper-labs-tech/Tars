@@ -1329,12 +1329,14 @@ proposes the windows, each checked against that approval before it runs.
   - a credential helper other than the system's stores (osxkeychain, manager, manager-core, wincred, libsecret, with no
     argument) or the empty value that resets the list: an inline one holds its secret as text, and `store` or `cache`
     keep theirs in a file or a socket;
-  - sendemail.smtpPass, an identity's, and imap.pass, and any key whose name holds pass, token, secret or apikey with
-    a value that is more than yes or no.
+  - sendemail.smtpPass, an identity's, and imap.pass, and any key whose name holds pass, pwd, token, secret, api-key,
+    access-key or private-key with a value that is more than yes or no;
+  - under any key, a value that starts as a known token (GitHub's, GitLab's, Slack's, AWS's, Google's).
 
   Read in every config file under the common dir: `.git/config`, the main worktree's and each linked worktree's
   `config.worktree`, each submodule's own (`modules/<path>/config`, nested ones, a linked worktree's), and every file
-  they include, whatever an includeIf's condition (the session reads the file, where git's own reading would skip it).
+  they include, whatever an includeIf's condition (the session reads the file, where git's own reading would skip it),
+  each path resolved as git resolves it; an include Tars cannot resolve so is refused.
   git parses each file, through safe-git. The refusal names the keys, never a value, and a subsection only when plain.
   A config that cannot be read is refused too.
 - What it does not stop: an agent can write a pool that the owner approves without reading it. The pool's view shows

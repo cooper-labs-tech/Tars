@@ -357,10 +357,12 @@ A project runs only when every one of these holds, checked in this order:
 - its git config holds no credential a load session could read (`services/load-git-credentials.ts`): no URL with
   credentials in it (a remote's url or pushurl, an insteadOf's base, any other value), no http.*.extraHeader, no
   credential helper but the system's stores (osxkeychain, manager, manager-core, wincred, libsecret) or the empty
-  reset, no sendemail.smtpPass or imap.pass, and no key whose name holds pass, token, secret or apikey with more than
-  yes or no as its value. Read in every config file under the project's common dir: `.git/config`, the main
+  reset, no sendemail.smtpPass or imap.pass, no key whose name holds pass, pwd, token, secret, api-key, access-key or
+  private-key with more than yes or no as its value, and no value that starts as a known token (GitHub's, GitLab's,
+  Slack's, AWS's, Google's). Read in every config file under the project's common dir: `.git/config`, the main
   worktree's and each linked worktree's `config.worktree`, each submodule's own (nested ones and a linked worktree's
-  included), and every file they include, whatever an includeIf's condition. Else the state is `git_credentials`, its
+  included), and every file they include, whatever an includeIf's condition; an include Tars cannot resolve as git
+  does is refused. Else the state is `git_credentials`, its
   reason naming the keys (a subsection only when plain, so `url.*.insteadof`), never a value; a config that cannot be
   read is refused the same way. A session reads the project's `.git` whole;
 - the owner chose its endpoint, an approved one, a model it serves, and one harness or more;

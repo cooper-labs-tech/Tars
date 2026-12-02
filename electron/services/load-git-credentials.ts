@@ -13,14 +13,15 @@ import * as path from 'path';
  *   no argument) or the empty value that resets the list: an inline one holds its secret as text, `store` and `cache`
  *   keep theirs in a file or a socket, a script of its own may hold one;
  * - git's own keys for a password in clear (sendemail.smtpPass, an identity's, imap.pass), and any key whose name holds
- *   pass, token, secret or apikey with a value that is more than yes or no.
+ *   pass, pwd, token, secret, api-key, access-key or private-key with a value that is more than yes or no;
+ * - under any key, a value that starts as a token of a known kind (GitHub's, GitLab's, Slack's, AWS's, Google's).
  *
  * Read: every config file git keeps under the project's common dir: `config`, the main worktree's `config.worktree`,
  * each linked worktree's, each submodule's own (`modules/<path>/config` and its `config.worktree`, nested ones under
  * its `modules`, a linked worktree's under `worktrees/<name>/modules`), and every file they include, by include.path or
  * by an includeIf.*.path whatever its condition (git's own --includes would skip one false where Tars reads it; the
- * session reads the file). git parses each file alone, never Tars, through the caller's runner (safeGit: no program of
- * the repository's runs).
+ * session reads the file), each path resolved as git resolves it, and one Tars cannot resolve so refused. git parses
+ * each file alone, never Tars, through the caller's runner (safeGit: no program of the repository's runs).
  *
  * Named: the key, never its value, and its subsection only when plain (`remote.origin.url`, `url.*.insteadof`). Throws
  * when a file is there but cannot be read or parsed, or when there are more than any repository keeps: nothing then
@@ -37,8 +38,10 @@ const SSH = new Set(['ssh', 'git+ssh', 'ssh+git']);
 const PLAIN = /^[A-Za-z0-9._-]{1,64}$/;
 /** The credential stores outside the repository, named alone. */
 const STORES = new Set(['osxkeychain', 'manager', 'manager-core', 'wincred', 'libsecret']);
-/** A key's name that says a secret is its value. */
-const SECRET_NAME = /pass|token|secret|apikey/;
+/** A key's name that says a secret is its value (a git name holds letters, digits and dashes). */
+const SECRET_NAME = /pass|pwd|token|secret|api-?key|access-?key|private-?key/;
+/** A value that starts as a token of a known kind, whatever its key. */
+const TOKEN = /(?<![A-Za-z0-9])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})/;
 /** A value that only says yes or no. */
 const YES_OR_NO = /^(true|false|yes|no|on|off|1|0)$/i;
 /** More config files than any repository keeps, or folders walked to find them: refused rather than read in part. */
@@ -61,6 +64,7 @@ function holdsSecret(key: string, value: string): boolean {
   if (section === 'credential' && name === 'helper' && value !== '' && !STORES.has(value)) return true;
   // git's own clear passwords (sendemail.smtpPass, imap.pass) among them.
   if (SECRET_NAME.test(name) && value !== '' && !YES_OR_NO.test(value)) return true;
+  if (TOKEN.test(value)) return true;
   return holdsCredential(key) || holdsCredential(value);
 }
 
@@ -119,10 +123,19 @@ function modulesOf(dir: string, walked: { n: number }, out: string[]): void {
   }
 }
 
-/** Where an include's path leads, as git resolves it: `~/` from the home, a relative one from its file's folder. */
-function includeTarget(value: string, file: string): string | undefined {
-  if (!value || value.startsWith('%(')) return undefined;
-  if (value === '~' || value.startsWith('~/')) return path.join(os.homedir(), value.slice(1));
+/**
+ * Where an include's path leads, as git resolves it: `~/` and `~<the account's own name>/` from the home, a relative one
+ * from its file's folder. One Tars cannot resolve so (another account's home, git's `%(prefix)/`) throws: the file it
+ * names is unread, and nothing then tells it holds no credential.
+ */
+function includeTarget(value: string, file: string): string {
+  if (value.startsWith('%(')) throw new Error('an include from git\'s prefix, which Tars does not resolve');
+  if (value.startsWith('~')) {
+    const slash = value.indexOf('/');
+    const user = slash < 0 ? value.slice(1) : value.slice(1, slash);
+    if (user !== '' && user !== os.userInfo().username) throw new Error('an include from another account\'s home');
+    return path.join(os.homedir(), slash < 0 ? '' : value.slice(slash + 1));
+  }
   return path.resolve(path.dirname(file), value);
 }
 
@@ -150,10 +163,7 @@ export async function gitCredentialKeys(project: string, git: GitRun): Promise<s
       const key = cut < 0 ? entry : entry.slice(0, cut);
       const value = cut < 0 ? '' : entry.slice(cut + 1);
       // Every include, whatever its condition: the session reads the file it names.
-      if (key === 'include.path' || (key.startsWith('includeif.') && key.endsWith('.path'))) {
-        const target = includeTarget(value, file);
-        if (target) queue.push(target);
-      }
+      if (key === 'include.path' || (key.startsWith('includeif.') && key.endsWith('.path'))) queue.push(includeTarget(value, file));
       if (holdsSecret(key, value)) keys.add(named(key));
     }
   }
