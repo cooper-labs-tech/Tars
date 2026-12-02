@@ -8,12 +8,12 @@ import { b64u, pointOf } from './pair-crypto';
  * One sealed file (services/sealed-store.ts): `~/.tars-private` is not closed to an agent of the same user, so a
  * plain record would let an agent append its own phone. Sealed, a record added by hand, a key swapped or a
  * `revokedAt` removed no longer opens, and is refused with why; the window says so, and "Forget all phones" starts
- * again with a new Mac key. The record carries its own SHA-256, checked at every read, so what opens is what Tars
- * wrote whatever store seals it (the Audit's S16 of #747).
+ * again with a new Mac key. The sealed store refuses a file edited since it sealed it (its digest, sealed with the
+ * value), so the record keeps no digest of its own.
  *
  * Each write raises the record's generation, and Tars keeps the highest it read or wrote in this run: an older sealed
  * copy put back while Tars runs is refused with why (S15). Across a restart it still opens, until each phone pins the
- * generation the Mac signs (reports/mobile/PLAN.md, v4). And where the system's store is no boundary against an agent
+ * generation the Mac signs into its answers (the plan's PR 3 and PR 6). And where the system's store is no boundary against an agent
  * (below), an agent can seal a record of its own.
  *
  * The Mac's pairing key (P-256) is made once, inside the sealed record: every phone pinned it at pairing.
@@ -94,22 +94,10 @@ function isRegistry(v: unknown): v is Registry {
   return r.devices.every(isDevice);
 }
 
-const sha256Hex = (text: string): string => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-
-/** What is sealed: the record's SHA-256 in hex, a line end, the record. */
-const sealedText = (reg: Registry): string => {
-  const json = JSON.stringify(reg);
-  return `${sha256Hex(json)}\n${json}`;
-};
-
-/** The record, when its digest holds and it is in the form Tars writes; null otherwise. */
+/** The record, when it is in the form Tars writes; null otherwise. */
 function openedText(text: string): Registry | null {
-  const sum = text.slice(0, 64);
-  if (text[64] !== '\n' || !/^[0-9a-f]{64}$/.test(sum)) return null;
-  const json = text.slice(65);
-  if (!crypto.timingSafeEqual(Buffer.from(sum, 'hex'), Buffer.from(sha256Hex(json), 'hex'))) return null;
   try {
-    const parsed: unknown = JSON.parse(json);
+    const parsed: unknown = JSON.parse(text);
     return isRegistry(parsed) ? parsed : null;
   } catch {
     return null;
@@ -146,7 +134,7 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
    */
   function save(reg: Registry): { ok: true } | { ok: false; why: string } {
     const gen = Math.max(highest + 1, Math.floor(opts.now()));
-    const saved = store.write(sealedText({ v: 1, gen, mac: reg.mac, devices: reg.devices }));
+    const saved = store.write(JSON.stringify({ v: 1, gen, mac: reg.mac, devices: reg.devices }));
     if (saved.ok) highest = gen;
     return saved;
   }

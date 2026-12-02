@@ -33,8 +33,9 @@
  * 15. An older copy of the sealed registry, put back in its place while Tars runs, is read: a phone revoked since
  *     answers again (S15). Tars must keep the highest generation it read or wrote in this run, refuse a lower one with
  *     why, and still let "Forget all phones" start again.
- * 16. A registry changed inside its seal is read: the record leaves it to the store to notice a change. It carries its
- *     own digest, checked at every read, so a byte flipped anywhere is refused whatever the store does (S16).
+ * 16. A registry changed inside its seal is read: on a backend that only encrypts (AES-CBC, no MAC), a flipped byte can
+ *     decrypt into a changed record. A byte flipped anywhere must be refused: by the sealed store's digest since #726
+ *     (S16; the record's own digest until then).
  * 17. A push token outside its store's alphabet is kept: hex for APNs, FCM's own characters for Android (N13).
  * 18. After a restart, "Forget all phones" writes a generation below the record it replaces when Tars could not read
  *     that record (damaged, or put back): a copy from before put back after it then opens while Tars runs (S15).
@@ -55,7 +56,7 @@ const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 /** A push token as APNs issues one: 32 bytes in hex. */
 const APNS_TOKEN = 'a1'.repeat(32);
 
-/** A store that only encrypts: the registry checks itself, whatever store seals it. */
+/** A backend that only encrypts (AES-CBC, no MAC): the sealed store's digest is what refuses an edit. */
 function encryptOnlyBackend(): SealBackend {
   const key = crypto.randomBytes(32);
   return {

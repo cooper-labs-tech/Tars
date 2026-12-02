@@ -1099,8 +1099,8 @@ that is not this Tars cannot answer for it.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
-#726. The record carries its own SHA-256, checked at every read. A file
-written in clear or edited by hand does not open, and the window says why;
+#726, which refuses a file edited since it sealed it. A file written in clear
+or edited by hand does not open, and the window says why;
 "Forget all phones" writes a new one with a new pairing key. Each write raises
 the record's generation, and while Tars runs it refuses a record older than the
 last one it read or wrote, and says why. At most 3 phones are paired at once.
