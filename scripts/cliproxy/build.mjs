@@ -63,6 +63,34 @@ export function verifiedToolchain({ archive, sha256: want, into }) {
   return path.join(into, 'go');
 }
 
+/**
+ * Downloads the pinned toolchain archive into `into` (the owner's machine, --fetch). Written whole or not at all, and
+ * used only through verifiedToolchain, which checks its sha256.
+ */
+export async function fetchToolchain({ url, file, into }) {
+  fs.mkdirSync(into, { recursive: true });
+  const target = path.join(into, file);
+  let res;
+  try {
+    res = await fetch(new URL(file, url));
+  } catch (err) {
+    refuse(`the toolchain could not be downloaded from ${url}: ${err.message}`);
+  }
+  if (!res.ok) refuse(`the toolchain download answered ${res.status} for ${file}`);
+  const part = `${target}.part`;
+  fs.writeFileSync(part, Buffer.from(await res.arrayBuffer()));
+  fs.renameSync(part, target);
+  return target;
+}
+
+/** Clones the pinned repository at its tag into `into` (the owner's machine, --fetch), refused if the tag names another commit. */
+export function fetchSource({ repository, tag, commit, into }) {
+  fs.rmSync(into, { recursive: true, force: true });
+  execFileSync('git', ['clone', '-q', '--branch', tag, '--depth', '1', repository, into], { stdio: ['ignore', 'pipe', 'pipe'] });
+  checkSource({ src: into, commit });
+  return into;
+}
+
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 
 /** The source is the pin's commit and has no change of its own. */
@@ -201,15 +229,20 @@ function argOf(args, name) {
 async function main(args) {
   const pin = loadPin();
   const release = args.includes('--release');
-  const online = args.includes('--online');
-  const src0 = argOf(args, '--src');
+  const fetchAll = args.includes('--fetch');
+  const online = fetchAll || args.includes('--online');
   const toolchainDir = argOf(args, '--toolchain');
   const work = argOf(args, '--work');
   const out = argOf(args, '--out');
-  if (!src0 || !toolchainDir || !work || !out) refuse('usage: build.mjs --src <dir> --toolchain <dir> --work <dir> --out <dir> [--online] [--release]');
+  if ((!fetchAll && !argOf(args, '--src')) || !toolchainDir || !work || !out) {
+    refuse('usage: build.mjs (--src <dir> | --fetch) --toolchain <dir> --work <dir> --out <dir> [--online] [--release]');
+  }
   refuseOutsideRelease({ release, lifecycle: process.env.npm_lifecycle_event });
 
   const archive = hostArchive(pin);
+  // --fetch (the owner's machine): the pinned archive and source are downloaded, then checked as any other.
+  if (fetchAll && !fs.existsSync(path.join(toolchainDir, archive.file))) await fetchToolchain({ url: pin.go.url, file: archive.file, into: toolchainDir });
+  const src0 = fetchAll ? fetchSource({ repository: pin.repository, tag: pin.tag, commit: pin.commit, into: path.join(work, 'fetched-src') }) : argOf(args, '--src');
   const goroot = verifiedToolchain({ archive: path.join(toolchainDir, archive.file), sha256: archive.sha256, into: path.join(work, 'toolchain') });
   checkSource({ src: src0, commit: pin.commit });
   // The patch goes on a clone of the checked source, never on the checkout given.
