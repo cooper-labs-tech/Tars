@@ -689,8 +689,9 @@ nothing, SIGUSR1 opens no inspector on a server started as Tars starts them, `--
 port on the main process, and `--remote-debugging-port` serves nothing (it starts the app on a
 throwaway HOME, profile and API port for those two). Run it on a release's config: a test build
 keeps the inspect fuse and the debugging switches on purpose. It also lists the
-packages that carry a native binary (`.node`, `.dylib`, `.so`, `.dll`) inside the asar and beside it,
-and fails on any but `better-sqlite3` and `node-pty`: the release signs every binary of the bundle with
+packages that carry native code inside the asar and beside it, known by each file's first bytes
+(Mach-O, ELF, PE; `scripts/native-binaries.mjs`), never by its name: node-pty's `spawn-helper` has no
+extension. It fails on any but `better-sqlite3` and `node-pty`: the release signs every binary of the bundle with
 Tars's Team ID, so any other would load under library validation. `build.files` keeps next's
 `@next/swc-*` and sharp's `@img/sharp-*` out, which come in as next's optional dependencies and which
 Tars never loads; `__tests__/build/release-fuses.test.ts` (case 10) walks the dependency tree
