@@ -51,7 +51,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *       until its read kept each secret of its own kind (__tests__/electron/services/secrets-wrong-type.test.ts); the
  *       step still throws on one handed to it, which S3 does;
  *   S4. initApiServer: no usable api-token and ~/.tars-private not a folder (or not writable, or the disk full):
- *       initApiToken throws before the server notes any phase.
+ *       initApiToken throws before the server notes any phase, a boot failure by design (the API cannot start without
+ *       its token), and says the folder's problem (__tests__/electron/services/api-token-folder.test.ts).
  * How the wiring can fail:
  * W1. a step is not named, or under another step's name: main.ts names each one just before it (boot.at);
  * W2. a step taken after the window opened is under no name: the first boot.at comes right after windowOpened();
@@ -280,7 +281,7 @@ describe('each step that can throw on a user\'s machine, for real', () => {
       const result = await bootFailingAt(nameOf('initApiServer('), () => api.startApiServer(
         null, {} as never, () => null, null, null, () => {}, () => {}, async () => 'pty', () => ({}) as never,
       ));
-      expectRefusedFor(result, 'starting the API server', /ENOTDIR|EEXIST|not a directory/);
+      expectRefusedFor(result, 'starting the API server', /^Tars cannot keep its API token in ~[/\\]\.tars-private: it is a file, not a folder$/);
       expect(api.getApiServerState().phase, 'the server noted nothing before it threw').toBe('stopped');
     } finally {
       fs.rmSync(PRIVATE_DIR, { force: true });

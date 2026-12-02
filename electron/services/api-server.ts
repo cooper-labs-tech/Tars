@@ -117,6 +117,19 @@ function setApiServerState(patch: Partial<ApiServerState>): void {
   apiServerEmitter.emit('state', getApiServerState());
 }
 
+/** What is wrong with the token's folder, in words: the folder itself first, then what the write met. */
+function tokenFolderProblem(dir: string, err: unknown): string {
+  try {
+    if (!fs.statSync(dir).isDirectory()) return 'it is a file, not a folder';
+  } catch { /* not there: what the write met says why */ }
+  const code = (err as NodeJS.ErrnoException)?.code;
+  if (code === 'EACCES' || code === 'EPERM') return 'Tars may not write in it';
+  if (code === 'ENOSPC') return 'the disk is full';
+  if (code === 'EDQUOT') return 'the disk quota is used up';
+  if (code === 'EROFS') return 'it is on a read-only disk';
+  return (err instanceof Error ? err.message : String(err)).split('\n')[0];
+}
+
 function initApiToken(): string {
   // Windows: minted anew once, the first time this build starts (secret-file.ts).
   const rotated = privatePath('api-token-rotated');
@@ -134,10 +147,16 @@ function initApiToken(): string {
 
   const token = crypto.randomBytes(32).toString('hex');
   const dir = path.dirname(API_TOKEN_FILE);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  // Still a boot failure, since the API cannot start without its token, but one that says what is wrong with the
+  // folder: an errno and a path was all the boot said (#734's S4).
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    writeSecretFileEvenIfHeldSync(API_TOKEN_FILE, token);
+  } catch (err) {
+    throw new Error(`Tars cannot keep its API token in ${dir}: ${tokenFolderProblem(dir, err)}`, { cause: err });
   }
-  writeSecretFileEvenIfHeldSync(API_TOKEN_FILE, token);
   oneTimeRotationDone(rotated);
   apiToken = token;
   return token;
