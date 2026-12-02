@@ -208,6 +208,18 @@ describe('a launch on a home of its own (18)', () => {
     expect(outputsOf(AGENT)).toEqual(['Done in the arrival.']);
     expect(outputsOf(OTHER)).toEqual(['Done at home.']);
   });
+
+  it('18. a session in Tars\'s own home, in the same folder and naming the agent, is not the launch\'s of its arrival\'s home (added after the code: its mutant survived)', async () => {
+    const arrival = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-arrival-home-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-project-'));
+    watch.noteLaunch(AGENT, project, arrival);
+    // Another agent's launch on Tars's own home, elsewhere: that home is read too.
+    watch.noteLaunch(OTHER, fs.mkdtempSync(path.join(os.tmpdir(), 'tars-codex-project-')));
+    now += 1500;
+    rollout(SESSION, [meta(SESSION, project), started('t1'), user(`[Tars: you are agent "Load 1" (id ${AGENT}), worker of project ${project}.]\n\nwork`), done('t1', 'not the arrival\'s')]);
+    await watch.tick();
+    expect(postsFor(AGENT)).toEqual([]);
+  });
 });
 
 describe("a codex agent's turn", () => {
