@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawn } from 'child_process';
 import { parse as parseToml } from 'smol-toml';
 import { cliEnv, execCli } from './cli-exec';
 import { defaultShell } from '../utils/default-shell';
@@ -66,28 +65,14 @@ export function loginShellCodexHome(shell: string = defaultShell(), platform: No
   if (platform === 'win32') return Promise.resolve(undefined);
   let asked = shellHomes.get(shell);
   if (!asked) {
-    asked = new Promise<string | undefined>((resolve, reject) => {
-      // The shell leads a process group of its own, ended whole at its time, and is given up on then: interactive,
-      // it ignores SIGTERM (macOS's zsh, measured), and what its rc files start can hold its output open after it.
-      // Its answer is its marked line, whatever comes after. An rc file that asks something (compinit's insecure
-      // folders) reads no answer from its input, and no terminal: it is not a wait.
-      const child = spawn(shell, ['-ilc', `printf '\\n%s%s\\n' '${SHELL_MARK}' "$CODEX_HOME"`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-      let out = '';
-      let settled = false;
-      const settle = (done: () => void) => { if (!settled) { settled = true; clearTimeout(timer); done(); } };
-      const timer = setTimeout(() => settle(() => {
-        try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* ended already */ }
-        reject(new Error(`${shell} gave no answer in ${timeoutMs} ms`));
-      }), timeoutMs);
-      child.stdout?.setEncoding('utf8');
-      child.stdout?.on('data', (chunk: string) => {
-        out = (out + chunk).slice(-65_536);
-        const at = out.lastIndexOf(SHELL_MARK);
-        if (at >= 0 && out.includes('\n', at)) settle(() => resolve(codexHomeFromShell(out)));
-      });
-      child.on('error', (err) => settle(() => reject(err)));
-      child.on('close', (code) => settle(() => (code === 0 ? resolve(codexHomeFromShell(out)) : reject(new Error(`${shell} exited with ${code}`)))));
-    });
+    // Through execCli, as every CLI Tars asks outside a terminal: the shell leads a process group of its own, ended
+    // whole at its time (interactive, it ignores SIGTERM: macOS's zsh, measured) and at the quit (endCliProbes), and
+    // given up on then; what its rc files left in its group is ended at its exit, and its id never signalled after
+    // (the Audit's M1 on #740), and a descendant that left the group holds its answer 200 ms at most; none starts once
+    // the quit has begun. Its answer is its marked line, whatever the rc files print around it. An rc file that asks
+    // something (compinit's insecure folders) reads no answer from its input, and no terminal: it is not a wait.
+    asked = execCli(shell, ['-ilc', `printf '\\n%s%s\\n' '${SHELL_MARK}' "$CODEX_HOME"`], { encoding: 'utf-8', timeout: timeoutMs })
+      .then(({ stdout }) => codexHomeFromShell(stdout));
     const kept = asked;
     shellHomes.set(shell, kept);
     kept.catch(() => { if (shellHomes.get(shell) === kept) shellHomes.delete(shell); });

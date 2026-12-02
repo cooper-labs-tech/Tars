@@ -2762,7 +2762,9 @@ pgrep -fl 'Tars' ; pgrep -fl 'node-pty'   # verify nothing is orphaned
 - `claude auth` (`services/claude-accounts/auth.ts`);
 - `get_usage` (`usage-probe.ts`);
 - everything that goes through `execCli` (`providers/cli-exec.ts`): `codex login status`, `codex --help`,
-  `claude mcp`, `gws auth status`.
+  `claude mcp`, `gws auth status`, and the two login shells that read what the user's rc files set, the PATH for
+  Settings' CLI detection (`handlers/cli-paths-handlers.ts`) and the CODEX_HOME of a codex agent that starts not signed
+  in (`providers/codex-cli.ts`).
 
 Each is ended with what it started:
 - at its timeout;

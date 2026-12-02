@@ -20,7 +20,8 @@ const running = new Set<ChildProcess>();
 /**
  * The probe's whole group, then the probe itself should it have left it, while
  * the probe runs. Also for the other short commands Tars runs in a group of
- * their own so the quit ends them (claude-accounts/auth.ts, providers/cli-exec.ts).
+ * their own so the quit ends them (claude-accounts/auth.ts and usage-probe.ts,
+ * providers/cli-exec.ts and the login shells that go through it).
  */
 export function endProbe(child: ChildProcess): void {
   if (child.pid === undefined) return;

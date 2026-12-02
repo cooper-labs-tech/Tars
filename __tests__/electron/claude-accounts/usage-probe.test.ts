@@ -330,10 +330,11 @@ describe.skipIf(claudeAccountsNotPorted())('a probe of the real protocol, agains
     process.exit(3);
     }`);
     const sent = groupSignals();
-    const asked = probe.probeUsage(bin, process.env, 15_000);
+    // Its end read from the start: it may come while the test still waits for the stand-in's exit.
+    const asked = probe.probeUsage(bin, process.env, 15_000).then(() => 'answered', (err: Error) => err.message);
     const exited = await exitOf(bin);
     const outcome = await Promise.race([
-      asked.then(() => 'answered', (err: Error) => err.message),
+      asked,
       new Promise(resolve => setTimeout(() => resolve('still waiting'), 2_000)),
     ]);
     expect(outcome).toMatch(/exited/);

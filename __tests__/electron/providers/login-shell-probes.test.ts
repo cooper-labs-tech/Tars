@@ -158,19 +158,22 @@ function savedPaths(except?: (typeof CLI_KEYS)[number]): Record<string, string> 
   return Object.fromEntries(CLI_KEYS.filter(k => k !== except).map(k => [k, file]));
 }
 
+/** Its end read from the start, whatever it is: it may come while the test still waits for the shell's ids. */
+const settledOf = (asked: Promise<unknown>): Promise<string> => asked.then(() => 'settled', () => 'settled');
+
 /** Each login shell, asked as Tars asks it; the time is the detection's own 5 s for Settings'. */
-const shells: Array<{ name: string; ask: (shell: string, timeoutMs: number) => Promise<unknown>; time: number }> = [
+const shells: Array<{ name: string; ask: (shell: string, timeoutMs: number) => Promise<string>; time: number }> = [
   {
     name: "Settings' CLI detection (echo $PATH)",
     ask: (shell) => {
       process.env.SHELL = shell;
-      return cliPaths.detectCLIPathsCached(savedPaths(), true);
+      return settledOf(cliPaths.detectCLIPathsCached(savedPaths(), true));
     },
     time: 5_000,
   },
   {
     name: "codex's CODEX_HOME",
-    ask: (shell, timeoutMs) => codex.loginShellCodexHome(shell, process.platform, timeoutMs),
+    ask: (shell, timeoutMs) => settledOf(codex.loginShellCodexHome(shell, process.platform, timeoutMs)),
     time: 2_000,
   },
 ];
@@ -181,7 +184,7 @@ describe.skipIf(process.platform === 'win32').each(shells)('the login shell of $
     const asked = ask(shell, time);
     const ids = await idsOf(shell);
     const outcome = await Promise.race([
-      asked.then(() => 'settled', () => 'settled'),
+      asked,
       new Promise(resolve => setTimeout(() => resolve('still waiting'), time + 5_000)),
     ]);
     expect(outcome).toBe('settled');
@@ -197,7 +200,7 @@ describe.skipIf(process.platform === 'win32').each(shells)('the login shell of $
     const ids = await idsOf(shell);
     cli.endCliProbes();
     const outcome = await Promise.race([
-      asked.then(() => 'settled', () => 'settled'),
+      asked,
       new Promise(resolve => setTimeout(() => resolve('still waiting'), 2_500)),
     ]);
     expect(outcome, 'the quit left the question open').toBe('settled');
@@ -211,7 +214,7 @@ describe.skipIf(process.platform === 'win32').each(shells)('the login shell of $
     quit.beginQuit();
     const shell = heldShell('zsh');
     const outcome = await Promise.race([
-      ask(shell, 60_000).then(() => 'settled', () => 'settled'),
+      ask(shell, 60_000),
       new Promise(resolve => setTimeout(() => resolve('still waiting'), 3_000)),
     ]);
     expect(outcome).toBe('settled');
@@ -230,7 +233,7 @@ describe.skipIf(process.platform === 'win32').each(shells)('the login shell of $
     const asked = ask(shell, 4_000);
     const ids = await idsOf(shell);
     const outcome = await Promise.race([
-      asked.then(() => 'settled', () => 'settled'),
+      asked,
       new Promise(resolve => setTimeout(() => resolve('still waiting'), 2_000)),
     ]);
     expect(outcome, 'waited for what the shell left, which is not the shell').toBe('settled');
