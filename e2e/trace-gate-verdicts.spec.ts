@@ -27,7 +27,7 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 4. The Audit's NO-MERGE on c2, with the branch, misses a turn: the second and third end on c2, the first on c1, an
  *    ancestor on the branch.
  * 5. The shared token records a verdict (it names no agent).
- * 6. The upload preview carries the gate's report path, or misses the gate.
+ * 6. The upload preview misses the gate (it carried the report's local path until 02/12: 11 now).
  * 7. An uncaught error in the page.
  * Added after the Audit's NO-MERGE at a3047a696 (28/11), the flow changed so that G records while Q still runs:
  * 8. QA's MERGE on c2, recorded while Q runs, misses c1's turn (Q's branch is only in the outcome its end writes), or
@@ -36,6 +36,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * (The Audit's C5 on the back office's read contract, 01/12, written before the code:)
  * 10. The gate's test command goes up as the recorder gave it (its variable, its arguments), or its SHA-256
  *     (`testCmdHash`) does not; or the local record loses the command the window shows.
+ * (The Audit's C1 on #723, 02/12, written before the code:)
+ * 11. A report is recorded or goes up with the account's or the folders' names in its path (6 read "carries the
+ *     report path" until then): one inside the project is kept relative to it, one outside by its file name alone.
  * The artefact: values.json (the session's outcome after each verdict, the feed, the refused call, the preview's
  * gates), the stand-in CLIs' log, a screenshot per step, the app's log.
  */
@@ -65,7 +68,9 @@ test('a gate records its verdict through the tool, and the session shows it on t
   git('checkout', '-q', '-b', 'feat/x');
   const fakes = writeFakeClis(home, ['qwen-code', 'claude']);
   const fakeLog = path.join(home, 'fake-cli.jsonl');
+  // QA's report outside the project (kept as its file name only), the Audit's inside it (kept relative to it).
   const report = path.join(home, 'reports', 'qa-7.md');
+  const auditReport = path.join(project, 'reports', 'audit-7.md');
 
   // The endpoint stand-in: a tool call for a FILES instruction, "done" after a tool's result or without one.
   const endpoint = http.createServer((req, res) => {
@@ -191,7 +196,7 @@ test('a gate records its verdict through the tool, and the session shows it on t
     keep({ gatesAfterQa: afterQa.trace.outcome?.gates });
     expect(afterQa.trace.outcome?.gates?.[0], 'QA\'s gate while Q runs: c2\'s turn, and c1\'s on the branch').toEqual({
       kind: 'qa', verdict: 'merge', at: expect.any(Number), pr: 7, head: c2, turns: [[0, 1]], by: G, byName: 'G', byRole: 'worker',
-      testCommand: TEST_COMMAND, passed: 12, failed: 0, report,
+      testCommand: TEST_COMMAND, passed: 12, failed: 0, report: '<path>/qa-7.md',
     });
     const feed = await read(`/api/traces/sessions?cursor=${encodeURIComponent(cursor)}`);
     keep({ feedAfterQa: feed });
@@ -204,12 +209,12 @@ test('a gate records its verdict through the tool, and the session shows it on t
     expect(afterEnd.trace.outcome, 'the end\'s own outcome kept beside the gate').toMatchObject({ branch: 'feat/x', head: c2 });
 
     // 5. The Audit's NO-MERGE on c1, no branch: the first turn only.
-    await say(G, verdict({ gate: 'audit', pr: 7, head: c1, verdict: 'no_merge' }));
+    await say(G, verdict({ gate: 'audit', pr: 7, head: c1, verdict: 'no_merge', report: auditReport }));
     await until(() => answers('record_verdict'), a => a.length >= 2, 90_000, 'the gate\'s second call');
     const afterAudit = await until(doc, d => (d.trace.outcome?.gates ?? []).length === 2, 20_000, 'the second gate');
     const gates = afterAudit.trace.outcome?.gates ?? [];
     keep({ auditAnswer: answers('record_verdict')[1], gatesAfterAudit: gates });
-    expect(gates.find(g => g.kind === 'audit'), 'the Audit\'s gate, on the first turn only').toMatchObject({ verdict: 'no_merge', head: c1, turns: [[0, 0]], by: G });
+    expect(gates.find(g => g.kind === 'audit'), 'the Audit\'s gate, on the first turn only').toMatchObject({ verdict: 'no_merge', head: c1, turns: [[0, 0]], by: G, report: 'reports/audit-7.md' });
     expect(gates.find(g => g.kind === 'qa'), 'QA\'s gate unchanged').toMatchObject({ verdict: 'merge', turns: [[0, 2]] });
     await stepShot(page, '02-gates-recorded');
 
@@ -224,15 +229,19 @@ test('a gate records its verdict through the tool, and the session shows it on t
     expect(refused.status, 'the shared token').toBe(403);
     expect(((await doc()).trace.outcome?.gates ?? []).length, 'nothing recorded by either').toBe(2);
 
-    // 7. The upload preview: the gates and the recorder's role, never the report's path or the recorder's name. Read
-    // in the main process (the upload's own dry run): the window's preview went with the one share switch (#711).
+    // 7. The upload preview: the gates and the recorder's role, the reports as recorded (relative, or a file name
+    // alone), never a path with the account or the folders above the project, never the recorder's name. Read in the
+    // main process (the upload's own dry run): the window's preview went with the one share switch (#711).
     const preview = await app.evaluate((_e, { dist, traceId }) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).previewUpload(traceId), { dist, traceId }) as { document: { batches: Array<{ body: { sessions?: Array<{ outcome?: { gates?: Gate[] } }> } }> } };
     // Each batch carries the session's row; the first one is read.
     const upGates = preview.document.batches[0]?.body.sessions?.[0]?.outcome?.gates ?? [];
     keep({ previewGates: upGates });
     expect(upGates.map(g => `${g.kind}:${g.verdict}:${JSON.stringify(g.turns)}:${g.byRole}`).sort(), 'the gates in the upload').toEqual(['audit:no_merge:[[0,0]]:worker', 'qa:merge:[[0,2]]:worker']);
     expect(upGates.some(g => 'byName' in g), 'the recorder\'s name in the upload').toBe(false);
-    expect(JSON.stringify(preview.document), 'the report\'s path in the upload').not.toContain('qa-7.md');
+    // 11. The reports as recorded (the Audit's C1 on #723, 02/12): QA's, outside the project, by its file name; the
+    // Audit's, inside it, relative; and no path of the sandbox's home anywhere.
+    expect.soft(upGates.map(g => [g.kind, g.report]).sort(), 'the reports in the upload').toEqual([['audit', 'reports/audit-7.md'], ['qa', '<path>/qa-7.md']]);
+    expect.soft(JSON.stringify(preview.document), 'the home\'s path in the upload').not.toContain(home);
     // 10. The test command stays here; its SHA-256 goes (the Audit's C5 on the back office's contract, 01/12).
     const qaUp = upGates.find(g => g.kind === 'qa') as Gate & { testCmdHash?: string; testCommand?: string };
     expect.soft(qaUp?.testCmdHash, 'the command\'s hash in the upload').toBe(createHash('sha256').update(TEST_COMMAND).digest('hex'));

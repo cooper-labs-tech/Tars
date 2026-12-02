@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import { safeGit } from '../utils/safe-git';
 import { buildFullPath } from '../utils/path-builder';
 import type { TraceStore } from './trace-store';
+import { reportAsKept } from '../utils/report-path';
 
 /**
  * Gate verdicts as data (trace feature B2): QA's, the Audit's or CI's MERGE or NO-MERGE on a pull request's head, so a
@@ -225,7 +226,10 @@ export async function recordVerdict(deps: VerdictDeps, caller: VerdictCaller, v:
     const put = store.putVerdict({
       projectPath: caller.projectPath, gate: v.gate, pr: v.pr, head: v.head, verdict: v.verdict, at: now, by: caller.agentId,
       byName: caller.name, byRole: caller.role, branch: branch ?? undefined,
-      testCommand: v.testCommand, passed: v.passed, failed: v.failed, skipped: v.skipped, report: v.report,
+      // The report relative to the recorder's folder or its project, or by its file name alone (utils/report-path.ts):
+      // never a path with the account's name or the folders above the project.
+      testCommand: v.testCommand, passed: v.passed, failed: v.failed, skipped: v.skipped,
+      report: v.report !== undefined ? reportAsKept(v.report, [caller.folder, caller.projectPath]) : undefined,
     });
     const moved = store.setVerdictLinks(put.id, linked.map(l => ({ traceId: l.traceId, startedAt: l.startedAt })));
     const touched = new Set([...moved, ...(put.changed ? store.verdictTraces(put.id) : [])]);

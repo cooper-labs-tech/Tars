@@ -398,10 +398,14 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
     are inclusive ranges of turn indexes. The newest gates are kept while the whole outcome stays within 12 KiB (the
     back office takes 16 KiB), the others counted in `gatesOmitted`. What the session's end writes into the outcome
     comes first and the gates take what is left, so a session whose tasks fill 12 KiB carries no gate.
-  - **Uploaded** without the report's path, the recorder's name or the test command (`trace-store.ts gateAsSent`): the
-    command's SHA-256 goes instead, `testCmdHash` (backoffice/API.md, Outcome). The stored outcome and the local
-    export keep all three. Each gate counts within the 12 KiB at the larger of its two shapes, kept and sent, since a
-    command shorter than its hash grows on the way up.
+  - **Report:** recorded relative to the recorder's folder or its project, with forward slashes, or as `<path>/<file
+    name>` when it lies outside them (absolute, from the home, climbing, a Windows drive or UNC path); a relative one
+    inside is kept as given (`utils/report-path.ts`, backoffice/API.md, Outcome).
+  - **Uploaded** without the recorder's name or the test command (`trace-store.ts gateAsSent`): the command's SHA-256
+    goes instead, `testCmdHash` (backoffice/API.md, Outcome), and the report as recorded (one an older build recorded
+    absolute goes masked). The stored outcome and the local export keep the name and the command. Each gate counts
+    within the 12 KiB at the larger of its two shapes, kept and sent, since a command shorter than its hash grows on
+    the way up.
 - an endpoint may carry its model's real context window and output cap (the owner's, in the window: a window of 1,024
   to 10,000,000 tokens, a cap of 1 up to it). They reach the harness at launch through its own knob: codex
   `-c model_context_window` and `-c model_max_output_tokens`, Qwen Code its settings file's `generationConfig` (both

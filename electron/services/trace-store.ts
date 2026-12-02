@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import { createHash, randomBytes } from 'crypto';
 import type { MaskNumber, MaskType } from './trace-scrub';
+import { maskedReport } from '../utils/report-path';
 import {
   hashOf, historyKeys, historyRewrite, instructionText, isStreamed, newToolResultIds, opensTurn, parseRequest, parseResponse, type Surface,
 } from './trace-wire';
@@ -667,17 +668,21 @@ const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 const GATES_BUDGET_BYTES = 12 * 1024;
 
 /**
- * A gate as it goes up (trace-upload.ts): its report path (a file on this computer) stays here, and so does its
- * recorder's name, as every agent's name does (its id and role go); its test command stays here too, and only the
- * command's SHA-256 goes, as `testCmdHash` (the Audit's C5 on the back office's read contract, 01/12): the command a
- * recorder gives may hold paths, arguments and an inline variable. The stored outcome keeps all three for the window.
+ * A gate as it goes up (trace-upload.ts): its recorder's name stays here, as every agent's name does (its id and role
+ * go); its test command stays here too, and only the command's SHA-256 goes, as `testCmdHash` (the Audit's C5 on the
+ * back office's read contract, 01/12): the command a recorder gives may hold paths, arguments and an inline variable.
+ * Its report goes as it was recorded, relative to the project or by its file name alone (utils/report-path.ts, the
+ * Audit's C1 on #723, 02/12), and one an older build recorded absolute goes masked. The stored outcome keeps the name
+ * and the command for the window.
  */
 export function gateAsSent(gate: unknown): unknown {
   if (!gate || typeof gate !== 'object') return gate;
-  const { report: _report, byName: _name, testCommand, ...rest } = gate as Record<string, unknown>;
-  return typeof testCommand === 'string' && testCommand
-    ? { ...rest, testCmdHash: createHash('sha256').update(testCommand).digest('hex') }
-    : rest;
+  const { report, byName: _name, testCommand, ...rest } = gate as Record<string, unknown>;
+  return {
+    ...rest,
+    ...(typeof report === 'string' && report ? { report: maskedReport(report) } : {}),
+    ...(typeof testCommand === 'string' && testCommand ? { testCmdHash: createHash('sha256').update(testCommand).digest('hex') } : {}),
+  };
 }
 /** Sorted turn indexes as inclusive ranges: [0, 1, 2, 5] is [[0, 2], [5, 5]]. */
 function ranges(indexes: number[]): Array<[number, number]> {
