@@ -213,7 +213,7 @@ describe('the registry of paired phones', () => {
     for (const bad of ['tok', 'a1'.repeat(31), `${'a1'.repeat(32)} `, `${'a1'.repeat(31)}zz`, 'a1'.repeat(101)]) {
       expect(r.add(newDevice({ pushToken: bad }).device).ok, bad).toBe(false);
     }
-    expect(r.add(newDevice({ platform: 'android', pushToken: `${'x'.repeat(40)}‮` }).device).ok).toBe(false);
+    expect(r.add(newDevice({ platform: 'android', pushToken: `${'x'.repeat(40)}${String.fromCodePoint(0x202e)}` }).device).ok).toBe(false);
     expect(r.add(newDevice({ platform: 'android', pushToken: `fXk3:APA91b${'Qz_-9'.repeat(28)}` }).device).ok).toBe(true);
     expect(r.add(newDevice({ pushToken: 'A1'.repeat(32) }).device).ok).toBe(true);
     expect(r.add(newDevice({ pushToken: undefined }).device).ok).toBe(true);

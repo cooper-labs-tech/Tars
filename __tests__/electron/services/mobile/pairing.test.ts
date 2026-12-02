@@ -56,6 +56,9 @@ const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 /** A push token as APNs issues one: 32 bytes in hex. */
 const APNS_TOKEN = '0f'.repeat(32);
 
+/** Characters by their code points: the source itself holds no invisible one (source-invisible-characters.test.ts). */
+const cp = (...points: number[]) => String.fromCodePoint(...points);
+
 /** A phone as the plan describes it: two keys, its nonce, its commitment. */
 function phone(name = 'iPhone', platform = 'ios') {
   const read = keyPair();
@@ -341,17 +344,18 @@ describe('the pairing window', () => {
   });
 
   it('18. the name is shown and kept without the characters that do not show; the reveal is checked as sent', () => {
-    const { r } = revealed(phone('Pho​ne‮ A\u0007'));
+    const { r } = revealed(phone(`Pho${cp(0x200b)}ne${cp(0x202e)} A${cp(0x07)}`));
     expect(r.status).toBe(200);
     const pending = h.w.status().pending!;
     expect(pending.name).toBe('Phone A');
     expect(h.w.approve(pending.comparison).ok).toBe(true);
     expect(h.added[0].name).toBe('Phone A');
-    const emoji = revealed(phone('\u{1F469}‍\u{1F4BB} Dev'));
+    const coder = `${cp(0x1f469, 0x200d, 0x1f4bb)} Dev`;
+    const emoji = revealed(phone(coder));
     expect(emoji.r.status).toBe(200);
-    expect(h.w.status().pending?.name).toBe('\u{1F469}‍\u{1F4BB} Dev');
+    expect(h.w.status().pending?.name).toBe(coder);
     const s = opened();
-    const hidden = h.w.commit(commitBody(phone('‮​⁦'), s.code));
+    const hidden = h.w.commit(commitBody(phone(cp(0x202e, 0x200b, 0x2066)), s.code));
     expect(hidden.status).toBe(400);
     expect(h.w.status()).toMatchObject({ open: true, wrongCodes: 0 });
   });

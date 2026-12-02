@@ -137,7 +137,7 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
     expect(pa.s.limit).toMatch(/approve other agents' permission requests/);
 
     // 3. Paired with read: /state, signed; a replay. Its name sent with a zero-width space and a right-to-left override.
-    const b = phoneOf('Phone​ B‮');
+    const b = phoneOf(`Phone${String.fromCodePoint(0x200b)} B${String.fromCodePoint(0x202e)}`);
     const pb = await pair(b, ['read']);
     const bState = await b.request('GET', '/api/mobile/v1/state');
     const replay = await b.request('GET', '/api/mobile/v1/state', { proof: bState.proof });
