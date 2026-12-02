@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
+import { createRequire } from 'module';
 
 /**
  * A vault that cannot open stops nothing else at boot, and says why (QA's D2 on #729, reports/qa-729.md).
@@ -23,9 +24,9 @@ import * as path from 'path';
  *    console.error); or the opposite, a report for every vault call while it is down, where one says it.
  * 7. A healthy vault is changed by the fix: it must open, and its handlers answer as before.
  * 8. The seam a spec uses to make the binding unloadable (vaultTestBinding, DOROTHY_E2E_VAULT_UNLOADABLE) is read by a
- *    packaged build, or outside DOROTHY_E2E, or by a value other than 1, or names a path where a binding could be put
- *    (it would load native code of someone's choosing): it names one under the vault file itself, which no file can
- *    be under.
+ *    packaged build, or outside DOROTHY_E2E, or by a value other than 1, or loads any file at all: a path under the
+ *    vault file (its first form) loaded a binding placed in a folder named vault.db (the Audit's I-1 on #732), so it
+ *    hands better-sqlite3 an empty object as its addon, and no path is ever resolved.
  *
  * The real better-sqlite3 runs here: the binding's failure (1) is the error its own constructor throws for a binding
  * path that does not exist, taken for real and thrown by a wrapper; (3) is a real damaged file; (4) a real file in the
@@ -93,6 +94,25 @@ function bindingError(): Error {
 
 const UNAVAILABLE = /^(Error: )?The vault is unavailable: /;
 const NAMES_THE_BINDING = /Cannot find module '.*better_sqlite3\.node'/;
+/** better-sqlite3 handed an object with no addon in it: `addon.initialize` at 13, `addon.setErrorConstructor` before. */
+const AN_EMPTY_ADDON = /The vault is unavailable: addon\.\w+ is not a function/;
+
+/** Node's own module cache, where a loaded binding is kept under its file's path. */
+const nodeRequire = createRequire(import.meta.url);
+
+/** The binding better-sqlite3 really loads on this machine, found in Node's cache once it has opened a database. */
+function loadedBinding(): string {
+  const saved = opening.refuse;
+  opening.refuse = null;
+  try {
+    (new (BetterSqlite3 as unknown as new (f: string) => { close(): void })(':memory:')).close();
+  } finally {
+    opening.refuse = saved;
+  }
+  const found = Object.keys(nodeRequire.cache).find(file => /better[-_]sqlite3.*\.node$/.test(file));
+  if (!found) throw new Error('no better-sqlite3 binding in the module cache');
+  return found;
+}
 
 const call = (channel: string, ...args: unknown[]) => {
   const fn = handlers.get(channel);
@@ -134,7 +154,7 @@ beforeEach(() => {
   opening.refuse = null;
   opening.made = [];
   handlers.clear();
-  for (const file of [VAULT_DB_FILE, `${VAULT_DB_FILE}-wal`, `${VAULT_DB_FILE}-shm`]) fs.rmSync(file, { force: true });
+  for (const file of [VAULT_DB_FILE, `${VAULT_DB_FILE}-wal`, `${VAULT_DB_FILE}-shm`]) fs.rmSync(file, { recursive: true, force: true });
   fs.rmSync(VAULT_DIR, { recursive: true, force: true });
   vi.restoreAllMocks();
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -213,11 +233,17 @@ describe('the seam a spec sets, loaded for real (8, and 1 through the seam)', ()
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => initVaultDb(vaultTestBinding(set, false))).not.toThrow();
     expect(() => getVaultDb()).toThrow(UNAVAILABLE);
-    expect(() => getVaultDb()).toThrow(NAMES_THE_BINDING);
+    expect(() => getVaultDb()).toThrow(AN_EMPTY_ADDON);
   });
 
-  it('names a path that can hold no binding: under the vault file itself', () => {
-    expect(vaultTestBinding(set, false)).toBe(path.join(VAULT_DB_FILE, 'better_sqlite3.node'));
+  it('loads nothing, even a real binding placed where its first form pointed (the Audit\'s I-1 on #732)', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const planted = path.join(VAULT_DB_FILE, 'better_sqlite3.node');
+    fs.mkdirSync(VAULT_DB_FILE, { recursive: true });
+    fs.copyFileSync(loadedBinding(), planted);
+    initVaultDb(vaultTestBinding(set, false));
+    expect(Object.keys(nodeRequire.cache).filter(file => file.startsWith(VAULT_DB_FILE))).toEqual([]);
+    expect(() => getVaultDb()).toThrow(UNAVAILABLE);
   });
 
   it('is read under DOROTHY_E2E only, never by a packaged build, and only as 1', () => {
