@@ -118,9 +118,11 @@ process.exit(1);
 
     // Both arrivals end, each read where its CLI wrote it.
     await expect.poll(() => [endOf('codex-task'), endOf('pi-task')], { timeout: 150_000 }).not.toContain(null);
-    const arrivalHome = (taskId: string) => path.join('.worktrees', 'load', runId, `${taskId}-1.home`);
-    const codexLaunch = entries(codexLog).find(e => e.launch === true && String(e.cwd).includes(`${path.sep}codex-task-1`)) ?? null;
-    const piLaunch = entries(piLog).find(e => e.launch === true && String(e.cwd).includes(`${path.sep}pi-task-1`)) ?? null;
+    // Each arrival's worktree is named by its task and its number in the window (load-session.ts loadBranchOf).
+    const worktreeOf = (taskId: string) => `${taskId}-${record().arrivals.find(a => a.taskId === taskId && a.end)?.n}`;
+    const arrivalHome = (taskId: string) => path.join('.worktrees', 'load', runId, `${worktreeOf(taskId)}.home`);
+    const codexLaunch = entries(codexLog).find(e => e.launch === true && String(e.cwd).endsWith(`${path.sep}${worktreeOf('codex-task')}`)) ?? null;
+    const piLaunch = entries(piLog).find(e => e.launch === true && String(e.cwd).endsWith(`${path.sep}${worktreeOf('pi-task')}`)) ?? null;
     const ownersSessions = fs.existsSync(path.join(ownersCodex, 'sessions'))
       ? (fs.readdirSync(path.join(ownersCodex, 'sessions'), { recursive: true }) as string[]).filter(f => String(f).endsWith('.jsonl')) : [];
     keep({
