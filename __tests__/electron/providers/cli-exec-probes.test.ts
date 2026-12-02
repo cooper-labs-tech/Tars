@@ -223,10 +223,11 @@ describe('a CLI probe', { timeout: 20_000 }, () => {
       "process.stdout.write('x'.repeat(4096));",
       'setInterval(() => {}, 1000);',
     ].join('\n'));
-    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 60_000, maxBuffer: 1024 });
+    // Its end read at the call: the flood is ended at once, often before idsOf returns.
+    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 60_000, maxBuffer: 1024 }).then(() => 'answered', (err: unknown) => err);
     const { probe, child } = await idsOf(ids);
     const outcome = await Promise.race([
-      asked.then(() => 'answered', (err: unknown) => err),
+      asked,
       new Promise(resolve => setTimeout(() => resolve('still running'), 5_000)),
     ]);
     expect(outcome).toBeInstanceOf(Error);
