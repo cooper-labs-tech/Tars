@@ -32,6 +32,9 @@ import { safeGit } from '../../../electron/utils/safe-git';
  *  K10. A config git cannot parse is read as holding none: it must throw, and the caller refuses the project.
  *  K11. A key found twice (two extraHeaders, the same key in two files) is named twice; the keys out of the order git
  *      lists them.
+ *  K12. (Added by QA after the code, at #733's gate: a mutant that read any error at a file's stat as "no file"
+ *      passed K1 to K11.) A config file that cannot even be looked at (a link to itself) is read as holding none: it
+ *      must throw, as K10's does, and the caller refuses the project.
  * (The Audit's M1 and M2 on #733, written before their code.)
  *  K12. A credential helper the config names inline (`!f() { echo password=...; }; f`), for every URL or for one, holds
  *      its secret as text in the config: not found.
@@ -196,6 +199,18 @@ describe('gitCredentialKeys', () => {
     fs.writeFileSync(path.join(r, '.git', 'worktrees', 'r-wt', 'config.worktree'), '[broken\n');
     expect(git(r, 'rev-parse', '--git-dir'), 'git itself reads the project as usual').toBe('.git');
     await expect(gitCredentialKeys(r, run)).rejects.toThrow();
+  });
+
+  it('K12: a config file that cannot be looked at throws, as one git cannot parse does', async () => {
+    // The project's own config.worktree, a link to itself: looking at it fails (ELOOP), so nothing tells it holds no
+    // credential. git reads that file only with extensions.worktreeConfig, so git itself goes on as usual. Windows
+    // makes such a link only with a privilege: skipped there.
+    if (process.platform === 'win32') return;
+    const p = repo();
+    const file = path.join(p, '.git', 'config.worktree');
+    fs.symlinkSync(file, file);
+    expect(git(p, 'rev-parse', '--git-dir'), 'git itself reads the project as usual').toBe('.git');
+    await expect(gitCredentialKeys(p, run)).rejects.toThrow();
   });
 
   it('K11: each key named once, in the order git lists them', async () => {
