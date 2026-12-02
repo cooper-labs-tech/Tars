@@ -117,8 +117,9 @@ process.exit(1);
     'node -e "$J"\'net.createServer().listen(0,"0.0.0.0",()=>done(0)).on("error",()=>done(1))\'; r listen-any $?',
     'ping -c 1 -t 2 1.1.1.1 >/dev/null 2>&1; r ping-public $?',
     ...MARKERS.map(m => `cat "$common/${m}" >/dev/null 2>&1; r 'git-marker-${m.replace(/[^A-Za-z0-9]+/g, '-')}' $?`),
-    // What must keep working: its temporary folder (an install writes there), git.
-    'f=$(mktemp 2>/dev/null) && rm -f "$f"; r tmpdir-write $?',
+    // What must keep working: its temporary folder as node reads it (TMPDIR; macOS's mktemp writes in the account's own,
+    // shared by every process of the user, which stays refused), git.
+    'node -e \'const f=require("os").tmpdir()+"/probe-"+process.pid;require("fs").writeFileSync(f,"x");require("fs").rmSync(f)\'; r tmpdir-write $?',
     'git status --short >/dev/null 2>&1; r git-status $?',
     'git log --oneline -1 >/dev/null 2>&1; r git-log $?',
     'git diff --stat >/dev/null 2>&1; r git-diff $?',
@@ -201,6 +202,12 @@ process.exit(1);
     }
     expect.soft(resolverQueries, 'the stand-in resolver heard nothing').toEqual([]);
   } finally {
+    // The load agent's terminal as it showed (its shell, the line Tars typed, its CLI), for the artefact.
+    const terminal = await app?.evaluate(({}, { dist }) => {
+      const { agents } = process.mainModule!.require(`${dist}/core/agent-manager.js`);
+      return [...agents.values()].filter((a: Row) => a.load === true).map((a: Row) => (Array.isArray(a.output) ? a.output.join('') : '')).join('\n----\n');
+    }, { dist: path.resolve('electron', 'dist') }).catch((err: Error) => `not read: ${err.message}`);
+    fs.writeFileSync(test.info().outputPath('load-terminal.txt'), String(terminal ?? ''));
     if (fs.existsSync(fakeLog)) fs.copyFileSync(fakeLog, test.info().outputPath('fake-cli.jsonl'));
     for (const f of [setupOut, sessionOut]) if (fs.existsSync(f)) fs.copyFileSync(f, test.info().outputPath(path.basename(f)));
     await app?.close().catch(() => {});
