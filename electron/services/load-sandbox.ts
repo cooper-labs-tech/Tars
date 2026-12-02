@@ -237,6 +237,23 @@ export function toolchainReads(o: { path: string; binaries: string[]; ownerHome:
 }
 
 /**
+ * A test build's open folders (DOROTHY_E2E_LOAD_SANDBOX_OPEN, an E2E spec's fake CLI, its logs and its probes): none
+ * in a packaged build or outside DOROTHY_E2E; else exactly the absolute paths named, separated as PATH is. A relative
+ * one, the root, the owner's home or a parent of it refuses the arrival: it would open what the sandbox exists to close.
+ */
+export function testOpenOf(o: { packaged: boolean; e2e: string | undefined; value: string | undefined; ownerHome: string }): string[] {
+  if (o.packaged || o.e2e !== '1' || !o.value) return [];
+  const home = realOf(o.ownerHome) ?? path.resolve(o.ownerHome);
+  return o.value.split(path.delimiter).filter(Boolean).map((p) => {
+    const real = path.isAbsolute(p) ? (realOf(p) ?? path.resolve(p)) : '';
+    if (!real || real === '/' || within(home, real) || within(path.resolve(o.ownerHome), path.resolve(p))) {
+      throw new LoadSandboxRefused(`a test build opens only the folders its spec names, never ${JSON.stringify(p)}`);
+    }
+    return p;
+  });
+}
+
+/**
  * An arrival as its sandbox reads it, every path by its real path (the sandbox matches real paths: `/tmp` is
  * `/private/tmp`). A folder that is not there refuses it.
  */

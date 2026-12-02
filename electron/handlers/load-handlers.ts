@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { API_PORT, DATA_DIR, ENDPOINT_PROXY_PORT, privatePath } from '../constants';
 import { setLoadSandboxResolver } from '../core/load-sandbox-env';
-import { arrivalOf, sandboxedCommand, toolchainReads, LoadSandboxRefused, type ArrivalGit, type LoadArrival as SandboxArrival } from '../services/load-sandbox';
+import { arrivalOf, sandboxedCommand, testOpenOf, toolchainReads, LoadSandboxRefused, type ArrivalGit, type LoadArrival as SandboxArrival } from '../services/load-sandbox';
 import { getProvider } from '../providers';
 import { getHooksPath } from '../utils/hooks-path';
 import type { AgentProvider, AgentStatus, AppSettings } from '../types';
@@ -178,8 +178,7 @@ export function startLoadWatch(): () => void {
  * its probes (DOROTHY_E2E_LOAD_SANDBOX_OPEN, under DOROTHY_E2E). Never a packaged build's.
  */
 function testOpen(): string[] {
-  if (app.isPackaged || process.env.DOROTHY_E2E !== '1') return [];
-  return (process.env.DOROTHY_E2E_LOAD_SANDBOX_OPEN ?? '').split(path.delimiter).filter(p => path.isAbsolute(p));
+  return testOpenOf({ packaged: app.isPackaged, e2e: process.env.DOROTHY_E2E, value: process.env.DOROTHY_E2E_LOAD_SANDBOX_OPEN, ownerHome: os.homedir() });
 }
 
 /** git, synchronous, for the includes of a config (load-git-credentials.ts): through safe-git, no program of the repository's. */
