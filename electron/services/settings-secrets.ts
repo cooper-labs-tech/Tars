@@ -63,9 +63,28 @@ function holds(value: unknown): boolean {
   return !!value && typeof value === 'object' && Object.keys(value).length > 0;
 }
 
+/** The one secret that is a map (of the CLIs' keys); every other is a string. */
+const MAP_FIELDS: readonly string[] = ['cliApiKeys'];
+/** Fields already said to be of the wrong kind: the settings are read again at each CLI launch. */
+const saidWrongKind = new Set<string>();
+
+/** Whether a value that holds something is of its field's kind; said once per field, never with the value. */
+function ofItsKind(field: string, value: unknown): boolean {
+  const isMap = !!value && typeof value === 'object' && !Array.isArray(value);
+  if (MAP_FIELDS.includes(field) ? isMap : typeof value === 'string') return true;
+  if (!saidWrongKind.has(field)) {
+    saidWrongKind.add(field);
+    const kind = Array.isArray(value) ? 'a list' : value === null ? 'null' : typeof value === 'object' ? 'an object' : `a ${typeof value}`;
+    console.warn(`[secrets] ${field} is ${kind}, not ${MAP_FIELDS.includes(field) ? 'a map' : 'a string'}: read as unset`);
+  }
+  return false;
+}
+
 function secretsOf(settings: Record<string, unknown>): Secrets {
   const out: Record<string, unknown> = {};
-  for (const f of MOVED_FIELDS) if (holds(settings[f])) out[f] = settings[f];
+  // A secret not of its kind (a hand edit, an older or foreign writer) is read as unset: a Discord token that was an
+  // object reached the bot, which threw on it at boot (#734's S3).
+  for (const f of MOVED_FIELDS) if (holds(settings[f]) && ofItsKind(f, settings[f])) out[f] = settings[f];
   return out as Secrets;
 }
 

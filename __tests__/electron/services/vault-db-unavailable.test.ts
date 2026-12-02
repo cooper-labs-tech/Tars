@@ -27,6 +27,9 @@ import { createRequire } from 'module';
  *    packaged build, or outside DOROTHY_E2E, or by a value other than 1, or loads any file at all: a path under the
  *    vault file (its first form) loaded a binding placed in a folder named vault.db (the Audit's I-1 on #732), so it
  *    hands better-sqlite3 an empty object as its addon, and no path is ever resolved.
+ * 9. (Added by QA after the code, at #732's gate: a mutant saying the whole message passed 1 to 8.) The reason said
+ *    is more than the error's first line: a missing binding's require stack names the install's paths, and would reach
+ *    the vault's answer in the window.
  *
  * The real better-sqlite3 runs here: the binding's failure (1) is the error its own constructor throws for a binding
  * path that does not exist, taken for real and thrown by a wrapper; (3) is a real damaged file; (4) a real file in the
@@ -172,6 +175,19 @@ describe('a vault whose binding cannot load (1)', () => {
     expect(() => initVaultDb()).not.toThrow();
     expect(() => getVaultDb()).toThrow(UNAVAILABLE);
     expect(() => getVaultDb()).toThrow(NAMES_THE_BINDING);
+  });
+
+  it('says only the first line of the error from the binding: no line break, no require stack (9)', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const err = bindingError();
+    expect(err.message, 'the real error carries more than one line').toContain('\n');
+    opening.refuse = err;
+    initVaultDb();
+    let said = '';
+    try { getVaultDb(); } catch (e) { said = (e as Error).message; }
+    expect(said).toMatch(UNAVAILABLE);
+    expect(said).not.toContain('\n');
+    expect(said).not.toMatch(/Require stack/);
   });
 
   it('answers every window call with the reason (5)', async () => {

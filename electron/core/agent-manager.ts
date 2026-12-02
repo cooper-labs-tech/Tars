@@ -674,6 +674,20 @@ export function loadAgents() {
         const dropped = saved.filter(skill => !isSkillName(skill)).map(quoted).join(', ');
         console.warn(`[agents] ${quoted(agent.name || agent.id)}: skills dropped, not skill names: ${dropped}`);
       }
+      // A task queue that is not a list (a hand edit, an agent writing ~/.tars) is read as empty, and an entry that is
+      // not a task is dropped, each said once for the agent, since the next save makes it final: every reader walks
+      // the queue as a list of tasks, and the chats' one threw at boot on either (#734's S1).
+      if (agent.taskQueue !== undefined && !Array.isArray(agent.taskQueue)) {
+        console.warn(`[agents] ${quoted(agent.name || agent.id)}: task queue read as empty, it was not a list (${agent.taskQueue === null ? 'null' : typeof agent.taskQueue})`);
+        agent.taskQueue = [];
+      } else if (agent.taskQueue) {
+        const entries: unknown[] = agent.taskQueue;
+        const tasks = entries.filter((entry) => !!entry && typeof entry === 'object' && !Array.isArray(entry));
+        if (tasks.length !== entries.length) {
+          console.warn(`[agents] ${quoted(agent.name || agent.id)}: task queue entries dropped, not tasks: ${entries.length - tasks.length}`);
+          agent.taskQueue = tasks as typeof agent.taskQueue;
+        }
+      }
       // Session ownership is runtime state: any persisted session died with
       // the previous app run, and keeping it would make the stale-session
       // guard reject the next real session's hooks (and /health lie).

@@ -139,6 +139,34 @@ function read<T>(file: string, fallback: T): T {
   }
 }
 
+/**
+ * One of the relay's lists (the outbox, the sent list): none when there is no file. One that holds no list (a hand
+ * edit, a damaged write) is set aside for its owner, under a name the log gives, and read as empty: a `null` outbox
+ * threw at boot (#734's S2), and an unreadable one was written over by the next queued message. Set aside, it is not
+ * read again, so it is said once.
+ */
+function readList<T>(file: string): T[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, 'utf-8');
+  } catch {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as T[];
+  } catch { /* not JSON: set aside below */ }
+  const name = file.split(/[\\/]/).pop();
+  const aside = `${file}.unreadable-${Date.now()}`;
+  try {
+    fs.renameSync(file, aside);
+    console.warn(`[relay] ${name} held no list: set aside as ${aside.split(/[\\/]/).pop()}, and read as empty`);
+  } catch (err) {
+    console.warn(`[relay] ${name} held no list and could not be set aside (${err instanceof Error ? err.message : String(err)}): read as empty`);
+  }
+  return [];
+}
+
 function write(file: string, value: unknown): void {
   try {
     writeSecretFileSync(file, JSON.stringify(value));
@@ -154,13 +182,13 @@ function projectWord(projectPath: string | undefined): string {
 
 function setStatus(change: Partial<RelayStatus>): void {
   const before = JSON.stringify(status);
-  Object.assign(status, change, { enabled: enabled(), waiting: read<Waiting[]>(FILES.waiting(), []).length });
+  Object.assign(status, change, { enabled: enabled(), waiting: readList<Waiting>(FILES.waiting()).length });
   if (JSON.stringify(status) !== before) for (const listener of statusListeners) listener({ ...status });
 }
 
 /** The relay as the Settings page shows it. */
 export function relayStatus(): RelayStatus {
-  return { ...status, enabled: enabled(), waiting: read<Waiting[]>(FILES.waiting(), []).length };
+  return { ...status, enabled: enabled(), waiting: readList<Waiting>(FILES.waiting()).length };
 }
 
 export function onRelayStatus(listener: (status: RelayStatus) => void): () => void {
@@ -188,7 +216,7 @@ export function setRelayProjects(list: () => string[]): void {
 
 /** Whether a message with this ref went out, as far as Tars's own list says. */
 export function relayWasSent(ref: string): boolean {
-  return read<SentEntry[]>(FILES.sent(), []).some(entry => entry.ref === ref);
+  return readList<SentEntry>(FILES.sent()).some(entry => entry.ref === ref);
 }
 
 type Answer = { status: number; body: unknown };
@@ -225,7 +253,7 @@ async function trySend(message: RelayMessage, now: number): Promise<{ messageId?
   if (answer.status >= 300 || (typeof messageId !== 'string' && typeof messageId !== 'number')) {
     return { state: answer.status === 429 ? 'ready' : stateOf(answer) };
   }
-  const sent = read<SentEntry[]>(FILES.sent(), []).filter(entry => entry.at > now - SENT_KEPT_MS);
+  const sent = readList<SentEntry>(FILES.sent()).filter(entry => entry.at > now - SENT_KEPT_MS);
   sent.push({
     messageId: String(messageId), ref: message.ref, kind: message.kind, projectPath: message.projectPath ?? '', at: now,
     ...(message.chatId ? { chatId: message.chatId } : {}),
@@ -250,7 +278,7 @@ export async function relaySend(message: RelayMessage, now: number = Date.now())
     setStatus({ state: 'ready', lastSentAt: new Date(now).toISOString(), lastError: undefined });
     return { state: 'sent', messageId: attempt.messageId };
   }
-  const waiting = read<Waiting[]>(FILES.waiting(), []);
+  const waiting = readList<Waiting>(FILES.waiting());
   waiting.push({ id: randomUUID(), message, queuedAt: now, expiresAt: message.expiresAt ?? now + WAIT_BY_DEFAULT_MS });
   write(FILES.waiting(), waiting);
   setStatus({ state: attempt.state, lastError: STATE_WORDS[attempt.state] });
@@ -304,7 +332,7 @@ async function registerProjects(listed: unknown): Promise<void> {
 }
 
 async function flushWaiting(now: number): Promise<void> {
-  let waiting = read<Waiting[]>(FILES.waiting(), []);
+  let waiting = readList<Waiting>(FILES.waiting());
   const due = waiting.filter(w => w.expiresAt > now);
   if (due.length !== waiting.length) {
     waiting = due;
@@ -330,7 +358,7 @@ async function handle(reply: PluginReply, now: number): Promise<void> {
     return;
   }
   // Tars's own list decides, never the ref the plugin hands back.
-  const sent = read<SentEntry[]>(FILES.sent(), []).find(entry => entry.messageId === String(reply.reply_to_message_id) && entry.at > now - SENT_KEPT_MS);
+  const sent = readList<SentEntry>(FILES.sent()).find(entry => entry.messageId === String(reply.reply_to_message_id) && entry.at > now - SENT_KEPT_MS);
   if (!sent) {
     await tellUser('Tars did not send the message you replied to, so your reply reached nobody.', undefined, now);
     return;
