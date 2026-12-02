@@ -34,6 +34,9 @@ import { minimatch } from 'minimatch';
  *     `@img/sharp-*` (a .node each and libvips's .dylib) were inside, the existing `!node_modules/@next/swc*` matching
  *     the folder's name and nothing in it. Every such package installed here must be excluded by a negation that
  *     matches the files inside it. `scripts/check-release-fuses.mjs` lists the packed app's own binaries as the proof.
+ *     And sharp's own JavaScript (`node_modules/sharp`, next's optional dependency, the loader of those binaries) ships
+ *     in the asar while nothing Tars runs imports it (QA's pack-2 on #729): a package nothing in `electron/` requires
+ *     is kept out too.
  *
  * The packed app's fuses are read back from the binary itself, and NODE_OPTIONS and --inspect probed on it, by the
  * measurement in the PR (scripts/check-release-fuses.mjs); this file holds the build's own config to them.
@@ -132,5 +135,21 @@ describe('the native code Tars ships', () => {
       .map(({ k }) => k)
       .sort();
     expect(notExcluded).toEqual([]);
+  });
+
+  it('10. sharp, the loader of the binaries kept out, ships only if something in electron/ requires it', () => {
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory() && e.name !== 'dist' && e.name !== 'node_modules') walk(p);
+        else if (e.isFile() && /\.(ts|js|mjs|cjs)$/.test(e.name)) sources.push(fs.readFileSync(p, 'utf8'));
+      }
+    };
+    walk(path.join(root, 'electron'));
+    const requiresSharp = sources.some(s => /(require\(|import\(|from )\s*['"]sharp['"]/.test(s));
+    const negations = pkg.build.files.filter(f => f.startsWith('!')).map(f => f.slice(1));
+    const keptOut = negations.some(n => minimatch('node_modules/sharp/lib/index.js', n) && minimatch('node_modules/sharp/package.json', n));
+    expect({ requiresSharp, keptOut }).toEqual({ requiresSharp: false, keptOut: true });
   });
 });
