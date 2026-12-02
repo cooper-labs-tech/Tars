@@ -24,6 +24,9 @@
  *     the status and the body).
  * 13. A request whose proof did not verify gets a signed answer: an agent that saw a nonce would then hold a signed
  *     "revoked" for it, and unpair the phone (S6). The verifier gives the canonical string only to a proof that held.
+ * 14. A revoked or lapsed phone is answered as if it were unknown, so it never learns to forget the computer; or it is
+ *     told "revoked" without its proof holding. Its proof checked against its own keys, it gets 410 and its
+ *     standing, which the Mac signs (S6: the app forgets the computer only on a signed "revoked").
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -140,13 +143,16 @@ describe('the proof every request carries', () => {
   let t = startedAt + 5_000;
   let devices: Map<string, MobileDevice>;
   let keys: ReturnType<typeof newDevice>['keys'];
-  const verifier = () => proofVerifier({ now: () => t, startedAt, find: (id) => devices.get(id) });
+  // One verifier per case: its memory of nonces is what a replay meets.
+  let current: ReturnType<typeof proofVerifier>;
+  const verifier = () => current;
 
   beforeEach(() => {
     t = startedAt + 5_000;
     const made = newDevice({ rights: ['read', 'answer'] });
     keys = made.keys;
     devices = new Map([['dv1', { ...made.device, id: 'dv1', pairedAt: 1, lastSeenAt: t } as MobileDevice]]);
+    current = proofVerifier({ now: () => t, startedAt, find: (id) => devices.get(id) });
   });
 
   const proof = (o: { kid?: 'read' | 'act'; d?: string; m?: string; p?: string; t?: number; n?: string; body?: string; key?: crypto.KeyObject } = {}) => {
@@ -224,6 +230,16 @@ describe('the proof every request carries', () => {
     if (!other.ok) throw new Error('proof');
     expect(verifyAnswer(point, { ...answer, canonical: other.canonical }, sig)).toBe(false);
     expect(verifyAnswer(pointOf(keyPair().publicKey), answer, sig)).toBe(false);
+  });
+
+  it('14. a revoked or lapsed phone, its proof good, is told so (410), and only then', () => {
+    devices.set('dv1', { ...devices.get('dv1')!, revokedAt: t - 1 });
+    const revoked = check(proof());
+    expect(revoked).toMatchObject({ ok: false, status: 410, standing: 'revoked' });
+    expect(!revoked.ok && 'canonical' in revoked && typeof revoked.canonical).toBe('string');
+    expect(check(proof({ key: keyPair().privateKey }))).toEqual({ ok: false, status: 401, error: 'Unauthorized' });
+    devices.set('dv1', { ...devices.get('dv1')!, revokedAt: undefined, lastSeenAt: t - LAPSE_MS - 1 });
+    expect(check(proof())).toMatchObject({ ok: false, status: 410, standing: 'lapsed' });
   });
 
   it('13. only a proof that held gives the canonical string an answer is signed over', () => {

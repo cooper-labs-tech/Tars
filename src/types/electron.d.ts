@@ -1576,6 +1576,17 @@ export interface HermesGatewayView {
   path: string;
 }
 
+/** A pairing window as the window shows it (electron/services/mobile/pairing-window.ts). */
+export interface MobilePairStatus {
+  open: boolean;
+  phase?: 'open' | 'committed' | 'pending' | 'ended';
+  expiresAt?: number;
+  wrongCodes?: number;
+  ended?: 'approved' | 'refused' | 'expired' | 'wrong-codes' | 'second-presentation' | 'reveal-mismatch' | 'replaced';
+  /** A phone waits for the owner's approval: approve only if it shows this same code. */
+  pending?: { name: string; platform: string; comparison: string };
+}
+
 export interface ElectronAPI {
   // PTY terminal management
   pty: {
@@ -2882,6 +2893,33 @@ export interface ElectronAPI {
      * the system refused it, so the computer may sleep (asked again at each change of the fleet, and every 30 s).
      */
     state: () => Promise<{ mode: 'while-working' | 'always' | 'never'; active: boolean; since?: string; working: number; refused?: true }>;
+  };
+
+  /** The phone's pairing and the paired phones (reports/mobile/PLAN.md, PR 1; the Remote access page, PR 2). */
+  mobile: {
+    /**
+     * Opens a pairing window for the rights ticked (read, write, answer): the code (12 characters, `display` with dashes),
+     * the QR's text, its end (5 minutes), and the words to show while the system's store is no boundary against an
+     * agent (null where it is one). Refused with why: no right, 3 phones paired, a record of phones that did not open.
+     */
+    pairStart: (rights: Array<'read' | 'write' | 'answer'>) => Promise<
+      | { ok: true; code: string; display: string; qr: string; expiresAt: number; limit: string | null }
+      | { ok: false; why: string }
+    >;
+    /** What the window shows: open, the wrong codes, why it ended, and a phone that waits for the owner's approval. */
+    pairStatus: () => Promise<MobilePairStatus>;
+    pairApprove: () => Promise<{ ok: true; deviceId: string } | { ok: false; why: string }>;
+    pairRefuse: () => Promise<{ ok: true }>;
+    /** Each change of the status: a pairing started, a wrong code, a phone waiting, an end. */
+    onPairChanged: (callback: (status: MobilePairStatus) => void) => () => void;
+    /** The paired phones (never their keys), or why their record could not be read. */
+    devices: () => Promise<
+      | { ok: true; devices: Array<{ id: string; name: string; platform: 'ios' | 'android'; rights: Array<'read' | 'write' | 'answer'>; pairedAt: number; lastSeenAt: number }> }
+      | { ok: false; why: string }
+    >;
+    revoke: (id: string) => Promise<{ ok: true } | { ok: false; why: string }>;
+    /** Every phone forgotten and a new pairing key, also when the record could not be read. */
+    forgetAll: () => Promise<{ ok: true } | { ok: false; why: string }>;
   };
 
   errorReports: {

@@ -24,7 +24,8 @@ import { FakePhone, PAIR_ALPHABET, pointOf, b64u } from './fake-phone.mjs';
  * 4. the spent code says 404; five wrong codes end a window and the right one then says 404, the window saying why;
  * 5. a second commitment of the same code refuses both and ends the window;
  * 6. a stand-in in the middle with keys of its own: the owner's phone and the window show different codes; refused;
- * 7. a revoked phone is refused, unsigned;
+ * 7. a revoked phone is told so (410, `revoked`), signed over its own request (the Audit's S6); a proof that does not
+ *    hold gets 401 and nothing signed;
  * 8. a registry file written by hand is refused with why, and so is every phone, until "forget all phones";
  * 9. a window left alone ends at its time.
  * Every answer of the pair route a phone took was signed by the key it pinned.
@@ -178,10 +179,14 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
     // 7. A revoked phone.
     const revoked = await mobile(page, 'revoke', b.deviceId!);
     const afterRevoke = await b.request('GET', '/api/mobile/v1/state');
-    keep({ revoke: { revoked, status: afterRevoke.status, signed: afterRevoke.hasSignature } });
+    const forgedRevoke = await b.request('GET', '/api/mobile/v1/state', { proof: { ...b.proof('GET', '/api/mobile/v1/state'), header: `${b.proof('GET', '/api/mobile/v1/state').header.slice(0, -4)}AAAA` } });
+    keep({ revoke: { revoked, status: afterRevoke.status, body: afterRevoke.body, signed: afterRevoke.signed, forged: { status: forgedRevoke.status, signed: forgedRevoke.hasSignature } } });
     expect(revoked.ok).toBe(true);
-    expect(afterRevoke.status).toBe(401);
-    expect(afterRevoke.hasSignature).toBe(false);
+    expect(afterRevoke.status).toBe(410);
+    expect(afterRevoke.body).toEqual({ state: 'revoked' });
+    expect(afterRevoke.signed).toBe(true);
+    expect(forgedRevoke.status).toBe(401);
+    expect(forgedRevoke.hasSignature).toBe(false);
 
     // 8. A registry written by hand, with phone A's keys in clear.
     const registryFile = path.join(home, '.tars-private', 'mobile-devices.sealed');

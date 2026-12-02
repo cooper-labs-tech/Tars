@@ -117,6 +117,7 @@ import { registerIpcHandlers, IpcHandlerDependencies } from './handlers/ipc-hand
 import { noteApiPhase } from './core/api-listening';
 import { registerCLIPathsHandlers } from './handlers/cli-paths-handlers';
 import { registerBusHandlers } from './handlers/bus-handlers';
+import { registerMobileHandlers } from './handlers/mobile-handlers';
 import { registerChatHandlers } from './handlers/chat-handlers';
 import { flushBus } from './services/bus-store';
 import { registerVaultHandlers } from './handlers/vault-handlers';
@@ -699,6 +700,8 @@ app.whenReady().then(async () => {
   if (readAccountsSettings().enabled) void claudeAccounts.refreshAll();
   registerOverseerHandlers();
   registerBusHandlers();
+  // The phone's pairing and the paired phones (reports/mobile/PLAN.md, PR 1).
+  registerMobileHandlers();
   // The chats' records, and the migration that makes each project's
   // orchestrator's conversation its chat #1, Main (handlers/chat-handlers.ts).
   registerChatHandlers({ agents, chatsShown: () => appSettings.newInterface === true });
