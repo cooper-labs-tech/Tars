@@ -109,6 +109,8 @@ describe('the egress proxy', () => {
 
   it('X2: a host off the list, or a port other than 443, is refused and nothing is dialed', async () => {
     proxy = await start();
+    // (After the code: its mutant survived while this host resolved to nothing.) A public address, so the list alone refuses it.
+    resolves['other-site.example'] = [PUBLIC];
     expect((await connectThrough('other-site.example:443')).status).toBe(403);
     expect((await connectThrough(`${HOST}:80`)).status).toBe(403);
     expect((await connectThrough(`${HOST.toUpperCase()}:443`)).status).toBe(403);
