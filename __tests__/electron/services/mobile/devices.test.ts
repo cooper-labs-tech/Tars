@@ -1,0 +1,236 @@
+/**
+ * The paired phones: their sealed registry, the proof every request carries, the Mac's signed answers
+ * (reports/mobile/PLAN.md § 2.2 steps 6 to 9, PR 1; the Audit's M2 and M7). Written before the code, failures first.
+ *
+ * How the code can fail:
+ *  1. The registry is kept where an agent can write it in clear: a plain file is read as one, so an agent appends
+ *     its own phone (M2).
+ *  2. A sealed registry edited by hand (a device added, a key swapped, a `revokedAt` removed) is read, instead of
+ *     refused with why.
+ *  3. The Mac's pairing key is made again at each start, so every phone's pinned key breaks; or it is kept outside
+ *     the sealed registry.
+ *  4. More than 3 phones are kept, a revoked phone still answers, or a phone unused for 30 days does.
+ *  5. "Forget all phones" leaves one behind, or keeps the Mac key whose registry could not be read.
+ *  6. A request is taken without its device and proof headers, with a proof not signed by the device's key, or with
+ *     a proof whose device, method, path or body differ from the request's (M7).
+ *  7. The path is read two ways: the proof names one spelling and the route reads another (a decoded `%2F`).
+ *  8. A proof older or newer than 60 s, or dated before Tars's start, is taken (a request captured just before a
+ *     restart replayed after it, since the nonce memory dies with the restart).
+ *  9. The same proof is taken twice (replay).
+ * 10. An act signed by the read key is taken (the act key is the one whose every use asks Face ID).
+ * 11. A right the phone was not paired with is not refused, or is refused as if the proof were bad.
+ * 12. The Mac's answer is not signed, or its signature holds for another body, another status, another device or
+ *     another request (the Audit's S6: the tag `tars-answer-v1`, the device id, the request's canonical string,
+ *     the status and the body).
+ * 13. A request whose proof did not verify gets a signed answer: an agent that saw a nonce would then hold a signed
+ *     "revoked" for it, and unpair the phone (S6). The verifier gives the canonical string only to a proof that held.
+ */
+
+import { describe, it, expect, beforeEach } from 'vitest';
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { sealedStore, e2eSealBackend } from '../../../../electron/services/sealed-store';
+import { deviceRegistry, MAX_DEVICES, LAPSE_MS, type MobileDevice } from '../../../../electron/services/mobile/device-registry';
+import { proofVerifier } from '../../../../electron/services/mobile/device-auth';
+import { pointOf, signRaw, signAnswer, verifyAnswer, b64u } from '../../../../electron/services/mobile/pair-crypto';
+
+const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+function store() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-mobile-registry-'));
+  const file = path.join(dir, 'mobile-devices.sealed');
+  return { dir, file, sealed: sealedStore(file, e2eSealBackend(path.join(dir, 'key'))) };
+}
+
+function newDevice(over: Partial<MobileDevice> = {}) {
+  const read = keyPair();
+  const act = keyPair();
+  return {
+    keys: { read, act },
+    device: {
+      name: 'iPhone', platform: 'ios' as const, readKey: b64u.encode(pointOf(read.publicKey)), actKey: b64u.encode(pointOf(act.publicKey)),
+      rights: ['read', 'write', 'answer'] as MobileDevice['rights'], pushToken: 'tok', ...over,
+    },
+  };
+}
+
+describe('the registry of paired phones', () => {
+  let t = 10_000_000;
+  const now = () => t;
+  beforeEach(() => { t = 10_000_000; });
+
+  it('1. a plain registry file is refused with why, never read', () => {
+    const s = store();
+    const { device } = newDevice();
+    fs.writeFileSync(s.file, JSON.stringify({ v: 1, devices: [{ ...device, id: 'planted', pairedAt: 1, lastSeenAt: t }] }));
+    const r = deviceRegistry(s.sealed, { now });
+    const active = r.active();
+    expect(active.ok).toBe(false);
+    if (!active.ok) expect(active.why).toMatch(/not sealed/);
+    expect(r.find('planted')).toBeUndefined();
+  });
+
+  it('2. a sealed registry edited by hand is refused with why', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const added = r.add(newDevice().device);
+    expect(added.ok).toBe(true);
+    const raw = fs.readFileSync(s.file, 'utf8');
+    const head = raw.slice(0, raw.indexOf(':') + 1);
+    const bytes = Buffer.from(raw.slice(head.length), 'base64');
+    for (const at of [20, Math.floor(bytes.length / 2), bytes.length - 1]) {
+      const edited = Buffer.from(bytes);
+      edited[at] ^= 0x01;
+      fs.writeFileSync(s.file, head + edited.toString('base64'));
+      const back = deviceRegistry(s.sealed, { now }).active();
+      expect(back.ok, `byte ${at}`).toBe(false);
+    }
+  });
+
+  it('3. the Mac key is made once and kept in the sealed registry', () => {
+    const s = store();
+    const first = deviceRegistry(s.sealed, { now }).macKey();
+    const second = deviceRegistry(s.sealed, { now }).macKey();
+    if (!first.ok || !second.ok) throw new Error('mac key');
+    expect(second.point.equals(first.point)).toBe(true);
+    expect(fs.readFileSync(s.file, 'utf8')).not.toContain(b64u.encode(first.point));
+  });
+
+  it('4. at most 3 phones; a revoked one and one unused for 30 days answer nothing', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_DEVICES; i++) {
+      const a = r.add(newDevice({ name: `p${i}` }).device);
+      if (!a.ok) throw new Error(a.why);
+      ids.push(a.device.id);
+    }
+    expect(r.add(newDevice().device).ok).toBe(false);
+    expect(r.revoke(ids[0]).ok).toBe(true);
+    expect(r.find(ids[0])).toBeUndefined();
+    expect(deviceRegistry(s.sealed, { now }).find(ids[0])).toBeUndefined();
+    expect(r.find(ids[1])?.name).toBe('p1');
+    t += LAPSE_MS + 1;
+    expect(r.find(ids[1])).toBeUndefined();
+    const active = r.active();
+    expect(active.ok && active.devices.length).toBe(0);
+  });
+
+  it('5. forgetting all phones leaves none, and a fresh Mac key when the registry could not be read', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const key = r.macKey();
+    r.add(newDevice().device);
+    fs.writeFileSync(s.file, 'damaged');
+    expect(r.active().ok).toBe(false);
+    expect(r.forgetAll().ok).toBe(true);
+    const after = deviceRegistry(s.sealed, { now });
+    const active = after.active();
+    expect(active.ok && active.devices.length).toBe(0);
+    const fresh = after.macKey();
+    if (!key.ok || !fresh.ok) throw new Error('mac key');
+    expect(fresh.point.equals(key.point)).toBe(false);
+  });
+});
+
+describe('the proof every request carries', () => {
+  const startedAt = 50_000_000;
+  let t = startedAt + 5_000;
+  let devices: Map<string, MobileDevice>;
+  let keys: ReturnType<typeof newDevice>['keys'];
+  const verifier = () => proofVerifier({ now: () => t, startedAt, find: (id) => devices.get(id) });
+
+  beforeEach(() => {
+    t = startedAt + 5_000;
+    const made = newDevice({ rights: ['read', 'answer'] });
+    keys = made.keys;
+    devices = new Map([['dv1', { ...made.device, id: 'dv1', pairedAt: 1, lastSeenAt: t } as MobileDevice]]);
+  });
+
+  const proof = (o: { kid?: 'read' | 'act'; d?: string; m?: string; p?: string; t?: number; n?: string; body?: string; key?: crypto.KeyObject } = {}) => {
+    const kid = o.kid ?? 'read';
+    const header = b64u.encode(Buffer.from(JSON.stringify({ alg: 'ES256', typ: 'tars-proof', kid })));
+    const payload = b64u.encode(Buffer.from(JSON.stringify({
+      d: o.d ?? 'dv1', m: o.m ?? 'GET', p: o.p ?? '/api/mobile/v1/state', t: o.t ?? Math.floor(t / 1000),
+      n: o.n ?? b64u.encode(crypto.randomBytes(16)), h: b64u.encode(crypto.createHash('sha256').update(o.body ?? '').digest()),
+    })));
+    const key = o.key ?? (kid === 'act' ? keys.act.privateKey : keys.read.privateKey);
+    return `${header}.${payload}.${b64u.encode(signRaw(key, Buffer.from(`${header}.${payload}`)))}`;
+  };
+  const check = (proofHeader: string | undefined, over: Partial<{ method: string; rawUrl: string; body: string; device: string; need: 'read' | 'act'; right: 'read' | 'write' | 'answer' }> = {}) =>
+    verifier().verify({
+      method: over.method ?? 'GET', rawUrl: over.rawUrl ?? '/api/mobile/v1/state', body: Buffer.from(over.body ?? ''),
+      deviceHeader: over.device ?? 'dv1', proofHeader, need: over.need ?? 'read', right: over.right ?? 'read',
+    });
+
+  it('6. a request without its headers, or with a proof that does not match it, is refused', () => {
+    expect(check(proof()).ok).toBe(true);
+    expect(check(undefined).ok).toBe(false);
+    expect(check(proof(), { device: 'dv2' }).ok).toBe(false);
+    expect(check(proof({ key: keyPair().privateKey })).ok).toBe(false);
+    expect(check(proof({ m: 'POST' })).ok).toBe(false);
+    expect(check(proof({ p: '/api/mobile/v1/device' })).ok).toBe(false);
+    expect(check(proof({ body: '{"a":1}' }), { method: 'GET', body: '{"a":2}' }).ok).toBe(false);
+    const refused = check(proof({ key: keyPair().privateKey }));
+    expect(!refused.ok && refused.status).toBe(401);
+  });
+
+  it('7. the path is the one received, spelled one way', () => {
+    expect(check(proof({ p: '/api/mobile/v1/threads/a%2Fb' }), { rawUrl: '/api/mobile/v1/threads/a/b' }).ok).toBe(false);
+    expect(check(proof({ p: '/api/mobile/v1/state?x=1' }), { rawUrl: '/api/mobile/v1/state?x=1' }).ok).toBe(true);
+  });
+
+  it('8. a proof out of 60 s, or dated before Tars started, is refused', () => {
+    expect(check(proof({ t: Math.floor(t / 1000) - 61 })).ok).toBe(false);
+    expect(check(proof({ t: Math.floor(t / 1000) + 61 })).ok).toBe(false);
+    t = startedAt + 2_000;
+    expect(check(proof({ t: Math.floor(startedAt / 1000) - 1 })).ok).toBe(false);
+  });
+
+  it('9. the same proof twice is a replay', () => {
+    const p = proof();
+    expect(check(p).ok).toBe(true);
+    expect(check(p).ok).toBe(false);
+  });
+
+  it('10. an act needs the act key', () => {
+    const asked = { method: 'POST', rawUrl: '/api/mobile/v1/asks/a1', need: 'act' as const, right: 'answer' as const };
+    expect(check(proof({ kid: 'read', m: 'POST', p: '/api/mobile/v1/asks/a1' }), asked).ok).toBe(false);
+    expect(check(proof({ kid: 'act', m: 'POST', p: '/api/mobile/v1/asks/a1' }), asked).ok).toBe(true);
+    const liar = check(proof({ kid: 'act', key: keys.read.privateKey, m: 'POST', p: '/api/mobile/v1/asks/a1' }), asked);
+    expect(liar.ok).toBe(false);
+  });
+
+  it('11. a right not granted is a 403, with the proof good', () => {
+    const r = check(proof({ kid: 'act', m: 'POST', p: '/api/mobile/v1/agents/a1/stop' }), { method: 'POST', rawUrl: '/api/mobile/v1/agents/a1/stop', need: 'act', right: 'write' });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.status).toBe(403);
+  });
+
+  it('12. the Mac\'s answer is signed for its device, request, status and body', () => {
+    const mac = keyPair();
+    const point = pointOf(mac.publicKey);
+    const ok = check(proof());
+    if (!ok.ok) throw new Error('proof');
+    const answer = { deviceId: 'dv1', canonical: ok.canonical, status: 200, body: '{"ok":true}' };
+    const sig = signAnswer(mac.privateKey, answer);
+    expect(verifyAnswer(point, answer, sig)).toBe(true);
+    expect(verifyAnswer(point, { ...answer, body: '{"ok":false}' }, sig)).toBe(false);
+    expect(verifyAnswer(point, { ...answer, status: 403 }, sig)).toBe(false);
+    expect(verifyAnswer(point, { ...answer, deviceId: 'dv2' }, sig)).toBe(false);
+    const other = check(proof());
+    if (!other.ok) throw new Error('proof');
+    expect(verifyAnswer(point, { ...answer, canonical: other.canonical }, sig)).toBe(false);
+    expect(verifyAnswer(pointOf(keyPair().publicKey), answer, sig)).toBe(false);
+  });
+
+  it('13. only a proof that held gives the canonical string an answer is signed over', () => {
+    const good = check(proof());
+    expect(good.ok && typeof good.canonical).toBe('string');
+    const bad = check(proof({ key: keyPair().privateKey }));
+    expect(bad.ok).toBe(false);
+    expect('canonical' in bad).toBe(false);
+  });
+});
