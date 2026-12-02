@@ -288,9 +288,10 @@ describe.skipIf(!real)('B10: from inside, for real', () => {
     const listen = (s: net.Server, where: number | string) => new Promise<void>(r => s.listen(where as number, '127.0.0.1', () => r()));
     for (let i = 0; i < 4; i++) { const s = net.createServer(c => c.end()); await listen(s, 0); servers.push(s); }
     ports = servers.map(s => (s.address() as net.AddressInfo).port);
-    usock = path.join(root, 'outside', 'u.sock');
+    // A short path: macOS takes at most 104 bytes for a socket's (the test's temporary folder is longer).
+    usock = path.join('/tmp', `sbx-u-${process.pid}-${Date.now()}.sock`);
     const us = net.createServer(c => c.end());
-    await new Promise<void>(r => us.listen(usock, () => r()));
+    await new Promise<void>((r, reject) => { us.once('error', reject); us.listen(usock, () => r()); });
     servers.push(us);
     fs.writeFileSync(path.join(home, 'probe.js'), `
 const net = require('net'), dgram = require('dgram');
@@ -315,6 +316,7 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
   });
   afterAll(async () => {
     for (const s of servers) await new Promise<void>(r => s.close(() => r()));
+    fs.rmSync(usock, { force: true });
     fs.rmSync(root, { recursive: true, force: true });
   });
 

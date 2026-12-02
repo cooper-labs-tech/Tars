@@ -1280,7 +1280,8 @@ describe('the sandbox of an arrival (E28, E29)', () => {
     p = plan([task({ test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
     e = createLoadEngine(deps(p));
     e.start(RUN);
-    await c.advance(T0);
+    // The clock is past T0 + 1 s already: the arrival is due at once.
+    await c.advance(T0 + 2000);
     setStatus('a1', 'running');
     setStatus('a1', 'waiting');
     await vi.waitFor(() => expect(last(1)).toMatchObject({ test: { result: 'not_run', reason: 'no_sandbox' } }));
