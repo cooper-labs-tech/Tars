@@ -37,6 +37,8 @@ export function createTrayPanel(): BrowserWindow {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // No DevTools in a packaged build (window-manager.ts, the main window's rule).
+      devTools: isDevBuild(),
     },
   });
 
