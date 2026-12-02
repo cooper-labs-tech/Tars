@@ -79,6 +79,8 @@
 //     the list of public API hosts, refuses the batch instead of being stored as `other` and as nothing; a private,
 //     LAN or decorated host (a port, a path, a user) is kept; a listed one is not kept (lowercased); or a value of
 //     the wrong type (a number, an object, a boolean) is taken.
+// 29 again (#722's Audit, I-2, 02/12) A session's `endpointName`, a free label no Tars sends (its client pins it), is
+//     taken, empty or not, instead of refusing the batch like any unknown key.
 // 28 again (01/12, the outside project's ask, the orchestrator's go) A load session's `start.firstInstructionSha256`
 //     (64 lowercase hex, #705) is taken with another trigger, or in another form; or a valid one is refused, is not
 //     kept as sent, or is required; or `start` takes a `startContext`, which Tars sends in `outcome.load` only.
@@ -468,6 +470,12 @@ test('29. the endpoint class: a provider off the list is other, a host off the l
   for (const bad of [{ endpointProvider: 7 }, { endpointProvider: { name: 'openai' } }, { endpointProvider: true },
     { endpointHost: 443 }, { endpointHost: ['api.openai.com'] }, { endpointHost: false }]) {
     assert.ok(errs(withSession(bad)).length, JSON.stringify(bad));
+  }
+});
+
+test('29 again. a session\'s endpointName is an unknown key: refused, whatever its value', () => {
+  for (const endpointName of ['Lab', '', null]) {
+    assert.ok(errs(withSession({ endpointName })).length, JSON.stringify(endpointName));
   }
 });
 
