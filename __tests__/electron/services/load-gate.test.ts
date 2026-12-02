@@ -67,7 +67,21 @@ function raw(port: number, head: string, body = ''): Promise<{ status: number; t
     sock.on('data', c => { data += c; });
     sock.on('end', () => {
       const status = Number(/^HTTP\/1\.[01] (\d{3})/.exec(data)?.[1] ?? 0);
-      resolve({ status, text: data.slice(data.indexOf('\r\n\r\n') + 4) });
+      const head = data.slice(0, data.indexOf('\r\n\r\n'));
+      let text = data.slice(data.indexOf('\r\n\r\n') + 4);
+      // A chunked body, as the gate passes one on: its chunks joined.
+      if (/^transfer-encoding: chunked$/im.test(head)) {
+        let out = '';
+        for (let i = 0; ;) {
+          const eol = text.indexOf('\r\n', i);
+          const n = parseInt(text.slice(i, eol), 16);
+          if (!n) break;
+          out += text.slice(eol + 2, eol + 2 + n);
+          i = eol + 2 + n + 2;
+        }
+        text = out;
+      }
+      resolve({ status, text });
     });
     sock.on('error', reject);
     sock.write(`${head}\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);

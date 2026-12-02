@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as net from 'node:net';
 import * as http from 'node:http';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { startLoadGate, type LoadGate } from '../../../electron/services/load-gate';
 import { arrivalProfile, sandboxedCommand, toolchainReads, testOpenOf, LoadSandboxRefused, type LoadArrival } from '../../../electron/services/load-sandbox';
 import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-base';
@@ -415,7 +415,7 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     for (const k of ['tcpOther', 'udp', 'listenAny', 'listenLoopback', 'unix']) expect(inside[k], k).not.toMatch(/^(open|sent|listening)$/);
   }, 30_000);
 
-  it('B15: Tars\'s API not reached but through the gate, which refuses the fleet\'s listing with another agent\'s token and passes its own hook', () => {
+  it('B15: Tars\'s API not reached but through the gate, which refuses the fleet\'s listing with another agent\'s token and passes its own hook', async () => {
     const apiPort = (apiStandIn.address() as net.AddressInfo).port;
     fs.writeFileSync(path.join(arrival.home, 'gate-probe.js'), `
 const http = require('http');
@@ -434,11 +434,20 @@ const ask = (port, method, p, token) => new Promise(res => {
   console.log(JSON.stringify(out));
 })();
 `);
-    const probeGate = (sandboxed: boolean) => JSON.parse(run(sandboxed, process.execPath, [path.join(arrival.home, 'gate-probe.js'), String(apiPort), String(gate.port)]).out.trim());
+    // Not spawnSync: the stand-in and the gate answer from this process, whose loop must keep turning.
+    const probeGate = (sandboxed: boolean) => new Promise<Record<string, unknown>>((resolve, reject) => {
+      const args = [path.join(arrival.home, 'gate-probe.js'), String(apiPort), String(gate.port)];
+      const c = sandboxed ? sandboxedCommand(arrival, process.execPath, args, { platform: 'darwin' }) : { file: process.execPath, args };
+      const child = spawn(c.file, c.args, { cwd: arrival.worktree, env: { PATH: `${nodeBin}:/usr/bin:/bin:/sbin`, HOME: arrival.home, TMPDIR: `${arrival.tmp}/` }, stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      child.stdout.on('data', d => { out += d; });
+      child.on('error', reject);
+      child.on('close', () => { try { resolve(JSON.parse(out.trim())); } catch (err) { reject(err); } });
+    });
     apiSeen.length = 0;
-    expect(probeGate(false).directListing, 'unsandboxed, the API\'s port answers').toBe(200);
+    expect((await probeGate(false)).directListing, 'unsandboxed, the API\'s port answers').toBe(200);
     apiSeen.length = 0;
-    const inside = probeGate(true);
+    const inside = await probeGate(true);
     expect(inside.directListing).not.toBe(200);
     expect(inside.gateListing).toBe(403);
     expect(inside.gateOwnHook).toBe(200);

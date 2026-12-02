@@ -515,6 +515,15 @@ export function endpointWaitOf(agentId: string): Extract<HoldEvent, { since: num
   return waits.get(agentId);
 }
 
+/**
+ * Where an agent's harness reaches its endpoint: the endpoint proxy, or for a load agent its arrival's gate
+ * (load-gate.ts), the one place on loopback its sandbox reaches; none for a load agent with no arrival's gate.
+ */
+function proxyBaseOf(agent: AgentStatus): string | null {
+  if (agent.load !== true) return PROXY_BASE;
+  return agent.loadGatePort ? `http://127.0.0.1:${agent.loadGatePort}/v1` : null;
+}
+
 /** Whether this agent runs its harness on an endpoint: one of the four, with an endpoint chosen. */
 function onEndpoint(agent: AgentStatus | undefined): agent is AgentStatus & { endpointId: string } {
   return !!agent?.endpointId && ENDPOINT_HARNESSES.includes(agent.provider as typeof ENDPOINT_HARNESSES[number]);
@@ -528,14 +537,16 @@ export function endpointLaunchForAgent(agentId: string | undefined, harness: str
   if (!agentId || !deps) return null;
   const agent = agentOf(agentId);
   if (!onEndpoint(agent) || agent.provider !== harness || !agent.model) return null;
-  const launch = endpointLaunchFor(harness, { proxyBase: PROXY_BASE, model: agent.model });
+  const proxyBase = proxyBaseOf(agent);
+  if (!proxyBase) return null;
+  const launch = endpointLaunchFor(harness, { proxyBase, model: agent.model });
   if (launch && harness === 'pi') {
     // In the agent folder its pi is given: a load agent's arrival's own (services/load-session.ts piFoldersOf).
     const file = path.join(piFoldersOf(agent).agentDir, 'models.json');
     const models = (deps.getSettings().inferenceEndpoints ?? []).filter(e => e.approved).flatMap(e => e.models ?? []);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      updateSharedJsonSync<Record<string, unknown>>(file, current => piModelsWithEndpoint(current, PROXY_BASE, models), { createMode: 0o600 });
+      updateSharedJsonSync<Record<string, unknown>>(file, current => piModelsWithEndpoint(current, proxyBase, models), { createMode: 0o600 });
     } catch (err) {
       console.error(`[endpoints] pi's models.json not updated: ${(err as Error).message}`);
     }
@@ -552,7 +563,9 @@ export function openEndpointSession(agentId: string): { env: Record<string, stri
   const agent = agentOf(agentId);
   if (!onEndpoint(agent) || !agent.model) return { env: {} };
   const harness = String(agent.provider);
-  const launch = endpointLaunchFor(harness, { proxyBase: PROXY_BASE, model: agent.model });
+  const proxyBase = proxyBaseOf(agent);
+  if (!proxyBase) return { env: {} };
+  const launch = endpointLaunchFor(harness, { proxyBase, model: agent.model });
   if (!launch) return { env: {} };
   ensureProxy();
   const settings = deps.getSettings();
@@ -583,6 +596,11 @@ export function openEndpointSession(agentId: string): { env: Record<string, stri
   const env: Record<string, string> = {};
   for (const name of launch.tokenVars) env[name] = token;
   return { env, token };
+}
+
+/** The agent whose endpoint session this token opened, while it is open: what a load arrival's gate asks (load-gate.ts). */
+export function endpointTokenAgent(token: string): string | undefined {
+  return sessions.get(token)?.agentId;
 }
 
 /** At the terminal's exit: the token opens nothing any more, and its trace is ended. */

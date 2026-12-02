@@ -1047,7 +1047,7 @@ describe('the trace and the stops (part 3)', () => {
     // None left: prepared with them off, checked before the setup and at launch, the session started.
     files = [];
     await run({ instruction_files: false });
-    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
+    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number), gatePort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
     expect(left.length).toBe(2);
     expect(f.steps.map(s => s.command)).toEqual(['echo one']);
     expect(f.launches).toHaveLength(1);
@@ -1079,7 +1079,7 @@ describe('the trace and the stops (part 3)', () => {
     f.step = async () => ok();
     await run({});
     expect(left).toEqual([]);
-    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
+    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number), gatePort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
     expect(f.launches).toHaveLength(1);
   });
 

@@ -141,7 +141,7 @@ export function spawnAgentPty(opts: {
   // for a terminal that will not exist.
   const sandbox = loadSandboxWrap(opts.env.CLAUDE_AGENT_ID, opts.env);
   if (sandbox && typeof opts.args === 'string') throw new LoadSandboxRefused(NO_SANDBOX);
-  const run = sandbox ? sandbox(opts.shell, opts.args as string[]) : { file: opts.shell, args: opts.args };
+  const run = sandbox ? sandbox.wrap(opts.shell, opts.args as string[]) : { file: opts.shell, args: opts.args };
   // Whose process this is. Set by the callers through getPtyEnvVars, and read
   // back here rather than taken as a parameter so that a caller cannot spawn
   // an agent pty with one identity in the environment and another in the
@@ -186,7 +186,9 @@ export function spawnAgentPty(opts: {
       // After opts.env on purpose: an agent spawned by an agent inherits the
       // parent's value, and the app that spawns a CLI is the app that CLI must
       // report to.
-      CLAUDE_MGR_API_URL: `http://127.0.0.1:${API_PORT}`,
+      // A load arrival's terminal reaches Tars through its arrival's gate alone (services/load-gate.ts): its sandbox
+      // opens the gate's port, not the API's.
+      CLAUDE_MGR_API_URL: sandbox ? sandbox.apiUrl : `http://127.0.0.1:${API_PORT}`,
       // The heavy-run slot's command line, `tars-slot`, for its git hooks and scripts (services/heavy-slot-cli.ts):
       // ~/.tars/bin first on its PATH, and what the shim there runs.
       ...slotEnv(env),
