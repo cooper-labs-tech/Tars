@@ -25,7 +25,9 @@ import * as path from 'node:path';
  * 7. the quit never asks: main.ts's first pass (runShutdownSteps) does not run endCliProbes;
  * 8. a probe exits while a descendant that left its group (setsid, a daemon) still holds its output: the answer never
  *    settles, it stays among the running, and its timeout or the quit, maybe hours later, signals its group id, which
- *    macOS may have handed to another group by then, an agent's shell included (the Audit's M1 on #740).
+ *    macOS may have handed to another group by then, an agent's shell included (the Audit's M1 on #740);
+ * 9. a probe that writes past its maxBuffer, then hangs, is neither ended nor cut: a CLI flooding its output grows
+ *    Tars's memory without bound (QA's P6 on #740).
  *
  * Real processes: the stand-in CLI is node running a script, which ignores SIGTERM, starts a child that ignores it too,
  * and writes both ids to a file. Whatever a case leaves is ended by its own id afterwards.
@@ -208,6 +210,29 @@ describe('a CLI probe', { timeout: 20_000 }, () => {
     endProbe(quick);
     expect(signalled).toEqual([]);
     expect(taskkill).not.toHaveBeenCalled();
+  });
+
+  it('9: one that writes past its maxBuffer, then hangs, is ended with what it started, its answer cut at the buffer', async () => {
+    const ids = path.join(dir, `ids-${started.length}-${Date.now()}.json`);
+    const file = script('floods.js', [
+      "const { spawn } = require('child_process');",
+      "const fs = require('fs');",
+      "process.on('SIGTERM', () => {});",
+      "const child = spawn(process.execPath, ['-e', 'process.on(\"SIGTERM\", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+      'fs.writeFileSync(process.argv[2], JSON.stringify({ probe: process.pid, child: child.pid }));',
+      "process.stdout.write('x'.repeat(4096));",
+      'setInterval(() => {}, 1000);',
+    ].join('\n'));
+    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 60_000, maxBuffer: 1024 });
+    const { probe, child } = await idsOf(ids);
+    const outcome = await Promise.race([
+      asked.then(() => 'answered', (err: unknown) => err),
+      new Promise(resolve => setTimeout(() => resolve('still running'), 5_000)),
+    ]);
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toMatch(/answered more than 1024 bytes/);
+    expect(((outcome as { stdout?: string }).stdout ?? '').length).toBeLessThanOrEqual(1024);
+    expect(await until(() => !alive(probe) && !alive(child), 5_000), `probe ${alive(probe) ? 'alive' : 'gone'}, child ${alive(child) ? 'alive' : 'gone'}`).toBe(true);
   });
 
   it("7: the quit's first pass ends them", async () => {
