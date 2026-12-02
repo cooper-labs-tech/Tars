@@ -14,7 +14,8 @@ import * as path from 'path';
  *   keep theirs in a file or a socket, a script of its own may hold one;
  * - git's own keys for a password in clear (sendemail.smtpPass, an identity's, imap.pass), and any key whose name holds
  *   pass, pwd, token, secret, api-key, access-key or private-key with a value that is more than yes or no;
- * - under any key, a value that starts as a token of a known kind (GitHub's, GitLab's, Slack's, AWS's, Google's).
+ * - under any key, a value that starts as a token of a known kind (GitHub's, GitLab's, Slack's, AWS's, Google's,
+ *   Anthropic's, OpenAI's, npm's, Hugging Face's).
  *
  * Read: every config file git keeps under the project's common dir: `config`, the main worktree's `config.worktree`,
  * each linked worktree's, each submodule's own (`modules/<path>/config` and its `config.worktree`, nested ones under
@@ -41,7 +42,12 @@ const STORES = new Set(['osxkeychain', 'manager', 'manager-core', 'wincred', 'li
 /** A key's name that says a secret is its value (a git name holds letters, digits and dashes). */
 const SECRET_NAME = /pass|pwd|token|secret|api-?key|access-?key|private-?key/;
 /** A value that starts as a token of a known kind, whatever its key. */
-const TOKEN = /(?<![A-Za-z0-9])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})/;
+const TOKEN = new RegExp(`(?<![A-Za-z0-9])(${[
+  'gh[pousr]_[A-Za-z0-9]{20,}', 'github_pat_[A-Za-z0-9_]{20,}', 'glpat-[A-Za-z0-9_-]{20,}', 'xox[abpr]-[A-Za-z0-9-]{10,}',
+  '(AKIA|ASIA)[A-Z0-9]{16}', 'AIza[A-Za-z0-9_-]{30,}',
+  // Anthropic's and OpenAI's keys (sk-ant-, sk-proj-, sk-), npm's and Hugging Face's tokens.
+  'sk-ant-[A-Za-z0-9_-]{20,}', 'sk-(proj-)?[A-Za-z0-9_-]{20,}', 'npm_[A-Za-z0-9]{36}', 'hf_[A-Za-z0-9]{30,}',
+].join('|')})`);
 /** A value that only says yes or no. */
 const YES_OR_NO = /^(true|false|yes|no|on|off|1|0)$/i;
 /** More config files than any repository keeps, or folders walked to find them: refused rather than read in part. */
@@ -125,18 +131,21 @@ function modulesOf(dir: string, walked: { n: number }, out: string[]): void {
 
 /**
  * Where an include's path leads, as git resolves it: `~/` and `~<the account's own name>/` from the home, a relative one
- * from its file's folder. One Tars cannot resolve so (another account's home, git's `%(prefix)/`) throws: the file it
- * names is unread, and nothing then tells it holds no credential.
+ * from its file's folder; on Windows, a backslash is a separator too, as git there reads it (`~\x.inc`). One Tars cannot
+ * resolve so (another account's home, git's `%(prefix)/`) throws: the file it names is unread, and nothing then tells it
+ * holds no credential. `o` stands in for this machine in tests.
  */
-function includeTarget(value: string, file: string): string {
+export function includeTarget(value: string, file: string, o: { platform?: NodeJS.Platform; home?: string; user?: string } = {}): string {
+  const win = (o.platform ?? process.platform) === 'win32';
+  const p = win ? path.win32 : path.posix;
   if (value.startsWith('%(')) throw new Error('an include from git\'s prefix, which Tars does not resolve');
   if (value.startsWith('~')) {
-    const slash = value.indexOf('/');
-    const user = slash < 0 ? value.slice(1) : value.slice(1, slash);
-    if (user !== '' && user !== os.userInfo().username) throw new Error('an include from another account\'s home');
-    return path.join(os.homedir(), slash < 0 ? '' : value.slice(slash + 1));
+    const sep = (win ? /[\\/]/ : /\//).exec(value);
+    const user = sep ? value.slice(1, sep.index) : value.slice(1);
+    if (user !== '' && user !== (o.user ?? os.userInfo().username)) throw new Error('an include from another account\'s home');
+    return p.join(o.home ?? os.homedir(), sep ? value.slice(sep.index + 1) : '');
   }
-  return path.resolve(path.dirname(file), value);
+  return p.resolve(p.dirname(file), value);
 }
 
 export async function gitCredentialKeys(project: string, git: GitRun): Promise<string[]> {

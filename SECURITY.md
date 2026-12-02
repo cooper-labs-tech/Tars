@@ -1331,7 +1331,8 @@ proposes the windows, each checked against that approval before it runs.
     keep theirs in a file or a socket;
   - sendemail.smtpPass, an identity's, and imap.pass, and any key whose name holds pass, pwd, token, secret, api-key,
     access-key or private-key with a value that is more than yes or no;
-  - under any key, a value that starts as a known token (GitHub's, GitLab's, Slack's, AWS's, Google's).
+  - under any key, a value that starts as a known token (GitHub's, GitLab's, Slack's, AWS's, Google's, Anthropic's,
+    OpenAI's, npm's, Hugging Face's).
 
   Read in every config file under the common dir: `.git/config`, the main worktree's and each linked worktree's
   `config.worktree`, each submodule's own (`modules/<path>/config`, nested ones, a linked worktree's), and every file

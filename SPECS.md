@@ -359,7 +359,7 @@ A project runs only when every one of these holds, checked in this order:
   credential helper but the system's stores (osxkeychain, manager, manager-core, wincred, libsecret) or the empty
   reset, no sendemail.smtpPass or imap.pass, no key whose name holds pass, pwd, token, secret, api-key, access-key or
   private-key with more than yes or no as its value, and no value that starts as a known token (GitHub's, GitLab's,
-  Slack's, AWS's, Google's). Read in every config file under the project's common dir: `.git/config`, the main
+  Slack's, AWS's, Google's, Anthropic's, OpenAI's, npm's, Hugging Face's). Read in every config file under the project's common dir: `.git/config`, the main
   worktree's and each linked worktree's `config.worktree`, each submodule's own (nested ones and a linked worktree's
   included), and every file they include, whatever an includeIf's condition; an include Tars cannot resolve as git
   does is refused. Else the state is `git_credentials`, its
