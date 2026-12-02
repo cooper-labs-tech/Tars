@@ -1207,10 +1207,13 @@ would be sent.
   its traced turns committed the judged head or a commit it holds, whatever branch the verdict names), and the record keeps who did, with its name and role from
   the fleet. `ci` is Tars's alone. It goes up in the outcome's `gates` without its recorder's name, which stays here.
   Its report is recorded, and goes up, only as a plain relative path (made relative to the recorder's folder or its
-  project when it lies under one; segments of letters, digits, dot, dash and underscore, none `.`, `..` or the account's
-  user name), else by its file name alone (`<path>/<name>`, or `<path>`): never a path with the account's name or the
-  folders above the project (`utils/report-path.ts`, the Audit's C1 on #723 and M1 on #689, 02/12). An allow-list, as
-  the list of refused forms it replaced let URLs, `~<name>/` and Windows forms through. Its test command stays here, as the recorder gave it (paths, arguments, an inline
+  project when it lies under one; segments of letters, digits, dot, dash and underscore, none `.` or `..`, none naming
+  the owner), else by its file name alone (`<path>/<name>`, or `<path>`): never a path with the account's name or the
+  folders above the project (`utils/report-path.ts`, the Audit's C1 on #723 and M1, I-3 and I-4 on #689, 02/12). An
+  allow-list, as the list of refused forms it replaced let URLs, `~<name>/` and Windows forms through. The owner's
+  names are the account's user name and its home folder's name, which a renamed macOS account or a Windows profile
+  folder (`name.DOMAIN`) sets apart; a segment holding one of 4 letters or more is masked too (`<name>-gate.md`), a
+  shorter one only whole. Its test command stays here, as the recorder gave it (paths, arguments, an inline
   variable), and only the command's SHA-256 goes, `testCmdHash` (the Audit's C5 on the back office's read contract,
   01/12). A SHA-256 of a short or common command can be guessed by hashing candidates: it tells runs of the same
   command apart, it does not hide a command anyone could guess.
