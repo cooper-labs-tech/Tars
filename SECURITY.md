@@ -1320,13 +1320,23 @@ proposes the windows, each checked against that approval before it runs.
   says its repository is public (a project allowed by name is refused there), and every proposal asks gh again. A gh
   that cannot tell refuses the project. Nothing is fetched: a base_commit must already be in the project.
 - **A load session reads its project's `.git` whole: its whole history, every branch, and its config** (the sandbox
-  reads it so that git status, log and diff work; the approval says so). So a project whose git config holds a
+  reads it so that git status, log and diff work; what the owner approves includes it, SPECS.md). So a project whose git config holds a
   credential is refused, at the Projects view, the switch, the approval and every proposal (the sandbox plan's I-6,
-  `services/load-git-credentials.ts`): a URL with credentials in it anywhere (a remote's url or pushurl, an
-  insteadOf's base, which git keeps in the key, a proxy, a submodule's url; a user alone counts but on ssh, where
-  `git@` names no secret), or any http.*.extraHeader, in `.git/config`, the main worktree's or any linked worktree's
-  `config.worktree`, or a file they include. git parses them, through safe-git. The refusal names the keys, never a
-  value, and a subsection only when plain. A config that cannot be read is refused too.
+  `services/load-git-credentials.ts`):
+  - a URL with credentials in it anywhere (a remote's url or pushurl, an insteadOf's base, which git keeps in the key,
+    a proxy, a submodule's url; a user alone counts but on ssh, where `git@` names no secret);
+  - any http.*.extraHeader;
+  - a credential helper other than the system's stores (osxkeychain, manager, manager-core, wincred, libsecret, with no
+    argument) or the empty value that resets the list: an inline one holds its secret as text, and `store` or `cache`
+    keep theirs in a file or a socket;
+  - sendemail.smtpPass, an identity's, and imap.pass, and any key whose name holds pass, token, secret or apikey with
+    a value that is more than yes or no.
+
+  Read in every config file under the common dir: `.git/config`, the main worktree's and each linked worktree's
+  `config.worktree`, each submodule's own (`modules/<path>/config`, nested ones, a linked worktree's), and every file
+  they include, whatever an includeIf's condition (the session reads the file, where git's own reading would skip it).
+  git parses each file, through safe-git. The refusal names the keys, never a value, and a subsection only when plain.
+  A config that cannot be read is refused too.
 - What it does not stop: an agent can write a pool that the owner approves without reading it. The pool's view shows
   every setup line and test command as they will run, and each project's repository and verdict. Within the approval,
   the back office chooses when windows run, up to its limits, without asking again: that is what the owner approved.
