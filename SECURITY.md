@@ -1136,7 +1136,10 @@ the health: the API's `/api/endpoints` and the `endpoint_*` tools of mcp-orchest
     would have made any approval an agent had written there the owner's own. An endpoint approved in an older test
     build waits for the owner's approval once more;
   - what it is not: a boundary against an agent that writes into `~/.tars-private` itself, as the same account runs
-    both.
+    both. Nor does it bind the endpoint's models list or its limits, only its address and its headers: an agent can
+    still add a model to an approved endpoint (through its tools, or the settings file), which then runs at the same
+    address with the same key, billed there, and is traced as the endpoint's other models are (the Audit's I-4 on
+    #711).
 - Once, at the first start of a Tars with this rule: an install sharing while an approved endpoint still held the
   `allowTraces: false` an older Tars kept is turned off, as the switch turns it off (nothing deleted, training's no
   sent), so nothing that endpoint serves leaves under that "no" without a new yes. "Approved" here is what the settings
