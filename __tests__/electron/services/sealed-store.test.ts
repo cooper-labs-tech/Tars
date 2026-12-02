@@ -24,6 +24,11 @@ import { sealedStore, safeStorageBackend, sealBackend, type SealBackend } from '
  *  9. (QA's gate at 04797cb5f, written after the code, which already met it.) The backends Tars really uses: Linux's
  *     `basic_text` taken as a seal by safeStorageBackend itself (item 4's case holds a stand-in that refuses it on its
  *     own), or the E2E suite's test key chosen in a packaged build, where it would sit beside the tokens it seals.
+ * 10. (The Audit's S-I on #726, written before the code.) A sealed file edited without the key is read as a changed
+ *     value. safeStorage is AES-CBC with no MAC on macOS and Linux (Chromium's OSCrypt): a byte flipped in one block
+ *     garbles that block and flips the same byte of the next, so a blind edit can decrypt, without an error, into a
+ *     value of the editor's choosing. read() must refuse it, saying the file was damaged or edited.
+ * 11. The same edit on an authenticated backend (GCM, as the E2E suite's and Windows') is read as a value.
  */
 
 let dir: string;
@@ -48,6 +53,26 @@ function fakeSafeStorage(opts: { available?: boolean; backend?: string } = {}): 
       const d = crypto.createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12));
       d.setAuthTag(sealed.subarray(12, 28));
       return Buffer.concat([d.update(sealed.subarray(28)), d.final()]).toString('utf8');
+    },
+  };
+}
+
+/**
+ * A stand-in for safeStorage on macOS and Linux, as Chromium's OSCrypt seals there: AES-CBC under a fixed IV, PKCS#7
+ * padding, and no MAC, so an edit that keeps the padding right decrypts without an error.
+ */
+function cbcSafeStorage(): SealBackend {
+  const key = crypto.randomBytes(32);
+  const iv = Buffer.alloc(16, 0x20);
+  return {
+    available: () => ({ ok: true }),
+    encrypt: (plain: string) => {
+      const c = crypto.createCipheriv('aes-256-cbc', key, iv);
+      return Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+    },
+    decrypt: (sealed: Buffer) => {
+      const d = crypto.createDecipheriv('aes-256-cbc', key, iv);
+      return Buffer.concat([d.update(sealed), d.final()]).toString('utf8');
     },
   };
 }
@@ -110,6 +135,46 @@ describe('sealed store', () => {
     expect(r.ok).toBe(false);
     const other = sealedStore(file, fakeSafeStorage());
     expect(other.read().ok).toBe(false);
+  });
+
+  it('10. a blind edit of a CBC seal (safeStorage on macOS and Linux) is refused as damaged or edited', () => {
+    const backend = cbcSafeStorage();
+    const file = path.join(dir, 'g.sealed');
+    const s = sealedStore(file, backend);
+    expect(s.write(SECRET)).toEqual({ ok: true });
+    const raw = fs.readFileSync(file, 'utf8');
+    const head = raw.slice(0, raw.indexOf(':') + 1);
+    const sealed = Buffer.from(raw.slice(head.length).trim(), 'base64');
+    // The edit: one byte of the third block from the end flipped, so that the next block (the second from the end,
+    // before the padding's) decrypts with one character of the editor's choosing, and nothing fails.
+    const plain = Buffer.from(backend.decrypt(sealed), 'utf8');
+    const at = sealed.length - 32 + 3;
+    const wanted = plain[at] === 0x58 ? 0x59 : 0x58; // 'X', or 'Y' where it already is one
+    const edited = Buffer.from(sealed);
+    edited[at - 16] ^= plain[at] ^ wanted;
+    // The stand-in is CBC with no MAC: the edit decrypts, as on the owner's Mac. The garbled block reads back as UTF-8's
+    // replacement characters, which shifts what comes before; what comes after is intact, so it is counted from the end.
+    const opened = Buffer.from(backend.decrypt(edited), 'utf8');
+    expect(opened[opened.length - (plain.length - at)]).toBe(wanted);
+    expect(opened.subarray(opened.length - (plain.length - at) + 1)).toEqual(plain.subarray(at + 1));
+    fs.writeFileSync(file, head + edited.toString('base64'));
+    const r = s.read();
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.why).toMatch(/damaged or edited/);
+  });
+
+  it('11. a byte flipped in a GCM seal (the E2E suite, Windows) is refused too', () => {
+    const file = path.join(dir, 'h.sealed');
+    const s = sealedStore(file, fakeSafeStorage());
+    s.write(SECRET);
+    const raw = fs.readFileSync(file, 'utf8');
+    const head = raw.slice(0, raw.indexOf(':') + 1);
+    const edited = Buffer.from(raw.slice(head.length).trim(), 'base64');
+    edited[edited.length - 20] ^= 0x01;
+    fs.writeFileSync(file, head + edited.toString('base64'));
+    const r = s.read();
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.why).toMatch(/damaged/);
   });
 
   it('8. removes the file', () => {
