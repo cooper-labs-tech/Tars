@@ -972160,7 +972160,7 @@
               "children": [
                 {
                   "type": "frame",
-                  "id": "ZwkjJ",
+                  "id": "V1GCh",
                   "name": "box Connect a board",
                   "width": 640,
                   "fill": "$surface",
@@ -972170,7 +972170,7 @@
                   "children": [
                     {
                       "type": "frame",
-                      "id": "d7QqE9",
+                      "id": "tSU4H",
                       "name": "head",
                       "width": "fill_container",
                       "padding": [
@@ -972183,7 +972183,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "j5Zk25",
+                          "id": "LFAdI",
                           "name": "caption",
                           "fill": "$text-muted",
                           "content": "CONNECT A BOARD",
@@ -972194,7 +972194,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "Bu9sv",
+                          "id": "dwenR",
                           "name": "sp",
                           "width": "fill_container",
                           "height": 1
@@ -972203,7 +972203,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "J9FOSs",
+                      "id": "xSZ3Y",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -972219,80 +972219,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "gqbeL",
-                          "name": "t",
-                          "fill": "$text-primary",
-                          "textGrowth": "fixed-width",
-                          "width": 160,
-                          "content": "Local",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "text",
-                          "id": "Hpwzm",
-                          "name": "t",
-                          "fill": "$text-muted",
-                          "textGrowth": "fixed-width",
-                          "width": "fill_container",
-                          "content": "On this computer",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 12,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "frame",
-                          "id": "qukvI",
-                          "name": "button Use",
-                          "height": 26,
-                          "fill": "$surface",
-                          "stroke": "$border",
-                          "strokeWidth": 1,
-                          "gap": 6,
-                          "padding": [
-                            0,
-                            10
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "X3seqK",
-                              "name": "label",
-                              "fill": "$text-primary",
-                              "content": "Use",
-                              "lineHeight": 1.4,
-                              "fontFamily": "$font-ui",
-                              "fontSize": 11.5,
-                              "fontWeight": "normal"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "W3UyD",
-                      "name": "row",
-                      "width": "fill_container",
-                      "stroke": "$border",
-                      "strokeWidth": {
-                        "top": 1
-                      },
-                      "gap": 10,
-                      "padding": [
-                        11,
-                        14
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "E1b5PC",
+                          "id": "Dlx0V",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
@@ -972305,7 +972232,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "PqInP",
+                          "id": "H4IHJo",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
@@ -972318,7 +972245,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "ObcZc",
+                          "id": "FIBOo",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -972334,7 +972261,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "m1mbBk",
+                              "id": "aO3EC",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -972349,7 +972276,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "srsq7",
+                      "id": "SCU3v",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -972365,80 +972292,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "OwdKz",
-                          "name": "t",
-                          "fill": "$text-primary",
-                          "textGrowth": "fixed-width",
-                          "width": 160,
-                          "content": "GitHub Projects",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "text",
-                          "id": "no7Nc",
-                          "name": "t",
-                          "fill": "$text-muted",
-                          "textGrowth": "fixed-width",
-                          "width": "fill_container",
-                          "content": "A project board",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 12,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "frame",
-                          "id": "ANjZO",
-                          "name": "button Connect",
-                          "height": 26,
-                          "fill": "$surface",
-                          "stroke": "$border",
-                          "strokeWidth": 1,
-                          "gap": 6,
-                          "padding": [
-                            0,
-                            10
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "H35pBU",
-                              "name": "label",
-                              "fill": "$text-primary",
-                              "content": "Connect",
-                              "lineHeight": 1.4,
-                              "fontFamily": "$font-ui",
-                              "fontSize": 11.5,
-                              "fontWeight": "normal"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "o9O3D3",
-                      "name": "row",
-                      "width": "fill_container",
-                      "stroke": "$border",
-                      "strokeWidth": {
-                        "top": 1
-                      },
-                      "gap": 10,
-                      "padding": [
-                        11,
-                        14
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "m9YnVJ",
+                          "id": "hw7Lq",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
@@ -972451,7 +972305,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "X7VPzH",
+                          "id": "pLfMl",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
@@ -972464,7 +972318,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "Qgzod",
+                          "id": "LcQof",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -972480,7 +972334,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "w6T9Q",
+                              "id": "x9TORH",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -972495,7 +972349,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "Eu4FJ",
+                      "id": "u66FvV",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -972511,7 +972365,153 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "HA3wb",
+                          "id": "XEfNU",
+                          "name": "t",
+                          "fill": "$text-primary",
+                          "textGrowth": "fixed-width",
+                          "width": 160,
+                          "content": "GitHub Projects",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "o44og",
+                          "name": "t",
+                          "fill": "$text-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "A project board",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "fE6tk",
+                          "name": "button Connect",
+                          "height": 26,
+                          "fill": "$surface",
+                          "stroke": "$border",
+                          "strokeWidth": 1,
+                          "gap": 6,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "CUsFW",
+                              "name": "label",
+                              "fill": "$text-primary",
+                              "content": "Connect",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "x9Lzt",
+                      "name": "row",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 10,
+                      "padding": [
+                        11,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "xY2Ip",
+                          "name": "t",
+                          "fill": "$text-primary",
+                          "textGrowth": "fixed-width",
+                          "width": 160,
+                          "content": "GitLab",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "LJtsg",
+                          "name": "t",
+                          "fill": "$text-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "An issue board",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "xjDHt",
+                          "name": "button Connect",
+                          "height": 26,
+                          "fill": "$surface",
+                          "stroke": "$border",
+                          "strokeWidth": 1,
+                          "gap": 6,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "r8GwlU",
+                              "name": "label",
+                              "fill": "$text-primary",
+                              "content": "Connect",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "qGX9W",
+                      "name": "row",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 10,
+                      "padding": [
+                        11,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "oYoj0",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
@@ -972524,7 +972524,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "TwWrd",
+                          "id": "U036Pj",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
@@ -972537,7 +972537,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "i31T9",
+                          "id": "UUODN",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -972553,7 +972553,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "leGd1",
+                              "id": "n4B3S",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -972568,7 +972568,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "oRJhl",
+                      "id": "R7eVQx",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -972584,12 +972584,12 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "q2Y3n",
+                          "id": "bMCSw",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
                           "width": 160,
-                          "content": "Trello",
+                          "content": "Plane",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
                           "fontSize": 13,
@@ -972597,12 +972597,12 @@
                         },
                         {
                           "type": "text",
-                          "id": "BPY7D",
+                          "id": "ZNpO4",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
-                          "content": "A board",
+                          "content": "A project",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
                           "fontSize": 12,
@@ -972610,7 +972610,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "sMK7Q",
+                          "id": "q8r1b",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -972626,7 +972626,80 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "Pvduq",
+                              "id": "x9fg2k",
+                              "name": "label",
+                              "fill": "$text-primary",
+                              "content": "Connect",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "tSkyd",
+                      "name": "row",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 10,
+                      "padding": [
+                        11,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "ZGRwf",
+                          "name": "t",
+                          "fill": "$text-primary",
+                          "textGrowth": "fixed-width",
+                          "width": 160,
+                          "content": "Trello",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Y92PF",
+                          "name": "t",
+                          "fill": "$text-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "A board",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Vt2SF",
+                          "name": "button Connect",
+                          "height": 26,
+                          "fill": "$surface",
+                          "stroke": "$border",
+                          "strokeWidth": 1,
+                          "gap": 6,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "KPO2V",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -973561,7 +973634,7 @@
               "children": [
                 {
                   "type": "frame",
-                  "id": "mSvKg",
+                  "id": "ybkoL",
                   "name": "box Connect a board",
                   "width": 640,
                   "fill": "$surface",
@@ -973571,7 +973644,7 @@
                   "children": [
                     {
                       "type": "frame",
-                      "id": "DdnT1",
+                      "id": "Z689n",
                       "name": "head",
                       "width": "fill_container",
                       "padding": [
@@ -973584,7 +973657,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "YCB7I",
+                          "id": "k6CCY",
                           "name": "caption",
                           "fill": "$text-muted",
                           "content": "CONNECT A BOARD",
@@ -973595,7 +973668,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "c6g9N",
+                          "id": "SIhDN",
                           "name": "sp",
                           "width": "fill_container",
                           "height": 1
@@ -973604,7 +973677,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "M5c50E",
+                      "id": "P4avU",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -973620,80 +973693,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "ZpS8h",
-                          "name": "t",
-                          "fill": "$text-primary",
-                          "textGrowth": "fixed-width",
-                          "width": 160,
-                          "content": "Local",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "text",
-                          "id": "SqIUS",
-                          "name": "t",
-                          "fill": "$text-muted",
-                          "textGrowth": "fixed-width",
-                          "width": "fill_container",
-                          "content": "On this computer",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 12,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "frame",
-                          "id": "m9SH7P",
-                          "name": "button Use",
-                          "height": 26,
-                          "fill": "$surface",
-                          "stroke": "$border",
-                          "strokeWidth": 1,
-                          "gap": 6,
-                          "padding": [
-                            0,
-                            10
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "m49Ev7",
-                              "name": "label",
-                              "fill": "$text-primary",
-                              "content": "Use",
-                              "lineHeight": 1.4,
-                              "fontFamily": "$font-ui",
-                              "fontSize": 11.5,
-                              "fontWeight": "normal"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "ykHmx",
-                      "name": "row",
-                      "width": "fill_container",
-                      "stroke": "$border",
-                      "strokeWidth": {
-                        "top": 1
-                      },
-                      "gap": 10,
-                      "padding": [
-                        11,
-                        14
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "pSNFy",
+                          "id": "W7KmQK",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
@@ -973706,7 +973706,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "vpiku",
+                          "id": "O7GNiS",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
@@ -973719,7 +973719,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "kH7ie",
+                          "id": "mtucX",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -973735,7 +973735,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "saoja",
+                              "id": "lCFK7",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -973750,7 +973750,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "pAipP",
+                      "id": "Frx0o",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -973766,80 +973766,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "PjYn4",
-                          "name": "t",
-                          "fill": "$text-primary",
-                          "textGrowth": "fixed-width",
-                          "width": 160,
-                          "content": "GitHub Projects",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "text",
-                          "id": "HzANW",
-                          "name": "t",
-                          "fill": "$text-muted",
-                          "textGrowth": "fixed-width",
-                          "width": "fill_container",
-                          "content": "A project board",
-                          "lineHeight": 1.4,
-                          "fontFamily": "$font-ui",
-                          "fontSize": 12,
-                          "fontWeight": "normal"
-                        },
-                        {
-                          "type": "frame",
-                          "id": "PSZiw",
-                          "name": "button Connect",
-                          "height": 26,
-                          "fill": "$surface",
-                          "stroke": "$border",
-                          "strokeWidth": 1,
-                          "gap": 6,
-                          "padding": [
-                            0,
-                            10
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "text",
-                              "id": "leYI1",
-                              "name": "label",
-                              "fill": "$text-primary",
-                              "content": "Connect",
-                              "lineHeight": 1.4,
-                              "fontFamily": "$font-ui",
-                              "fontSize": 11.5,
-                              "fontWeight": "normal"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "InKwt",
-                      "name": "row",
-                      "width": "fill_container",
-                      "stroke": "$border",
-                      "strokeWidth": {
-                        "top": 1
-                      },
-                      "gap": 10,
-                      "padding": [
-                        11,
-                        14
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "jkqul",
+                          "id": "kZh7P",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
@@ -973852,7 +973779,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "EMTBE",
+                          "id": "pWuSv",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
@@ -973865,7 +973792,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "siM5m",
+                          "id": "REBHf",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -973881,7 +973808,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "r9zrP",
+                              "id": "nmpTx",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -973896,7 +973823,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "tJ8w2",
+                      "id": "zg4IY",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -973912,7 +973839,153 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "RIa3e",
+                          "id": "j8AkE",
+                          "name": "t",
+                          "fill": "$text-primary",
+                          "textGrowth": "fixed-width",
+                          "width": 160,
+                          "content": "GitHub Projects",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "VWCkc",
+                          "name": "t",
+                          "fill": "$text-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "A project board",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "WjVaK",
+                          "name": "button Connect",
+                          "height": 26,
+                          "fill": "$surface",
+                          "stroke": "$border",
+                          "strokeWidth": 1,
+                          "gap": 6,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "epgQk",
+                              "name": "label",
+                              "fill": "$text-primary",
+                              "content": "Connect",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "T8VUo",
+                      "name": "row",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 10,
+                      "padding": [
+                        11,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "eIkuc",
+                          "name": "t",
+                          "fill": "$text-primary",
+                          "textGrowth": "fixed-width",
+                          "width": 160,
+                          "content": "GitLab",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "cDPya",
+                          "name": "t",
+                          "fill": "$text-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "An issue board",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "EKv8H",
+                          "name": "button Connect",
+                          "height": 26,
+                          "fill": "$surface",
+                          "stroke": "$border",
+                          "strokeWidth": 1,
+                          "gap": 6,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "AxzqE",
+                              "name": "label",
+                              "fill": "$text-primary",
+                              "content": "Connect",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "T2JAKw",
+                      "name": "row",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 10,
+                      "padding": [
+                        11,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "u9p3Jn",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
@@ -973925,7 +973998,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "j3F3E",
+                          "id": "J5vg4F",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
@@ -973938,7 +974011,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "dhph7",
+                          "id": "jrZpO",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -973954,7 +974027,7 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "gExm5",
+                              "id": "qFU7W",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -973969,7 +974042,7 @@
                     },
                     {
                       "type": "frame",
-                      "id": "tgser",
+                      "id": "UJPe9",
                       "name": "row",
                       "width": "fill_container",
                       "stroke": "$border",
@@ -973985,12 +974058,12 @@
                       "children": [
                         {
                           "type": "text",
-                          "id": "aFgEG",
+                          "id": "ailxp",
                           "name": "t",
                           "fill": "$text-primary",
                           "textGrowth": "fixed-width",
                           "width": 160,
-                          "content": "Trello",
+                          "content": "Plane",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
                           "fontSize": 13,
@@ -973998,12 +974071,12 @@
                         },
                         {
                           "type": "text",
-                          "id": "Jh9q1",
+                          "id": "qfiDa",
                           "name": "t",
                           "fill": "$text-muted",
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
-                          "content": "A board",
+                          "content": "A project",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
                           "fontSize": 12,
@@ -974011,7 +974084,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "Qag3n",
+                          "id": "f1SJK0",
                           "name": "button Connect",
                           "height": 26,
                           "fill": "$surface",
@@ -974027,7 +974100,80 @@
                           "children": [
                             {
                               "type": "text",
-                              "id": "i4t7Nm",
+                              "id": "f09P9",
+                              "name": "label",
+                              "fill": "$text-primary",
+                              "content": "Connect",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ZdNL3",
+                      "name": "row",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "gap": 10,
+                      "padding": [
+                        11,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "a4O3D",
+                          "name": "t",
+                          "fill": "$text-primary",
+                          "textGrowth": "fixed-width",
+                          "width": 160,
+                          "content": "Trello",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "VoLXa",
+                          "name": "t",
+                          "fill": "$text-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "A board",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "fkodC",
+                          "name": "button Connect",
+                          "height": 26,
+                          "fill": "$surface",
+                          "stroke": "$border",
+                          "strokeWidth": 1,
+                          "gap": 6,
+                          "padding": [
+                            0,
+                            10
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "x4r4XN",
                               "name": "label",
                               "fill": "$text-primary",
                               "content": "Connect",
@@ -1020488,7 +1020634,7 @@
               "fill": "$text-secondary",
               "textGrowth": "fixed-width",
               "width": 1340,
-              "content": "Empty and not connected: Projects offers Add a folder and Import from history; Kanban lists the boards it can connect (the list waits on the study); Schedules says it runs on Hermes, with Connect. No New task, no Refresh, while nothing is connected.",
+              "content": "Empty and not connected: Projects offers Add a folder and Import from history; Kanban lists the boards it can connect: Hermes, then Linear, GitHub Projects, GitLab, Jira, Plane, Trello (the owner's list of 02/12); Schedules says it runs on Hermes, with Connect. No New task, no Refresh, while nothing is connected.",
               "lineHeight": 1.4,
               "fontFamily": "$font-ui",
               "fontSize": 13,
