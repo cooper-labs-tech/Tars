@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { pushBlockEnv, loadBranchOf, loadHomeOf, makeLoadHome, loadTerminalEnv, loadSessionHome, loadStartPlaces } from '../../../electron/services/load-session';
+import { pushBlockEnv, loadBranchOf, loadHomeOf, makeLoadHome, loadTerminalEnv, loadSessionHome, loadStartPlaces, piFoldersOf } from '../../../electron/services/load-session';
 import { shortIdOf } from '../../../electron/services/agent-tmp';
 import { stepEnv } from '../../../electron/services/load-steps';
 import { hasPosixModes } from '../../setup/platform-limits';
@@ -31,12 +31,20 @@ import { isValidBranchName, resolveWorktreePath } from '../../../electron/utils/
  *     stay: the PATH, the locale, the terminal, Tars's identities and settings its provider sets, CODEX_HOME, pi's
  *     agent folder (where Tars writes its endpoint provider), opencode's content, and the push block. The same rules,
  *     with Windows' names (USERPROFILE, APPDATA, LOCALAPPDATA in the home; SystemRoot, ComSpec, PATHEXT kept).
+ *     (Since the sandbox plan's step 7, item 6: CODEX_HOME and pi's folders are the arrival's own.)
  *  4. The arrival's home: inside its worktree (git would take its files for the session's), not fresh (what an earlier
  *     arrival or session left is read), readable by others, or a link put in its place is followed.
  *  5. A load agent's terminal gets the owner's HOME when it works in no worktree (the terminal its creation opens); or
  *     its starting context (startContextOf, in its trace) hashes the owner's instruction files where its CLI now reads
  *     its own home's (qwen's ~/.qwen, opencode's ~/.config), or its own home's where its CLI still reads the folders
  *     kept for it (codex's CODEX_HOME, pi's agent folder).
+ *  6. (The sandbox plan's step 7, written before the code.) The sandbox lets a session write its worktree and its
+ *     arrival's home only, so a CLI that keeps its own folders elsewhere cannot run: codex's CODEX_HOME is the owner's
+ *     (or one Tars's provider or environment names), pi's agent folder the owner's and its sessions' under Tars's data
+ *     folder; or those folders are not made before the CLI starts (codex refuses a CODEX_HOME that is not there), or
+ *     made for a CLI that does not use them; or Tars writes pi's endpoint provider, or reads pi's sessions, elsewhere
+ *     than the folders the session's pi was given; or another agent's are moved. opencode runs its file watcher or its
+ *     default plugins (each waits on what the sandbox does not open: the plan's § 3), with or without the option.
  */
 
 let dir: string | undefined;
@@ -132,17 +140,20 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
     }
   });
 
-  it('3: what each CLI needs stays: codex its CODEX_HOME, pi its agent folder (Tars\'s endpoint provider is there), opencode its content and no server of Tars\'s', () => {
-    expect(loadTerminalEnv('codex', { inherited: OWNER, providerEnv: { CODEX_HOME: '/home/someone/.codex', OPENAI_API_KEY: 'k' }, home, platform: 'darwin', homeDir: '/home/someone' }))
-      .toMatchObject({ CODEX_HOME: '/home/someone/.codex', HOME: home });
-    expect(loadTerminalEnv('pi', { inherited: OWNER, providerEnv: { PI_CODING_AGENT_SESSION_DIR: '/home/someone/.tars/pi/a-1' }, home, platform: 'darwin', homeDir: '/home/someone' }))
-      .toMatchObject({ PI_CODING_AGENT_DIR: path.join('/home/someone', '.pi', 'agent'), PI_CODING_AGENT_SESSION_DIR: '/home/someone/.tars/pi/a-1', HOME: home });
-    expect(loadTerminalEnv('pi', { inherited: { ...OWNER, PI_CODING_AGENT_DIR: '/elsewhere/pi' }, providerEnv: {}, home, platform: 'darwin', homeDir: '/home/someone' }).PI_CODING_AGENT_DIR)
-      .toBe('/elsewhere/pi');
+  it('3, 6: codex\'s CODEX_HOME and pi\'s agent and session folders in the arrival\'s home, whatever is named elsewhere; opencode its content, no server of Tars\'s, its watcher and default plugins off', () => {
+    expect(loadTerminalEnv('codex', { inherited: { ...OWNER, CODEX_HOME: '/home/someone/.codex-of-the-shell' }, providerEnv: { CODEX_HOME: '/home/someone/.codex', OPENAI_API_KEY: 'k' }, home, platform: 'darwin' }))
+      .toMatchObject({ CODEX_HOME: path.join(home, '.codex'), HOME: home });
+    expect(loadTerminalEnv('pi', { inherited: { ...OWNER, PI_CODING_AGENT_DIR: '/elsewhere/pi' }, providerEnv: { PI_CODING_AGENT_SESSION_DIR: '/home/someone/.tars/pi/a-1' }, home, platform: 'darwin' }))
+      .toMatchObject({ PI_CODING_AGENT_DIR: path.join(home, '.pi', 'agent'), PI_CODING_AGENT_SESSION_DIR: path.join(home, '.pi', 'agent', 'sessions'), HOME: home });
     const provider = { 'tars-endpoint': { npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:31417/v1', apiKey: '{env:TARS_ENDPOINT_TOKEN}' } } };
-    const oc = loadTerminalEnv('opencode', { inherited: OWNER, providerEnv: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider }) }, home, platform: 'darwin', homeDir: '/home/someone' });
-    expect(JSON.parse(oc.OPENCODE_CONFIG_CONTENT)).toMatchObject({ provider, mcp: { tasmania: { enabled: false } } });
-    expect(oc).toMatchObject({ OPENCODE_DISABLE_CLAUDE_CODE: '1', HOME: home, ...git });
+    for (const instructionFiles of [true, false]) {
+      const oc = loadTerminalEnv('opencode', { inherited: OWNER, providerEnv: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider }) }, home, platform: 'darwin', instructionFiles });
+      expect(JSON.parse(oc.OPENCODE_CONFIG_CONTENT)).toMatchObject({ provider, mcp: { tasmania: { enabled: false } } });
+      expect(oc).toMatchObject({ OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1', HOME: home, ...git });
+    }
+    // Another CLI is given none of them.
+    const qwen = loadTerminalEnv('qwen-code', { inherited: OWNER, providerEnv: {}, home, platform: 'darwin' });
+    for (const name of ['CODEX_HOME', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'OPENCODE_DISABLE_DEFAULT_PLUGINS']) expect(qwen[name], name).toBeUndefined();
   });
 
   it('3: on Windows, the same with its names: the profile folders in the home, the system\'s own kept, a name in any case', () => {
@@ -156,6 +167,7 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
     expect(env).toMatchObject({
       Path: 'C:\\Windows\\system32', SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\system32\\cmd.exe', PATHEXT: '.COM;.EXE', TEMP: 'C:\\Users\\someone\\AppData\\Local\\Temp',
       HOME: h, USERPROFILE: h, APPDATA: path.win32.join(h, 'AppData', 'Roaming'), LOCALAPPDATA: path.win32.join(h, 'AppData', 'Local'), GH_CONFIG_DIR: path.win32.join(h, '.config', 'gh'),
+      CODEX_HOME: path.win32.join(h, '.codex'),
     });
     for (const name of ['Gh_Token', 'GITHUB_TOKEN', 'HOMEDRIVE', 'HOMEPATH']) expect(env[name], name).toBeUndefined();
   });
@@ -166,12 +178,23 @@ describe('where a load session starts from', () => {
     const where = '/work/atlas/.worktrees/load/run-1/fix-1';
     expect(loadSessionHome({ id: 'a-1', worktreePath: where }, '/tars/tmp')).toBe(`${where}.home`);
     expect(loadSessionHome({ id: 'a-1' }, '/tars/tmp')).toBe(path.join('/tars/tmp', shortIdOf('a-1'), 'home'));
-    const o = { codexHome: '/home/someone/.codex', inherited: {}, homeDir: '/home/someone' };
-    expect(loadStartPlaces('qwen-code', `${where}.home`, o)).toEqual({ home: `${where}.home`, env: {} });
-    expect(loadStartPlaces('opencode', `${where}.home`, o)).toEqual({ home: `${where}.home`, env: {} });
-    expect(loadStartPlaces('codex', `${where}.home`, o)).toEqual({ home: `${where}.home`, env: { CODEX_HOME: '/home/someone/.codex' } });
-    expect(loadStartPlaces('pi', `${where}.home`, o)).toEqual({ home: `${where}.home`, env: { PI_CODING_AGENT_DIR: path.join('/home/someone', '.pi', 'agent') } });
-    expect(loadStartPlaces('pi', `${where}.home`, { ...o, inherited: { PI_CODING_AGENT_DIR: '/elsewhere/pi' } }).env).toEqual({ PI_CODING_AGENT_DIR: '/elsewhere/pi' });
+    const home = `${where}.home`;
+    expect(loadStartPlaces('qwen-code', home)).toEqual({ home, env: {} });
+    expect(loadStartPlaces('opencode', home)).toEqual({ home, env: {} });
+    // 6: codex's and pi's folders are the arrival's own, whatever the owner's are.
+    expect(loadStartPlaces('codex', home)).toEqual({ home, env: { CODEX_HOME: path.join(home, '.codex') } });
+    expect(loadStartPlaces('pi', home)).toEqual({ home, env: { PI_CODING_AGENT_DIR: path.join(home, '.pi', 'agent') } });
+  });
+
+  it('6: a load agent\'s pi folders are its arrival\'s; another agent\'s are the owner\'s agent folder and its own under Tars\'s data folder', () => {
+    const where = '/work/atlas/.worktrees/load/run-1/fix-1';
+    const o = { inherited: { PI_CODING_AGENT_DIR: '/elsewhere/pi' }, homeDir: '/home/someone', dataDir: '/home/someone/.tars' };
+    expect(piFoldersOf({ id: 'a-1', load: true, worktreePath: where }, o))
+      .toEqual({ agentDir: path.join(`${where}.home`, '.pi', 'agent'), sessionDir: path.join(`${where}.home`, '.pi', 'agent', 'sessions') });
+    expect(piFoldersOf({ id: 'a-1' }, o)).toEqual({ agentDir: '/elsewhere/pi', sessionDir: path.join('/home/someone/.tars', 'pi', 'sessions', 'a-1') });
+    expect(piFoldersOf({ id: 'a-1' }, { ...o, inherited: {} }).agentDir).toBe(path.join('/home/someone', '.pi', 'agent'));
+    // A worktree on an agent that is no load agent moves nothing.
+    expect(piFoldersOf({ id: 'a-1', worktreePath: where }, o).agentDir).toBe('/elsewhere/pi');
   });
 });
 
@@ -201,5 +224,20 @@ describe('the home of an arrival', () => {
     expect(fs.lstatSync(home).isSymbolicLink()).toBe(false);
     expect(fs.readdirSync(owners)).toEqual(['keep.txt']);
     expect(fs.readFileSync(path.join(owners, 'keep.txt'), 'utf8')).toBe('the owner\'s\n');
+  });
+
+  it('6: its CLI\'s own folders made in it for its terminal: codex\'s, pi\'s with its sessions\', none for another CLI', () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'load-home-'));
+    const home = loadHomeOf(path.join(dir, 'atlas', '.worktrees', 'load', 'run-1', 'fix-1'));
+    makeLoadHome(home, { fresh: true, cli: 'qwen-code' });
+    expect(fs.readdirSync(home, { recursive: true }).map(String).sort()).toEqual(['.config', path.join('.config', 'gh')]);
+    makeLoadHome(home, { fresh: false, cli: 'codex' });
+    expect(fs.statSync(path.join(home, '.codex')).isDirectory()).toBe(true);
+    makeLoadHome(home, { fresh: false, cli: 'pi' });
+    expect(fs.statSync(path.join(home, '.pi', 'agent', 'sessions')).isDirectory()).toBe(true);
+    if (hasPosixModes()) for (const d of ['.codex', '.pi', path.join('.pi', 'agent'), path.join('.pi', 'agent', 'sessions')]) expect(fs.statSync(path.join(home, d)).mode & 0o777, d).toBe(0o700);
+    // A fresh one, for another arrival: none of them left.
+    makeLoadHome(home, { fresh: true });
+    expect(fs.existsSync(path.join(home, '.codex'))).toBe(false);
   });
 });
