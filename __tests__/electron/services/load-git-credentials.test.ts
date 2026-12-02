@@ -1,0 +1,170 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { gitCredentialKeys } from '../../../electron/services/load-git-credentials';
+import { safeGit } from '../../../electron/utils/safe-git';
+
+/**
+ * A project's git config read for a credential a load session could read (the sandbox plan's I-6, the Audit's second
+ * read): the session's sandbox reads the project's `.git` whole, its config included, so a project whose config holds
+ * a URL with credentials in it, or any http.*.extraHeader, is refused at the window's start, the key named and never
+ * its value. Real git, through Tars's own runner (safeGit), on repositories made here.
+ *
+ * How it fails, written before the code:
+ *  K1. A remote's url with a user and a password (https://user:secret@host/..., ssh://user:secret@host/...) is not found.
+ *  K2. A remote's url with a token alone (https://token@host/...) is not found, nor a pushurl.
+ *  K3. A credential in an insteadOf's or a pushInsteadOf's base, which git keeps in the key itself
+ *      ([url "https://token@host/"] insteadOf = ...), is not found.
+ *  K4. An http.<url>.extraHeader, or an http.extraHeader for every URL, is not found, or only when written in git's
+ *      own case (`[HTTP "..."] ExtraHeader` is the same key).
+ *  K5. A URL with credentials in any other value (an http.proxy, a submodule's url) is not found.
+ *  K6. One in the project's own config.worktree, in another worktree's (.git/worktrees/<name>/config.worktree, which
+ *      the session reads too), or in a file the config includes (include.path) is not found.
+ *  K7. The project is itself a linked worktree: its common dir's config, where its remotes are, is not read.
+ *  K8. A secret is named: the key shown carries a value, a subsection holding a URL (the credential may be in it), or a
+ *      control character. A key is named as its section, its subsection only when plain (letters, digits, dot, dash,
+ *      underscore, at most 64), else `*`, and its name: `remote.origin.url`, `url.*.insteadof`, `http.*.extraheader`.
+ *  K9. A URL with no credential is taken for one (https://host/..., ssh://git@host/..., git@host:o/r, a path, a
+ *      file:// URL): every project with an ssh remote would be refused. Or a usual repository (no config.worktree, no
+ *      worktrees folder) throws.
+ *  K10. A config git cannot parse is read as holding none: it must throw, and the caller refuses the project.
+ *  K11. A key found twice (two extraHeaders, the same key in two files) is named twice; the keys out of the order git
+ *      lists them.
+ */
+
+let dir: string;
+const run = (cwd: string, args: string[]) => safeGit(cwd, args, { timeout: 10_000 }).then(r => r.stdout);
+const ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env: ENV, encoding: 'utf8' }).trim();
+/** Every value written here holds this, so a key that carries one shows it. */
+const FAKE = 'fake-secret-0451';
+
+/** A repository with one commit: the project. */
+function repo(name = 'p'): string {
+  const p = path.join(dir, name);
+  fs.mkdirSync(p);
+  git(p, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(p, 'a.txt'), 'a\n');
+  git(p, 'add', 'a.txt');
+  git(p, 'commit', '-q', '-m', 'a');
+  return p;
+}
+
+async function keysOf(project: string): Promise<string[]> {
+  const keys = await gitCredentialKeys(project, run);
+  for (const k of keys) expect(k, 'a key named, never a value').not.toContain(FAKE);
+  return keys;
+}
+
+beforeEach(() => { dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'load-git-cred-'))); });
+afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+describe('gitCredentialKeys', () => {
+  it('K1: a remote\'s url with a user and a password, https or ssh', async () => {
+    const p = repo();
+    git(p, 'remote', 'add', 'origin', `https://user:${FAKE}@example.invalid/o/r.git`);
+    git(p, 'remote', 'add', 'mirror', `ssh://git:${FAKE}@example.invalid/o/r.git`);
+    expect(await keysOf(p)).toEqual(['remote.origin.url', 'remote.mirror.url']);
+  });
+
+  it('K2: a token alone in a remote\'s url, and in its pushurl', async () => {
+    const p = repo();
+    git(p, 'remote', 'add', 'origin', `https://${FAKE}@example.invalid/o/r.git`);
+    git(p, 'config', 'remote.origin.pushurl', `https://${FAKE}@example.invalid/o/r.git`);
+    expect(await keysOf(p)).toEqual(['remote.origin.url', 'remote.origin.pushurl']);
+  });
+
+  it('K3: a credential in an insteadOf\'s or a pushInsteadOf\'s base, kept in the key itself', async () => {
+    const p = repo();
+    git(p, 'config', `url.https://${FAKE}@example.invalid/.insteadOf`, 'https://example.invalid/');
+    git(p, 'config', `url.https://user:${FAKE}@example.invalid/.pushInsteadOf`, 'https://example.invalid/');
+    expect(await keysOf(p)).toEqual(['url.*.insteadof', 'url.*.pushinsteadof']);
+  });
+
+  it('K4: an extraHeader, for one URL or for all, in any case it was written in', async () => {
+    const p = repo();
+    fs.appendFileSync(path.join(p, '.git', 'config'), `[HTTP "https://Example.invalid/"]\n\tExtraHeader = Authorization: Bearer ${FAKE}\n`);
+    git(p, 'config', 'http.extraHeader', `Authorization: Basic ${FAKE}`);
+    expect(await keysOf(p)).toEqual(['http.*.extraheader', 'http.extraheader']);
+  });
+
+  it('K5: a URL with credentials in any other value: a proxy, a submodule\'s url', async () => {
+    const p = repo();
+    git(p, 'config', 'http.proxy', `http://user:${FAKE}@proxy.example.invalid:3128`);
+    git(p, 'config', 'submodule.lib.url', `https://${FAKE}@example.invalid/lib.git`);
+    expect(await keysOf(p)).toEqual(['http.proxy', 'submodule.lib.url']);
+  });
+
+  it('K6: in the project\'s config.worktree, in another worktree\'s, and in a file the config includes', async () => {
+    const p = repo();
+    git(p, 'config', 'extensions.worktreeConfig', 'true');
+    git(p, 'config', '--worktree', 'http.extraHeader', `Authorization: ${FAKE}`);
+    expect(fs.existsSync(path.join(p, '.git', 'config.worktree'))).toBe(true);
+    expect(await keysOf(p)).toEqual(['http.extraheader']);
+
+    const q = repo('q');
+    git(q, 'config', 'extensions.worktreeConfig', 'true');
+    git(q, 'worktree', 'add', '-q', path.join(dir, 'q-wt'));
+    git(path.join(dir, 'q-wt'), 'config', '--worktree', 'http.https://example.invalid/.extraHeader', `Authorization: ${FAKE}`);
+    expect(fs.existsSync(path.join(q, '.git', 'worktrees', 'q-wt', 'config.worktree'))).toBe(true);
+    expect(await keysOf(q)).toEqual(['http.*.extraheader']);
+
+    const r = repo('r');
+    fs.writeFileSync(path.join(r, '.git', 'extra.inc'), `[url "https://${FAKE}@example.invalid/"]\n\tinsteadOf = https://example.invalid/\n`);
+    git(r, 'config', 'include.path', 'extra.inc');
+    expect(await keysOf(r)).toEqual(['url.*.insteadof']);
+  });
+
+  it('K7: a project that is itself a linked worktree: its common dir\'s config is read', async () => {
+    const p = repo();
+    git(p, 'remote', 'add', 'origin', `https://${FAKE}@example.invalid/o/r.git`);
+    const wt = path.join(dir, 'linked');
+    git(p, 'worktree', 'add', '-q', wt);
+    expect(await keysOf(wt)).toEqual(['remote.origin.url']);
+  });
+
+  it('K8: a subsection named only when plain; a control character or a URL in it is never shown', async () => {
+    const p = repo();
+    const esc = String.fromCodePoint(0x1b);
+    fs.appendFileSync(path.join(p, '.git', 'config'), `[remote "odd${esc}[31m"]\n\turl = https://${FAKE}@example.invalid/r.git\n`);
+    git(p, 'remote', 'add', 'up_stream-2.x', `https://u:${FAKE}@example.invalid/r.git`);
+    const keys = await keysOf(p);
+    expect(keys).toEqual(['remote.*.url', 'remote.up_stream-2.x.url']);
+    expect(keys.join('')).not.toContain(esc);
+  });
+
+  it('K9: a URL with no credential is none, and a usual repository has none', async () => {
+    const p = repo();
+    expect(await keysOf(p)).toEqual([]);
+    git(p, 'remote', 'add', 'origin', 'https://example.invalid/o/r.git');
+    git(p, 'remote', 'add', 'ssh1', 'ssh://git@example.invalid/o/r.git');
+    git(p, 'remote', 'add', 'ssh2', 'git@example.invalid:o/r.git');
+    git(p, 'remote', 'add', 'local', path.join(dir, 'elsewhere.git'));
+    git(p, 'remote', 'add', 'file', 'file:///srv/repos/r.git');
+    git(p, 'config', 'user.email', 'someone@example.invalid');
+    git(p, 'config', 'http.https://example.invalid/.sslVerify', 'true');
+    expect(await keysOf(p)).toEqual([]);
+  });
+
+  it('K10: a config git cannot parse throws', async () => {
+    const p = repo();
+    fs.appendFileSync(path.join(p, '.git', 'config'), '[broken\n');
+    await expect(gitCredentialKeys(p, run)).rejects.toThrow();
+    const q = repo('q');
+    git(q, 'config', 'extensions.worktreeConfig', 'true');
+    fs.writeFileSync(path.join(q, '.git', 'config.worktree'), '[broken\n');
+    await expect(gitCredentialKeys(q, run)).rejects.toThrow();
+  });
+
+  it('K11: each key named once, in the order git lists them', async () => {
+    const p = repo();
+    git(p, 'config', '--add', 'http.extraHeader', `A: ${FAKE}`);
+    git(p, 'config', '--add', 'http.extraHeader', `B: ${FAKE}`);
+    git(p, 'remote', 'add', 'origin', `https://${FAKE}@example.invalid/o/r.git`);
+    fs.writeFileSync(path.join(p, '.git', 'extra.inc'), `[http]\n\textraHeader = C: ${FAKE}\n`);
+    git(p, 'config', 'include.path', 'extra.inc');
+    expect(await keysOf(p)).toEqual(['http.extraheader', 'remote.origin.url']);
+  });
+});
