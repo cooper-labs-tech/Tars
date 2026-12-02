@@ -45,8 +45,10 @@ const SECRET_NAME = /pass|pwd|token|secret|api-?key|access-?key|private-?key/;
 const TOKEN = new RegExp(`(?<![A-Za-z0-9])(${[
   'gh[pousr]_[A-Za-z0-9]{20,}', 'github_pat_[A-Za-z0-9_]{20,}', 'glpat-[A-Za-z0-9_-]{20,}', 'xox[abpr]-[A-Za-z0-9-]{10,}',
   '(AKIA|ASIA)[A-Z0-9]{16}', 'AIza[A-Za-z0-9_-]{30,}',
-  // Anthropic's and OpenAI's keys (sk-ant-, sk-proj-, sk-), npm's and Hugging Face's tokens.
-  'sk-ant-[A-Za-z0-9_-]{20,}', 'sk-(proj-)?[A-Za-z0-9_-]{20,}', 'npm_[A-Za-z0-9]{36}', 'hf_[A-Za-z0-9]{30,}',
+  // Anthropic's and OpenAI's keys, in their own shapes: a branch or a repository named sk-... is none of them.
+  'sk-ant-[a-z]+\\d*-[A-Za-z0-9_-]{40,}', 'sk-(proj|svcacct|admin)-[A-Za-z0-9_-]{40,}', 'sk-[A-Za-z0-9]{40,}',
+  // npm's and Hugging Face's tokens.
+  'npm_[A-Za-z0-9]{36}', 'hf_[A-Za-z0-9]{30,}',
 ].join('|')})`);
 /** A value that only says yes or no. */
 const YES_OR_NO = /^(true|false|yes|no|on|off|1|0)$/i;
