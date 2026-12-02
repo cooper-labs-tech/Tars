@@ -4,7 +4,7 @@ Every surface the app can render today. A frame must exist for each line here;
 `npm run e2e:guard` checks the routed ones are covered by the visual suite too.
 
 The frames live in two Pencil documents, and the second is a fork of the first
-rather than a companion to it. `design/tars-redesign.pen` holds 423 root frames since 2.1.0 (the 32 of every page in NewShell and the note of the retired classic frames added to the 359 before, then the 31 of the owner's pass of 01/12), 114 of them drawn and not built yet: the 103 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
+rather than a companion to it. `design/tars-redesign.pen` holds 425 root frames since 2.1.0 (the 32 of every page in NewShell and the note of the retired classic frames added to the 359 before, then the 31 of the owner's pass of 01/12 and its chat at work), 116 of them drawn and not built yet: the 105 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
 `design/chat-design.pen` holds 72 of those, the other two hundred and eighty-seven being newer than the
 fork; the two panel history frames this document dropped with the history view;
 and the eleven frames of the Chat
