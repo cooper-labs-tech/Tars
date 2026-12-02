@@ -1,7 +1,7 @@
 import {
   execFileSync, spawn, type ChildProcess, type ExecFileOptionsWithStringEncoding, type ExecFileSyncOptionsWithStringEncoding,
 } from 'child_process';
-import { endProbe } from '../core/version-probe';
+import { endProbe, watchProbe } from '../core/version-probe';
 import { refuseWhileQuitting } from '../core/quit-state';
 import {
   cliEnv, realFs, resolveCliBinary,
@@ -93,6 +93,8 @@ export async function execCli(
     // detached: a group of its own, which endProbe signals whole. Not on Windows, where it would open a console of its
     // own and taskkill ends the tree.
     const child = spawn(run.file, run.args, { cwd, env, windowsHide, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+    // At its exit, its group ended once and its pipes closed after a drain; never signalled after (the Audit's M1).
+    watchProbe(child);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let held = 0;
