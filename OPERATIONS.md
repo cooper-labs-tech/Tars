@@ -653,14 +653,19 @@ enforced there. Library validation is macOS's: Windows and Linux have no equival
 | `runAsNode` | on | runs its MCP servers, the shared servers, the heavy-run slot and `tars-slot` on its own binary as Node |
 | `enableNodeOptionsEnvironmentVariable` | off | ignores `NODE_OPTIONS` |
 | `enableNodeCliInspectArguments` | off | takes no `--inspect` or SIGUSR1 inspector in its main process |
-| `enableEmbeddedAsarIntegrityValidation` | on | checks its code against the hash in the binary |
+| `enableEmbeddedAsarIntegrityValidation` | on | on macOS and Windows, checks its code against the hash in the binary; Electron does not check it on Linux, where the asar is as writable as the install |
 | `onlyLoadAppFromAsar` | on | loads its code from its asar only |
 | `resetAdHocDarwinSignature` | on | re-signs an unsigned test build ad hoc after the fuses change its bytes, or macOS kills it at start; the release signing replaces it |
 
 The test build (`npm run electron:pack`, "Tars Sandbox") turns the inspect fuse back on in its own
-build command, and carries `tarsSandbox: true` in the package.json of its checked asar: Playwright
+build command, and carries `tarsSandbox: true` in the package.json of its asar: Playwright
 drives a packed app with `--inspect=0` and `--remote-debugging-port=0`
-(`e2e/sandbox-build.packed.spec.ts`). A release does neither.
+(`e2e/sandbox-build.packed.spec.ts`). A release does neither. The asar is checked on macOS and
+Windows only, so on Linux that mark is as writable as the install it sits in.
+
+A packaged build's windows (the main window, the tray panel) set `webPreferences.devTools` to
+`!app.isPackaged`: no DevTools, whatever switch it was started with
+(`--auto-open-devtools-for-tabs`). A development run keeps them.
 
 No fuse covers Chromium's `--remote-debugging-port`, `--remote-debugging-pipe` and
 `--remote-debugging-address`: a packaged release quits when started with one
