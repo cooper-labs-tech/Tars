@@ -44,8 +44,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *   S1. registerChatHandlers: an agent of agents.json whose taskQueue is a list holding null, "Cannot read properties
  *       of null" (services/chat-history.ts queueOf). One that is not a list at all threw here too, until loadAgents
  *       read it as empty (__tests__/electron/core/agents-task-queue-load.test.ts);
- *   S2. startHermesRelay: ~/.tars-private/relay-outbox.json holding `null` (a parse error is caught, a null is not),
- *       even with the relay off;
+ *   S2. startHermesRelay: ~/.tars-private/relay-outbox.json holding `null` threw here, even with the relay off, until
+ *       the relay's lists were read as lists (__tests__/electron/services/relay-list-not-a-list.test.ts); nothing else
+ *       it reads at boot can throw, so S2 now holds that the step starts on that file;
  *   S3. startDiscordBot: Discord on and a bot token that is not a string in settings-secrets.json (`.trim()`);
  *   S4. initApiServer: no usable api-token and ~/.tars-private not a folder (or not writable, or the disk full):
  *       initApiToken throws before the server notes any phase.
@@ -243,16 +244,18 @@ describe('each step that can throw on a user\'s machine, for real', () => {
     agents.clear();
   });
 
-  it('S2: the Hermes relay, with an outbox holding null, the relay off', async () => {
+  it('S2: the Hermes relay starts on an outbox holding null, and no start is refused', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     fs.mkdirSync(PRIVATE_DIR, { recursive: true });
     fs.writeFileSync(path.join(PRIVATE_DIR, 'relay-outbox.json'), 'null');
     const { startHermesRelay, stopHermesRelay } = await import('../../../electron/services/hermes-relay');
     try {
       const result = await bootFailingAt(nameOf('startHermesRelay('), () => startHermesRelay({ enabled: () => false, pollMs: 0 }));
-      expectRefusedFor(result, 'starting the Hermes relay', /null/);
+      expect(result.thrown).toBeUndefined();
+      expect(result.answer).toBe('pending');
     } finally {
-      fs.rmSync(path.join(PRIVATE_DIR, 'relay-outbox.json'), { force: true });
-      try { stopHermesRelay(); } catch { /* its own outbox is gone now */ }
+      stopHermesRelay();
+      vi.restoreAllMocks();
     }
   });
 
