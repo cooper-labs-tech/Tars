@@ -24,6 +24,9 @@ import * as path from 'node:path';
  *  5. main.ts loads something before the guard, so the refusal comes after code has run.
  *  6. electron:pack builds the test build without the inspect fuse Playwright needs, or the release build (electron:build,
  *     `npm run release`) turns it on.
+ *  7. (Added by QA after the code, at #729's gate: a mutant adding it to electron:build passed 1 to 6.) The release
+ *     build carries the test build's mark, `tarsSandbox`: every release would then be exempt from the guard, and
+ *     scripts/release.mjs never runs scripts/check-release-fuses.mjs on what it builds.
  */
 
 vi.mock('electron', () => ({ app: { isPackaged: false, commandLine: { hasSwitch: () => false }, getAppPath: () => '/nowhere' } }));
@@ -70,5 +73,13 @@ describe('where the guard runs, and the test build\'s fuse', () => {
     expect(scripts['electron:pack']).toContain('-c.extraMetadata.tarsSandbox=true');
     expect(scripts['electron:build']).not.toContain('enableNodeCliInspectArguments');
     expect(scripts.release ?? '').not.toContain('enableNodeCliInspectArguments');
+  });
+
+  it('7. the release build never carries the test build\'s mark', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string>; build?: { extraMetadata?: Record<string, unknown> } };
+    expect(pkg.scripts['electron:build']).not.toContain('tarsSandbox');
+    expect(pkg.scripts.release ?? '').not.toContain('tarsSandbox');
+    // Nor the build config every build starts from.
+    expect(pkg.build?.extraMetadata?.tarsSandbox).toBeUndefined();
   });
 });
