@@ -16,6 +16,14 @@
  * seals under a key compiled into Electron, which protects nothing), the write is refused with why, and nothing is
  * written. A file that is not sealed is never read as the secret.
  *
+ * A sealed file edited is refused (the Audit's S-I on #726). safeStorage is AES-CBC with no MAC on macOS and Linux
+ * (Chromium's OSCrypt), so an edit made without the key can decrypt, without an error, into a changed value. What is
+ * sealed is therefore the value's SHA-256 (64 hex characters) followed by the value, and read() refuses a value whose
+ * digest does not match, as damaged or edited. A plain digest is enough: whoever cannot open the seal cannot see the
+ * value, so cannot compute the digest of a value they chose. What it does not give is freshness: an older sealed copy
+ * put back still opens. A caller that needs freshness keeps a generation of its own, as the mobile pairing's
+ * registry does.
+ *
  * In the E2E suite (DOROTHY_E2E, never a packaged build) the backend is a test key in the sandbox's private folder,
  * so a test run never creates an item in the owner's keychain (`e2eSealBackend`).
  */
@@ -34,8 +42,12 @@ export interface SealBackend {
 
 export type SealedRead = { ok: true; value: string | null } | { ok: false; why: string };
 
-/** A sealed file's first line: what it is, so a plain file is never taken for one. */
-const MARK = 'TARS-SEALED-STORE-1:';
+/** A sealed file's first line: what it is, so a plain file is never taken for one. 2: the value sealed with its digest. */
+const MARK = 'TARS-SEALED-STORE-2:';
+
+/** The value's SHA-256, in hex: sealed before the value, checked when it is opened. */
+const digestOf = (value: string): string => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+const DIGEST_LENGTH = 64;
 
 export function sealedStore(file: string, backend: SealBackend) {
   return {
@@ -44,7 +56,7 @@ export function sealedStore(file: string, backend: SealBackend) {
       if (!can.ok) return can;
       let sealed: Buffer;
       try {
-        sealed = backend.encrypt(value);
+        sealed = backend.encrypt(digestOf(value) + value);
       } catch (err) {
         return { ok: false, why: `the system store could not seal it: ${err instanceof Error ? err.message : String(err)}` };
       }
@@ -62,11 +74,17 @@ export function sealedStore(file: string, backend: SealBackend) {
       if (!raw.startsWith(MARK)) return { ok: false, why: `${path.basename(file)} is not sealed, so it is not read: Tars never writes one in clear.` };
       const can = backend.available();
       if (!can.ok) return can;
+      let opened: string;
       try {
-        return { ok: true, value: backend.decrypt(Buffer.from(raw.slice(MARK.length).trim(), 'base64')) };
+        opened = backend.decrypt(Buffer.from(raw.slice(MARK.length).trim(), 'base64'));
       } catch {
         return { ok: false, why: `${path.basename(file)} cannot be opened: it is damaged, or was sealed by another account or machine. Connect again.` };
       }
+      const value = opened.slice(DIGEST_LENGTH);
+      if (opened.length < DIGEST_LENGTH || opened.slice(0, DIGEST_LENGTH) !== digestOf(value)) {
+        return { ok: false, why: `${path.basename(file)} was damaged or edited since Tars sealed it, so it is not read. Connect again.` };
+      }
+      return { ok: true, value };
     },
     remove(): void {
       fs.rmSync(file, { force: true });
