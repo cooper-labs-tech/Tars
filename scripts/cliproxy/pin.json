@@ -15,11 +15,11 @@
     }
   },
   "targets": [
-    { "platform": "darwin", "arch": "arm64", "goos": "darwin", "goarch": "arm64", "binary": "cli-proxy-api" },
-    { "platform": "darwin", "arch": "x64", "goos": "darwin", "goarch": "amd64", "binary": "cli-proxy-api" },
-    { "platform": "linux", "arch": "x64", "goos": "linux", "goarch": "amd64", "binary": "cli-proxy-api" },
-    { "platform": "linux", "arch": "arm64", "goos": "linux", "goarch": "arm64", "binary": "cli-proxy-api" },
-    { "platform": "win32", "arch": "x64", "goos": "windows", "goarch": "amd64", "binary": "cli-proxy-api.exe" }
+    { "platform": "darwin", "os": "mac", "arch": "arm64", "goos": "darwin", "goarch": "arm64", "binary": "cli-proxy-api" },
+    { "platform": "darwin", "os": "mac", "arch": "x64", "goos": "darwin", "goarch": "amd64", "binary": "cli-proxy-api" },
+    { "platform": "linux", "os": "linux", "arch": "x64", "goos": "linux", "goarch": "amd64", "binary": "cli-proxy-api" },
+    { "platform": "linux", "os": "linux", "arch": "arm64", "goos": "linux", "goarch": "arm64", "binary": "cli-proxy-api" },
+    { "platform": "win32", "os": "win", "arch": "x64", "goos": "windows", "goarch": "amd64", "binary": "cli-proxy-api.exe" }
   ],
   "seam": {
     "tag": "tarstest",

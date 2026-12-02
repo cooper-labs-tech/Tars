@@ -185,6 +185,14 @@ export function refuseOutsideRelease({ release, lifecycle, hasIdentity = develop
   if (!hasIdentity()) refuse('no signing identity: release artefacts are built where the owner signs them');
 }
 
+/**
+ * Where a target's binary goes under `out`: named as electron-builder's `${os}-${arch}`, so that the extraResources
+ * entry (`build/cliproxy/${os}-${arch}`, to `cliproxy/` in the app's resources) picks the packaged platform's own.
+ */
+export function outputDir(out, target) {
+  return `${out}/${target.os}-${target.arch}`;
+}
+
 function argOf(args, name) {
   const at = args.indexOf(name);
   return at < 0 ? undefined : args[at + 1];
@@ -224,13 +232,13 @@ async function main(args) {
   const host = pin.targets.find(t => t.platform === process.platform && t.arch === process.arch);
   const built = [];
   for (const target of pin.targets) {
-    const file = path.join(out, `${target.platform}-${target.arch}`, target.binary);
+    const file = path.join(outputDir(out, target), target.binary);
     buildTarget({ go, src, env, target, out: file, release: true, version: pin.version, commit: pin.commit.slice(0, 8) });
-    built.push({ target: `${target.platform}-${target.arch}`, file, sha256: sha256(fs.readFileSync(file)) });
+    built.push({ target: `${target.os}-${target.arch}`, file, sha256: sha256(fs.readFileSync(file)) });
   }
   if (host) {
     const witness = buildTarget({ go, src, env, target: host, out: path.join(work, 'witness', host.binary), tags: [pin.seam.tag], release: false, version: pin.version, commit: pin.commit.slice(0, 8) });
-    releaseSeamCheck({ go, env, release: path.join(out, `${host.platform}-${host.arch}`, host.binary), witness, seam: pin.seam });
+    releaseSeamCheck({ go, env, release: path.join(outputDir(out, host), host.binary), witness, seam: pin.seam });
   }
   fs.writeFileSync(path.join(out, 'built.json'), JSON.stringify({ version: pin.version, commit: pin.commit, release, built }, null, 2));
   console.log(JSON.stringify({ version: pin.version, built }, null, 2));

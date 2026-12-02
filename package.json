@@ -72,6 +72,14 @@
         "to": "mods/tars-state"
       },
       {
+        "from": "build/cliproxy/${os}-${arch}",
+        "to": "cliproxy",
+        "filter": [
+          "cli-proxy-api",
+          "cli-proxy-api.exe"
+        ]
+      },
+      {
         "from": "mcp-memory",
         "to": "mcp-memory",
         "filter": [
