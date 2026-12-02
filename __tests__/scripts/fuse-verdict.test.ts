@@ -21,6 +21,9 @@ import { verdict } from '../../scripts/fuse-verdict.mjs';
  *  5. A test build (`tarsSandbox`) passes the check, which is for a release's config.
  *  6. The witness, stock Electron, does not show what a probe looks for, and the check still passes.
  *  7. The fuses, run as Node, NODE_OPTIONS, SIGUSR1 or the native code are wrong, and the check still passes.
+ *  9. The proxy's binary (the CLIProxyAPI plan's PR 1, `extraResources` to `cliproxy/`) is refused at its own path, or
+ *     allowed anywhere else, or another native file in its folder is allowed; or a build without it fails, as if it
+ *     were required like better-sqlite3 and node-pty.
  *  8. A refusal is judged by its exit code alone: an exit 1 from another early exit (the sandbox guard, say) passes as
  *     the refusal probed. The guard's own line, "[tars] started with --<switch>", must name the switch probed (the
  *     Audit's I-8 on #735).
@@ -80,6 +83,20 @@ describe('the fuse check\'s verdict', () => {
       r.tars.probes.weakening = { exit: 1, stillRunning: false, refused };
       expect(verdict(r).failures.join('\n'), String(refused)).toMatch(/use-mock-keychain/);
     }
+  });
+
+  it('9. the proxy\'s binary passes at its exact path only, and is not required', () => {
+    for (const at of ['cliproxy/cli-proxy-api', 'cliproxy/cli-proxy-api.exe']) {
+      const r = fuseCheckBuild();
+      r.tars.nativePackages.push(at);
+      expect(verdict(r).failures, at).toEqual([]);
+    }
+    for (const at of ['cliproxy/bin/cli-proxy-api', 'elsewhere/cli-proxy-api', 'cliproxy/another-tool', 'app.asar.unpacked/cliproxy/cli-proxy-api']) {
+      const r = fuseCheckBuild();
+      r.tars.nativePackages.push(at);
+      expect(verdict(r).failures.join('\n'), at).toMatch(/native code Tars does not load/);
+    }
+    expect(verdict(fuseCheckBuild()).failures).toEqual([]);
   });
 
   it('3. on a release, the weakening switch not refused fails', () => {
