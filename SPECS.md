@@ -406,9 +406,10 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
     comes first and the gates take what is left, so a session whose tasks fill 12 KiB carries no gate.
   - **Report:** kept only as a plain relative path (`utils/report-path.ts`, backoffice/API.md, Outcome): one under the
     recorder's folder or its project is made relative to it first; a path whose segments are letters, digits, dot,
-    dash and underscore, none `.` or `..` and none the account's user name, is kept; anything else (an absolute path,
-    a URL, a home, a climb, a Windows form) keeps its file name alone, `<path>/<file name>`, or `<path>` when that name
-    is not plain.
+    dash and underscore, none `.` or `..` and none naming the owner (the account's user name or its home folder's
+    name, whole, or inside a segment when it has 4 letters or more, case aside), is kept; anything else (an absolute
+    path, a URL, a home, a climb, a Windows form) keeps its file name alone, `<path>/<file name>`, or `<path>` when
+    that name is not plain.
   - **Uploaded** without the recorder's name or the test command (`trace-store.ts gateAsSent`): the command's SHA-256
     goes instead, `testCmdHash` (backoffice/API.md, Outcome), and the report as recorded (one an older build recorded
     otherwise goes masked). The stored outcome and the local export keep the name and the command. Each gate counts
