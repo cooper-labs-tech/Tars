@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { gitCredentialKeys } from '../../../electron/services/load-git-credentials';
+import { gitCredentialKeys, includeTarget } from '../../../electron/services/load-git-credentials';
 import { safeGit } from '../../../electron/utils/safe-git';
 
 /**
@@ -55,6 +55,11 @@ import { safeGit } from '../../../electron/utils/safe-git';
  *  K21. A key named the way tools name a secret with a dash (api-key, access-key, private-key) or as pwd is not
  *      found; or a value that starts as a known token does (ghp_, github_pat_, glpat-, xoxb-, AKIA, AIza), under any
  *      key, is passed; or a plain value under a plain key is taken for one.
+ * (The Audit's I-5 and I-6 on #733, written before their code.)
+ *  K22. A value that starts as an Anthropic or OpenAI key (sk-ant-, sk-proj-, sk-), an npm or Hugging Face token (npm_,
+ *      hf_) or an AWS temporary key (ASIA) is passed under a neutral key; or a word with sk- inside is taken for one.
+ *  K23. On Windows, where git takes `~\x.inc` from the home, the backslash is not read as a separator, and the project
+ *      is refused for nothing; or, elsewhere, a backslash is taken for one (git reads `~\x.inc` as an account's name).
  */
 
 let dir: string;
@@ -353,5 +358,32 @@ describe('gitCredentialKeys', () => {
     git(r, 'config', 'myapp.key', 'a-plain-value');
     git(r, 'config', 'myapp.name', 'ghp is a word here');
     expect(await keysOf(r)).toEqual([]);
+  });
+
+  it('K22: an Anthropic, OpenAI, npm, Hugging Face or AWS temporary key\'s value under a neutral key', async () => {
+    const p = repo();
+    const tokens: Array<[string, string]> = [
+      ['ai.one', `sk-ant-api03-${'Ab1_'.repeat(8)}`], ['ai.two', `sk-proj-${'Cd2-'.repeat(8)}`], ['ai.three', `sk-${'Ef3g'.repeat(8)}`],
+      ['pkg.reg', `npm_${'Gh4i'.repeat(9)}`], ['hub.model', `hf_${'Jk5l'.repeat(9)}`], ['cloud.session', 'ASIAQRSTUVWXYZABCDEF'],
+    ];
+    for (const [key, value] of tokens) git(p, 'config', key, value);
+    expect(await keysOf(p)).toEqual(['ai.one', 'ai.two', 'ai.three', 'pkg.reg', 'hub.model', 'cloud.session']);
+    const q = repo('q');
+    git(q, 'config', 'myapp.job', 'task-runner-for-the-nightly-build');
+    git(q, 'config', 'myapp.short', 'sk-short');
+    expect(await keysOf(q)).toEqual([]);
+  });
+
+  it('K23: on Windows a backslash after ~ is a separator, as git there reads it; elsewhere it is not', () => {
+    const win = { platform: 'win32' as const, home: 'C:\\Users\\someone', user: 'someone' };
+    const file = 'C:\\work\\atlas\\.git\\config';
+    expect(includeTarget('~\\x.inc', file, win)).toBe('C:\\Users\\someone\\x.inc');
+    expect(includeTarget('~someone\\x.inc', file, win)).toBe('C:\\Users\\someone\\x.inc');
+    expect(includeTarget('~/x.inc', file, win)).toBe('C:\\Users\\someone\\x.inc');
+    expect(includeTarget('sub\\x.inc', file, win)).toBe('C:\\work\\atlas\\.git\\sub\\x.inc');
+    expect(() => includeTarget('~other\\x.inc', file, win)).toThrow();
+    const posix = { platform: 'darwin' as const, home: '/Users/someone', user: 'someone' };
+    expect(includeTarget('~/x.inc', '/work/atlas/.git/config', posix)).toBe('/Users/someone/x.inc');
+    expect(() => includeTarget('~\\x.inc', '/work/atlas/.git/config', posix)).toThrow();
   });
 });
