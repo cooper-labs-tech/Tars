@@ -77,8 +77,9 @@ describe('a load task\'s step', () => {
       SSH_AUTH_SOCK: '/tmp/agent.sock', GH_CONFIG_DIR: '/home/someone/.config/gh', XDG_CONFIG_HOME: '/home/someone/.config', GIT_CONFIG_SYSTEM: '/etc/gitconfig',
       HTTPS_PROXY: 'http://proxy.example.invalid:3128', HTTP_PROXY: 'http://someone:pw@proxy.example.invalid:3128',
     }, home);
+    // Since the sandbox plan's C4 (load-session.test.ts 7), no proxy of the owner's: a step's network is its arrival's.
     expect(env).toEqual({
-      PATH: '/usr/bin', LANG: 'C', LC_CTYPE: 'UTF-8', TERM: 'xterm', USER: 'someone', TMPDIR: '/tmp/t', HTTPS_PROXY: 'http://proxy.example.invalid:3128',
+      PATH: '/usr/bin', LANG: 'C', LC_CTYPE: 'UTF-8', TERM: 'xterm', USER: 'someone', TMPDIR: '/tmp/t',
       HOME: home, GH_CONFIG_DIR: path.join(home, '.config', 'gh'), CI: '1',
       GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'url.tars-load-push-blocked://.pushInsteadOf', GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: 'credential.helper', GIT_CONFIG_VALUE_1: '',
