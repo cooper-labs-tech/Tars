@@ -239,3 +239,96 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
     await removeHome(home);
   }
 });
+
+/**
+ * An older copy of the registry put back after Tars starts, before anything reads the record, is refused (the Audit's
+ * N17 and N18 on #747). Two launches of the real app on one sandbox HOME:
+ * 1. the first pairs phones A and B, keeps a copy of the sealed registry with B in it, and revokes B;
+ * 2. the second starts, and once it answers, the copy with B is put back before any phone or the window reads the
+ *    record; past Tars's first minute, B is refused (401, unsigned) and so is A: the record Tars read at its start
+ *    is newer;
+ * 3. the window says why, and points to "Forget all phones", never to a restart, which would read the older copy;
+ *    after it, B is still refused.
+ * Red before the code: the record is first read by B's request, the older copy opens, and B is answered.
+ * The artefact: values.json, the app's trace with E2E_TRACE=on.
+ */
+test('an older registry put back right after Tars starts is refused, and the window points to forget all phones', async () => {
+  test.setTimeout(240_000);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-mobile-older-'));
+  fs.mkdirSync(path.join(home, '.tars'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.tars', 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false }));
+  const port = apiPort(31541);
+  const base = `http://127.0.0.1:${port}`;
+  const values: Record<string, unknown> = { home, port };
+  const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
+  const env = { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_PAIR_WINDOW_MS: '8000' };
+  const registryFile = path.join(home, '.tars-private', 'mobile-devices.sealed');
+  const launch = async () => {
+    const app = await launchSandboxed(electron, home, { env });
+    const page = await app.firstWindow();
+    await page.goto(`${DEV_URL}/settings`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => fetch(`${base}/api/health`).then((r) => r.status).catch(() => 0), { timeout: 60_000 }).toBe(200);
+    // Tars started before its API answered: its first minute is over 61 s after this.
+    return { app, page, answeredAt: Date.now() };
+  };
+  const pair = async (page: Page, p: FakePhone) => {
+    const s = await mobile(page, 'pairStart', ['read']);
+    if (!s.ok) throw new Error(`pairing did not start: ${s.why}`);
+    await p.commit(s.display, { k: new URL(s.qr.replace('tars://', 'https://')).searchParams.get('k') ?? undefined });
+    await p.reveal();
+    const shown = (await mobile(page, 'pairStatus')).pending?.comparison ?? '';
+    const approved = await mobile(page, 'pairApprove', shown);
+    if (!approved.ok) throw new Error(`pairing was not approved: ${approved.why}`);
+    // The phone learns its device id from the decision.
+    const decision = await p.waitForDecision();
+    if (!p.deviceId) throw new Error(`the phone was not paired: ${JSON.stringify(decision.body)}`);
+  };
+  const a = new FakePhone({ base, name: 'Phone A' });
+  const b = new FakePhone({ base, name: 'Phone B' });
+
+  let first: Awaited<ReturnType<typeof launch>> | null = await launch();
+  let second: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    // 1. A and B paired; the copy with B kept; B revoked.
+    await pair(first.page, a);
+    await pair(first.page, b);
+    const older = fs.readFileSync(registryFile);
+    const revoked = await mobile(first.page, 'revoke', b.deviceId!);
+    const listed = await mobile(first.page, 'devices');
+    keep({ first: { revoked, listed } });
+    expect(revoked.ok).toBe(true);
+    expect(listed.ok && listed.devices.map((d) => d.name)).toEqual(['Phone A']);
+    await first.app.close();
+    first = null;
+
+    // 2. Tars again; the copy with B put back once it answers, before anything reads the record.
+    second = await launch();
+    fs.writeFileSync(registryFile, older);
+    const putBackAt = Date.now();
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, second!.answeredAt + 61_000 - Date.now())));
+    const bAfter = await b.request('GET', '/api/mobile/v1/state');
+    const aAfter = await a.request('GET', '/api/mobile/v1/state');
+    // 3. The window's words, then "Forget all phones".
+    const why = await mobile(second.page, 'devices');
+    const forgot = await mobile(second.page, 'forgetAll');
+    const bAfterForget = await b.request('GET', '/api/mobile/v1/state');
+    keep({
+      second: { answeredAt: second.answeredAt, putBackAt, b: { status: bAfter.status, signed: bAfter.hasSignature, body: bAfter.body }, a: { status: aAfter.status, signed: aAfter.hasSignature }, why, forgot, bAfterForget: bAfterForget.status },
+    });
+    expect(bAfter.status).toBe(401);
+    expect(bAfter.hasSignature).toBe(false);
+    expect(aAfter.status).toBe(401);
+    expect(why.ok).toBe(false);
+    if (!why.ok) {
+      expect(why.why).toMatch(/older/);
+      expect(why.why).toMatch(/Forget all phones/);
+      expect(why.why).not.toMatch(/restart/i);
+    }
+    expect(forgot.ok).toBe(true);
+    expect(bAfterForget.status).toBe(401);
+  } finally {
+    await first?.app.close();
+    await second?.app.close();
+    await removeHome(home);
+  }
+});

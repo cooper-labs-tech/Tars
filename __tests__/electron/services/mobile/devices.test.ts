@@ -39,6 +39,8 @@
  * 17. A push token outside its store's alphabet is kept: hex for APNs, FCM's own characters for Android (N13).
  * 18. After a restart, "Forget all phones" writes a generation below the record it replaces when Tars could not read
  *     that record (damaged, or put back): a copy from before put back after it then opens while Tars runs (S15).
+ * 19. An older copy refused while Tars runs stays on disk, and a restart reads it: words that leave the owner to restart
+ *     bring back the phone revoked since. They must point to "Forget all phones", and never to a restart (N18).
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -236,6 +238,21 @@ describe('the registry of paired phones', () => {
     expect(back.ok).toBe(false);
     if (!back.ok) expect(back.why).toMatch(/older/);
     expect(r.find(a.device.id)).toBeUndefined();
+  });
+
+  it('19. an older copy refused while Tars runs tells the owner to forget all phones, not to restart', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const b = r.add(newDevice({ name: 'lost' }).device);
+    if (!b.ok) throw new Error(b.why);
+    const older = fs.readFileSync(s.file);
+    expect(r.revoke(b.device.id).ok).toBe(true);
+    fs.writeFileSync(s.file, older);
+    const refused = r.active();
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.why).toMatch(/Forget all phones/);
+    expect(refused.why).not.toMatch(/restart/i);
   });
 });
 
