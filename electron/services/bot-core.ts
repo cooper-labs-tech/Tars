@@ -325,6 +325,12 @@ export type Reply<Outcome, Detail = undefined> = (outcome: Outcome, detail?: Det
  * permission mode, an orchestrator with its instructions. A throw is the
  * launch abandoned, and rethrown for the bot to say so.
  */
+/**
+ * A start refused for a reason written to be said where it was asked (a chat's runner refused its slot). A bot says
+ * its words; any other throw is a fault, whose words stay in Tars's log (the Audit's I-1 on #734).
+ */
+export class RefusedStart extends Error {}
+
 export async function startWithTask(
   fleet: BotFleet, agent: AgentStatus, task: string, from: BotChannel,
   opts: { resume: boolean; reply: Reply<StartOutcome> },
@@ -334,7 +340,7 @@ export async function startWithTask(
   // nothing is opened and the bot says why (core/agent-launch.ts; the Audit's
   // L2 on #379). Any other agent, or a runner whose CLI runs, passes at once.
   const slot = await takeSlot(agent.id);
-  if (!slot.ok) throw new Error(slot.error);
+  if (!slot.ok) throw new RefusedStart(slot.error);
   // Asleep, it wakes on its own conversation whatever this chat resumes, and
   // reads woken by the chat (core/agent-asleep.ts).
   const asleep = agent.status === 'asleep';
