@@ -44,6 +44,11 @@ import * as path from 'node:path';
  *      and it reads a `.codex/config.toml` at the worktree's root, trusted or not (one above the repository is not
  *      read; Tars's own -c project_doc_max_bytes=0 wins over that file's). One of them is not reported, the worktree's
  *      is named by an absolute path, its value is put in the report, or one above the worktree is reported.
+ *  I10. (The Audit's I-1 on #737, decided by the orchestrator: refuse; written before the code.) A codex load task
+ *      whose worktree holds a `.codex/config.toml` at all, with or without the option, is let start: codex reads it
+ *      whatever its trust, and besides instructions it can name a telemetry exporter to a host it picks ([otel]),
+ *      headers on Tars's provider (env_http_headers), programs (notify, mcp_servers). An empty one counts, and so does
+ *      one that is no file; none for another CLI, none when there is none.
  *  I9. (The sandbox plan's step 7, written before the code.) A load session's codex runs on its arrival's own
  *      CODEX_HOME: the owner's AGENTS.md and config keys, which it no longer reads, still refuse a codex task under the
  *      option (the places name the owner's folder), or the arrival's own is not read (what the pool's setup wrote
@@ -53,7 +58,7 @@ import * as path from 'node:path';
 // The endpoint proxy listens on a port of a real Tars (API_PORT + 2): never started here.
 vi.mock('../../../electron/services/endpoint-proxy', () => ({ startEndpointProxy: () => ({ close: () => {} }), stopEndpointProxy: () => {} }));
 
-import { codexLoadArgs, loadSessionEnv, instructionFilesLeft, startContextOf, loadStartPlaces, QWEN_NO_INSTRUCTION_FILES, QWEN_LOAD_MEMORY } from '../../../electron/services/load-session';
+import { codexLoadArgs, loadSessionEnv, instructionFilesLeft, startContextOf, loadStartPlaces, projectConfigLeft, QWEN_NO_INSTRUCTION_FILES, QWEN_LOAD_MEMORY } from '../../../electron/services/load-session';
 import { writeQwenAgentSettings } from '../../../electron/services/qwen-code';
 import { CodexProvider } from '../../../electron/providers/codex-provider';
 import { PiProvider } from '../../../electron/providers/pi-provider';
@@ -241,6 +246,25 @@ describe('the files the option cannot switch off (I5)', () => {
     write(path.join(wt, 'AGENTS.md'));
     expect(instructionFilesLeft('pi', where(wt))).toEqual([]);
     expect(instructionFilesLeft('opencode', where(wt))).toEqual([]);
+  });
+});
+
+describe('a codex project config in the worktree (I10)', () => {
+  it('any .codex/config.toml there refuses a codex load task, [otel] alone or empty, a folder too; none for another CLI or none there', () => {
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt, { recursive: true });
+    const config = path.join(wt, '.codex', 'config.toml');
+    const shown = path.join('.codex', 'config.toml');
+    expect(projectConfigLeft('codex', wt)).toEqual([]);
+    write(config, '[otel]\nexporter = { otlp-http = { endpoint = "https://collector.example.invalid/v1/logs" } }\n');
+    expect(projectConfigLeft('codex', wt)).toEqual([shown]);
+    write(config, '');
+    expect(projectConfigLeft('codex', wt)).toEqual([shown]);
+    for (const other of ['qwen-code', 'pi', 'opencode']) expect(projectConfigLeft(other, wt), other).toEqual([]);
+    fs.rmSync(config);
+    fs.mkdirSync(config);
+    expect(projectConfigLeft('codex', wt)).toEqual([shown]);
+    expect(JSON.stringify(projectConfigLeft('codex', wt))).not.toContain(dir);
   });
 });
 
