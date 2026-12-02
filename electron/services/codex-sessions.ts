@@ -138,6 +138,8 @@ export interface CodexSessionWatchDeps {
 interface Launch {
   agentId: string;
   cwd: string;
+  /** The CODEX_HOME its codex was given: Tars's own, or a load session's arrival's (load-session.ts loadCliFolders). */
+  home: string;
   at: number;
   /** The agent's own session, which the launch may resume: its rollout, and how long it was then. */
   resume?: { sessionId: string; file: string; size: number };
@@ -249,17 +251,20 @@ export class CodexSessionWatch {
     this.deps = { ...this.deps, ...deps };
   }
 
-  /** A codex terminal was spawned for this agent: its session, from now on, is this one's. */
-  noteLaunch(agentId: string, cwd: string): void {
+  /**
+   * A codex terminal was spawned for this agent: its session, from now on, is this one's, read in the CODEX_HOME its
+   * codex was given (Tars's own unless named).
+   */
+  noteLaunch(agentId: string, cwd: string, home: string = this.deps.codexHome()): void {
     this.launches = this.launches.filter(l => l.agentId !== agentId);
     for (const [file, b] of this.bound) if (b.agentId === agentId) this.bound.delete(file);
-    const launch: Launch = { agentId, cwd: realOf(cwd), at: this.deps.now() };
+    const launch: Launch = { agentId, cwd: realOf(cwd), home, at: this.deps.now() };
     // It may resume the agent's own session. Measured on 0.163: `codex resume`
     // appends to that session's rollout, under the day it began, and writes no
     // session_meta. The session is the agent's again once that file grows past
     // where it was now, unless a new session (a fresh start, a fork) comes first.
     const resumable = this.deps.resumableSessionOf?.(agentId);
-    const file = resumable ? codexRolloutOf(resumable, this.deps.codexHome()) : undefined;
+    const file = resumable ? codexRolloutOf(resumable, home) : undefined;
     if (resumable && file) {
       try { launch.resume = { sessionId: resumable, file, size: fs.statSync(file).size }; } catch { /* gone: a new session, then */ }
     }
@@ -277,11 +282,13 @@ export class CodexSessionWatch {
     return this.launches.length > 0 || this.bound.size > 0;
   }
 
-  /** The rollouts to look at: changed since the oldest launch waited on, in the day folders that can hold them. */
+  /**
+   * The rollouts to look at: changed since the oldest launch waited on, in the day folders that can hold them, in each
+   * CODEX_HOME a launch waits in.
+   */
   filesToRead(): string[] {
     if (this.launches.length === 0) return [];
     const since = Math.min(...this.launches.map(l => l.at)) - LAUNCH_SLACK_MS;
-    const sessions = path.join(this.deps.codexHome(), 'sessions');
     const days = new Set<string>();
     for (let at = since - 86_400_000; at <= this.deps.now() + 86_400_000; at += 86_400_000) {
       const d = new Date(at);
@@ -289,16 +296,19 @@ export class CodexSessionWatch {
       days.add(path.join(String(d.getUTCFullYear()), String(d.getUTCMonth() + 1).padStart(2, '0'), String(d.getUTCDate()).padStart(2, '0')));
     }
     const files: string[] = [];
-    for (const day of days) {
-      let names: string[];
-      try { names = fs.readdirSync(path.join(sessions, day)); } catch { continue; }
-      for (const name of names) {
-        if (!/^rollout-.*\.jsonl$/.test(name)) continue;
-        const file = path.join(sessions, day, name);
-        if (this.bound.has(file) || this.nobodys.has(file)) continue;
-        try {
-          if (fs.statSync(file).mtimeMs >= since) files.push(file);
-        } catch { /* gone */ }
+    for (const home of new Set(this.launches.map(l => l.home))) {
+      const sessions = path.join(home, 'sessions');
+      for (const day of days) {
+        let names: string[];
+        try { names = fs.readdirSync(path.join(sessions, day)); } catch { continue; }
+        for (const name of names) {
+          if (!/^rollout-.*\.jsonl$/.test(name)) continue;
+          const file = path.join(sessions, day, name);
+          if (this.bound.has(file) || this.nobodys.has(file)) continue;
+          try {
+            if (fs.statSync(file).mtimeMs >= since) files.push(file);
+          } catch { /* gone */ }
+        }
       }
     }
     return files.sort();
@@ -388,7 +398,8 @@ export class CodexSessionWatch {
     const { session } = head;
     if (session.subagent) return null;
     const cwd = realOf(session.cwd);
-    const waiting = this.launches.filter(l => l.cwd === cwd && session.at >= l.at - LAUNCH_SLACK_MS);
+    // A launch in the folder, whose codex was given the CODEX_HOME the file is in: one home's session is never another's.
+    const waiting = this.launches.filter(l => l.cwd === cwd && session.at >= l.at - LAUNCH_SLACK_MS && file.startsWith(path.join(l.home, 'sessions') + path.sep));
     if (waiting.length === 0) return null;
     if (session.forkedFrom) {
       const forker = waiting.find(l => l.resume?.sessionId === session.forkedFrom);
@@ -499,8 +510,8 @@ export const codexSessionWatch = new CodexSessionWatch({
 });
 
 /** Noted for every codex terminal Tars spawns (core/agent-pty.ts). */
-export function noteCodexLaunch(agentId: string, cwd: string): void {
-  codexSessionWatch.noteLaunch(agentId, cwd);
+export function noteCodexLaunch(agentId: string, cwd: string, home?: string): void {
+  codexSessionWatch.noteLaunch(agentId, cwd, home);
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;

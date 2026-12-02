@@ -97,11 +97,13 @@ const NODE_PTY_HELPER = 'spawn-helper';
  * (providers/codex-cli.ts), and its launch noted, the session it begins or
  * resumes being the agent's (services/codex-sessions.ts). At every spawn of a
  * codex agent's terminal, and where a codex line is typed into a shell already
- * there (agent-manager.ts, launchIntoTerminal).
+ * there (agent-manager.ts, launchIntoTerminal). In the CODEX_HOME its terminal
+ * carries: Tars's own, or a load session's arrival's (services/load-session.ts
+ * loadCliFolders), trusted and read there.
  */
-export function codexLaunching(agentId: string, cwd: string): void {
-  ensureCodexProjectTrusted(cwd);
-  noteCodexLaunch(agentId, cwd);
+export function codexLaunching(agentId: string, cwd: string, home?: string): void {
+  ensureCodexProjectTrusted(cwd, home);
+  noteCodexLaunch(agentId, cwd, home);
 }
 
 export function spawnAgentPty(opts: {
@@ -219,7 +221,7 @@ export function spawnAgentPty(opts: {
   if (agentId) rememberTerminalOwner(spawned, agentId);
   // codex reports no turn through a hook: its session log does, and the one
   // this terminal's codex begins is the agent's (services/codex-sessions.ts).
-  if (agentId && opts.binaryName === 'codex') codexLaunching(agentId, opts.cwd);
+  if (agentId && opts.binaryName === 'codex') codexLaunching(agentId, opts.cwd, opts.env.CODEX_HOME);
   // pi's, from the session file it writes in the agent's own folder (services/pi-sessions.ts).
   if (agentId && opts.binaryName === 'pi') piSessionWatch.noteLaunch(agentId);
   // And what it held goes when it does: a message queued for a terminal whose

@@ -18,7 +18,7 @@ import type {
 } from './cli-provider';
 import { readAppSettingsFromDisk, shellQuote } from './cli-provider';
 import { codexRoleArgs } from '../services/mcp-roles';
-import { codexLoadArgs } from '../services/load-session';
+import { codexLoadArgs, loadCliFolders } from '../services/load-session';
 import { CODEX_SESSION_ID, codexAccepts, codexEffortArgs, codexHome, codexPermissionArgs, readCodexFlags, readCodexModels } from './codex-cli';
 
 /**
@@ -80,7 +80,9 @@ export class CodexProvider implements CLIProvider {
     // rc file runs after; on Windows, where the line's first word is the binary
     // itself (platform/launch.ts) and nothing is sourced, in the terminal's
     // environment (getPtyEnvVars).
-    let command = process.platform === 'win32' ? '' : `env CODEX_HOME=${shellQuote(this.configDir)} `;
+    // A load session's codex keeps its own in its arrival's home (services/load-session.ts loadCliFolders).
+    const home = params.load && params.loadHome ? loadCliFolders(params.loadHome).codexHome : this.configDir;
+    let command = process.platform === 'win32' ? '' : `env CODEX_HOME=${shellQuote(home)} `;
     command += `'${params.binaryPath.replace(/'/g, "'\\''")}'`;
 
     // A session to go on with (measured on 0.163): `codex resume <id>` continues
@@ -115,7 +117,7 @@ export class CodexProvider implements CLIProvider {
     // A load session: its memories and every Tars server its config defines, off instead (services/load-session.ts),
     // and under its task's `instruction_files: false` no project document and no skill.
     const role = params.load
-      ? codexLoadArgs(path.join(this.configDir, 'config.toml'), { instructionFiles: params.instructionFiles })
+      ? codexLoadArgs(path.join(home, 'config.toml'), { instructionFiles: params.instructionFiles })
       : codexRoleArgs(params.orchestratorMode === true);
     for (let i = 0; i < role.length; i += 2) command += ` ${role[i]} ${shellQuote(role[i + 1])}`;
 

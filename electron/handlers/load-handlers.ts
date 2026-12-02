@@ -12,7 +12,6 @@ import { agentStatusEmitter, emitAgentStatus } from '../services/agent-events';
 import { createLoadEngine, type LoadEngineDeps, type LoadLease, type LoadSlotAsk } from '../services/load-engine';
 import { runStep, stepEnv } from '../services/load-steps';
 import { instructionFilesLeft, loadHomeOf, loadStartPlaces } from '../services/load-session';
-import { codexHome } from '../providers/codex-cli';
 import { askSlot, giveSlotBack, slotTicketOf } from '../services/heavy-slot-runtime';
 import type { SlotAsk } from '../services/heavy-slot';
 import { diskFreeGb } from '../services/health/machine';
@@ -314,7 +313,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       const a = deps.agents.get(agentId);
       if (!a) throw new Error('the load agent is gone');
       const provider = String(a.provider ?? '');
-      const places = loadStartPlaces(provider, loadHomeOf(worktreePath), { codexHome: codexHome() });
+      const places = loadStartPlaces(provider, loadHomeOf(worktreePath));
       return instructionFilesLeft(provider, { ...places, worktree: worktreePath });
     },
     launch: async (agentId, prompt) => {

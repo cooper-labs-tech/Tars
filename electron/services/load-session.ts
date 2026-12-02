@@ -6,6 +6,8 @@ import { parse as parseToml } from 'smol-toml';
 import { isUnsafePathSegment } from '../platform/windows-names';
 import { tarsMcpServerNames } from './mcp-roles';
 import { TMP_ROOT, shortIdOf } from './agent-tmp';
+import { piSessionDir } from './pi-sessions';
+import { DATA_DIR } from '../constants';
 
 /**
  * What a load task's session is given (trace feature C3, part 2): the branch of its worktree, the environment that
@@ -127,7 +129,7 @@ export function instructionFilesLeft(provider: string, where: { home: string; en
   if (provider === 'codex') {
     return [
       ...globalInstructionFiles('codex', where.home, where.env).filter(f => isFile(f.file)).map(f => f.shown),
-      ...codexConfigInstructions(where.home, where.env),
+      ...codexConfigInstructions(where.home, where.env, where.worktree),
     ];
   }
   if (provider === 'qwen-code') {
@@ -136,20 +138,38 @@ export function instructionFilesLeft(provider: string, where: { home: string; en
   return [];
 }
 
-/** The keys of codex's config.toml that give it instructions, which no switch clears (the Audit's C1 on #705). */
-const CODEX_INSTRUCTION_KEYS = ['developer_instructions', 'experimental_instructions_file', 'model_instructions_file'] as const;
+/**
+ * The keys of codex's config.toml that give it instructions, which no switch clears (the Audit's C1 on #705), and,
+ * measured on 0.163 (the Audit's I-3: reports/load-sandbox/build/i3/results.txt), `instructions`, whose text reaches
+ * its request too, and the prompts it sends when it compacts.
+ */
+const CODEX_INSTRUCTION_KEYS = [
+  'developer_instructions', 'experimental_instructions_file', 'model_instructions_file',
+  'instructions', 'compact_prompt', 'experimental_compact_prompt_file',
+] as const;
 
 /**
- * The instructions codex's config.toml gives it, at its top level or in any profile (a profile is chosen by the config
- * itself or the command line, so each counts), named `$CODEX_HOME/config.toml: <key>`, never with their value. A
- * config codex may read and TOML cannot parse is named too: no session starts on what could not be read.
+ * The instructions codex's config files give it: its CODEX_HOME's config.toml, and the worktree's own
+ * `.codex/config.toml`, which 0.163 reads at the folder's root, trusted or not (measured; one above the repository it
+ * does not read). Each named under its root, never by an absolute path.
  */
-function codexConfigInstructions(home: string, env: Record<string, string | undefined>): string[] {
+function codexConfigInstructions(home: string, env: Record<string, string | undefined>, worktree: string): string[] {
   const root = rootOf('CODEX_HOME', ['.codex'], home, env);
-  const shown = path.join(root.shown, 'config.toml');
+  return [
+    ...instructionKeysIn(path.join(root.dir, 'config.toml'), path.join(root.shown, 'config.toml')),
+    ...instructionKeysIn(path.join(worktree, '.codex', 'config.toml'), path.join('.codex', 'config.toml')),
+  ];
+}
+
+/**
+ * The instruction keys of one codex config file, at its top level or in any profile (a profile is chosen by the config
+ * itself or the command line, so each counts), named `<shown>: <key>`, never with their value. A config codex may read
+ * and TOML cannot parse is named too: no session starts on what could not be read.
+ */
+function instructionKeysIn(file: string, shown: string): string[] {
   let text: string;
   try {
-    text = fs.readFileSync(path.join(root.dir, 'config.toml'), 'utf-8');
+    text = fs.readFileSync(file, 'utf-8');
   } catch (err) {
     // Only its absence means none; one there that cannot be read is named, so the refusal says why (the Audit's I-2).
     return (err as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [`${shown}: not readable`];
@@ -234,7 +254,13 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
   } catch { /* Tars's own content, always JSON: without it, opencode has no endpoint and stops */ }
   const mcp = content.mcp && typeof content.mcp === 'object' ? content.mcp as Record<string, unknown> : {};
   content.mcp = { ...mcp, ...Object.fromEntries(tarsMcpServerNames().map(name => [name, { enabled: false }])) };
-  return { OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1', ...(o.instructionFiles === false ? OPENCODE_NO_INSTRUCTION_FILES : {}) };
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(content), OPENCODE_DISABLE_CLAUDE_CODE: '1',
+    // Its file watcher and its default plugins' install wait on what the sandbox does not open (FSEvents, the
+    // network): measured, opencode then stops after its first request (the sandbox plan's § 3).
+    OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1',
+    ...(o.instructionFiles === false ? OPENCODE_NO_INSTRUCTION_FILES : {}),
+  };
 }
 
 /*
@@ -307,32 +333,59 @@ export function loadStepEnv(inherited: Record<string, string | undefined>, home:
 }
 
 /**
+ * A load session's CLI's own folders, in its arrival's home (the sandbox plan's step 7: the sandbox lets the session
+ * write its worktree and that home only): codex's CODEX_HOME, pi's agent folder (where Tars writes its endpoint
+ * provider) and its sessions' folder. Made for the terminal by makeLoadHome, read there by Tars (codex-sessions.ts,
+ * pi-sessions.ts), removed with the home.
+ */
+export function loadCliFolders(home: string, platform: NodeJS.Platform = process.platform): { codexHome: string; piAgentDir: string; piSessionDir: string } {
+  const join = joinFor(platform);
+  const piAgentDir = join(home, '.pi', 'agent');
+  return { codexHome: join(home, '.codex'), piAgentDir, piSessionDir: join(piAgentDir, 'sessions') };
+}
+
+/**
+ * pi's folders for an agent: a load agent's in its arrival's home (loadCliFolders), any other's its owner's agent
+ * folder ($PI_CODING_AGENT_DIR, else ~/.pi/agent) and its own sessions' folder under Tars's data folder.
+ */
+export function piFoldersOf(
+  agent: { id: string; load?: boolean; worktreePath?: string },
+  o: { inherited?: Record<string, string | undefined>; homeDir?: string; dataDir?: string } = {},
+): { agentDir: string; sessionDir: string } {
+  if (agent.load === true) {
+    const f = loadCliFolders(loadSessionHome(agent));
+    return { agentDir: f.piAgentDir, sessionDir: f.piSessionDir };
+  }
+  const inherited = o.inherited ?? process.env;
+  return {
+    agentDir: inherited.PI_CODING_AGENT_DIR || path.join(o.homeDir ?? os.homedir(), '.pi', 'agent'),
+    sessionDir: piSessionDir(o.dataDir ?? DATA_DIR, agent.id),
+  };
+}
+
+/**
  * A load session's terminal environment: Tars's own by the allowlist, its provider's settings less any secret-named
- * one, the folders its CLI keeps Tars's config in whatever HOME is (pi's agent folder, where Tars writes its endpoint
- * provider: traces-runtime.ts; codex's CODEX_HOME comes from its provider), opencode's content, and the rules above.
+ * one, its CLI's own folders in its arrival's home whatever else names them (loadCliFolders), opencode's content, and
+ * the rules above.
  */
 export function loadTerminalEnv(provider: string, o: {
   inherited: Record<string, string | undefined>;
   providerEnv: Record<string, string>;
   home: string;
   platform?: NodeJS.Platform;
-  /** The owner's home, where pi's agent folder is by default. */
-  homeDir?: string;
   /** The task's `instruction_files` (load-pool.ts): false, opencode's switches (the other CLIs' are on their line). */
   instructionFiles?: boolean;
 }): Record<string, string> {
   const platform = o.platform ?? process.platform;
   const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name)));
-  const pinned: Record<string, string> = provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited, o.homeDir ?? os.homedir(), platform) } : {};
+  const f = loadCliFolders(o.home, platform);
+  const pinned: Record<string, string> = provider === 'codex' ? { CODEX_HOME: f.codexHome }
+    : provider === 'pi' ? { PI_CODING_AGENT_DIR: f.piAgentDir, PI_CODING_AGENT_SESSION_DIR: f.piSessionDir }
+      : {};
   return {
     ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform),
     ...opencodeLoadEnv(provider, fromProvider, { instructionFiles: o.instructionFiles }),
   };
-}
-
-/** pi's agent folder, where Tars writes its endpoint provider (traces-runtime.ts endpointLaunchForAgent): the same rule. */
-function piAgentDirOf(inherited: Record<string, string | undefined>, homeDir: string, platform: NodeJS.Platform = process.platform): string {
-  return inherited.PI_CODING_AGENT_DIR || joinFor(platform)(homeDir, '.pi', 'agent');
 }
 
 /**
@@ -345,11 +398,12 @@ export function loadSessionHome(agent: { id: string; worktreePath?: string }, tm
 
 /**
  * Where a load session's CLI finds the instruction files it loads at every start (startContextOf, below): its own
- * HOME, and the folders kept for it whatever HOME is (codex's CODEX_HOME, its provider's; pi's agent folder).
+ * HOME, and its own folders there (codex's CODEX_HOME, pi's agent folder: loadCliFolders).
  */
-export function loadStartPlaces(provider: string, home: string, o: { codexHome: string; inherited?: Record<string, string | undefined>; homeDir?: string }): { home: string; env: Record<string, string> } {
-  const env: Record<string, string> = provider === 'codex' ? { CODEX_HOME: o.codexHome }
-    : provider === 'pi' ? { PI_CODING_AGENT_DIR: piAgentDirOf(o.inherited ?? process.env, o.homeDir ?? os.homedir()) }
+export function loadStartPlaces(provider: string, home: string): { home: string; env: Record<string, string> } {
+  const f = loadCliFolders(home);
+  const env: Record<string, string> = provider === 'codex' ? { CODEX_HOME: f.codexHome }
+    : provider === 'pi' ? { PI_CODING_AGENT_DIR: f.piAgentDir }
       : {};
   return { home, env };
 }
@@ -364,12 +418,16 @@ export function loadHomeOf(worktreePath: string): string {
  * session left removed), or kept as it is (a test after its session reads what its setup put there). A link or a
  * file in its place is removed, never followed (rmSync does not follow a link).
  */
-export function makeLoadHome(home: string, o: { fresh: boolean }): string {
+export function makeLoadHome(home: string, o: { fresh: boolean; cli?: string }): string {
   let st: fs.Stats | undefined;
   try { st = fs.lstatSync(home); } catch { /* absent */ }
   if (st && (o.fresh || !st.isDirectory())) fs.rmSync(home, { recursive: true, force: true });
   fs.mkdirSync(path.join(home, '.config', 'gh'), { recursive: true, mode: 0o700 });
   fs.chmodSync(home, 0o700);
+  // The CLI's own folders, for its terminal (loadCliFolders): codex refuses a CODEX_HOME that is not there.
+  const f = loadCliFolders(home);
+  if (o.cli === 'codex') fs.mkdirSync(f.codexHome, { recursive: true, mode: 0o700 });
+  if (o.cli === 'pi') fs.mkdirSync(f.piSessionDir, { recursive: true, mode: 0o700 });
   return home;
 }
 

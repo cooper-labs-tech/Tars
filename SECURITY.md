@@ -1274,7 +1274,10 @@ proposes the windows, each checked against that approval before it runs.
   - Its `HOME` is the arrival's own folder beside its worktree, made fresh before its setup and removed with it (a link
     put in its place is removed, never followed). The owner's dotfiles, gh's stored login, `~/.npmrc`, `~/.aws`,
     `~/.docker`, `~/.netrc`, `~/.gitconfig` and the login shell's profile are not read. Windows' profile folders are in
-    it too. Its CLI's own config stays where Tars writes it: codex's `CODEX_HOME`, pi's agent folder.
+    it too. Its CLI's own folders are in it as well (`loadCliFolders`): codex's `CODEX_HOME` (`.codex`, where Tars
+    trusts the worktree and reads the session's turns) and pi's agent folder (`.pi/agent`, where Tars writes its
+    endpoint provider, with the sessions' folder under it). The owner's `~/.codex` and `~/.pi/agent` are not handed to
+    it.
   - gh's config is an empty folder (`GH_CONFIG_DIR`): gh has no login, and `gh pr create` stops at "gh auth login"
     before any request.
   - git reads no system config (Xcode's names the keychain's credential helper), uses no credential helper, prompts
