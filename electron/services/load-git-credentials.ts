@@ -127,12 +127,12 @@ function includeTarget(value: string, file: string): string | undefined {
 }
 
 export async function gitCredentialKeys(project: string, git: GitRun): Promise<string[]> {
-  const dirs = (await git(project, ['rev-parse', '--git-common-dir', '--git-dir'])).split('\n').map(l => l.trim()).filter(Boolean);
-  if (dirs.length !== 2) throw new Error('git named no git dir');
-  const [common, own] = dirs.map(d => path.resolve(project, d));
+  // The common dir: a linked worktree's own folder is under its worktrees, read with the rest.
+  const said = (await git(project, ['rev-parse', '--git-common-dir'])).trim();
+  if (!said) throw new Error('git named no git dir');
+  const common = path.resolve(project, said);
   const queue: string[] = [];
   configsOf(common, { n: 0 }, queue);
-  queue.push(path.join(own, 'config.worktree'));
 
   const keys = new Set<string>();
   const read = new Set<string>();
