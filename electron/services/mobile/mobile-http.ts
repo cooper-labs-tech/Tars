@@ -45,18 +45,25 @@ const ROUTES: Route[] = [
   },
 ];
 
-async function readCapped(req: http.IncomingMessage, cap: number): Promise<Buffer | null> {
+/** Past this, a body is not even read to its end: the connection is cut, with no answer. */
+const DRAIN_MAX = 1024 * 1024;
+
+/**
+ * The body, or null past `cap`. A body past the cap is still read to its end, kept nowhere, so the 413 reaches the
+ * sender (leaving the stream early cuts the socket before the answer); past DRAIN_MAX the connection is cut.
+ */
+async function readCapped(req: http.IncomingMessage, cap: number): Promise<Buffer | null | 'cut'> {
   const chunks: Buffer[] = [];
   let received = 0;
   for await (const chunk of req) {
     received += (chunk as Buffer).length;
-    if (received > cap) {
+    if (received > DRAIN_MAX) {
       req.destroy();
-      return null;
+      return 'cut';
     }
-    chunks.push(chunk as Buffer);
+    if (received <= cap) chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks);
+  return received > cap ? null : Buffer.concat(chunks);
 }
 
 function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => string | null): void {
@@ -77,6 +84,7 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
   const pathname = new URL(rawUrl, 'http://localhost').pathname;
   const isPair = pathname === PAIR_PATH;
   const body = await readCapped(req, isPair ? PAIR_BODY_MAX : BODY_MAX);
+  if (body === 'cut') return;
   if (body === null) {
     send(res, 413, { error: 'Request body too large' });
     return;
