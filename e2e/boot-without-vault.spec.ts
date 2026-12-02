@@ -24,12 +24,13 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * launchSandboxed returns, and Playwright's launcher reads the app's output from its start, so a spec could only race
  * the boot for it.
  * The binding fails for real: DOROTHY_E2E_VAULT_UNLOADABLE=1 (under DOROTHY_E2E only, never in a packaged build,
- * services/vault-db.ts vaultTestBinding) points better-sqlite3's own loader at a path under the vault file, where no
- * binding can be, and its constructor throws as on a missing .node. Red on the fix's mutant (initVaultDb throwing again,
+ * services/vault-db.ts vaultTestBinding) hands better-sqlite3 an empty object as its addon, and its own constructor
+ * throws on it as on a binding it cannot use; no file is loaded. Red on the fix's mutant (initVaultDb throwing again,
  * the seam kept): /api/health never answers. The artefact: values.json (the answers as read) and a screenshot.
  */
 
-const UNAVAILABLE = /The vault is unavailable: Cannot find module '.*better_sqlite3\.node'/;
+/** The constructor's TypeError on an empty addon: `addon.initialize` at better-sqlite3 13, `setErrorConstructor` before. */
+const UNAVAILABLE = /The vault is unavailable: addon\.\w+ is not a function/;
 /** Long enough for a loaded machine; QA's witness of the defect waited 70 minutes. */
 const ANSWER_WITHIN_MS = 45_000;
 
