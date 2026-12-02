@@ -157,6 +157,15 @@ function cut(value: string, limit: number): string {
   return chars.length > limit ? `${chars.slice(0, limit - 3).join('')}...` : value;
 }
 
+/**
+ * An error's words as a report sends them (an exception's value): quoted prose by its length, this machine taken out,
+ * secrets masked, cut. For words that leave the machine another way: the boot's refusal, which the Slack and Discord
+ * bots echo to their channels (core/boot-guard.ts, the Audit's C1 on #734).
+ */
+export function reportedWords(value: string, machine: Machine): string {
+  return cut(scrub(quotedWords(value), machine), MAX_VALUE);
+}
+
 function toFrame(raw: unknown, machine: Machine): ReportFrame {
   const f = record(raw) ?? {};
   const frame: ReportFrame = {};

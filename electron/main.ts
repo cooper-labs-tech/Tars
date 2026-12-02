@@ -115,6 +115,7 @@ import {
 // Handlers
 import { registerIpcHandlers, IpcHandlerDependencies } from './handlers/ipc-handlers';
 import { noteApiPhase } from './core/api-listening';
+import { guardBoot } from './core/boot-guard';
 import { registerCLIPathsHandlers } from './handlers/cli-paths-handlers';
 import { registerBusHandlers } from './handlers/bus-handlers';
 import { registerChatHandlers } from './handlers/chat-handlers';
@@ -509,7 +510,9 @@ registerProtocolSchemes();
 /** How often the app looks for a new version while it is running. */
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
-app.whenReady().then(async () => {
+// The boot names each step after its window opens (boot.at): one that throws refuses every agent start with its name,
+// where it left them waiting forever (core/boot-guard.ts).
+app.whenReady().then(() => guardBoot(async (boot) => {
   if (!isPrimaryInstance) return;
   console.log('App ready, initializing...');
   // No agent's CLI starts until this Tars listens on its port (core/api-listening.ts): "stopped" lets a start through,
@@ -622,6 +625,7 @@ app.whenReady().then(async () => {
   // Create the main window
   createWindow();
   uncaught.windowOpened();
+  boot.at('setting up the window');
   // Two data folders (core/data-dir-move.ts): which one Tars runs on is said
   // where the user sees it, once per start, and the window can ask for it
   // (app:dataDir). Never from an E2E run, which must put nothing on the screen.
@@ -652,6 +656,7 @@ app.whenReady().then(async () => {
   if (noNode) void dialog.showMessageBox({ type: 'warning', ...noNode });
 
   // Register all IPC handlers
+  boot.at('registering the handlers');
   const deps = createIpcDependencies();
   registerIpcHandlers(deps);
   registerMcpOrchestratorHandlers();
@@ -700,18 +705,22 @@ app.whenReady().then(async () => {
   registerBusHandlers();
   // The chats' records, and the migration that makes each project's
   // orchestrator's conversation its chat #1, Main (handlers/chat-handlers.ts).
+  boot.at('loading the chats');
   registerChatHandlers({ agents, chatsShown: () => appSettings.newInterface === true });
 
   // The overseer's watch timer: an unprompted briefing reaches the Chat page
   // through the same broadcast channel every other live update uses.
+  boot.at("starting the overseer's watch");
   startOverseerWatch((message) => broadcastToAllWindows('overseer:briefing', message));
 
   // Initialize vault database. A vault that cannot open (better-sqlite3's binding not loadable, a damaged file) stops
   // nothing below, the API server included: it is logged, and the vault's handlers answer with the reason. A spec makes
   // the binding unloadable under DOROTHY_E2E only, never in a packaged build (services/vault-db.ts vaultTestBinding).
+  boot.at('opening the vault');
   initVaultDb(vaultTestBinding(process.env, app.isPackaged));
 
   // Register vault handlers
+  boot.at('registering the vault, review and queue handlers');
   registerVaultHandlers({ getMainWindow });
   // Each project's reports/ and tools/, what its agents produce.
   registerVaultProjectFilesHandlers();
@@ -723,6 +732,7 @@ app.whenReady().then(async () => {
   // The relay to the user's Telegram through their Hermes, following its switch
   // live (services/hermes-relay.ts): the only way to their Telegram since 2.0.5,
   // when Tars's own bot went (services/telegram-retired.ts).
+  boot.at('starting the Hermes relay');
   startHermesRelay({ enabled: () => appSettings.hermesRelayEnabled === true });
   startRelayRouting({
     agents, ptyProcesses, settings: () => appSettings, saveAgents,
@@ -732,12 +742,16 @@ app.whenReady().then(async () => {
   startHermesSessionWatch();
 
   // Initialize services
+  boot.at('starting the Slack bot');
   initSlackBot(() => appSettings, (settings) => {
     appSettings = settings;
     saveAppSettingsToFile(settings);
   }, getMainWindow());
+  boot.at('starting the Discord bot');
   startDiscordBot();
+  boot.at('starting the API server');
   initApiServer();
+  boot.apiStarted();
   // Delegation reports back on its own from here: an agent that finishes tells
   // whoever dispatched it, without the orchestrator having to ask.
   // What the last run owed, its waiting room messages, the run record, and,
@@ -1011,7 +1025,7 @@ app.whenReady().then(async () => {
   startGithubWatch(() => [...agents.values()].map(agent => agent.projectPath).filter(Boolean), reportsOn);
 
   console.log('App initialization complete');
-});
+}));
 
 // Quit when all windows are closed (except on macOS)
 app.on('window-all-closed', () => {
