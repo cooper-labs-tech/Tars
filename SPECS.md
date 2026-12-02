@@ -496,7 +496,10 @@ comes at its time:
   `experimental_instructions_file`, `model_instructions_file`, and the prompts it sends when it compacts,
   `compact_prompt` and `experimental_compact_prompt_file`; at its top level or in a profile; a config TOML cannot
   parse counts too) and a repository's `.qwen/rules`, ends the arrival before its setup
-  (and at its launch), the file named. What the CLI still reads is in the arrival's home, the pool's setup's own. The
+  (and at its launch), the file named. Whatever the task says, a codex task whose worktree holds a `.codex/config.toml`
+  at all ends the same way (`projectConfigLeft`): codex reads it trusted or not, and besides instructions it can name a
+  telemetry exporter, headers on Tars's provider or programs. What the CLI still reads is in the arrival's home, the
+  pool's setup's own. The
   starting context names those files and their hashes, in the trace's outcome (`outcome.load.startContext`), never in
   its `start`, which carries the trigger, both ids and `firstInstructionSha256` alone;
   A load agent's terminal holds no login of the owner's (`services/load-session.ts`): Tars's environment passes by an

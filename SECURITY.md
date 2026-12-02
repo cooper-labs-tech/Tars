@@ -1286,7 +1286,9 @@ proposes the windows, each checked against that approval before it runs.
     it too. Its CLI's own folders are in it as well (`loadCliFolders`): codex's `CODEX_HOME` (`.codex`, where Tars
     trusts the worktree and reads the session's turns) and pi's agent folder (`.pi/agent`, where Tars writes its
     endpoint provider, with the sessions' folder under it). The owner's `~/.codex` and `~/.pi/agent` are not handed to
-    it.
+    it. A codex task whose worktree holds a `.codex/config.toml` is refused before its setup and at launch
+    (`projectConfigLeft`): codex reads that file whatever its trust, and it could name a telemetry exporter to a host of
+    its own, headers on Tars's provider, or programs.
   - gh's config is an empty folder (`GH_CONFIG_DIR`): gh has no login, and `gh pr create` stops at "gh auth login"
     before any request.
   - git reads no system config (Xcode's names the keychain's credential helper), uses no credential helper, prompts

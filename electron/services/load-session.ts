@@ -139,6 +139,25 @@ export function instructionFilesLeft(provider: string, where: { home: string; en
 }
 
 /**
+ * The config files of a project its CLI would read in the worktree that no load session starts on, whatever its task
+ * says (the Audit's I-1 on #737, decided: refuse): codex's `.codex/config.toml`, which codex 0.163 reads trusted or not,
+ * and which can name, besides instructions, a telemetry exporter to a host it picks ([otel]), headers on Tars's
+ * provider (env_http_headers) or programs (notify, mcp_servers). Any there, empty or not a file, is named, relative to
+ * the worktree.
+ */
+export function projectConfigLeft(provider: string, worktree: string): string[] {
+  if (provider !== 'codex') return [];
+  const rel = path.join('.codex', 'config.toml');
+  try {
+    fs.lstatSync(path.join(worktree, rel));
+  } catch (err) {
+    // Only its absence means none.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+  }
+  return [rel];
+}
+
+/**
  * The keys of codex's config.toml that give it instructions, which no switch clears (the Audit's C1 on #705), and,
  * measured on 0.163 (the Audit's I-3: reports/load-sandbox/build/i3/results.txt), `instructions`, whose text reaches
  * its request too, and the prompts it sends when it compacts.
