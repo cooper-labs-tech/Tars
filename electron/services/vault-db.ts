@@ -22,7 +22,7 @@ export function getVaultDb(): Database.Database {
  * agent start waited forever for a port nobody opened (QA's D2 on #729). Without a vault, its handlers and routes
  * answer with the reason (getVaultDb). `nativeBinding` is a spec's only (vaultTestBinding).
  */
-export function initVaultDb(nativeBinding?: string): void {
+export function initVaultDb(nativeBinding?: object): void {
   unavailable = null;
   try {
     openVaultDb(nativeBinding);
@@ -38,17 +38,18 @@ export function initVaultDb(nativeBinding?: string): void {
 }
 
 /**
- * The binding better-sqlite3 loads under a spec that sets DOROTHY_E2E_VAULT_UNLOADABLE=1 (e2e/boot-without-vault.spec.ts):
- * read under DOROTHY_E2E only, as DOROTHY_E2E_PTY_MAX is, never by a packaged build; else undefined, its own. The path
- * is under the vault file itself, where nothing can be, so the real loader fails as on a missing binding, and no native
- * code of anyone's choosing is ever loaded.
+ * The binding better-sqlite3 is handed under a spec that sets DOROTHY_E2E_VAULT_UNLOADABLE=1
+ * (e2e/boot-without-vault.spec.ts): read under DOROTHY_E2E only, as DOROTHY_E2E_PTY_MAX is, never by a packaged build;
+ * else undefined, its own. An empty object, taken as the addon itself: the real constructor fails on it as on a binding
+ * it cannot use, and no path is resolved, so no file is ever loaded. Its first form, a path under the vault file, loaded
+ * a binding placed in a folder named vault.db (the Audit's I-1 on #732).
  */
-export function vaultTestBinding(env: NodeJS.ProcessEnv, packaged: boolean): string | undefined {
+export function vaultTestBinding(env: NodeJS.ProcessEnv, packaged: boolean): object | undefined {
   if (packaged || env.DOROTHY_E2E !== '1' || env.DOROTHY_E2E_VAULT_UNLOADABLE !== '1') return undefined;
-  return path.join(VAULT_DB_FILE, 'better_sqlite3.node');
+  return {};
 }
 
-function openVaultDb(nativeBinding: string | undefined): void {
+function openVaultDb(nativeBinding: object | undefined): void {
   // Ensure directories exist
   const dbDir = path.dirname(VAULT_DB_FILE);
   if (!fs.existsSync(dbDir)) {
@@ -62,7 +63,8 @@ function openVaultDb(nativeBinding: string | undefined): void {
     fs.mkdirSync(attachmentsDir, { recursive: true });
   }
 
-  db = new Database(VAULT_DB_FILE, nativeBinding ? { nativeBinding } : {});
+  // Its types name only a path; its constructor also takes the addon itself as an object (lib/database.js, lib/binding.js).
+  db = new Database(VAULT_DB_FILE, nativeBinding ? ({ nativeBinding } as unknown as Database.Options) : {});
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
