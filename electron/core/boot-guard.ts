@@ -1,4 +1,6 @@
+import * as os from 'os';
 import { noteBootFailed } from './api-listening';
+import { reportedWords } from '../services/error-reports/report';
 
 /**
  * Main's boot, from noteApiPhase('starting') to initApiServer (main.ts's whenReady callback). Every agent start waits
@@ -30,8 +32,11 @@ export async function guardBoot(body: (boot: BootSteps) => Promise<void>): Promi
   }
 }
 
-/** What a start is refused with: the step, the first line of its error, and what it takes. */
+/**
+ * What a start is refused with: the step, the first line of its error, and what it takes. The error's words as a report
+ * sends them (reportedWords): the bots echo a refused start to Slack and Discord (the Audit's C1 on #734).
+ */
 function bootFailedSentence(step: string, err: unknown): string {
-  const why = (err instanceof Error ? err.message : String(err)).split('\n')[0];
+  const why = reportedWords((err instanceof Error ? err.message : String(err)).split('\n')[0], { home: os.homedir(), host: os.hostname() });
   return `Tars did not finish starting: ${step} failed (${why}), so no agent starts until Tars is restarted`;
 }
