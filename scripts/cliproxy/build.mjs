@@ -111,6 +111,16 @@ export function applyPatch({ src, patch }) {
   git(src, 'apply', patch);
 }
 
+/**
+ * The packages whose Go files the patch adds or changes, as `./dir`, sorted: the build runs their tests, not the whole
+ * upstream suite (some of it reaches the network, and it is not the patch's to answer for).
+ */
+export function patchedPackages(patchText) {
+  const dirs = new Set();
+  for (const m of patchText.matchAll(/^\+\+\+ b\/(\S+\.go)$/gm)) dirs.add(`./${path.posix.dirname(m[1])}`);
+  return [...dirs].sort();
+}
+
 /** Go's environment for the build: nothing of the caller's, everything Go writes in `dir`. */
 export function goEnv({ goroot, dir, offline }) {
   return {
@@ -260,7 +270,11 @@ async function main(args) {
   }
   const env = goEnv({ goroot, dir: work, offline: true });
   modVerify({ go, src, env });
-  runGo(go, ['test', '-tags', pin.seam.tag, './internal/...', './sdk/...'], { cwd: src, env });
+  // The patch's own tests: with the seam's tag (the usage route against its stand-in), and without it (the release's
+  // fixed URL), in the packages the patch touches.
+  const packages = patchedPackages(fs.readFileSync(path.join(HERE, 'tars.patch'), 'utf8'));
+  runGo(go, ['test', '-count=1', '-tags', pin.seam.tag, ...packages], { cwd: src, env });
+  runGo(go, ['test', '-count=1', ...packages], { cwd: src, env });
 
   const host = pin.targets.find(t => t.platform === process.platform && t.arch === process.arch);
   const built = [];
