@@ -208,13 +208,14 @@
 // X6. Migration 008's down loses anything else, its up reads them null.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { startPostgres, startServer, runCli, filesUnder, ROOT, type Pg, type Server } from './harness.ts';
+import { connect, migrateUp, migrateDown, migrations, type Db } from '../src/db.ts';
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const asserted: Record<string, unknown> = {};
@@ -1650,5 +1651,78 @@ describe('trace back-office, end to end', () => {
     await form('/admin/logout', { csrf: csrfOf(readers.html) });
     assert.equal((await page('/admin/installs')).status, 303);
     assert.ok(existsSync(blobDir));
+  });
+});
+
+// QA's case, added after the code at the stack's re-gate (02/12): migration 014 (#722's Audit I-2, a session's
+// endpoint_name dropped) on a database an install already runs, as the change reaches its back office. A down that gave
+// the column back filled with a default passed every test above, which checks the column is back, not that it is empty.
+//  M1. 014's up applies anything but 014 alone, or leaves the column, or loses a row or any other value of one.
+//  M2. 014's down undoes anything but 014 alone, or leaves the column out, or gives it back holding a value (its values
+//      went with the up), or loses a row or any other value of one.
+//  M3. Up again does not apply 014 alone, or leaves the column.
+describe('migration 014 on a database that already ran every migration before it', () => {
+  const COL = 'endpoint_name';
+  const columnsOf = async (db: Db): Promise<string[]> =>
+    (await db.query<{ c: string }>(`SELECT column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'sessions' ORDER BY column_name`)).rows.map((r) => r.c);
+  const rowsOf = async (db: Db): Promise<Record<string, unknown>[]> =>
+    (await db.query('SELECT * FROM sessions ORDER BY session_id')).rows.map((r) => JSON.parse(JSON.stringify(r)));
+  const without = (rs: Record<string, unknown>[], k: string) => rs.map((r) => { const c = { ...r }; delete c[k]; return c; });
+
+  it('the column goes, every row and value stays, and its down gives it back empty', async () => {
+    let own: Pg | undefined;
+    let db: Db | undefined;
+    try {
+      own = await startPostgres();
+      Object.assign(process.env, own.env);
+      db = connect();
+      // Every migration before 014, applied as the runner applies them (each up in one transaction, then its row).
+      await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())');
+      const before = migrations().filter((m) => m.version < 14);
+      assert.ok(before.some((m) => m.version === 12), 'the set holds 012, which added the endpoint class beside the label');
+      for (const m of before) {
+        const c = await db.connect();
+        try {
+          await c.query('BEGIN');
+          await c.query(m.up);
+          await c.query('INSERT INTO schema_migrations (version, name) VALUES ($1, $2)', [m.version, m.name]);
+          await c.query('COMMIT');
+        } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+      }
+      assert.ok((await columnsOf(db)).includes(COL), 'before 014, sessions still has endpoint_name');
+      const install = randomUUID();
+      await db.query('INSERT INTO installs (id, token_hash) VALUES ($1, $2)', [install, randomBytes(32)]);
+      for (const [sid, label] of [['s-labelled', 'Lab'], ['s-plain', null]] as const) {
+        await db.query(
+          `INSERT INTO sessions (install_id, session_id, harness, model, started_at, final_status, turn_count, request_count,
+             tokens_in, tokens_cached, tokens_out, changed_seq, ${COL}, endpoint_key)
+           VALUES ($1, $2, 'claude', 'open-model-a', '2026-12-01T00:00:00Z', 'ended', 2, 3, 100, 10, 50, nextval('change_seq'), $3, $4)`,
+          [install, sid, label, 'e'.repeat(16)]);
+      }
+      const seeded = await rowsOf(db);
+      assert.equal(seeded.length, 2);
+      assert.equal(seeded.find((r) => r.session_id === 's-labelled')?.[COL], 'Lab');
+
+      // M1.
+      assert.deepEqual(await migrateUp(db), ['14 drop_endpoint_name'], 'up applies 014 and nothing else');
+      const colsUp = await columnsOf(db);
+      assert.ok(!colsUp.includes(COL), 'after 014, no endpoint_name column');
+      assert.deepEqual(colsUp, Object.keys(seeded[0]!).filter((c) => c !== COL).sort(), 'after 014, every other column of sessions is still there');
+      assert.deepEqual(await rowsOf(db), without(seeded, COL), 'after 014, every row and every other value as it was');
+
+      // M2.
+      assert.deepEqual(await migrateDown(db, false), ['14 drop_endpoint_name'], 'one down undoes 014 and nothing else');
+      assert.ok((await columnsOf(db)).includes(COL), 'after 014\'s down, the column is back');
+      const back = await rowsOf(db);
+      assert.ok(back.every((r) => r[COL] === null), 'after 014\'s down, the column is empty: its values went with the up');
+      assert.deepEqual(without(back, COL), without(seeded, COL), 'after 014\'s down, every row and every other value as it was');
+
+      // M3.
+      assert.deepEqual(await migrateUp(db), ['14 drop_endpoint_name'], 'up again applies 014 alone');
+      assert.ok(!(await columnsOf(db)).includes(COL));
+    } finally {
+      await db?.end().catch(() => undefined);
+      own?.stop();
+    }
   });
 });
