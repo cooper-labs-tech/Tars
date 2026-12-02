@@ -38,10 +38,12 @@ only the landing kept, and the landing frame left the first two documents in the
 same change. Draw anything for the site in `landing.pen`.
 
 `design/modern-a.pen` is a proposal, not a specification: a modern direction for the
-whole app, square as before, with Geist, taller controls and tinted selection. Its 14
-root frames (Dashboard, a chat at work, Kanban, Settings, New agent, a phone thread,
-and the pieces: type, colour, controls and their states, empty and loading, motion;
-each dark and light) describe no surface the app renders until JeanBrasse chooses it.
+whole app, desktop and phone alike, square as before, with Geist, taller controls and
+tinted selection. Its 24 root frames, each dark and light, describe no surface the app
+renders until JeanBrasse chooses it: on the desktop the Dashboard, a chat at work,
+Kanban, Settings, New agent and the pieces (type, colour, controls and their states,
+empty and loading, motion); on the phone the pairing, its confirmation, the chats, a
+thread at work, an approval and the app's settings (the screens of `mobile.pen`).
 
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
