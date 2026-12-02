@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { gitCredentialKeys } from '../../../electron/services/load-git-credentials';
 import { safeGit } from '../../../electron/utils/safe-git';
 
@@ -32,6 +32,21 @@ import { safeGit } from '../../../electron/utils/safe-git';
  *  K10. A config git cannot parse is read as holding none: it must throw, and the caller refuses the project.
  *  K11. A key found twice (two extraHeaders, the same key in two files) is named twice; the keys out of the order git
  *      lists them.
+ * (The Audit's M1 and M2 on #733, written before their code.)
+ *  K12. A credential helper the config names inline (`!f() { echo password=...; }; f`), for every URL or for one, holds
+ *      its secret as text in the config: not found.
+ *  K13. A helper that keeps its credentials in a file or a socket the session can read (`store --file`, `cache
+ *      --socket`), or a script of its own, is let through: only the stores outside the repository are (osxkeychain,
+ *      manager, manager-core, wincred, libsecret, with no argument).
+ *  K14. One of those stores, or the empty value that resets the list, is refused: every project of an owner who keeps
+ *      git's credentials in the system's store would be.
+ *  K15. git's own keys for a password in clear (sendemail.smtpPass, an identity's too, imap.pass) are not found.
+ *  K16. A key whose name holds pass, token, secret or apikey, which tools write into a repository's config, is not
+ *      found; or one that only says yes or no (http.sslCertPasswordProtected) is taken for a secret.
+ *  K17. A submodule's own config, where its remote is kept (.git/modules/<path>/config, a nested one's under its
+ *      modules, a linked worktree's under worktrees/<name>/modules), is not read.
+ *  K18. A file under the common dir named by an includeIf whose condition is false where Tars reads it (git's
+ *      --includes skips it), or by an include of an include, is not read; or a target that is not there throws.
  */
 
 let dir: string;
@@ -173,5 +188,101 @@ describe('gitCredentialKeys', () => {
     fs.writeFileSync(path.join(p, '.git', 'extra.inc'), `[http]\n\textraHeader = C: ${FAKE}\n`);
     git(p, 'config', 'include.path', 'extra.inc');
     expect(await keysOf(p)).toEqual(['http.extraheader', 'remote.origin.url']);
+  });
+
+  it('K12: a credential helper named inline, for every URL and for one', async () => {
+    const p = repo();
+    git(p, 'config', 'credential.helper', `!f() { echo username=u; echo password=${FAKE}; }; f`);
+    git(p, 'config', 'credential.https://example.invalid.helper', `!f() { echo password=${FAKE}; }; f`);
+    expect(await keysOf(p)).toEqual(['credential.helper', 'credential.*.helper']);
+  });
+
+  it('K13: a helper keeping its credentials in a file or a socket under .git, or a script of its own', async () => {
+    const p = repo();
+    fs.writeFileSync(path.join(p, '.git', 'creds'), `https://user:${FAKE}@example.invalid\n`);
+    git(p, 'config', 'credential.helper', `store --file ${path.join(p, '.git', 'creds')}`);
+    git(p, 'config', 'credential.https://other.example.invalid.helper', `cache --socket ${path.join(p, '.git', 'sock')}`);
+    expect(await keysOf(p)).toEqual(['credential.helper', 'credential.*.helper']);
+    const q = repo('q');
+    git(q, 'config', 'credential.helper', '/usr/local/bin/my-helper');
+    expect(await keysOf(q)).toEqual(['credential.helper']);
+  });
+
+  it('K14: the stores outside the repository, with no argument, and the empty value that resets the list, pass', async () => {
+    const p = repo();
+    git(p, 'config', '--add', 'credential.helper', '');
+    for (const store of ['osxkeychain', 'manager', 'manager-core', 'wincred', 'libsecret']) git(p, 'config', '--add', 'credential.helper', store);
+    git(p, 'config', 'credential.https://example.invalid.helper', 'osxkeychain');
+    git(p, 'config', 'credential.https://example.invalid.username', 'someone');
+    git(p, 'config', 'credential.useHttpPath', 'true');
+    expect(await keysOf(p)).toEqual([]);
+  });
+
+  it('K15: git\'s own keys for a password in clear: sendemail\'s, an identity\'s too, and imap\'s', async () => {
+    const p = repo();
+    git(p, 'config', 'sendemail.smtpPass', FAKE);
+    git(p, 'config', 'sendemail.work.smtpPass', FAKE);
+    git(p, 'config', 'imap.pass', FAKE);
+    expect(await keysOf(p)).toEqual(['sendemail.smtppass', 'sendemail.work.smtppass', 'imap.pass']);
+  });
+
+  it('K16: a key whose name holds pass, token, secret or apikey, unless it only says yes or no', async () => {
+    const p = repo();
+    git(p, 'config', 'gitlab.token', FAKE);
+    git(p, 'config', 'deploy.clientSecret', FAKE);
+    git(p, 'config', 'tool.apiKey', FAKE);
+    git(p, 'config', 'user.password', FAKE);
+    git(p, 'config', 'http.sslCertPasswordProtected', 'true');
+    git(p, 'config', 'review.tokenRequired', 'no');
+    git(p, 'config', 'user.signingKey', 'ABCDEF0123');
+    expect(await keysOf(p)).toEqual(['gitlab.token', 'deploy.clientsecret', 'tool.apikey', 'user.password']);
+  });
+
+  it('K17: a submodule\'s own config, where its remote is kept, and a nested one\'s', async () => {
+    const inner = repo('inner');
+    const sub = repo('sub');
+    git(sub, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner, 'deep/inner');
+    git(sub, 'commit', '-q', '-m', 'inner');
+    const p = repo();
+    git(p, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'vendor/sub');
+    git(p, 'commit', '-q', '-m', 'sub');
+    git(p, '-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init', '--recursive');
+    git(path.join(p, 'vendor', 'sub'), 'remote', 'set-url', 'origin', `https://user:${FAKE}@example.invalid/o/sub.git`);
+    expect(fs.existsSync(path.join(p, '.git', 'modules', 'vendor', 'sub', 'config')), 'where git keeps it').toBe(true);
+    expect(await keysOf(p)).toEqual(['remote.origin.url']);
+    git(path.join(p, 'vendor', 'sub'), 'remote', 'set-url', 'origin', sub);
+    expect(await keysOf(p)).toEqual([]);
+    git(path.join(p, 'vendor', 'sub', 'deep', 'inner'), 'remote', 'set-url', 'origin', `https://${FAKE}@example.invalid/o/inner.git`);
+    expect(fs.existsSync(path.join(p, '.git', 'modules', 'vendor', 'sub', 'modules', 'deep', 'inner', 'config')), 'the nested one').toBe(true);
+    expect(await keysOf(p)).toEqual(['remote.origin.url']);
+  });
+
+  it('K17: a submodule a linked worktree initialized, kept under that worktree\'s folder', async () => {
+    const sub = repo('sub');
+    const p = repo();
+    git(p, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'vendor/sub');
+    git(p, 'commit', '-q', '-m', 'sub');
+    fs.rmSync(path.join(p, '.git', 'modules'), { recursive: true, force: true });
+    const wt = path.join(dir, 'p-wt');
+    git(p, 'worktree', 'add', '-q', wt);
+    git(wt, '-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init');
+    git(path.join(wt, 'vendor', 'sub'), 'remote', 'set-url', 'origin', `https://${FAKE}@example.invalid/o/sub.git`);
+    expect(fs.existsSync(path.join(p, '.git', 'worktrees', 'p-wt', 'modules', 'vendor', 'sub', 'config')), 'where git keeps it').toBe(true);
+    expect(await keysOf(p)).toEqual(['remote.origin.url']);
+  });
+
+  it('K18: a file under the common dir named by an includeIf false here, or by an include of an include; one not there is no error', async () => {
+    const p = repo();
+    fs.writeFileSync(path.join(p, '.git', 'secret.inc'), `[http]\n\textraHeader = Authorization: Bearer ${FAKE}\n`);
+    git(p, 'config', 'includeIf.gitdir:/nowhere/.path', 'secret.inc');
+    const applied = spawnSync('git', ['config', '--includes', '--get-all', 'http.extraHeader'], { cwd: p, env: ENV, encoding: 'utf8' });
+    expect(applied.status, 'git itself skips it here').toBe(1);
+    expect(await keysOf(p)).toEqual(['http.extraheader']);
+    const q = repo('q');
+    fs.writeFileSync(path.join(q, '.git', 'one.inc'), '[include]\n\tpath = two.inc\n');
+    fs.writeFileSync(path.join(q, '.git', 'two.inc'), `[remote "origin"]\n\turl = https://${FAKE}@example.invalid/o/r.git\n`);
+    git(q, 'config', 'include.path', 'one.inc');
+    git(q, 'config', '--add', 'include.path', 'missing.inc');
+    expect(await keysOf(q)).toEqual(['remote.origin.url']);
   });
 });
