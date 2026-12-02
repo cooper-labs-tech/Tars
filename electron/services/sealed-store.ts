@@ -5,8 +5,9 @@
  *
  * What it holds, by platform (the Audit's F2 on the CLIProxyAPI plan, and its condition on #726):
  * - everywhere: a file read, a copy of the folder, an indexer or a backup yields ciphertext;
- * - macOS: a boundary against an agent of the same user **only once the release build's fuses are set** (the
- *   CLIProxyAPI plan's PR 0, F1);
+ * - macOS: a boundary against an agent of the same user **only once the fuses PR (#729) is in and PR 2's eight paths
+ *   are measured** (the CLIProxyAPI plan, F1, G1 to G3, and #729's M1). The fuses alone narrow it; they do not make it
+ *   one. Until then it is not counted as a boundary;
  * - Windows (DPAPI) and Linux (libsecret, an unlocked keyring): **no boundary** against an agent of the same user that
  *   sets out to read it. Any process of the user opens the seal with no prompt. Better than a plain file, no more.
  * `~/.tars-private` is a convention, not an OS boundary (SECURITY.md).

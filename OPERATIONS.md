@@ -2146,7 +2146,8 @@ checked; the tokens are kept sealed by the system's own store (`services/sealed-
 safeStorage, refused rather than weakened when there is none, and on Linux without a secret
 service). What the seal holds depends on the platform. Everywhere, a file read, a copy, an indexer
 or a backup gets ciphertext. On macOS it is a boundary against an agent of the same user only once
-the release build's fuses are set (the fuses PR, which ships before Linear is offered). On Windows (DPAPI) and Linux
+the fuses PR is in and the eight paths of the sealed store's own PR are measured closed (the fuses
+alone narrow it, they do not make it one); until then it is not counted as one. On Windows (DPAPI) and Linux
 (an unlocked libsecret keyring) it is no boundary against an agent that sets out to read it: any
 process of the user opens it with no prompt.
 
