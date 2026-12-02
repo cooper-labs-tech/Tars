@@ -28,6 +28,8 @@ import * as build from '../../scripts/cliproxy/build.mjs';
  * 11. On a host the pin has no toolchain for (Windows, an unknown arch), the build goes on instead of refusing cleanly.
  * 13. A fetched toolchain is used without its sha256 checked, or a failed download leaves a file that a later run takes.
  * 14. The source fetched at the pin's tag is built though the tag now names another commit.
+ * 15. The build runs the whole upstream test suite (some of it reaches the network, and it is not the patch's to
+ *     answer for) instead of the packages the patch touches, or misses one of them.
  * 12. The binary lands in the packaged app where the fuse check does not allow it, or a target's binary is left out of
  *     the package: the build's output folder, electron-builder's extraResources and scripts/native-binaries.mjs's
  *     allowed paths disagree.
@@ -283,6 +285,32 @@ describe.skipIf(windows)('fetching, on the owner\'s machine', () => {
     execFileSync('git', ['commit', '-qam', 'moved'], { cwd: src, env: { ...process.env, HOME: dir } });
     execFileSync('git', ['tag', '-f', 'v1'], { cwd: src });
     refused(() => build.fetchSource({ repository: src, tag: 'v1', commit, into: path.join(dir, 'clone2') }), /commit/);
+  });
+});
+
+describe('the patch\'s own tests', () => {
+  it('15. are the packages of the Go files the patch touches, each once, and nothing else', () => {
+    const patch = [
+      'diff --git a/internal/api/server_management.go b/internal/api/server_management.go',
+      '--- a/internal/api/server_management.go',
+      '+++ b/internal/api/server_management.go',
+      'diff --git a/internal/api/tars_routes_test.go b/internal/api/tars_routes_test.go',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/internal/api/tars_routes_test.go',
+      'diff --git a/internal/misc/sealed.go b/internal/misc/sealed.go',
+      '+++ b/internal/misc/sealed.go',
+      'diff --git a/cmd/server/main.go b/cmd/server/main.go',
+      '+++ b/cmd/server/main.go',
+      'diff --git a/docs/notes.md b/docs/notes.md',
+      '+++ b/docs/notes.md',
+      'diff --git a/internal/old/gone.go b/internal/old/gone.go',
+      'deleted file mode 100644',
+      '+++ /dev/null',
+    ].join('\n');
+    expect(build.patchedPackages(patch)).toEqual(['./cmd/server', './internal/api', './internal/misc']);
+    const real = fs.readFileSync(path.resolve(__dirname, '../../scripts/cliproxy/tars.patch'), 'utf8');
+    expect(build.patchedPackages(real)).toEqual(expect.arrayContaining(['./internal/api', './internal/api/handlers/management', './internal/auth/claude', './internal/misc']));
   });
 });
 
