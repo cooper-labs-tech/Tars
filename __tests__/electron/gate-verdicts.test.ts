@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -9,6 +9,7 @@ import { TraceUploader } from '../../electron/services/trace-upload';
 import { parseVerdict, recordVerdict, ciVerdicts, relinkSession, type VerdictDeps } from '../../electron/services/gate-verdicts';
 import { registerVerdictRoutes, type VerdictRouteDeps } from '../../electron/services/api-routes/verdict-routes';
 import { sessionDocument } from '../../electron/services/trace-export';
+import { windowsHomeSpellings } from '../../electron/platform/home-spellings';
 
 /**
  * Gate verdicts as data (trace feature B2): QA's, the Audit's or CI's MERGE or NO-MERGE on a pull request's head,
@@ -90,6 +91,12 @@ import { sessionDocument } from '../../electron/services/trace-export';
  *     <REDACTED:known_secret>, up to 16 characters longer each time): an outcome repeating one fits the 12 KiB budget
  *     before the scrub and passes the back office's 16 KiB after, the batch is refused and the install's upload stalls.
  *     The upload must drop gates, the oldest first, counted in gatesOmitted, until the scrubbed outcome fits.
+ * Added before their code, the Audit's I-3 and I-4 at 880bd04b0 (the owner's name):
+ * 31. The name looked for is the account's user name only, while the home folder's own name can differ (a macOS account
+ *     renamed, a Windows profile folder `name.DOMAIN`): a segment equal to the home's name is kept, or sent, as given.
+ *     The home itself, in each spelling the error reports know (platform/home-spellings.ts), keeps its file name only.
+ * 32. Only a segment equal to the name is masked: `<name>-gate.md` or `notes_<NAME>.md` keeps it. A name of 4 letters
+ *     or more is looked for inside each segment, case aside; a shorter one only as a whole segment (`kazoo.md` stays).
  */
 
 let home: string;
@@ -538,6 +545,43 @@ describe('gate verdicts', () => {
     }
     // A report under the project whose relative path is not plain is masked too.
     expect(await recordedReport(++pr, path.join(repo, 'reports', 'my report.md')), 'under the project').toBe('<path>');
+  });
+
+  it('31, 32: the home folder\'s name is the owner\'s too, and a name of 4 letters or more is looked for inside a segment', async () => {
+    // The home, as os.homedir() reads it (HOME, or USERPROFILE on Windows), named unlike the account: renamed, or a
+    // Windows profile folder of a domain account. The account's own user name is read by the code at run time.
+    const cases: Array<[string, Array<[string, string]>]> = [
+      ['/Users/Kazimierz', [
+        ['reports/Kazimierz/gate.md', '<path>/gate.md'],
+        ['reports/kazimierz-gate.md', '<path>'],
+        ['reports/2026/notes_KAZIMIERZ.md', '<path>'],
+        ['Kazimierz', '<path>'],
+        ['reports/qa-31.md', 'reports/qa-31.md'],
+      ]],
+      ['C:\\Users\\Kazimierz.CORP', [
+        ['reports/Kazimierz.CORP/gate.md', '<path>/gate.md'],
+        ['reports/kazimierz.corp-gate.md', '<path>'],
+        ...windowsHomeSpellings('C:\\Users\\Kazimierz.CORP').map(h => [`${h}/proj/gate.md`, '<path>/gate.md'] as [string, string]),
+        ['C:\\Users\\Kazimierz.CORP\\proj\\gate.md', '<path>/gate.md'],
+      ]],
+      ['/home/Kaz', [
+        ['reports/Kaz/gate.md', '<path>/gate.md'],
+        ['reports/kazoo.md', 'reports/kazoo.md'],
+      ]],
+    ];
+    let pr = 310;
+    try {
+      for (const [home, reports] of cases) {
+        vi.stubEnv('HOME', home);
+        vi.stubEnv('USERPROFILE', home);
+        for (const [given, expected] of reports) {
+          expect(await recordedReport(++pr, given), `kept, home ${home}: ${given}`).toBe(expected);
+          expect(gateAsSent({ kind: 'qa', report: given }), `sent, home ${home}: ${given}`).toMatchObject({ report: expected });
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('30: the scrubbed outcome fits the back office\'s 16 KiB: the oldest gates dropped and counted until it does', async () => {
