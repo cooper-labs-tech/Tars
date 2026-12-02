@@ -39,11 +39,15 @@ same change. Draw anything for the site in `landing.pen`.
 
 `design/modern-a.pen` is a proposal, not a specification: a modern direction for the
 whole app, desktop and phone alike, square as before, with Geist, taller controls and
-tinted selection. Its 24 root frames, each dark and light, describe no surface the app
-renders until JeanBrasse chooses it: on the desktop the Dashboard, a chat at work,
+tinted selection. Its first 24 root frames, each dark and light, describe no surface the
+app renders until JeanBrasse chooses it: on the desktop the Dashboard, a chat at work,
 Kanban, Settings, New agent and the pieces (type, colour, controls and their states,
 empty and loading, motion); on the phone the pairing, its confirmation, the chats, a
 thread at work, an approval and the app's settings (the screens of `mobile.pen`).
+Under them, three bolder directions, 18 frames, each with its own palette written as
+plain colours: `B Editorial` (large type, air), `C Dense` (a pro tool: rail, explorer,
+inspector) and `D Colour` (the orange as fills and blocks), each with Home, a chat at
+work, Settings and the phone's thread in dark, and Home and the phone in light.
 
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
