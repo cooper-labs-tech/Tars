@@ -27,6 +27,8 @@ import { startEgressProxy, notPublic, type EgressProxy } from '../../../electron
  *      one (64:ff9b::/96, which reaches the IPv4 address behind the gateway; the local-use 64:ff9b:1::/48), a 6to4
  *      one (2002::/16), a site-local one (fec0::/10), and the IPv4 ranges 192.0.0.0/24 and 198.18.0.0/15. Each held
  *      to the rules of the IPv4 address it carries, so a public one stays public.
+ *  X10. (The Audit's nit on #739 at 8a006e09b, written before the code.) An SIIT address (::ffff:0:a.b.c.d, the
+ *      ::ffff:0:0:0/96 form) is taken for public whatever IPv4 address it carries.
  *  X9. The socket upstream is written to without its own remote address checked again: the hello must go nowhere
  *      when the connection ended up at an address that is not public, or not the one checked.
  */
@@ -193,6 +195,11 @@ describe('the egress proxy', () => {
     ['198.18.0.0/15', ['198.18.0.1', '198.19.255.255']],
   ])('X8: %s addresses that are not public are refused', (_range, ips) => {
     for (const ip of ips as string[]) expect(notPublic(ip), ip).toBe(true);
+  });
+
+  it('X10: an SIIT address is held to the rules of the IPv4 one it carries', () => {
+    for (const ip of ['::ffff:0:7f00:1', '::ffff:0:a00:1', '0:0:0:0:ffff:0:c0a8:101', '::ffff:0:127.0.0.1']) expect(notPublic(ip), ip).toBe(true);
+    expect(notPublic('::ffff:0:5db8:d822')).toBe(false);
   });
 
   it('X8: an address carrying a public IPv4 one stays public', () => {
