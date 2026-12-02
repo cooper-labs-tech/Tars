@@ -21,7 +21,8 @@ import * as path from 'node:path';
  * 5. the answer callers read changes: stdout on success; on a failure the exit code, stdout and stderr
  *    (codexSignedIn reads `code === 1` and "not logged in");
  * 6. the end reaches past the probe: a process by name, or one outside its process group (macOS, Linux) or its tree
- *    (Windows).
+ *    (Windows);
+ * 7. the quit never asks: main.ts's first pass (runShutdownSteps) does not run endCliProbes.
  *
  * Real processes: the stand-in CLI is node running a script, which ignores SIGTERM, starts a child that ignores it too,
  * and writes both ids to a file. Whatever a case leaves is ended by its own id afterwards.
@@ -143,5 +144,23 @@ describe('a CLI probe', { timeout: 20_000 }, () => {
     const refused = script('refused.js', "process.stdout.write('status: '); process.stderr.write('Not logged in\\n'); process.exit(1);");
     const err = await cli.execCli(process.execPath, [refused], { encoding: 'utf-8', timeout: 10_000 }).then(() => null, (e: unknown) => e);
     expect(err).toMatchObject({ code: 1, stdout: 'status: ', stderr: 'Not logged in\n' });
+  });
+
+  it("7: the quit's first pass ends them", async () => {
+    const ts = await import('typescript');
+    const file = path.resolve('electron/main.ts');
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf-8'), ts.ScriptTarget.ES2022, true);
+    let steps: Array<[string, string]> | null = null;
+    const visit = (node: import('typescript').Node): void => {
+      if (steps) return;
+      if (ts.isCallExpression(node) && node.expression.getText(source) === 'runShutdownSteps' && ts.isArrayLiteralExpression(node.arguments[0])) {
+        steps = node.arguments[0].elements.map(e => (ts.isArrayLiteralExpression(e) && ts.isStringLiteral(e.elements[0])
+          ? [e.elements[0].text, e.elements[1]?.getText(source) ?? ''] as [string, string] : ['?', '']));
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(steps).toContainEqual(['endCliProbes', 'endCliProbes']);
   });
 });
