@@ -57,6 +57,11 @@ export interface LoadWindowDeps {
   loadAgents(): Array<{ id: string; name: string; projectPath: string; provider: string; endpointId?: string; model?: string }>;
   /** git in a folder, through safe-git: its output, or a throw. */
   git(cwd: string, args: string[]): Promise<string>;
+  /**
+   * The keys of a project's git config that hold a credential a load session could read (load-git-credentials.ts, the
+   * sandbox plan's I-6): never their values. Throws when the config cannot be read.
+   */
+  gitCredentials(project: string): Promise<string[]>;
   /** gh, read-only: its output, or a throw. */
   gh(args: string[]): Promise<string>;
   now(): number;
@@ -89,11 +94,11 @@ export type Visibility = 'public' | 'allowed_by_name' | 'refused';
 
 /**
  * Where a project stands for load windows, decided once (checkProject) for the Projects view, the switch and the
- * proposal, in this order: one of Tars's projects, traced, a git work tree, an endpoint and a model chosen, a harness
- * chosen, a public repository or allowed by name, the switch on.
+ * proposal, in this order: one of Tars's projects, traced, a git work tree, no credential in its git config, an
+ * endpoint and a model chosen, a harness chosen, a public repository or allowed by name, the switch on.
  */
 export const LOAD_PROJECT_STATES = [
-  'allowed', 'allowed_by_name', 'off', 'private', 'unknown', 'no_harness', 'no_endpoint', 'no_repo', 'traces_off', 'unknown_project',
+  'allowed', 'allowed_by_name', 'off', 'private', 'unknown', 'no_harness', 'no_endpoint', 'git_credentials', 'no_repo', 'traces_off', 'unknown_project',
 ] as const;
 export type LoadProjectState = typeof LOAD_PROJECT_STATES[number];
 
@@ -304,6 +309,17 @@ export function createLoadWindow(deps: LoadWindowDeps) {
       .map(l => l.split(/\s+/)).filter(p => p[1]).map(p => ({ remote: p[0], repo: githubRepo(p[1]) })).filter((r): r is { remote: string; repo: string } => !!r.repo);
     remotes = new Set(listed.map(r => r.repo));
     repo = (listed.find(r => r.remote === 'origin') ?? listed[0])?.repo ?? null;
+    // A load session reads the project's .git whole, its config included (I-6): a credential there would be its.
+    let credentials: string[];
+    try {
+      credentials = await deps.gitCredentials(project);
+    } catch {
+      return decide('git_credentials', `Refused: ${name}'s git config could not be read, so nothing tells it holds no credential a load session could read.`);
+    }
+    if (credentials.length) {
+      const shown = credentials.length > 3 ? `${credentials.slice(0, 3).join(', ')} and ${credentials.length - 3} more` : credentials.join(', ');
+      return decide('git_credentials', `Refused: ${name}'s git config holds a credential a load session could read (${shown}). Remove it to let a load window run its tasks.`);
+    }
     let ghError: string | undefined;
     // A project allowed by name is never asked of gh.
     if (!grant?.allowedByName) {

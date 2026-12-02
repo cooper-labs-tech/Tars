@@ -3118,11 +3118,12 @@ export interface LoadGrant {
 }
 
 /**
- * Where a project stands, in the order it is decided: one of Tars's projects, traced, a git work tree, an endpoint and
- * a model, a harness, a public repository or allowed by name, the switch on.
+ * Where a project stands, in the order it is decided: one of Tars's projects, traced, a git work tree, no credential in
+ * its git config (`git_credentials`: the reason names the keys, never a value), an endpoint and a model, a harness, a
+ * public repository or allowed by name, the switch on.
  */
 export type LoadProjectState =
-  | 'allowed' | 'allowed_by_name' | 'off' | 'private' | 'unknown' | 'no_harness' | 'no_endpoint' | 'no_repo' | 'traces_off' | 'unknown_project';
+  | 'allowed' | 'allowed_by_name' | 'off' | 'private' | 'unknown' | 'no_harness' | 'no_endpoint' | 'git_credentials' | 'no_repo' | 'traces_off' | 'unknown_project';
 
 /** As gh says; `not_asked` for a project allowed by name, with traces off or no work tree; `none`: no GitHub remote. */
 export type LoadRepoVisibility = 'public' | 'private' | 'unknown' | 'none' | 'not_asked';
