@@ -271,6 +271,17 @@ describe('gitCredentialKeys', () => {
     expect(await keysOf(p)).toEqual(['remote.origin.url']);
   });
 
+  it('K17: a submodule\'s own config.worktree (added after the code: its mutant survived)', async () => {
+    const sub = repo('sub');
+    const p = repo();
+    git(p, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'vendor/sub');
+    const inside = path.join(p, 'vendor', 'sub');
+    git(inside, 'config', 'extensions.worktreeConfig', 'true');
+    git(inside, 'config', '--worktree', 'http.extraHeader', `Authorization: ${FAKE}`);
+    expect(fs.existsSync(path.join(p, '.git', 'modules', 'vendor', 'sub', 'config.worktree')), 'where git keeps it').toBe(true);
+    expect(await keysOf(p)).toEqual(['http.extraheader']);
+  });
+
   it('K18: a file under the common dir named by an includeIf false here, or by an include of an include; one not there is no error', async () => {
     const p = repo();
     fs.writeFileSync(path.join(p, '.git', 'secret.inc'), `[http]\n\textraHeader = Authorization: Bearer ${FAKE}\n`);
