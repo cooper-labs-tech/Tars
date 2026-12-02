@@ -45,7 +45,7 @@ export type NewDevice = Omit<MobileDevice, 'id' | 'pairedAt' | 'lastSeenAt' | 'r
 
 interface Registry {
   v: 1;
-  /** Raised at every write. */
+  /** Raised at every write, never below the write's time in ms. */
   gen: number;
   /** The Mac's pairing key, PKCS#8 DER, base64. */
   mac: { pkcs8: string };
@@ -140,9 +140,12 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
     return { ok: true, reg };
   }
 
-  /** Writes the record under a generation above every one this run saw. */
+  /**
+   * Writes the record under a generation above every one this run saw, and never below the write's time in ms: after a
+   * restart, a record Tars could not read (damaged, or put back) was written earlier, so a write goes above it too.
+   */
   function save(reg: Registry): { ok: true } | { ok: false; why: string } {
-    const gen = highest + 1;
+    const gen = Math.max(highest + 1, Math.floor(opts.now()));
     const saved = store.write(sealedText({ v: 1, gen, mac: reg.mac, devices: reg.devices }));
     if (saved.ok) highest = gen;
     return saved;
