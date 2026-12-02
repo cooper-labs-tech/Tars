@@ -777,8 +777,11 @@ binary it did not build. Nothing uses the proxy yet: it comes behind a setting w
 The proxy reaches no host but Anthropic's, unless the management key starts another provider's
 sign-in; Tars holds that key and starts none. The routes that reached elsewhere at a caller's word
 (the generic request route, the quota probes, the version check, the plugin store, the model
-catalogue refresh) are removed on both API versions; usage is read through one fixed route. Remote
-management stays off.
+catalogue refresh) are removed on both API versions; usage is read through one fixed route. Their
+handlers stay in the source, as upstream wrote them, and no route reaches them, so their strings are
+still in the binary: the patch stays small for each new tag. Two more reach GitHub on the config's
+word, the control panel's updater and the plugins' sync; the config Tars writes for it (the next PR) turns both off.
+Remote management stays off.
 
 ### The two update paths
 
