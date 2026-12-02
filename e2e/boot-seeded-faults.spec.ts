@@ -17,7 +17,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 5. an uncaught error in the page.
  * No seam: the sandbox home holds the three files. The fourth step, the API token's folder, stays a boot failure by
  * design and is the unit's (__tests__/electron/services/api-token-folder.test.ts). Red on #734's head (the three fixes
- * taken back): agent:create is refused at "loading the chats". The artefact: values.json and a screenshot.
+ * taken back): the boot stops at "loading the chats", so the API never starts and /api/health never answers (4). The
+ * artefact: values.json and a screenshot.
  */
 
 const ANSWER_WITHIN_MS = 45_000;
