@@ -49,6 +49,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  P5. The counts by split, the runnable count, the load agents planned (one per granted harness, the existing ones
  *      reused, at most the window's max_concurrent a project, named Load N) or the setup and test lines are not what
  *      the owner sees; or the pool's own window.json still decides a window (the back office proposes it now).
+ *  P11. (The sandbox plan's C4, written before the code.) The hosts a task may reach through its arrival's egress
+ *      proxy (its `network`, in the bytes the approval hashes) are not in the pool's view the owner reads before
+ *      approving, each task's own.
  *
  * The window (the owner's approval through the window's IPC alone, load-approval-boundary.test.ts; the window from a
  * proposal checked against it):
@@ -311,7 +314,7 @@ describe('the pool the owner approves', () => {
 
   it('P2 to P5: projects refused whole with their reason, tasks refused alone, what the owner sees before approving', async () => {
     writePool('mixed', [
-      line({ task_id: 'pub-1' }),
+      line({ task_id: 'pub-1', network: ['registry.npmjs.org'] }),
       line({ task_id: 'pub-2', harnesses: ['qwen-code'], setup: [], test_cmd: null, split: 'eval', train_ok: false }),
       line({ task_id: 'pub-missing', base_commit: MISSING }),
       line({ task_id: 'pub-pi', harnesses: ['pi'] }),
@@ -342,6 +345,8 @@ describe('the pool the owner approves', () => {
     expect(p.tasks.map(t => t.taskId)).toEqual(['pub-1', 'pub-2', 'named-1']);
     expect(p.tasks[0]).toMatchObject({ setup: ['npm ci'], testCmd: 'npm test', split: 'train', capMin: 30 });
     expect(p.tasks[1]).toMatchObject({ setup: [], testCmd: null, split: 'eval' });
+    // P11: the hosts each task may reach, as the owner reads them before approving (none for a task with none).
+    expect(p.tasks.map(t => t.network)).toEqual([['registry.npmjs.org'], [], []]);
     expect(p.counts).toEqual({ train: 1, heldout: 1, eval: 1, tasks: 3 });
     // The window is the back office's to propose, within the approval: a pool's own says nothing.
     expect(p).not.toHaveProperty('window');

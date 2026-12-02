@@ -35,7 +35,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    config an empty folder there (`gh auth token` fails, `gh pr create` stops at "gh auth login"), and its only
  *    secret-like variables are the two Tars mints for its terminal (its agent's token, its endpoint's). (The sandbox
  *    plan's C3:) its agent's token, presented to Tars's API on a route that is not one of its hooks (the fleet's
- *    listing), is 403. Red on 5dcc9577c5: 200.
+ *    listing), is 403. Red on 5dcc9577c5: 200. (The sandbox plan's C4:) its environment names its arrival's egress
+ *    proxy on loopback, which answers a CONNECT to a host the task does not list with 403. Red on 5fd1059e0f: no proxy,
+ *    and the request goes out on its own (curl's CONNECT code 000).
  * Red on the base (#685 at d43af8072): nothing runs an approved window. Step 7 red on f19188319..a06579e08: the
  * prompt carries the project's memory block, both markers. Step 8 red on 0950b2eba1.
  * 9. (#715's contract, API.md § 5, and the Audit's L1 on #705.) Each session's trace is marked, when its session
@@ -122,6 +124,9 @@ process.exit(1);
     '  if [ -n "${CLAUDE_MGR_API_URL-}" ] && [ -n "${CLAUDE_MGR_API_TOKEN-}" ]; then',
     '    echo "api-agents=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $CLAUDE_MGR_API_TOKEN" "$CLAUDE_MGR_API_URL/api/agents")"',
     '  else echo "api-agents=none"; fi',
+    // C4: the arrival's egress proxy, and its answer to a host the task does not list (the CONNECT's code; no network).
+    '  echo "egress-proxy=${HTTPS_PROXY:-none}"',
+    '  echo "egress-unlisted=$(curl -s -o /dev/null -w "%{http_connect}" https://not-listed.example.invalid/ 2>/dev/null)"',
     '} >> "$out"',
     'exit 0',
     '',
@@ -296,6 +301,7 @@ process.exit(1);
       return {
         home: seen.HOME, ghConfigDir: seen.GH_CONFIG_DIR, gh: seen.gh ?? 'found', ghAuthToken: seen['gh-auth-token'] ?? null, ghPrCreate: seen['gh-pr-create'] ?? null, ghPrCreateSays: seen['gh-pr-create-says'] ?? null,
         apiAgents: seen['api-agents'] ?? null,
+        egressProxy: seen['egress-proxy'] ?? null, egressUnlisted: seen['egress-unlisted'] ?? null,
         ownersLogins: names.filter(n => /^(GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|SSH_AUTH_SOCK)$/.test(n)),
         // Every secret-like name: only the two Tars mints for this terminal (its agent's token, the endpoint's).
         secretNames: names.filter(n => /TOKEN|SECRET|PASSWORD|(^|_)KEY(_|$)|API_?KEY/.test(n) && !/^GIT_CONFIG_KEY_\d+$/.test(n)).sort(),
@@ -311,6 +317,9 @@ process.exit(1);
       expect.soft(s.secretNames, `session ${i + 1}: secret-like names`).toEqual(['CLAUDE_MGR_API_TOKEN', 'OPENAI_API_KEY']);
       // C3: its token opens its hooks and nothing else of Tars's API.
       expect.soft(s.apiAgents, `session ${i + 1}: the fleet's listing with its own token`).toBe('403');
+      // C4: its arrival's egress proxy, on loopback, which refuses a host the task does not list.
+      expect.soft(String(s.egressProxy), `session ${i + 1}: its egress proxy`).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect.soft(s.egressUnlisted, `session ${i + 1}: a host its task does not list, through it`).toBe('403');
       if (s.gh !== 'none') {
         expect.soft(s.ghAuthToken, `session ${i + 1}: gh has a login`).not.toBe('0');
         expect.soft([s.ghPrCreate, s.ghPrCreateSays], `session ${i + 1}: gh pr create`).toEqual(['4', 'login']);

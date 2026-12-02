@@ -45,6 +45,10 @@ import { isValidBranchName, resolveWorktreePath } from '../../../electron/utils/
  *     made for a CLI that does not use them; or Tars writes pi's endpoint provider, or reads pi's sessions, elsewhere
  *     than the folders the session's pi was given; or another agent's are moved. opencode runs its file watcher or its
  *     default plugins (each waits on what the sandbox does not open: the plan's § 3), with or without the option.
+ *  7. (The sandbox plan's C4, written before the code.) A load step or session reaches the network around its
+ *     arrival's egress proxy: its environment lacks the proxy (HTTPS_PROXY, HTTP_PROXY and their lower-case forms, at
+ *     http://127.0.0.1:<its port>) when its arrival has one, keeps the owner's own proxy (with or without a password)
+ *     in either case, or sends Tars's API and the endpoint proxy, on 127.0.0.1, through it (NO_PROXY).
  */
 
 let dir: string | undefined;
@@ -119,9 +123,9 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
 
   it('3: an allowlist of Tars\'s own, its provider\'s settings without a key, a home of its own, gh with no config, git with no credential and no push', () => {
     const env = loadTerminalEnv('qwen-code', { inherited: OWNER, providerEnv: QWEN, home, platform: 'darwin', homeDir: '/home/someone' });
+    // 7: the owner's own proxy is not kept (a load session goes out through its arrival's egress proxy only).
     expect(env).toEqual({
       PATH: '/opt/bin:/usr/bin', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TERM: 'xterm-256color', USER: 'someone', LOGNAME: 'someone', SHELL: '/bin/zsh',
-      HTTPS_PROXY: 'http://proxy.example.invalid:3128',
       DOROTHY_AGENT_ID: 'a-1', CLAUDE_AGENT_ID: 'a-1', CLAUDE_PROJECT_PATH: '/work/atlas', CLAUDE_PROVIDER: 'qwen-code',
       QWEN_CODE_SYSTEM_SETTINGS_PATH: '/home/someone/.tars/qwen-code/a-1.json', OPENAI_BASE_URL: 'http://127.0.0.1:31417/v1', OPENAI_MODEL: 'open-coder-1',
       HOME: home, GH_CONFIG_DIR: path.join(home, '.config', 'gh'), ...git,
@@ -154,6 +158,17 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
     // Another CLI is given none of them.
     const qwen = loadTerminalEnv('qwen-code', { inherited: OWNER, providerEnv: {}, home, platform: 'darwin' });
     for (const name of ['CODEX_HOME', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'OPENCODE_DISABLE_DEFAULT_PLUGINS']) expect(qwen[name], name).toBeUndefined();
+  });
+
+  it('7: its arrival\'s egress proxy for a session and a step, Tars\'s own addresses not through it; none of the owner\'s', () => {
+    const egress = 'http://127.0.0.1:41234';
+    const proxied = { HTTPS_PROXY: egress, HTTP_PROXY: egress, https_proxy: egress, http_proxy: egress, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' };
+    const owners = { ...OWNER, http_proxy: 'http://proxy.example.invalid:3128', ALL_PROXY: 'socks5://proxy.example.invalid:1080', NO_PROXY: 'example.invalid' };
+    expect(loadTerminalEnv('qwen-code', { inherited: owners, providerEnv: QWEN, home, platform: 'darwin', egressPort: 41234 })).toMatchObject(proxied);
+    expect(stepEnv(owners, home, 41234)).toMatchObject({ ...proxied, CI: '1' });
+    for (const env of [loadTerminalEnv('qwen-code', { inherited: owners, providerEnv: QWEN, home, platform: 'darwin' }), stepEnv(owners, home)]) {
+      expect(Object.keys(env).filter(k => /proxy/i.test(k))).toEqual([]);
+    }
   });
 
   it('3: on Windows, the same with its names: the profile folders in the home, the system\'s own kept, a name in any case', () => {
