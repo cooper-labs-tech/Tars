@@ -212,6 +212,18 @@ describe('the pairing window', () => {
     expect(h.w.status().ended).toBe('reveal-mismatch');
   });
 
+  it('10. keys changed after the Mac\'s nonce, the reveal well signed by them, still do not match the commitment', () => {
+    // M8's adaptive case: the commitment fixed one set of keys, the reveal brings another, signed by its own act key
+    // over a transcript that names the first commitment. Only the commitment check refuses it (mutant M3 survived the
+    // case above, whose signature was already wrong).
+    const s = opened();
+    const p = phone();
+    const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
+    const later = { ...phone(), C: p.C };
+    expect(h.w.reveal(revealBody(later, s.code, answer)).status).toBe(403);
+    expect(h.w.status().ended).toBe('reveal-mismatch');
+  });
+
   it('11. a reveal must be signed by the act key over the whole transcript', () => {
     for (const bad of ['read-key', 'other-name']) {
       const hh = harness();
