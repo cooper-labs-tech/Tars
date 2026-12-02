@@ -781,7 +781,10 @@ catalogue refresh) are removed on both API versions; usage is read through one f
 handlers stay in the source, as upstream wrote them, and no route reaches them, so their strings are
 still in the binary: the patch stays small for each new tag. Two more reach GitHub on the config's
 word, the control panel's updater and the plugins' sync; the config Tars writes for it (the next PR) turns both off.
-Remote management stays off.
+Its model catalogues are the copies it embeds: the patch turns `-local-model` on by default, which
+upstream leaves off, and without which the proxy fetches them at start from raw.githubusercontent.com
+and models.router-for.me. A catalogue source named in the config still wins, and the config Tars
+writes names none. Remote management stays off.
 
 ### The two update paths
 

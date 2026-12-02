@@ -1,5 +1,5 @@
 diff --git a/cmd/server/main.go b/cmd/server/main.go
-index 372b901..c5a20a0 100644
+index 372b901..9638ce9 100644
 --- a/cmd/server/main.go
 +++ b/cmd/server/main.go
 @@ -4,7 +4,9 @@
@@ -36,6 +36,15 @@ index 372b901..c5a20a0 100644
  	flag.BoolVar(&noBrowser, "no-browser", false, "Don't open browser automatically for OAuth")
  	flag.IntVar(&oauthCallbackPort, "oauth-callback-port", 0, "Override OAuth callback port (defaults to provider-specific port)")
  	flag.StringVar(&loginProxyURL, "login-proxy", "", "Proxy URL used for the OAuth login flow and saved as the new credential's proxy_url (http, https, socks5, socks5h)")
+@@ -178,7 +183,7 @@ func run() (exitStatus int) {
+ 	flag.BoolVar(&tuiMode, "tui", false, "Start with terminal management UI")
+ 	flag.BoolVar(&standalone, "standalone", false, "In TUI mode, start an embedded local server")
+ 	flag.StringVar(&managementBaseURL, "management-base-url", "", "Base URL of remote management API for TUI client mode (e.g. https://proxy.example.com)")
+-	flag.BoolVar(&localModel, "local-model", false, "Use embedded model catalogs unless models.catalog, models.codex-catalog, or models.devin-catalog explicitly overrides the source")
++	flag.BoolVar(&localModel, "local-model", true, "Use embedded model catalogs unless models.catalog, models.codex-catalog, or models.devin-catalog explicitly overrides the source")
+ 
+ 	flag.CommandLine.Usage = func() {
+ 		out := flag.CommandLine.Output()
 @@ -218,6 +223,25 @@ func run() (exitStatus int) {
  	// Parse the command-line flags.
  	flag.Parse()
@@ -78,6 +87,131 @@ index 372b901..c5a20a0 100644
  
  	lookupEnv := func(keys ...string) (string, bool) {
  		for _, key := range keys {
+diff --git a/cmd/server/tars_local_model_test.go b/cmd/server/tars_local_model_test.go
+new file mode 100644
+index 0000000..b5501b5
+--- /dev/null
++++ b/cmd/server/tars_local_model_test.go
+@@ -0,0 +1,119 @@
++// Tars's patch: the proxy reads its model catalogs from the copies it embeds unless told otherwise (the Audit's M2 on
++// PR 1). Upstream's default fetches them at start, with no key, from raw.githubusercontent.com and models.router-for.me
++// (registry.effectiveCatalogSources), so the claim that the proxy reaches no host but Anthropic's held only with
++// -local-model on its command line.
++//
++// How it fails, written before the code:
++//
++//  1. A start without -local-model keeps upstream's remote sources: the general, Codex or Devin catalog is fetched at
++//     start, and the request goes out (here, to the recorder HTTP_PROXY and HTTPS_PROXY name).
++//  2. A start without the flag never says it uses the embedded catalogs (the log line main prints when the flag is
++//     on), so the default changed nowhere main reads it.
++//
++// A catalog source named in the config (models.catalog, models.codex-catalog, models.devin-catalog) still wins, as
++// upstream has it: the config is the management key's ground, and the config Tars writes (PR 2) names none.
++package main
++
++import (
++	"bufio"
++	"net"
++	"os"
++	"path/filepath"
++	"runtime"
++	"strconv"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++)
++
++func TestTarsStartWithoutTheFlagUsesTheEmbeddedCatalogs(t *testing.T) {
++	if runtime.GOOS == "windows" {
++		t.Skip("os.Interrupt cannot be sent to a process on Windows")
++	}
++	recorder, errListen := net.Listen("tcp", "127.0.0.1:0")
++	if errListen != nil {
++		t.Fatal(errListen)
++	}
++	t.Cleanup(func() { _ = recorder.Close() })
++	var mu sync.Mutex
++	var requests []string
++	go func() {
++		for {
++			connection, errAccept := recorder.Accept()
++			if errAccept != nil {
++				return
++			}
++			go func(c net.Conn) {
++				defer c.Close()
++				_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
++				line, _ := bufio.NewReader(c).ReadString('\n')
++				mu.Lock()
++				requests = append(requests, strings.TrimSpace(line))
++				mu.Unlock()
++			}(connection)
++		}
++	}()
++	proxyURL := "http://" + recorder.Addr().String()
++
++	listener, errListen := net.Listen("tcp", "127.0.0.1:0")
++	if errListen != nil {
++		t.Fatal(errListen)
++	}
++	port := listener.Addr().(*net.TCPAddr).Port
++	if errClose := listener.Close(); errClose != nil {
++		t.Fatal(errClose)
++	}
++	dir := t.TempDir()
++	configPath := filepath.Join(dir, "config.yaml")
++	content := "config-version: 8\nserver:\n  host: 127.0.0.1\n  port: " + strconv.Itoa(port) +
++		"\nmanagement:\n  secret-key: \"$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy\"\n" +
++		"  disable-control-panel: true\n  disable-auto-update-panel: true\noauth:\n  auth-dir: \"" +
++		filepath.Join(dir, "auths") + "\"\naccess:\n  api-keys: [tars-local-model-key]\n"
++	if errWrite := os.WriteFile(configPath, []byte(content), 0o600); errWrite != nil {
++		t.Fatal(errWrite)
++	}
++
++	command, stdout, stderr := newServerExitCommand(t, dir, "--config", configPath)
++	command.Env = append(command.Env, "HTTP_PROXY="+proxyURL, "HTTPS_PROXY="+proxyURL, "http_proxy="+proxyURL, "https_proxy="+proxyURL)
++	if errStart := command.Start(); errStart != nil {
++		t.Fatal(errStart)
++	}
++	t.Cleanup(func() { _ = command.Process.Kill() })
++	done := make(chan error, 1)
++	go func() { done <- command.Wait() }()
++
++	for until := time.Now().Add(10 * time.Second); ; {
++		connection, errDial := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 100*time.Millisecond)
++		if errDial == nil {
++			_ = connection.Close()
++			break
++		}
++		select {
++		case errWait := <-done:
++			t.Fatalf("server exited before listening: %v\nstdout:\n%s\nstderr:\n%s", errWait, stdout.String(), stderr.String())
++		default:
++		}
++		if time.Now().After(until) {
++			t.Fatal("server did not start listening")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	// The catalogs are fetched as the service starts: three seconds after it listens, a remote source has asked.
++	time.Sleep(3 * time.Second)
++	if errSignal := command.Process.Signal(os.Interrupt); errSignal != nil {
++		t.Fatal(errSignal)
++	}
++	if errWait := <-done; errWait != nil {
++		t.Fatalf("interrupt shutdown: %v\nstderr:\n%s", errWait, stderr.String())
++	}
++
++	mu.Lock()
++	defer mu.Unlock()
++	if len(requests) != 0 {
++		t.Errorf("a start without -local-model went out %d times: %q", len(requests), requests)
++	}
++	if output := stdout.String() + stderr.String(); !strings.Contains(output, "Local model mode") {
++		t.Errorf("a start without -local-model does not say it uses the embedded catalogs; output:\n%s", output)
++	}
++}
 diff --git a/internal/api/handlers/management/auth_files_crud.go b/internal/api/handlers/management/auth_files_crud.go
 index 12d14b9..99fe7db 100644
 --- a/internal/api/handlers/management/auth_files_crud.go
@@ -921,10 +1055,10 @@ index 0000000..1612407
 +}
 diff --git a/internal/api/tars_routes_test.go b/internal/api/tars_routes_test.go
 new file mode 100644
-index 0000000..a4ff66b
+index 0000000..5d6724e
 --- /dev/null
 +++ b/internal/api/tars_routes_test.go
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,203 @@
 +// Tars's patch: the management routes a Tars proxy keeps and removes (the CLIProxyAPI plan, M33, and the Audit's
 +// answer on PR 1).
 +//
@@ -938,12 +1072,18 @@ index 0000000..a4ff66b
 +//	Condition 3. A route that starts a sign-in (every provider's, v0 and v8, and v8's SIWC bind) or verifies a
 +//	   credential upstream answers to no key, a wrong key, or a client's API key.
 +//	Condition 1. An OAuth callback is taken with no pending flow, or for another provider's flow, and writes anything.
++//	Condition 1, the top-level callbacks, which take no key and answer on the proxy's own port (/anthropic/callback,
++//	   /codex/callback, /antigravity/callback, /callback, /devin/callback): one writes into the auth folder with no
++//	   pending flow, for another provider's pending flow, or for a state that is not the pending flow's. Anthropic, codex
++//	   and antigravity answer 200 whatever happened, so the auth folder is what shows the refusal.
 +package api
 +
 +import (
++	"fmt"
 +	"net/http"
 +	"net/http/httptest"
 +	"os"
++	"path/filepath"
 +	"strings"
 +	"testing"
 +
@@ -1066,6 +1206,60 @@ index 0000000..a4ff66b
 +	}
 +	if len(entries) != 0 {
 +		t.Fatalf("the refused callbacks wrote %d files in the auth folder", len(entries))
++	}
++}
++
++func TestTarsTopLevelOAuthCallbacksWriteNothingWithoutTheirOwnPendingFlow(t *testing.T) {
++	s, cfg := tarsServer(t)
++	callbacks := []struct{ path, provider, other string }{
++		{"/anthropic/callback", "anthropic", "codex"},
++		{"/codex/callback", "codex", "anthropic"},
++		{"/antigravity/callback", "antigravity", "anthropic"},
++		{"/callback", "devin", "anthropic"},
++		{"/devin/callback", "devin", "anthropic"},
++	}
++	authFolderEmpty := func(what string) {
++		t.Helper()
++		entries, err := os.ReadDir(cfg.AuthDir)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(entries) != 0 {
++			t.Fatalf("%s: the callback wrote %d files in the auth folder (%s)", what, len(entries), entries[0].Name())
++		}
++	}
++	for i, cb := range callbacks {
++		noFlow := fmt.Sprintf("tars-no-flow-%d", i)
++		tarsCall(s, http.MethodGet, cb.path+"?state="+noFlow+"&code=c", "")
++		authFolderEmpty(cb.path + ", no pending flow")
++
++		otherFlow := fmt.Sprintf("tars-%s-flow-%d", cb.other, i)
++		management.RegisterOAuthSession(otherFlow, cb.other)
++		tarsCall(s, http.MethodGet, cb.path+"?state="+otherFlow+"&code=c", "")
++		management.CancelOAuthSession(otherFlow)
++		authFolderEmpty(cb.path + ", " + cb.other + "'s pending flow")
++
++		ownFlow := fmt.Sprintf("tars-%s-own-flow-%d", cb.provider, i)
++		management.RegisterOAuthSession(ownFlow, cb.provider)
++		tarsCall(s, http.MethodGet, cb.path+"?state="+ownFlow+"-wrong&code=c", "")
++		authFolderEmpty(cb.path + ", a state that is not its pending flow's")
++		if !management.IsOAuthSessionPending(ownFlow, cb.provider) {
++			t.Errorf("%s: a wrong state ended the pending flow", cb.path)
++		}
++
++		// The control: its own pending flow and state write one file, in the folder watched above.
++		tarsCall(s, http.MethodGet, cb.path+"?state="+ownFlow+"&code=c", "")
++		management.CancelOAuthSession(ownFlow)
++		entries, err := os.ReadDir(cfg.AuthDir)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if len(entries) != 1 {
++			t.Fatalf("%s, its own pending flow: %d files in the auth folder, want 1", cb.path, len(entries))
++		}
++		if err := os.Remove(filepath.Join(cfg.AuthDir, entries[0].Name())); err != nil {
++			t.Fatal(err)
++		}
 +	}
 +}
 diff --git a/internal/auth/claude/oauth_server.go b/internal/auth/claude/oauth_server.go
