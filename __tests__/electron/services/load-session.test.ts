@@ -48,7 +48,8 @@ import { isValidBranchName, resolveWorktreePath } from '../../../electron/utils/
  *  7. (The sandbox plan's C4, written before the code.) A load step or session reaches the network around its
  *     arrival's egress proxy: its environment lacks the proxy (HTTPS_PROXY, HTTP_PROXY and their lower-case forms, at
  *     http://127.0.0.1:<its port>) when its arrival has one, keeps the owner's own proxy (with or without a password)
- *     in either case, or sends Tars's API and the endpoint proxy, on 127.0.0.1, through it (NO_PROXY).
+ *     in either case, or sends Tars's API and the endpoint proxy, on 127.0.0.1, through it (NO_PROXY). (The Audit's I-3
+ *     on #739, written before the code:) or Node's own fetch is not told to take it (NODE_USE_ENV_PROXY=1).
  */
 
 let dir: string | undefined;
@@ -162,7 +163,11 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
 
   it('7: its arrival\'s egress proxy for a session and a step, Tars\'s own addresses not through it; none of the owner\'s', () => {
     const egress = 'http://127.0.0.1:41234';
-    const proxied = { HTTPS_PROXY: egress, HTTP_PROXY: egress, https_proxy: egress, http_proxy: egress, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' };
+    // NODE_USE_ENV_PROXY: Node's own fetch takes the proxy only when told (the Audit's I-3 on #739).
+    const proxied = {
+      HTTPS_PROXY: egress, HTTP_PROXY: egress, https_proxy: egress, http_proxy: egress, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1',
+      NODE_USE_ENV_PROXY: '1',
+    };
     const owners = { ...OWNER, http_proxy: 'http://proxy.example.invalid:3128', ALL_PROXY: 'socks5://proxy.example.invalid:1080', NO_PROXY: 'example.invalid' };
     expect(loadTerminalEnv('qwen-code', { inherited: owners, providerEnv: QWEN, home, platform: 'darwin', egressPort: 41234 })).toMatchObject(proxied);
     expect(stepEnv(owners, home, 41234)).toMatchObject({ ...proxied, CI: '1' });

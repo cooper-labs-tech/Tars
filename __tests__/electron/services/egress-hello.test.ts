@@ -21,6 +21,8 @@ import { readHello } from '../../../electron/services/egress-hello';
  *      extensions, bytes after the hello in its records, another record type before it ends, or that is over 16 KiB, in
  *      one record or in many.
  *  H5. A record that is no handshake, or no TLS, is waited on rather than refused.
+ *  H6. (The Audit's nit on #739, written before the code.) A hello with the draft ESNI extension (0xffce), which hides
+ *      its name as ECH does, is taken.
  */
 
 const ALLOWED = 'registry.npmjs.org';
@@ -105,6 +107,10 @@ describe('readHello', () => {
     expect(refusal(record(big.subarray(0, 16000)))).toBe('a ClientHello over 16 KiB');
     expect(refusal(record(big).subarray(0, 16000))).toBe('a handshake record of no or too many bytes');
     expect(refusal(record(helloOfExts([ext(0, sniBody('a b.example'))])))).toBe('a server_name that is not a host name');
+  });
+
+  it('H6: the draft ESNI extension is refused, as ECH is', () => {
+    expect(refusal(record(helloOfExts([ext(0, sniBody(ALLOWED)), ext(0xffce, Buffer.alloc(24, 5))])))).toBe('ESNI');
   });
 
   it('H5: a record that is no handshake, or no TLS, is refused at once', () => {

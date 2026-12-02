@@ -21,6 +21,14 @@ import { startEgressProxy, notPublic, type EgressProxy } from '../../../electron
  *      came, or what followed it is lost.
  *  X6. Once open, the tunnel does not carry bytes both ways.
  *  X7. close() leaves its port listening, or a tunnel open.
+ * (The Audit's I-1 on #739, measured on notPublic, written before the code.)
+ *  X8. An address is read by its spelling rather than its number, or one that reaches a private address by meaning
+ *      is taken for public: an IPv4-compatible one (::a.b.c.d), a mapped one spelled in hex (::ffff:7f00:1), a NAT64
+ *      one (64:ff9b::/96, which reaches the IPv4 address behind the gateway; the local-use 64:ff9b:1::/48), a 6to4
+ *      one (2002::/16), a site-local one (fec0::/10), and the IPv4 ranges 192.0.0.0/24 and 198.18.0.0/15. Each held
+ *      to the rules of the IPv4 address it carries, so a public one stays public.
+ *  X9. The socket upstream is written to without its own remote address checked again: the hello must go nowhere
+ *      when the connection ended up at an address that is not public, or not the one checked.
  */
 
 const HOST = 'registry.npmjs.org';
@@ -66,10 +74,19 @@ afterEach(async () => {
   await new Promise<void>(r => upstream.close(() => r()));
 });
 
-const start = (allow: string[] = [HOST]) => startEgressProxy({
+/**
+ * The proxy, its upstream a local server; the socket says it reached the address dialed (X9 reads it), unless
+ * `honest`, when it says where it really is: 127.0.0.1.
+ */
+const start = (allow: string[] = [HOST], honest = false) => startEgressProxy({
   allow,
   lookup: async (host) => { const r = resolves[host]; if (r === 'fails' || r === undefined) throw new Error('ENOTFOUND'); return r; },
-  connect: (address, port) => { dialed.push(`${address}:${port}`); return net.connect(upstreamPort, '127.0.0.1'); },
+  connect: (address, port) => {
+    dialed.push(`${address}:${port}`);
+    const s = net.connect(upstreamPort, '127.0.0.1');
+    if (!honest) Object.defineProperty(s, 'remoteAddress', { value: address });
+    return s;
+  },
 });
 
 /** Reads a socket until `done` holds of what came, or it closes; what came, and whether it closed. */
@@ -163,6 +180,38 @@ describe('the egress proxy', () => {
     expect(dialed).toEqual([`${PUBLIC}:443`]);
     expect(Buffer.concat(received).equals(Buffer.concat([record(hs), Buffer.from('ping')]))).toBe(true);
     socket.destroy();
+  });
+
+  it.each([
+    ['IPv4-compatible', ['::127.0.0.1', '::10.0.0.1']],
+    ['mapped, in hex', ['::ffff:7f00:1', '0:0:0:0:0:ffff:7f00:1', '0:0:0:0:0:0:0:1']],
+    ['NAT64', ['64:ff9b::7f00:1', '64:ff9b::a00:1', '64:ff9b::c0a8:101']],
+    ['local-use NAT64', ['64:ff9b:1::5db8:d822']],
+    ['6to4', ['2002:7f00:1::1', '2002:a00:1::', '2002:c0a8:101::1']],
+    ['site-local', ['fec0::1', 'fef0::1']],
+    ['192.0.0.0/24', ['192.0.0.8', '192.0.0.170']],
+    ['198.18.0.0/15', ['198.18.0.1', '198.19.255.255']],
+  ])('X8: %s addresses that are not public are refused', (_range, ips) => {
+    for (const ip of ips as string[]) expect(notPublic(ip), ip).toBe(true);
+  });
+
+  it('X8: an address carrying a public IPv4 one stays public', () => {
+    for (const ip of ['64:ff9b::5db8:d822', '2002:5db8:d822::1', '::ffff:5db8:d822', '::ffff:93.184.216.34', '2606:4700:4700::1111', '1.1.1.1', '198.20.0.1', '192.0.1.1']) {
+      expect(notPublic(ip), ip).toBe(false);
+    }
+    expect(notPublic('not an address')).toBe(true);
+  });
+
+  it('X9: a connection that ended up at an address that is not public, or not the one checked, gets no hello', async () => {
+    proxy = await start([HOST], true);
+    const { status, socket } = await connectThrough(`${HOST}:443`);
+    expect(status).toBe(200);
+    socket.write(Buffer.concat([record(helloFor([ext(0, sniBody(HOST))])), Buffer.from('ping')]));
+    const { closed } = await readUntil(socket, () => false);
+    expect(closed).toBe(true);
+    expect(dialed).toEqual([`${PUBLIC}:443`]);
+    await new Promise(r => setTimeout(r, 50));
+    expect(received).toEqual([]);
   });
 
   it('X7: close() stops the port and the tunnels open through it', async () => {
