@@ -32,7 +32,8 @@ import * as path from 'node:path';
  *     `npm run release`) turns it on.
  *  7. A packaged release started with `--use-mock-keychain` goes on starting (I-5).
  *  8. The fuse check's build allows a debugging switch, or refuses `--use-mock-keychain`.
- *  9. A build script of the repository writes the fuse check's mark into a test build or a release.
+ *  9. A build script of the repository, or the build config every build starts from (`build.extraMetadata`), writes the
+ *     fuse check's mark into a test build or a release (the Audit's I-9 on #735).
  * 10. (Added by QA after the code, at #729's gate: a mutant adding it to electron:build passed 1 to 6.) The release
  *     build carries the test build's mark, `tarsSandbox`: every release would then be exempt from the guard, and
  *     scripts/release.mjs never runs scripts/check-release-fuses.mjs on what it builds.
@@ -97,8 +98,10 @@ describe('where the guard runs, and the builds\' marks', () => {
     expect(scripts.release ?? '').not.toContain('enableNodeCliInspectArguments');
   });
 
-  it('9. no build script of the repository writes the fuse check\'s mark', () => {
+  it('9. no build script of the repository writes the fuse check\'s mark, nor the build config every build starts from', () => {
     for (const [name, command] of Object.entries(scripts)) expect(command, name).not.toContain('tarsFuseCheck');
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { build?: { extraMetadata?: Record<string, unknown> } };
+    expect(pkg.build?.extraMetadata?.tarsFuseCheck).toBeUndefined();
   });
 
   it('10. the release build never carries the test build\'s mark', () => {
