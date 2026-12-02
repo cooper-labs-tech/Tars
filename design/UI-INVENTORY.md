@@ -297,6 +297,8 @@ what each answers):
   Chats with Tars first, Projects; Workspace, Kanban, Schedules); More with Analytics and Changelog; the load window's
   banner with Stop.
 - Shell · Projects · none yet; Shell · Kanban · not connected; Shell · Schedules · not connected.
+- Shell · Chat · a thread at work: a chat open in this navigation, its thread as `chat-redesign-a.pen` draws it, to
+  set beside the same thread in the chat's own navigation.
 - Shell · Analytics card (Usage and Resources, one page).
 - Shell · Settings card · Agents (Providers and CLI paths, one page); · Permissions; · Load windows, approved and
   not approved.
