@@ -236,7 +236,7 @@ chats' limit is computed from), `DOROTHY_HEALTH_EVERY_MS` (how often the health 
 200 ms at least; `e2e/health-reports.spec.ts` takes one a second), `DOROTHY_STATUS_EVERY_MS` (how often a status is
 set against its CLI's record, 200 ms at least) and `DOROTHY_SLEEP_AFTER_MS` (the sleep's delay, 2 s at least;
 both in `e2e/status-from-events.spec.ts`), and `DOROTHY_PAIR_WINDOW_MS` (how long a phone's pairing window stays
-open, 2 s at least, else 5 minutes; `e2e/mobile-pairing.spec.ts` sets 8 s to see one expire). `DOROTHY_TELEGRAM_API_URL`, a stand-in of Telegram's Bot API that 2.0.4's
+open, 2 s to 5 minutes, never read by a packaged build; `e2e/mobile-pairing.spec.ts` sets 8 s to see one expire). `DOROTHY_TELEGRAM_API_URL`, a stand-in of Telegram's Bot API that 2.0.4's
 bot read, is read by nothing since the bot went in 2.0.5: `e2e/telegram-through-hermes.spec.ts` still sets it, to show
 that nothing asks the stand-in anything. And one read by any development run,
 never by a packaged Tars (`app.isPackaged`): `DOROTHY_ERROR_REPORTS_DSN`, where error reports go, a

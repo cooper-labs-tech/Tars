@@ -1069,18 +1069,25 @@ both phones, five wrong codes end it, and a reveal that does not match its
 commitment ends it. Both screens then show a comparison code of 8 characters
 (40 bits of the transcript, both keys and both nonces in it): a stand-in that
 relayed the code gets a different one. Nothing is paired until the owner
-approves it in the window.
+approves it in the window, and the approval names the code the window showed:
+given for another code, it pairs nothing. The phone's name is shown and kept
+without the characters that do not show (controls, bidi and zero-width marks),
+and its push token only in its store's alphabet.
 
 **What every request carries.** `Tars-Device` and `Tars-Proof`, a compact JWS
 signed by the read or the act key over the method, the path and query as
 received, the time, a nonce and the body's SHA-256. Refused flat, with a 401
-the Mac does not sign: a proof that does not hold, a time more than 60 s off or
-before Tars started (the nonce memory dies with a restart), a nonce seen in the
+the Mac does not sign: a proof that does not hold, a time more than 60 s off,
+before Tars started or in its first minute (the nonce memory dies with a
+restart, and a phone's clock may run up to 60 s ahead), a nonce seen in the
 last 120 s. An act signed by the read key, or a right the phone was not paired
 with, is a 403; a revoked phone, or one unseen for 30 days, a 410 that says so.
 Those three the Mac signs, since the phone's own proof held. A phone's headers
 on any other route meet the bearer token's 401: the door is taken in
 `api-server.ts` before the token is read, so no token of § 2 opens it either.
+On every route of the server, a path the URL parser would read as another (a
+dot segment, a dot percent-encoded, two slashes first) is a 404: every check
+reads the path the request names.
 
 **What the Mac signs.** Its pairing key, made with the registry, signs each
 answer: a pairing answer over its status, the request's body and its own body
@@ -1092,9 +1099,11 @@ that is not this Tars cannot answer for it.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
-#726. A file written in clear or edited by hand does not open, and the window
-says why; "Forget all phones" writes a new one with a new pairing key. At most
-3 phones are paired at once.
+#726. The record carries its own SHA-256, checked at every read. A file
+written in clear or edited by hand does not open, and the window says why;
+"Forget all phones" writes a new one with a new pairing key. Each write raises
+the record's generation, and while Tars runs it refuses a record older than the
+last one it read or wrote, and says why. At most 3 phones are paired at once.
 
 **What it does not prove.** Where the system's store is no boundary against an
 agent, which is every system until the fuses are in and measured, the window
@@ -1104,22 +1113,9 @@ its own, and through it approve other agents' permission requests and send
 messages your agents take as yours. It could also answer as this computer, or
 send notifications to your phone."
 
-**An older copy put back** (found writing this section, for the Audit). Even
-where the store is sealed, a copy of an older `mobile-devices.sealed` put back
-in place opens: it brings back a phone revoked since, with its old rights. The
-seal says the file is one Tars wrote, not that it is the last one. Nothing in
-this section stops that today. The guard proposed, not built:
-
-- **While Tars runs**, it keeps the hash of the file it last wrote or read, and
-  refuses any other, saying why in the window. The registry is read again on
-  every request, so a copy put back is met at once.
-- **Across a restart**, that memory is gone, so the phones keep it. The Mac's
-  pairing key changes at every revoke, and each remaining phone is given the new
-  key in an answer signed by the old one. The registry keeps that chain, so a
-  phone that missed a change can follow it. A copy from before the revoke holds
-  the old key: the owner's phones refuse its answers and tell him that this
-  computer's record of phones went back to an older copy.
-- **What neither does** is stop the restored phone's acts before the owner's
-  phone next calls. That would take a counter an agent cannot roll back, such as
-  a keychain item only Tars's signed app may read, which `safeStorage` does not
-  offer.
+**An older copy put back.** Even where the store is a boundary, an older copy
+of that file put back in its place still opens once Tars restarts: the seal
+shows that Tars wrote the file, not that it is the latest one, so a process of
+your user can bring back a phone revoked since. While Tars runs, such a copy is
+refused (the generation, above). When a phone is lost, revoke it and remove it
+from your tailnet too.
