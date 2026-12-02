@@ -2908,7 +2908,11 @@ export interface ElectronAPI {
     >;
     /** What the window shows: open, the wrong codes, why it ended, and a phone that waits for the owner's approval. */
     pairStatus: () => Promise<MobilePairStatus>;
-    pairApprove: () => Promise<{ ok: true; deviceId: string } | { ok: false; why: string }>;
+    /**
+     * The owner's approval of the phone that waits, given with the comparison code the window showed (`pending.comparison`):
+     * refused with why when the phone that waits is not the one that code belongs to.
+     */
+    pairApprove: (comparison: string) => Promise<{ ok: true; deviceId: string } | { ok: false; why: string }>;
     pairRefuse: () => Promise<{ ok: true }>;
     /** Each change of the status: a pairing started, a wrong code, a phone waiting, an end. */
     onPairChanged: (callback: (status: MobilePairStatus) => void) => () => void;

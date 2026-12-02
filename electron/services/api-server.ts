@@ -328,6 +328,15 @@ export function startApiServer(
     const url = new URL(req.url || '/', `http://localhost:${API_PORT}`);
     const pathname = url.pathname;
 
+    // The path as it was received, spelled one way: a path the URL parser reads as another (a dot segment, a dot
+    // percent-encoded, two slashes first, a backslash) is a 404, so the path every check reads is the one the
+    // request names. Tars's own callers send what fetch and new URL() write, which this leaves as it is.
+    if ((req.url || '/').split('?')[0] !== pathname) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Not found' }));
+      return;
+    }
+
     // Auth check: two local-only endpoints are exempt, and nothing else.
     // /api/kanban/complete was one and had no caller at all: unauthenticated,
     // it marked any task done and deleted the agent the task had created. The

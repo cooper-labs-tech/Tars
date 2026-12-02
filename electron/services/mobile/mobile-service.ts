@@ -6,7 +6,7 @@ import { getMainWindow } from '../../core/window-manager';
 import { sealBackend, sealedStore } from '../sealed-store';
 import { proofVerifier } from './device-auth';
 import { deviceRegistry, STORE_LIMIT_WORDS } from './device-registry';
-import { PairingWindows } from './pairing-window';
+import { PairingWindows, pairWindowMs } from './pairing-window';
 
 /**
  * The phone's side of Tars, once per process (reports/mobile/PLAN.md, PR 1): the sealed registry of paired phones
@@ -16,12 +16,6 @@ import { PairingWindows } from './pairing-window';
  */
 
 const STARTED_AT = Date.now();
-
-/** 5 minutes; an E2E run may shorten it (DOROTHY_PAIR_WINDOW_MS, under DOROTHY_E2E only, 2 s at least). */
-export function pairWindowMs(env: Record<string, string | undefined>): number {
-  const asked = Number(env.DOROTHY_PAIR_WINDOW_MS);
-  return env.DOROTHY_E2E === '1' && env.DOROTHY_PAIR_WINDOW_MS?.trim() && Number.isFinite(asked) && asked >= 2_000 ? asked : 5 * 60_000;
-}
 
 /** The name a phone shows for this computer. */
 const macName = (): string => os.hostname().replace(/\.local$/i, '');
@@ -34,7 +28,7 @@ function create() {
   const windows: PairingWindows = new PairingWindows({
     now: Date.now,
     randomBytes: crypto.randomBytes,
-    windowMs: pairWindowMs(process.env),
+    windowMs: pairWindowMs(process.env, app.isPackaged),
     macName: name,
     version,
     // Until the fuses PR (#729) is in and measured on macOS, the system's store is no boundary anywhere.

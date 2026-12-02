@@ -1076,7 +1076,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   mobile: {
     pairStart: (rights: string[]) => ipcRenderer.invoke('mobile:pair:start', rights),
     pairStatus: () => ipcRenderer.invoke('mobile:pair:status'),
-    pairApprove: () => ipcRenderer.invoke('mobile:pair:approve'),
+    pairApprove: (comparison: string) => ipcRenderer.invoke('mobile:pair:approve', comparison),
     pairRefuse: () => ipcRenderer.invoke('mobile:pair:refuse'),
     onPairChanged: (callback: (status: unknown) => void) => {
       const listener = (_: unknown, status: unknown) => callback(status);

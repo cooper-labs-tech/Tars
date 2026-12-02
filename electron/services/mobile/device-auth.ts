@@ -10,9 +10,11 @@ import { LAPSE_MS, type MobileDevice, type MobileRight } from './device-registry
  * path with its query exactly as received, the time, a nonce and the body's SHA-256. There is no bearer token.
  *
  * Refused, unsigned and flat (401): a missing or malformed header, an unknown, revoked or lapsed phone, a signature that
- * does not hold, a field that is not the request's, a time out of 60 s or before Tars started (the nonce memory dies
- * with a restart), a nonce seen in the last 120 s. Refused 403, the proof good: an act signed by the read key, a right
- * the phone was not paired with. Only a proof that held gives the canonical string the Mac signs its answer over.
+ * does not hold, a field that is not the request's, a time out of 60 s, or before Tars started or in its first minute
+ * (the nonce memory dies with a restart, and a phone's clock may run 60 s ahead: the Audit's L2 of #747), a nonce seen
+ * in the last 120 s. A phone is answered again a minute after Tars starts. Refused 403, the proof good: an act signed
+ * by the read key, a right the phone was not paired with. Only a proof that held gives the canonical string the Mac
+ * signs its answer over.
  */
 
 const SKEW_S = 60;
@@ -88,7 +90,8 @@ export function proofVerifier(deps: { now(): number; startedAt: number; find(id:
       if (payload.h !== b64u.encode(crypto.createHash('sha256').update(c.body).digest())) return unauthorized;
       const now = deps.now();
       const nowS = Math.floor(now / 1000);
-      if (Math.abs(payload.t - nowS) > SKEW_S || payload.t < Math.floor(deps.startedAt / 1000)) return unauthorized;
+      // Dated in Tars's first minute, a proof may have been made before the restart by a phone whose clock runs ahead.
+      if (Math.abs(payload.t - nowS) > SKEW_S || payload.t < Math.floor(deps.startedAt / 1000) + SKEW_S) return unauthorized;
       for (const [k, until] of seen) if (until <= now) seen.delete(k);
       const nonceKey = `${payload.d}:${payload.n}`;
       if (seen.has(nonceKey)) return unauthorized;

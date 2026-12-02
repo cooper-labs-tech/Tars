@@ -10,7 +10,8 @@ import type { MobileDevice } from '../services/mobile/device-registry';
  *   words while the system's store is no boundary against an agent;
  * - `mobile:pair:status` says what the window shows (open, the wrong codes, why it ended, the comparison code of a
  *   phone that waits); `mobile:pair:changed` is sent at each change;
- * - `mobile:pair:approve`, `mobile:pair:refuse`: the owner's decision on the phone that waits;
+ * - `mobile:pair:approve` (the comparison code the window showed), `mobile:pair:refuse`: the owner's decision on the
+ *   phone that waits; an approval for another code pairs nothing;
  * - `mobile:devices`, `mobile:revoke`, `mobile:forgetAll`: the paired phones, never their keys.
  */
 
@@ -20,7 +21,7 @@ export function registerMobileHandlers(): void {
   const svc = mobileService();
   ipcMain.handle('mobile:pair:start', (_e, rights: unknown) => svc.windows.start(rights));
   ipcMain.handle('mobile:pair:status', () => svc.windows.status());
-  ipcMain.handle('mobile:pair:approve', () => svc.windows.approve());
+  ipcMain.handle('mobile:pair:approve', (_e, comparison: unknown) => svc.windows.approve(comparison));
   ipcMain.handle('mobile:pair:refuse', () => { svc.windows.refuse(); return { ok: true }; });
   ipcMain.handle('mobile:devices', () => {
     const active = svc.registry.active();

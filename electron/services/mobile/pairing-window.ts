@@ -3,7 +3,8 @@ import {
   b64u, commitmentOf, comparisonCode, displayPairCode, extrasDigest, macKeyFingerprint, newPairCode, normalizePairCode,
   pairCodeHash, publicKeyOf, revealTranscript, verifyRaw,
 } from './pair-crypto';
-import { MAX_DEVICES, MOBILE_RIGHTS, type MobileDevice, type MobileRight, type NewDevice } from './device-registry';
+import { MAX_DEVICES, MOBILE_RIGHTS, pushTokenOk, type MobileDevice, type MobileRight, type NewDevice } from './device-registry';
+import { withoutHidden } from '../../utils/reveal';
 
 /**
  * One pairing at a time, in memory (reports/mobile/PLAN.md § 2.2 steps 1 to 5; the Audit's M6, M8 and nits 1 to 4).
@@ -17,6 +18,19 @@ import { MAX_DEVICES, MOBILE_RIGHTS, type MobileDevice, type MobileRight, type N
  */
 
 export type PairEnded = 'approved' | 'refused' | 'expired' | 'wrong-codes' | 'second-presentation' | 'reveal-mismatch' | 'replaced';
+
+const WINDOW_MS = 5 * 60_000;
+
+/**
+ * How long a pairing window stays open: 5 minutes. An E2E run may shorten it (DOROTHY_PAIR_WINDOW_MS, under DOROTHY_E2E
+ * only, 2 s at least), never lengthen it, and a packaged build never reads the knob (the Audit's N10 of #747).
+ */
+export function pairWindowMs(env: Record<string, string | undefined>, packaged: boolean): number {
+  const asked = Number(env.DOROTHY_PAIR_WINDOW_MS);
+  const shortened = !packaged && env.DOROTHY_E2E === '1' && !!env.DOROTHY_PAIR_WINDOW_MS?.trim()
+    && Number.isFinite(asked) && asked >= 2_000 && asked <= WINDOW_MS;
+  return shortened ? asked : WINDOW_MS;
+}
 
 export interface PairingDeps {
   now(): number;
@@ -62,7 +76,8 @@ interface Window {
   phase: 'open' | 'committed' | 'pending' | 'ended';
   ended?: PairEnded;
   macPoint: Buffer;
-  commit?: { C: Buffer; name: string; platform: 'ios' | 'android'; nm: Buffer; txid: string };
+  /** `name` as the window shows it and the registry keeps it; `sentName` as the phone sent and signed it. */
+  commit?: { C: Buffer; name: string; sentName: string; platform: 'ios' | 'android'; nm: Buffer; txid: string };
   pending?: { readKey: Buffer; actKey: Buffer; pushToken?: string; comparison: string };
   deviceId?: string;
   waiters: Array<() => void>;
@@ -119,7 +134,9 @@ export class PairingWindows {
     if (!w || w.phase === 'ended') return NOT_FOUND;
     if (!isObject(body)) return { status: 400, body: { error: 'A pairing request is a JSON object.' } };
     const C = b64u.decode(body.commitment, 32);
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const sentName = typeof body.name === 'string' && body.name.length <= 256 ? body.name : '';
+    // Shown without the characters that do not show (the Audit's N12 of #747): the window shows the name it holds.
+    const name = withoutHidden(sentName);
     const platform = body.platform;
     if (!C || !name || name.length > 64 || (platform !== 'ios' && platform !== 'android')) {
       return { status: 400, body: { error: 'A commitment, a name and a platform are needed.' } };
@@ -138,7 +155,7 @@ export class PairingWindows {
     const nm = this.deps.randomBytes(32);
     const txid = b64u.encode(this.deps.randomBytes(16));
     w.phase = 'committed';
-    w.commit = { C, name, platform, nm, txid };
+    w.commit = { C, name, sentName, platform, nm, txid };
     this.deps.onChange?.();
     return { status: 200, body: { macKey: b64u.encode(w.macPoint), macName: this.deps.macName, version: this.deps.version, rights: w.rights, nm: b64u.encode(nm), txid } };
   }
@@ -153,7 +170,11 @@ export class PairingWindows {
     const actKey = b64u.decode(body.actKey, 65);
     const np = b64u.decode(body.np, 32);
     const signature = b64u.decode(body.signature, 64);
-    const pushToken = typeof body.pushToken === 'string' && body.pushToken.length <= 512 ? body.pushToken : undefined;
+    // A push token as its store issues it, or none (the Audit's N13 of #747): anything else ends nothing.
+    if (body.pushToken !== undefined && !pushTokenOk(w.commit.platform, body.pushToken)) {
+      return { status: 400, body: { error: 'A push token is the one the phone\'s store issued: hex from APNs, or FCM\'s own.' } };
+    }
+    const pushToken = body.pushToken as string | undefined;
     const mismatch = (): PairAnswer => {
       this.end('reveal-mismatch');
       return { status: 403, body: { error: 'The reveal does not match the commitment.' } };
@@ -162,7 +183,7 @@ export class PairingWindows {
     if (!crypto.timingSafeEqual(commitmentOf(readKey, actKey, np), w.commit.C)) return mismatch();
     const transcript = revealTranscript({
       code: w.code, commitment: w.commit.C, macKey: w.macPoint, nm: w.commit.nm, readKey, actKey, np,
-      extras: extrasDigest({ name: w.commit.name, platform: w.commit.platform, pushToken }),
+      extras: extrasDigest({ name: w.commit.sentName, platform: w.commit.platform, pushToken }),
     });
     if (!verifyRaw(actKey, transcript, signature)) return mismatch();
     w.phase = 'pending';
@@ -189,10 +210,17 @@ export class PairingWindows {
     });
   }
 
-  approve(): { ok: true; deviceId: string } | { ok: false; why: string } {
+  /**
+   * The owner's approval, given for the comparison code the window showed (the Audit's N11 of #747): if the phone that
+   * waits is not the one that code belongs to, nothing is paired.
+   */
+  approve(comparison: unknown): { ok: true; deviceId: string } | { ok: false; why: string } {
     this.expireIfDue();
     const w = this.w;
     if (!w || w.phase !== 'pending' || !w.commit || !w.pending) return { ok: false, why: 'No phone waits for your approval.' };
+    if (comparison !== w.pending.comparison) {
+      return { ok: false, why: 'The code you approved is not the one of the phone that waits: compare the codes again.' };
+    }
     const added = this.deps.registry.add({
       name: w.commit.name, platform: w.commit.platform, readKey: b64u.encode(w.pending.readKey), actKey: b64u.encode(w.pending.actKey),
       rights: w.rights, ...(w.pending.pushToken ? { pushToken: w.pending.pushToken } : {}),

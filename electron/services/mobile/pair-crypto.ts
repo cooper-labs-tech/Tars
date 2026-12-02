@@ -110,9 +110,9 @@ export function comparisonCode(i: { macKey: Buffer; readKey: Buffer; actKey: Buf
   return `${out.slice(0, 4)}-${out.slice(4)}`;
 }
 
-/** What the reveal binds besides the keys: the name and platform shown, the push token, the phone it replaces. */
-export function extrasDigest(e: { name: string; platform: string; pushToken?: string; replaces?: string }): Buffer {
-  return sha256(Buffer.from(JSON.stringify([e.name, e.platform, e.pushToken ?? '', e.replaces ?? '']), 'utf8'));
+/** What the reveal binds besides the keys: the name and platform as the phone sent them, and its push token. */
+export function extrasDigest(e: { name: string; platform: string; pushToken?: string }): Buffer {
+  return sha256(Buffer.from(JSON.stringify([e.name, e.platform, e.pushToken ?? '']), 'utf8'));
 }
 
 /** The whole transcript the reveal is signed over by the act key (the Audit's nit 4). */

@@ -8,8 +8,13 @@ import { b64u, pointOf } from './pair-crypto';
  * One sealed file (services/sealed-store.ts): `~/.tars-private` is not closed to an agent of the same user, so a
  * plain record would let an agent append its own phone. Sealed, a record added by hand, a key swapped or a
  * `revokedAt` removed no longer opens, and is refused with why; the window says so, and "Forget all phones" starts
- * again with a new Mac key. What sealing does not stop: an older sealed copy put back (a revoked phone back), and,
- * where the system's store is no boundary against an agent (below), an agent that seals a record of its own.
+ * again with a new Mac key. The record carries its own SHA-256, checked at every read, so what opens is what Tars
+ * wrote whatever store seals it (the Audit's S16 of #747).
+ *
+ * Each write raises the record's generation, and Tars keeps the highest it read or wrote in this run: an older sealed
+ * copy put back while Tars runs is refused with why (S15). Across a restart it still opens, until each phone pins the
+ * generation the Mac signs (reports/mobile/PLAN.md, v4). And where the system's store is no boundary against an agent
+ * (below), an agent can seal a record of its own.
  *
  * The Mac's pairing key (P-256) is made once, inside the sealed record: every phone pinned it at pairing.
  */
@@ -40,6 +45,8 @@ export type NewDevice = Omit<MobileDevice, 'id' | 'pairedAt' | 'lastSeenAt' | 'r
 
 interface Registry {
   v: 1;
+  /** Raised at every write. */
+  gen: number;
   /** The Mac's pairing key, PKCS#8 DER, base64. */
   mac: { pkcs8: string };
   devices: MobileDevice[];
@@ -61,40 +68,87 @@ export const STORE_LIMIT_WORDS = 'On this computer, the store that keeps your pa
 
 const ID = /^dv_[A-Za-z0-9_-]{12}$/;
 
-function isRegistry(v: unknown): v is Registry {
+/** A push token as its store issues it: hex for APNs, FCM's own characters for Android (the Audit's N13 of #747). */
+export function pushTokenOk(platform: MobileDevice['platform'], token: unknown): token is string {
+  return typeof token === 'string' && (platform === 'ios' ? /^[0-9A-Fa-f]{64,200}$/ : /^[A-Za-z0-9_:-]{32,512}$/).test(token);
+}
+
+function isDevice(v: unknown): v is MobileDevice {
   if (!v || typeof v !== 'object') return false;
-  const r = v as Partial<Registry>;
-  if (r.v !== 1 || !r.mac || typeof r.mac.pkcs8 !== 'string' || !Array.isArray(r.devices)) return false;
-  return r.devices.every((d) => d && typeof d === 'object'
-    && typeof d.id === 'string' && ID.test(d.id)
+  const d = v as MobileDevice;
+  return typeof d.id === 'string' && ID.test(d.id)
     && typeof d.name === 'string' && d.name.length > 0 && d.name.length <= 64
     && (d.platform === 'ios' || d.platform === 'android')
     && b64u.decode(d.readKey, 65) !== null && b64u.decode(d.actKey, 65) !== null
     && Array.isArray(d.rights) && d.rights.every((x) => MOBILE_RIGHTS.includes(x))
     && Number.isFinite(d.pairedAt) && Number.isFinite(d.lastSeenAt)
     && (d.revokedAt === undefined || Number.isFinite(d.revokedAt))
-    && (d.pushToken === undefined || typeof d.pushToken === 'string'));
+    && (d.pushToken === undefined || pushTokenOk(d.platform, d.pushToken));
+}
+
+function isRegistry(v: unknown): v is Registry {
+  if (!v || typeof v !== 'object') return false;
+  const r = v as Partial<Registry>;
+  if (r.v !== 1 || !Number.isSafeInteger(r.gen) || (r.gen as number) < 1) return false;
+  if (!r.mac || typeof r.mac.pkcs8 !== 'string' || !Array.isArray(r.devices)) return false;
+  return r.devices.every(isDevice);
+}
+
+const sha256Hex = (text: string): string => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** What is sealed: the record's SHA-256 in hex, a line end, the record. */
+const sealedText = (reg: Registry): string => {
+  const json = JSON.stringify(reg);
+  return `${sha256Hex(json)}\n${json}`;
+};
+
+/** The record, when its digest holds and it is in the form Tars writes; null otherwise. */
+function openedText(text: string): Registry | null {
+  const sum = text.slice(0, 64);
+  if (text[64] !== '\n' || !/^[0-9a-f]{64}$/.test(sum)) return null;
+  const json = text.slice(65);
+  if (!crypto.timingSafeEqual(Buffer.from(sum, 'hex'), Buffer.from(sha256Hex(json), 'hex'))) return null;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return isRegistry(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 const newMacKey = (): string =>
   crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
 
+const NOT_THE_FORM = 'The paired phones\' record is not in the form Tars writes, so it is not read.';
+const OLDER = 'The paired phones\' record is older than the one Tars last read or wrote: an earlier copy was put back in '
+  + 'its place, so it is not read.';
+
 export function deviceRegistry(store: SealedFile, opts: { now: () => number; lapseMs?: number; max?: number }) {
   const lapseMs = opts.lapseMs ?? LAPSE_MS;
   const max = opts.max ?? MAX_DEVICES;
+  /** The highest generation read or written in this run: a record below it is an older copy put back. */
+  let highest = 0;
 
   function load(): { ok: true; reg: Registry | null } | { ok: false; why: string } {
     const read = store.read();
     if (!read.ok) return read;
     if (read.value === null) return { ok: true, reg: null };
-    try {
-      const parsed: unknown = JSON.parse(read.value);
-      if (isRegistry(parsed)) return { ok: true, reg: parsed };
-    } catch {
-      // Not JSON: the same answer as a record in another form.
-    }
-    return { ok: false, why: 'The paired phones\' record is not in the form Tars writes, so it is not read.' };
+    const reg = openedText(read.value);
+    if (!reg) return { ok: false, why: NOT_THE_FORM };
+    if (reg.gen < highest) return { ok: false, why: OLDER };
+    highest = reg.gen;
+    return { ok: true, reg };
   }
+
+  /** Writes the record under a generation above every one this run saw. */
+  function save(reg: Registry): { ok: true } | { ok: false; why: string } {
+    const gen = highest + 1;
+    const saved = store.write(sealedText({ v: 1, gen, mac: reg.mac, devices: reg.devices }));
+    if (saved.ok) highest = gen;
+    return saved;
+  }
+
+  const fresh = (): Registry => ({ v: 1, gen: 0, mac: { pkcs8: newMacKey() }, devices: [] });
 
   const live = (d: MobileDevice, now: number) => d.revokedAt === undefined && now - d.lastSeenAt <= lapseMs;
 
@@ -102,7 +156,7 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
   function current(): { ok: true; reg: Registry } | { ok: false; why: string } {
     const loaded = load();
     if (!loaded.ok) return loaded;
-    return { ok: true, reg: loaded.reg ?? { v: 1, mac: { pkcs8: newMacKey() }, devices: [] } };
+    return { ok: true, reg: loaded.reg ?? fresh() };
   }
 
   return {
@@ -129,14 +183,15 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
 
     /** The Mac's pairing key, made and sealed the first time it is asked for. */
     macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer } | { ok: false; why: string } {
-      const got = current();
-      if (!got.ok) return got;
       const loaded = load();
-      if (loaded.ok && loaded.reg === null) {
-        const saved = store.write(JSON.stringify(got.reg));
+      if (!loaded.ok) return loaded;
+      let reg = loaded.reg;
+      if (!reg) {
+        reg = fresh();
+        const saved = save(reg);
         if (!saved.ok) return saved;
       }
-      const privateKey = crypto.createPrivateKey({ key: Buffer.from(got.reg.mac.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
+      const privateKey = crypto.createPrivateKey({ key: Buffer.from(reg.mac.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
       return { ok: true, privateKey, point: pointOf(privateKey) };
     },
 
@@ -147,7 +202,8 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
       const kept = got.reg.devices.filter((d) => live(d, now));
       if (kept.length >= max) return { ok: false, why: `${max} phones are paired: revoke one first.` };
       const added: MobileDevice = { ...device, rights: [...device.rights], id: `dv_${b64u.encode(crypto.randomBytes(9))}`, pairedAt: now, lastSeenAt: now };
-      const saved = store.write(JSON.stringify({ ...got.reg, devices: [...kept, added] }));
+      if (!isDevice(added)) return { ok: false, why: 'This phone\'s name, keys or push token are not in the form Tars keeps.' };
+      const saved = save({ ...got.reg, devices: [...kept, added] });
       return saved.ok ? { ok: true, device: added } : saved;
     },
 
@@ -157,12 +213,12 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
       const now = opts.now();
       if (!got.reg.devices.some((d) => d.id === id && d.revokedAt === undefined)) return { ok: false, why: 'No such phone.' };
       const devices = got.reg.devices.map((d) => (d.id === id ? { ...d, revokedAt: now } : d));
-      return store.write(JSON.stringify({ ...got.reg, devices }));
+      return save({ ...got.reg, devices });
     },
 
     /** Every phone forgotten and a new Mac key, even when the record could not be read. */
     forgetAll(): { ok: true } | { ok: false; why: string } {
-      return store.write(JSON.stringify({ v: 1, mac: { pkcs8: newMacKey() }, devices: [] } satisfies Registry));
+      return save(fresh());
     },
 
     /** A phone's last use, written at most once a minute. */
@@ -172,7 +228,7 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
       const now = opts.now();
       const d = loaded.reg.devices.find((x) => x.id === id && live(x, now));
       if (!d || now - d.lastSeenAt < TOUCH_EVERY_MS) return;
-      store.write(JSON.stringify({ ...loaded.reg, devices: loaded.reg.devices.map((x) => (x.id === id ? { ...x, lastSeenAt: now } : x)) }));
+      save({ ...loaded.reg, devices: loaded.reg.devices.map((x) => (x.id === id ? { ...x, lastSeenAt: now } : x)) });
     },
   };
 }
