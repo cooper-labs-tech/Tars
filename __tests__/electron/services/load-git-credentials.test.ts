@@ -60,6 +60,11 @@ import { safeGit } from '../../../electron/utils/safe-git';
  *      hf_) or an AWS temporary key (ASIA) is passed under a neutral key; or a word with sk- inside is taken for one.
  *  K23. On Windows, where git takes `~\x.inc` from the home, the backslash is not read as a separator, and the project
  *      is refused for nothing; or, elsewhere, a backslash is taken for one (git reads `~\x.inc` as an account's name).
+ * (The Audit's C2 on #733, written before its code.)
+ *  K24. An ordinary value that holds sk- (a tracked branch's refs/heads/sk-..., origin/sk-..., refs/heads/task-sk-...,
+ *      a repository named sk-...) is taken for a key, and every project of an owner who names branches so is refused;
+ *      or a key of Anthropic's or OpenAI's own shapes (sk-ant-<kind>-, sk-proj-, sk-svcacct-, sk-admin-, an older
+ *      sk- with no dash) passes.
  */
 
 let dir: string;
@@ -363,7 +368,7 @@ describe('gitCredentialKeys', () => {
   it('K22: an Anthropic, OpenAI, npm, Hugging Face or AWS temporary key\'s value under a neutral key', async () => {
     const p = repo();
     const tokens: Array<[string, string]> = [
-      ['ai.one', `sk-ant-api03-${'Ab1_'.repeat(8)}`], ['ai.two', `sk-proj-${'Cd2-'.repeat(8)}`], ['ai.three', `sk-${'Ef3g'.repeat(8)}`],
+      ['ai.one', `sk-ant-api03-${'Ab1_'.repeat(12)}`], ['ai.two', `sk-proj-${'Cd2-'.repeat(12)}`], ['ai.three', `sk-${'Ef3g'.repeat(12)}`],
       ['pkg.reg', `npm_${'Gh4i'.repeat(9)}`], ['hub.model', `hf_${'Jk5l'.repeat(9)}`], ['cloud.session', 'ASIAQRSTUVWXYZABCDEF'],
     ];
     for (const [key, value] of tokens) git(p, 'config', key, value);
@@ -372,6 +377,28 @@ describe('gitCredentialKeys', () => {
     git(q, 'config', 'myapp.job', 'task-runner-for-the-nightly-build');
     git(q, 'config', 'myapp.short', 'sk-short');
     expect(await keysOf(q)).toEqual([]);
+  });
+
+  it('K24: ordinary values that hold sk-, a branch or a repository named so, pass', async () => {
+    const p = repo();
+    git(p, 'config', 'branch.sk-feature-improvements-v2.remote', 'origin');
+    git(p, 'config', 'branch.sk-feature-improvements-v2.merge', 'refs/heads/sk-feature-improvements-v2');
+    git(p, 'config', 'myapp.base', 'origin/sk-refactor-the-whole-module-today');
+    git(p, 'config', 'branch.other.merge', 'refs/heads/task-sk-something-long-enough-to-match');
+    git(p, 'remote', 'add', 'origin', 'https://example.invalid/o/sk-long-repository-name-here.git');
+    expect(await keysOf(p)).toEqual([]);
+  });
+
+  it('K24: Anthropic\'s and OpenAI\'s keys in their own shapes are refused under a neutral key', async () => {
+    const p = repo();
+    const tail = (unit: string) => unit.repeat(12);
+    const keys: Array<[string, string]> = [
+      ['ai.anthropic', `sk-ant-api03-${tail('Q1w_')}`], ['ai.admin', `sk-ant-admin01-${tail('E2r-')}`],
+      ['ai.project', `sk-proj-${tail('T3y_')}`], ['ai.service', `sk-svcacct-${tail('U4i-')}`], ['ai.org', `sk-admin-${tail('O5p_')}`],
+      ['ai.older', `sk-${tail('A6sD')}`],
+    ];
+    for (const [key, value] of keys) git(p, 'config', key, value);
+    expect(await keysOf(p)).toEqual(keys.map(([key]) => key));
   });
 
   it('K23: on Windows a backslash after ~ is a separator, as git there reads it; elsewhere it is not', () => {
