@@ -126,6 +126,7 @@ import { registerAgentQueueHandlers } from './handlers/agent-queue-handlers';
 import { registerTemplateHandlers } from './handlers/template-handlers';
 import { registerTeamTemplateHandlers } from './handlers/team-template-handlers';
 import { registerHermesHandlers } from './handlers/hermes-handlers';
+import { registerKanbanHandlers } from './handlers/kanban-handlers';
 import { registerOverseerHandlers } from './handlers/overseer-handlers';
 import { startOverseerWatch, stopOverseerWatch, migrateOverseerOutOfAgentReach } from './services/overseer';
 import { migrateWebhookSecretOutOfAgentReach } from './services/hermes-webhook-secret';
@@ -270,7 +271,6 @@ function loadAppSettings(): AppSettings {
     errorReportsEnabled: false,
     sentryAuthToken: '',
     sentryTriageProject: '',
-    jiraEnabled: false,
     jiraDomain: '',
     jiraEmail: '',
     jiraApiToken: '',
@@ -665,6 +665,7 @@ app.whenReady().then(async () => {
   registerTemplateHandlers();
   registerTeamTemplateHandlers();
   registerHermesHandlers();
+  registerKanbanHandlers();
   registerDiscordHandlers({ getAppSettings: () => appSettings });
   const claudeAccounts = registerClaudeAccountsHandlers({
     getAppSettings: () => appSettings,

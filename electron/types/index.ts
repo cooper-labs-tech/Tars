@@ -500,7 +500,11 @@ export interface AppSettings {
    */
   sentryAuthToken: string;
   sentryTriageProject: string;
-  jiraEnabled: boolean;
+  /**
+   * A Jira site's connection, kept from Dorothy for the Jira kanban provider (services/kanban, the owner's list of
+   * 01/12): its site, the account's email and its API token (a secret, in ~/.tars-private), which Jira Cloud's REST API
+   * takes in Basic auth. No page shows them yet, and nothing reads them: Dorothy's `jira:test` and its switch went.
+   */
   jiraDomain: string;
   jiraEmail: string;
   jiraApiToken: string;

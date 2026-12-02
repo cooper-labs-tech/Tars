@@ -496,10 +496,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('discord:inviteUrl', token),
   },
 
-  // JIRA
-  jira: {
-    test: () =>
-      ipcRenderer.invoke('jira:test'),
+  // The kanban, over whichever provider is in use (handlers/kanban-handlers.ts). Each answers
+  // { ok: true, value } or { ok: false, status, error, needsSignIn? }.
+  kanban: {
+    providers: () => ipcRenderer.invoke('kanban:providers', {}),
+    boards: () => ipcRenderer.invoke('kanban:boards', {}),
+    columns: (params?: { board?: string }) => ipcRenderer.invoke('kanban:columns', params ?? {}),
+    cards: (params?: { board?: string; project?: string }) => ipcRenderer.invoke('kanban:cards', params ?? {}),
+    card: (params: { id: string }) => ipcRenderer.invoke('kanban:card', params),
+    createCard: (params: { board?: string; title: string; body?: string; column?: string; project?: string; priority?: 'low' | 'medium' | 'high' }) =>
+      ipcRenderer.invoke('kanban:createCard', params),
+    moveCard: (params: { id: string; column: string }) => ipcRenderer.invoke('kanban:moveCard', params),
+    assign: (params: { id: string; assignee: string | null }) => ipcRenderer.invoke('kanban:assign', params),
+    setAgent: (params: { id: string; agentId: string | null }) => ipcRenderer.invoke('kanban:setAgent', params),
+    comment: (params: { id: string; body: string }) => ipcRenderer.invoke('kanban:comment', params),
+    removeCard: (params: { id: string }) => ipcRenderer.invoke('kanban:removeCard', params),
   },
 
   // SocialData (Twitter/X)

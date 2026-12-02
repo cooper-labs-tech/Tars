@@ -2117,6 +2117,16 @@ result afterwards.
 
 ### The agents' kanban
 
+The board is a provider's (`electron/services/kanban/`). `provider.ts` is the contract every board
+Tars speaks to fulfils: its board (boards, columns with what each means to Tars, cards with the agent
+holding them apart from the tool's own assignee, a card's comments; create, move, assign, give to an
+agent, comment, remove; and what changed between two reads, by each card's `version`) and the
+agents' rules behind the 8 tools. Hermes is the first and only one today (`hermes-provider.ts`, its
+rules in `kanban-board.ts`); Linear, GitHub Projects, GitLab, Jira, Plane and Trello come one PR each
+(the owner's list of 01/12). The window reaches it over `kanban:*` (`handlers/kanban-handlers.ts`),
+which checks each argument and answers `{ ok, value }` or `{ ok: false, status, error, needsSignIn }`;
+the Kanban page still calls Hermes's own `hermes:kanban:*` until it reads its columns there.
+
 The agents' kanban tools (`mcp-kanban`: `create_task`, `list_tasks`, `get_task`, `assign_task`,
 `update_task_progress`, `mark_task_done`, `move_task`, `delete_task`) work on the Hermes board,
 the one the Kanban page shows. They go through Tars (`/api/kanban/*`, with the agent's own token)

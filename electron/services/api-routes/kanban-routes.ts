@@ -4,15 +4,11 @@ import { RouteApp, RouteContext, RouteRequest, SendJson } from './types';
 import { agents } from '../../core/agent-manager';
 import { ptyProcesses } from '../../core/pty-manager';
 import { cliRunningIn } from '../../core/agent-pty';
-import { configuredHermesConnection } from '../hermes-config';
 import {
-  addHermesTaskComment, createHermesTask, deleteHermesTask, fetchHermesBoard, getHermesTask, hermesVersion, updateHermesTask,
-} from '../hermes-client';
-import {
-  claimTask, completeTask, createParkedTask, deleteTask, getTask, handOffNote, landingNote, listTasks, moveTask,
-  reportProgress, whenToType,
-  type AgentColumn, type AgentTask, type HermesUnusable, type KanbanCaller, type KanbanHermes, type KanbanResult,
+  handOffNote, landingNote, whenToType,
+  type AgentColumn, type AgentTask, type KanbanCaller, type KanbanResult,
 } from '../kanban-board';
+import { kanbanProvider } from '../kanban';
 import { performDispatch } from './agent-routes';
 import { workerOrderRefusal } from '../../core/one-task';
 import { agentStatusEmitter } from '../agent-events';
@@ -21,51 +17,8 @@ import type { NoteDelivery } from '../error-triage';
 import type { AgentStatus } from '../../types';
 import { carriedSince, type CarriedKanban } from '../carry-over';
 import { envelopeValue } from '../../utils/envelope-value';
-import { hermesSessionWatch } from '../hermes-session-watch';
-
-/**
- * The Hermes board through hermes-client, null when nobody configured one, and
- * why not when the connection file is there but cannot be used.
- *
- * Configured means a connection file that reads and names an address. Without
- * one, readHermesConnection() answers the default port, which on JeanBrasse's machine
- * is an SSH tunnel to his real Hermes: a sandbox or a test home with a
- * kanban-tasks.json and no connection of its own, or a broken one, would have
- * moved its tasks onto that board at launch.
- */
-/** The connected Hermes's version, asked once a minute at most: a claim reads it, and a claim is a few calls already. */
-const versionAsked = new Map<string, { at: number; version: Promise<string | undefined> }>();
-const VERSION_FOR_MS = 60_000;
-
-function versionOf(conn: Parameters<typeof hermesVersion>[0]): Promise<string | undefined> {
-  const key = JSON.stringify([conn.mode, conn.url ?? '', conn.localPort ?? '']);
-  const known = versionAsked.get(key);
-  if (known && Date.now() - known.at < VERSION_FOR_MS) return known.version;
-  const version = hermesVersion(conn);
-  versionAsked.set(key, { at: Date.now(), version });
-  return version;
-}
-
-export function hermesKanban(): KanbanHermes | HermesUnusable | null {
-  const configured = configuredHermesConnection();
-  if (!configured || 'unusable' in configured) return configured;
-  const { conn } = configured;
-  // A call refused for the session tells the window at once, not at the watch's next check.
-  const told = async <R extends { success: boolean; needsSignIn?: boolean }>(reply: Promise<R>): Promise<R> => {
-    const r = await reply;
-    if (!r.success && r.needsSignIn) hermesSessionWatch()?.refused();
-    return r;
-  };
-  return {
-    board: tenant => told(fetchHermesBoard(conn, undefined, tenant)),
-    get: id => told(getHermesTask(conn, id)),
-    create: task => told(createHermesTask(conn, task)),
-    update: (id, patch) => told(updateHermesTask(conn, id, patch)),
-    remove: id => told(deleteHermesTask(conn, id)),
-    comment: (id, body) => told(addHermesTaskComment(conn, id, body)),
-    version: () => versionOf(conn),
-  };
-}
+// The Hermes board, now the Hermes provider's (services/kanban/hermes-provider.ts): main.ts and the error triage read it here.
+export { hermesKanban } from '../kanban/hermes-provider';
 
 /** Who is calling: an agent, from its own token. The kanban tools act for one. */
 function callerOf(req: RouteRequest, sendJson: SendJson): (KanbanCaller & { agent: AgentStatus }) | null {
@@ -300,7 +253,7 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
       return;
     }
     const mine = ['1', 'true'].includes(req.url.searchParams.get('mine') ?? '');
-    answer(sendJson, await listTasks(hermesKanban(), caller, { column: column as AgentColumn | undefined, mine }), 'tasks');
+    answer(sendJson, await kanbanProvider().agents.listTasks(caller, { column: column as AgentColumn | undefined, mine }), 'tasks');
   });
 
   // POST /api/kanban/tasks
@@ -308,7 +261,7 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
     const caller = callerOf(req, sendJson);
     if (!caller) return;
     const b = req.body as { title?: string; description?: string; project_path?: string; priority?: 'low' | 'medium' | 'high'; labels?: string[] };
-    const r = await createParkedTask(hermesKanban(), caller, {
+    const r = await kanbanProvider().agents.createParkedTask(caller, {
       title: String(b.title ?? ''), description: String(b.description ?? ''), projectPath: b.project_path,
       priority: b.priority, labels: Array.isArray(b.labels) ? b.labels.map(String) : undefined,
     });
@@ -320,7 +273,7 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
   app.get(/^\/api\/kanban\/tasks\/([^/]+)$/, async (req, sendJson) => {
     const caller = callerOf(req, sendJson);
     if (!caller) return;
-    answer(sendJson, await getTask(hermesKanban(), caller, req.params.id), 'task');
+    answer(sendJson, await kanbanProvider().agents.getTask(caller, req.params.id), 'task');
   });
 
   // POST /api/kanban/tasks/:id/claim { agent_id? }
@@ -345,7 +298,7 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
         return;
       }
     }
-    const r = await claimTask(hermesKanban(), caller, req.params.id,
+    const r = await kanbanProvider().agents.claimTask(caller, req.params.id,
       target ? { agentId: target.id, name: target.name, projectPath: target.projectPath } : undefined);
     answer(sendJson, r, 'task');
     if (r.ok && target) handOff(target, r.value, caller, ctx);
@@ -355,14 +308,14 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
   app.post(/^\/api\/kanban\/tasks\/([^/]+)\/progress$/, async (req, sendJson) => {
     const caller = callerOf(req, sendJson);
     if (!caller) return;
-    answer(sendJson, await reportProgress(hermesKanban(), caller, req.params.id, Number((req.body as { progress?: number }).progress)), 'task');
+    answer(sendJson, await kanbanProvider().agents.reportProgress(caller, req.params.id, Number((req.body as { progress?: number }).progress)), 'task');
   });
 
   // POST /api/kanban/tasks/:id/done { summary }
   app.post(/^\/api\/kanban\/tasks\/([^/]+)\/done$/, async (req, sendJson) => {
     const caller = callerOf(req, sendJson);
     if (!caller) return;
-    answer(sendJson, await completeTask(hermesKanban(), caller, req.params.id, String((req.body as { summary?: string }).summary ?? '')), 'task');
+    answer(sendJson, await kanbanProvider().agents.completeTask(caller, req.params.id, String((req.body as { summary?: string }).summary ?? '')), 'task');
   });
 
   // POST /api/kanban/tasks/:id/move { column }
@@ -374,13 +327,13 @@ export function registerKanbanRoutes(app: RouteApp, ctx: RouteContext): void {
       sendJson({ error: `column must be one of ${COLUMNS.join(', ')}` }, 400);
       return;
     }
-    answer(sendJson, await moveTask(hermesKanban(), caller, req.params.id, column), 'task');
+    answer(sendJson, await kanbanProvider().agents.moveTask(caller, req.params.id, column), 'task');
   });
 
   // DELETE /api/kanban/tasks/:id
   app.delete(/^\/api\/kanban\/tasks\/([^/]+)$/, async (req, sendJson) => {
     const caller = callerOf(req, sendJson);
     if (!caller) return;
-    answer(sendJson, await deleteTask(hermesKanban(), caller, req.params.id), 'task');
+    answer(sendJson, await kanbanProvider().agents.deleteTask(caller, req.params.id), 'task');
   });
 }

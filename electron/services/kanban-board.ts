@@ -79,7 +79,8 @@ export function laneOf(agentId: string): string {
   return `tars:${agentId}`.toLowerCase();
 }
 
-function agentOfLane(assignee: string | null | undefined): string | null {
+/** The agent whose lane this is, or null for the Tars lane, a Hermes profile or nobody. */
+export function agentOfLane(assignee: string | null | undefined): string | null {
   if (!assignee || !assignee.startsWith('tars:') || assignee === TARS_LANE) return null;
   return assignee.slice('tars:'.length);
 }
@@ -87,7 +88,7 @@ function agentOfLane(assignee: string | null | undefined): string | null {
 /** The four columns the kanban tools speak, which predate the Hermes board. */
 export type AgentColumn = 'backlog' | 'planned' | 'ongoing' | 'done';
 
-interface HermesTask {
+export interface HermesTask {
   id: string;
   title?: string;
   body?: string | null;
@@ -185,9 +186,9 @@ function holderOf(task: HermesTask): string | null {
   return `Hermes (${task.assignee})`;
 }
 
-const PRIORITY_TO_HERMES = { low: -1, medium: 0, high: 1 } as const;
+export const PRIORITY_TO_HERMES = { low: -1, medium: 0, high: 1 } as const;
 
-function priorityOf(n: number | undefined): 'low' | 'medium' | 'high' {
+export function priorityOf(n: number | undefined): 'low' | 'medium' | 'high' {
   if ((n ?? 0) > 0) return 'high';
   if ((n ?? 0) < 0) return 'low';
   return 'medium';
@@ -211,14 +212,14 @@ export interface HermesUnusable {
   unusable: string;
 }
 
-type Conn = KanbanHermes | HermesUnusable | null;
+export type Conn = KanbanHermes | HermesUnusable | null;
 
 /**
  * The task in a create or a patch answer. The gateway sends `{ "task": {...} }`
  * (its create_task and update_task); read at the top level it has no id, which
  * is how the local board's move failed on every task in the first in-app run.
  */
-function taskIn(answer: unknown): HermesTask {
+export function taskIn(answer: unknown): HermesTask {
   const wrapped = (answer as { task?: HermesTask } | null)?.task;
   return (wrapped && typeof wrapped === 'object' ? wrapped : answer) as HermesTask;
 }

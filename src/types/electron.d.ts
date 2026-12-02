@@ -1,5 +1,28 @@
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
+/** A kanban answer (electron/services/kanban/provider.ts KanbanReply). */
+export type KanbanReply<T> = { ok: true; value: T } | { ok: false; status: number; error: string; needsSignIn?: boolean };
+export type KanbanProviderId = 'hermes' | 'linear' | 'github' | 'gitlab' | 'jira' | 'plane' | 'trello';
+export interface KanbanColumnInfo {
+  id: string;
+  name: string;
+  kind: 'backlog' | 'todo' | 'doing' | 'done' | 'other';
+}
+export interface KanbanCardInfo {
+  id: string;
+  title: string;
+  body: string;
+  column: string;
+  kind: KanbanColumnInfo['kind'];
+  /** The Tars agent holding it, or null. */
+  agentId: string | null;
+  /** The tool's own assignee, never a Tars agent. */
+  assignee: string | null;
+  priority: 'low' | 'medium' | 'high';
+  project: string | null;
+  version: string;
+}
+
 export interface ErrorReportsLast {
   /** When Sentry answered, ISO. */
   at: string;
@@ -2010,7 +2033,6 @@ export interface ElectronAPI {
       /** The error triage (services/error-triage in main): a Sentry token with the event:read scope, and the project whose board gets the tasks. Empty, nothing polls. */
       sentryAuthToken: string;
       sentryTriageProject: string;
-      jiraEnabled: boolean;
       jiraDomain: string;
       jiraEmail: string;
       jiraApiToken: string;
@@ -2114,7 +2136,6 @@ export interface ElectronAPI {
       keepAwake?: 'while-working' | 'always' | 'never';
       sentryAuthToken?: string;
       sentryTriageProject?: string;
-      jiraEnabled?: boolean;
       jiraDomain?: string;
       jiraEmail?: string;
       jiraApiToken?: string;
@@ -2200,9 +2221,27 @@ export interface ElectronAPI {
     inviteUrl: (token: string) => Promise<string | null>;
   };
 
-  // JIRA
-  jira?: {
-    test: () => Promise<{ success: boolean; displayName?: string; email?: string; error?: string }>;
+  // The kanban, over whichever provider is in use (electron/handlers/kanban-handlers.ts).
+  // Every answer is { ok: true, value } or { ok: false, status, error, needsSignIn? }.
+  kanban?: {
+    providers: () => Promise<KanbanReply<Array<{
+      id: KanbanProviderId; name: string; inUse: boolean;
+      state: 'connected' | 'not-configured' | 'unusable'; why?: string;
+    }>>>;
+    boards: () => Promise<KanbanReply<Array<{ id: string; name: string }>>>;
+    /** The board's own columns, in its order; kind is what each means to Tars. */
+    columns: (params?: { board?: string }) => Promise<KanbanReply<KanbanColumnInfo[]>>;
+    /** A board's cards, or one Tars project's on it. Compare `version` between two reads to see what changed. */
+    cards: (params?: { board?: string; project?: string }) => Promise<KanbanReply<KanbanCardInfo[]>>;
+    card: (params: { id: string }) => Promise<KanbanReply<KanbanCardInfo & { comments: Array<{ author: string | null; body: string; at: number | null }> }>>;
+    createCard: (params: { board?: string; title: string; body?: string; column?: string; project?: string; priority?: 'low' | 'medium' | 'high' }) => Promise<KanbanReply<KanbanCardInfo>>;
+    moveCard: (params: { id: string; column: string }) => Promise<KanbanReply<KanbanCardInfo>>;
+    /** The tool's own assignee (a person, a Hermes profile); null clears it. */
+    assign: (params: { id: string; assignee: string | null }) => Promise<KanbanReply<KanbanCardInfo>>;
+    /** The Tars agent holding the card; null gives it back to nobody. */
+    setAgent: (params: { id: string; agentId: string | null }) => Promise<KanbanReply<KanbanCardInfo>>;
+    comment: (params: { id: string; body: string }) => Promise<KanbanReply<{ id: string }>>;
+    removeCard: (params: { id: string }) => Promise<KanbanReply<{ id: string }>>;
   };
 
   // SocialData (Twitter/X)
