@@ -1102,7 +1102,24 @@ shows these words with the code: "On this computer, the store that keeps your
 paired phones is not protected from your agents. An agent could add a phone of
 its own, and through it approve other agents' permission requests and send
 messages your agents take as yours. It could also answer as this computer, or
-send notifications to your phone." Even where the store is sealed, a copy of an
-older sealed file put back in place opens: it brings back a phone revoked since,
-with its old rights. The seal says the file is one Tars wrote, not that it is
-the last one. That is a residual, told to the Audit, not a guarantee.
+send notifications to your phone."
+
+**An older copy put back** (found writing this section, for the Audit). Even
+where the store is sealed, a copy of an older `mobile-devices.sealed` put back
+in place opens: it brings back a phone revoked since, with its old rights. The
+seal says the file is one Tars wrote, not that it is the last one. Nothing in
+this section stops that today. The guard proposed, not built:
+
+- **While Tars runs**, it keeps the hash of the file it last wrote or read, and
+  refuses any other, saying why in the window. The registry is read again on
+  every request, so a copy put back is met at once.
+- **Across a restart**, that memory is gone, so the phones keep it. The Mac's
+  pairing key changes at every revoke, and each remaining phone is given the new
+  key in an answer signed by the old one. The registry keeps that chain, so a
+  phone that missed a change can follow it. A copy from before the revoke holds
+  the old key: the owner's phones refuse its answers and tell him that this
+  computer's record of phones went back to an older copy.
+- **What neither does** is stop the restored phone's acts before the owner's
+  phone next calls. That would take a counter an agent cannot roll back, such as
+  a keychain item only Tars's signed app may read, which `safeStorage` does not
+  offer.
