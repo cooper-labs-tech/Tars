@@ -57,6 +57,12 @@ function listening(port) {
   });
 }
 
+/**
+ * Given to every app the script starts (not to a Tars run as Node, which is no Chromium): on macOS, Chromium can reach
+ * for the login keychain's "<product name> Safe Storage" at boot, and a check must never touch the keychain.
+ */
+const APP_SWITCHES = ['--use-mock-keychain'];
+
 /** A clean environment: nothing of the caller's reaches the probe but what each probe sets. */
 const baseEnv = { PATH: '/usr/bin:/bin', HOME: os.tmpdir(), TMPDIR: os.tmpdir() };
 
@@ -115,7 +121,7 @@ async function remoteDebuggingAnswers(exe, appArgs) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-rdp-'));
   const port = await freePort();
   const apiPort = await freePort();
-  const child = spawn(exe, [...appArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
+  const child = spawn(exe, [...appArgs, ...APP_SWITCHES, `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
     env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
     stdio: 'ignore',
   });
@@ -152,7 +158,7 @@ async function mainInspectorOpens(exe, appArgs) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-inspect-'));
   const port = await freePort();
   const apiPort = await freePort();
-  const child = spawn(exe, [...appArgs, `--inspect=127.0.0.1:${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
+  const child = spawn(exe, [...appArgs, ...APP_SWITCHES, `--inspect=127.0.0.1:${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
     env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
     stdio: 'ignore',
   });
