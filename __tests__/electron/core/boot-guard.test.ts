@@ -41,8 +41,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *   registration, setAccountEnvResolver, readAccountsSettings, startOverseerWatch, initVaultDb (since #732),
  *   startRelayRouting, onRelayStatus, startHermesSessionWatch and initSlackBot, none throws but on a programming error.
  *   Four throw on data a user's machine can hold, each measured below for real (S1 to S4):
- *   S1. registerChatHandlers: an agent of agents.json whose taskQueue is not a list (loadAgents passes it through),
- *       "queue.filter is not a function" (services/chat-history.ts queueOf);
+ *   S1. registerChatHandlers: an agent of agents.json whose taskQueue is a list holding null, "Cannot read properties
+ *       of null" (services/chat-history.ts queueOf). One that is not a list at all threw here too, until loadAgents
+ *       read it as empty (__tests__/electron/core/agents-task-queue-load.test.ts);
  *   S2. startHermesRelay: ~/.tars-private/relay-outbox.json holding `null` (a parse error is caught, a null is not),
  *       even with the relay off;
  *   S3. startDiscordBot: Discord on and a bot token that is not a string in settings-secrets.json (`.trim()`);
@@ -226,19 +227,19 @@ function expectRefusedFor(result: Awaited<ReturnType<typeof bootFailingAt>>, nam
 }
 
 describe('each step that can throw on a user\'s machine, for real', () => {
-  it('S1: the chats, with an agent whose taskQueue is not a list', async () => {
+  it('S1: the chats, with an agent whose taskQueue is a list holding null', async () => {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     const project = fs.mkdtempSync(path.join(DATA_DIR, 'project-'));
     fs.writeFileSync(path.join(DATA_DIR, 'agents.json'), JSON.stringify({
       version: 4,
-      agents: [{ id: 'a1', name: 'Harbor Builder', projectPath: project, status: 'idle', skills: [], taskQueue: {} }],
+      agents: [{ id: 'a1', name: 'Harbor Builder', projectPath: project, status: 'idle', skills: [], taskQueue: [null] }],
     }));
     const { loadAgents, agents } = await import('../../../electron/core/agent-manager');
     const { registerChatHandlers } = await import('../../../electron/handlers/chat-handlers');
     loadAgents();
-    expect(agents.get('a1')?.taskQueue).toEqual({});
+    expect(agents.get('a1')?.taskQueue).toEqual([null]);
     const result = await bootFailingAt(nameOf('registerChatHandlers('), () => registerChatHandlers({ agents, file: path.join(project, 'chats.json') }));
-    expectRefusedFor(result, 'loading the chats', /is not a function/);
+    expectRefusedFor(result, 'loading the chats', /Cannot read properties of null/);
     agents.clear();
   });
 
