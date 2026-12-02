@@ -266,8 +266,8 @@ right type never does. `null` stands for absent.
 |---|---|
 | `task` | object: `id`, `status` strings; its other keys kept |
 | `tasks`, `tasksOmitted` | an array of objects shaped as `task`; an integer |
-| `tests` | object: `status`, **required**, one of `passed`, `failed`, `not_run`, `error`; `passed`, `failed`, `skipped`, `ms`, `at` integers; `cmdHash` 64 lowercase hex, the SHA-256 of the test command (the command itself is not sent) |
-| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent. A `report` that is an absolute path (/, \, a drive letter or `file:` first) or holds a `..` segment is stored as `<path>/<its last segment>`, never as sent and never refused; a sentence, even one that mentions such a path, is kept |
+| `tests` | object: `status`, **required**, one of `passed`, `failed`, `not_run`, `error`; `passed`, `failed`, `skipped`, `ms`, `at` integers; `cmdHash` 64 lowercase hex, the SHA-256 of the test command (the command itself is not sent; the hash is unkeyed, so a common command such as `npm test` can be guessed from it: it serves equality only) |
+| `gates`, `gatesOmitted` | an array of gate verdicts: `kind`, `verdict` (`merge` or `no_merge`), `head`, `by`, `byName`, `byRole`, `report` strings; `testCmdHash` 64 lowercase hex, the SHA-256 of the gate's test command, unkeyed like `tests.cmdHash`; `at`, `pr`, `passed`, `failed`, `skipped` integers; `turns` an array of `[from, to]` integer pairs; an integer. A `testCommand` from an older client is not named, so it is kept as sent. A `report` that is an absolute path (/, \, a drive letter or `file:` first) or holds a `..` segment is stored as `<path>/<its last segment>`, never as sent and never refused; a sentence, even one that mentions such a path, is kept |
 | `load` | object, on a load window's session (`start.trigger: "load"`, § 9): `proposalId`, `taskId`, `tag` (`load:<runId>`), `runId`, `split` strings; `n` integer (the arrival); `trainOk` boolean; `startContext` `{ sha256: string, files: [{ path: string, sha256: string }] }`, each path under the session's home (`~/...`), under a root's variable (`$CODEX_HOME/...`) or masked (`<path>/...`), / or \ after it: any other path, and one of those forms that holds a `..` segment, is stored as `<path>/<its file name>`, never as sent and never refused; `diffStat` `{ files, insertions, deletions }` integers; `test`, the window's `test_cmd` result: `result` (`passed`, `failed` or `not_run`), `reason` (with `not_run` only: `none`, `heavy_slot`, `stopped`, `worktree_moved`, `no_home`) strings, `exitCode`, `durationMs`, `slotWaitMs` integers, `atCap` boolean (true with `failed` only) |
 | `branch`, `head` | strings |
 | `pr` | object: `number` integer, `state` string, `at` integer |
@@ -509,6 +509,75 @@ The reader's own record, the back-office's version and schema, and the limits th
 - `lastUsedAt` is updated at most once a minute; `null` before the token's first use.
 - It counts against the reader's rate like any read. A reader that gets `429` waits for `Retry-After`.
 
+### 6.9 `GET /v1/read/stats`: aggregates
+
+Over the requests started in `[from, to)`, with their sessions' values:
+
+| Query | Meaning |
+|---|---|
+| `from`, `to` | ms, required, on the request's `startedAt`, `from` included, `to` excluded; 93 days apart at most (7 when `concurrency` is asked, below) |
+| `groupBy` | One to three of `day`, `hour` (UTC), `model` (the request's, served else requested, else its session's), `harness`, `harnessVersion`, `endpointProvider`, `surface`, `trigger` (`start.trigger`); comma separated. Absent: one group of all |
+| `metrics` | Any of the names below, comma separated; all of them when absent |
+
+```json
+{ "groups": [ { "key": { "day": "2026-12-14", "model": "..." }, "installs": 12, "sessions": 340, "requests": 9100, ... } ],
+  "suppressed": 3, "minInstalls": 5, "generatedAt": 1766000000000 }
+```
+
+| Metric | What, over the group's requests |
+|---|---|
+| `installs`, `sessions`, `requests` | Counts: distinct installs (always given), distinct sessions with a request in the group, requests |
+| `tokens` | `{ in, cached, out }`, sums |
+| `context` | `{ p50, p90, p99 }` of `tokensIn` |
+| `ttft` | `{ p50, p95 }` of `ttftMs` |
+| `decode` | `{ p50 }` of `tokensOut / (totalMs - ttftMs)`, tokens per second, over requests with both and some `tokensOut` |
+| `errors` | Requests by `status`, every status of 400 or more, and `0` for a request with none |
+| `cancels` | Requests cut, `{ <by>: { <cause>: n } }` |
+| `toolCalls` | `{ calls, errors }`, sums over the group's turns (`toolCallCount`, `toolErrorCount`) |
+| `outcomes` | Sessions `{ finalStatus: { <status>: n }, tests: { <outcome.tests.status>: n } }` |
+| `interventions` | Turns with each `interventions` key, `{ <key>: n }` |
+| `liveSessions` | `{ p95, max }` of a request's `liveSessions`, each install's own count |
+| `concurrency` | `{ p50, p95, max }` of the requests in flight at once across the group's installs (below) |
+
+Percentiles are nearest-rank: a value that occurs. A metric with no row to take it from is `null`.
+
+**`concurrency`, exactly:**
+- A request is in flight from its `startedAt` to `startedAt` + `totalMs`, its end excluded; one without `totalMs`
+  counts for 60 seconds from its start, until a batch sends its `totalMs`. So an end and a start at the same
+  millisecond do not count together: two requests back to back count 1, not 2.
+- A request counts as in flight for 2 hours at most, whatever its `totalMs`: one huge value raises nothing past its
+  first 2 hours. And the requests started up to 2 hours before `from`, still in flight at it, count from `from`
+  (while every other metric is over the requests started in `[from, to)`), so the range's first minutes do not
+  undercount.
+- `max` is exact: the most requests in flight at one instant, from every start and end in time order, so a request
+  shorter than a minute counts. `p50` and `p95` come from the count at the start of each UTC minute of the range in
+  which at least one request is in flight. Every count is within the group's range: what requests did together
+  outside it counts for nothing in it.
+- With `day` or `hour` in `groupBy`, a request counts in every day or hour it is in flight in, not only the one it
+  started in: a request open across 11:00 is carried into hour 11, from 11:00 on. Each group is sampled within its
+  own day or hour.
+- `startedAt` is each install's own clock, so a count across installs carries their skew. It is for sizing, not for
+  timing one request against another.
+- Asked with `from` and `to` 7 days apart at most: `400 bad_request` past that, naming the metric. Every other metric
+  takes the route's 93 days; leave `concurrency` out of `metrics` to ask for more.
+
+**Rules:**
+- **Aggregates only.** No content, no hash, no id of an install, a session, a project or an agent, in any key or
+  value. `groupBy` refuses `install`, `project`, `agent` and anything not listed (`400 bad_request`).
+- **At least 5 distinct installs per group.** A group with fewer is left out whole and counted in `suppressed`;
+  `groups` holds no total row.
+- **That threshold is a courtesy, not anonymity.** The route serves readers, who already read every session (§ 6.1
+  to § 6.3), so it tells them nothing new. It does not make a group anonymous: two queries that overlap (two ranges an
+  hour apart, `model` against `model` and `hour`) can be subtracted to show a smaller group. Stats for an audience
+  that does not read sessions are not built here; they would need, as their condition, a token kind of their own that
+  opens the stats and nothing else, `from` and `to` on whole UTC days only, `hour` only over a week or more, and no
+  answer to a query that overlaps an earlier one by less than a group (or noise on every value).
+- **Sharing installs only.** An install whose share switch is off (its consent, § 3: Tars ties training to its one
+  share switch, so `false` means it stopped sharing) is left out of every group from then on, its earlier rows
+  included. An install that never shared sent nothing. One whose consent was never sent (`null`, a Tars before the
+  field) is counted: it uploads, so it shares.
+- Read with the reader token, under the reader's limits.
+
 ## 7. What a client sends, and does not
 
 The server stores what it is given, so privacy is decided on the client:
@@ -563,6 +632,7 @@ before the clients.
 | 01/12/2026 | `endpointProvider` and `endpointHost` on a session (§ 5), read back on every session, migration `012_endpoint_class` |
 | 01/12/2026 | `outcome` documented (§ 5): its named keys held to their types, every other key kept as sent; nothing Tars already sends is refused; no migration |
 | 01/12/2026 | a load window's report on a stop, or alone (§ 9.6), read back as `report` on every proposal, migration `013_proposal_report` |
+| 01/12/2026 | `GET /v1/read/stats` (§ 6.9): aggregates for readers, groups of at least 5 installs, sharing installs only; no migration |
 | 02/12/2026 | a session's `endpointName` is refused like any unknown key, and neither read names it (§ 5, § 6.1, § 6.2); migration `014_drop_endpoint_name` drops its column |
 
 ## 9. Load window proposals

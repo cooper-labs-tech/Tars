@@ -102,6 +102,22 @@
 //     and the window stays taken, holding an open place.
 // Q4. A malformed report, or one on an answer other than a stop, is stored.
 //
+// The stats (01/12, API.md § 6.9): the ways they can fail, written before the code.
+// S1. A group of fewer than 5 distinct installs is shown, or is not counted in `suppressed`; a total row is given.
+//     (QA's gate at 97be91168, a case added after the code, which already met it:) a group of exactly 4 is shown.
+// S2. An install whose share switch is off is counted.
+// S3. `groupBy` takes install, project or agent; or a key, a value or anything in the answer names an install, a
+//     session, a project or an agent.
+// S4. A metric is not what its rows make it, for a known set: the counts, the token sums, the percentiles (nearest
+//     rank), the errors by status, the cancels by cause, the tool calls, the outcomes, the interventions, liveSessions,
+//     and the concurrency (its max from a sweep, above what its minute samples see).
+// S5. Rows outside [from, to) are counted.
+// S6. An install's token reads them.
+// S7. (The Audit's read, 01/12) An hour's concurrency leaves out the requests carried into it, open across its start,
+//     or counts what they did before it.
+// S8. (#725's Audit, I-2) A range's first minutes undercount: the requests started before `from` and still in flight
+//     at it are left out of the concurrency.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -192,13 +208,14 @@
 // X6. Migration 008's down loses anything else, its up reads them null.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { startPostgres, startServer, runCli, filesUnder, ROOT, type Pg, type Server } from './harness.ts';
+import { connect, migrateUp, migrateDown, migrations, type Db } from '../src/db.ts';
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const asserted: Record<string, unknown> = {};
@@ -1036,6 +1053,112 @@ describe('trace back-office, end to end', () => {
     assert.equal((await call('DELETE', '/v1/sessions/b-outcome', { token: installB.token })).status, 200);
   });
 
+  it('aggregates for readers, groups of at least 5 installs, sharing installs only, and never by install', async () => {
+    const MIN = 60_000;
+    const TS = Math.floor((T0 - 20 * 86_400_000) / MIN) * MIN;
+    // Room for seven more installs from this address.
+    const s = await page('/admin/settings');
+    assert.equal((await form('/admin/settings', { csrf: csrfOf(s.html), registrationsPerHourPerAddress: '100' })).status, 303);
+    const reg = async (consent?: boolean) => (await call('POST', '/v1/installs', { body: { client: { name: 'tars', version: '2.0.7', platform: 'linux' },
+      ...(consent === undefined ? {} : { consent: { training: consent } }) } })).json as { installId: string; token: string };
+    // Five sharing installs on codex, each one session at TS + i minutes: a 2-minute request and a 5-second one.
+    const shared = [];
+    for (let i = 0; i < 5; i++) shared.push(await reg());
+    for (const [i, inst] of shared.entries()) {
+      const id = `st-${i}`;
+      const start = TS + i * MIN;
+      const body = { schema: 1,
+        sessions: [session({ sessionId: id, harness: 'codex', model: 'm-stats', startedAt: start, finalStatus: 'done', endpointProvider: 'openai',
+          start: { trigger: 'owner' }, outcome: { tests: { status: i < 3 ? 'passed' : 'failed' } } })],
+        turns: [{ ...turn, turnId: `${id}-t`, sessionId: id, startedAt: start, endedAt: start + 2 * MIN, toolCallCount: 2, toolErrorCount: i === 0 ? 1 : 0,
+          ...(i === 0 ? { interventions: { corrected: true } } : {}) }],
+        requests: [
+          { requestId: `${id}-r1`, sessionId: id, turnId: `${id}-t`, seq: 0, surface: 'openai_chat', modelServed: 'm-stats', startedAt: start,
+            ttftMs: 500, totalMs: 2 * MIN, tokensIn: 1000 * (i + 1), tokensCached: 100, tokensOut: 50, status: 200, liveSessions: i + 1, messages: [] },
+          { requestId: `${id}-r2`, sessionId: id, turnId: `${id}-t`, seq: 1, surface: 'openai_chat', modelServed: 'm-stats', startedAt: start + 10_000,
+            ttftMs: 200, totalMs: 5_000, tokensIn: 100, tokensCached: 0, tokensOut: 20, status: i === 0 ? 500 : 200, messages: [],
+            ...(i === 1 ? { cancel: { by: 'harness', cause: 'esc', at: start + 15_000, deliveredBytes: 0 } } : {}) },
+        ] };
+      const r = await call('PUT', `/v1/batches/stats-${i}`, { token: inst.token, body });
+      assert.equal(r.status, 200, String(r.buf));
+    }
+    // One install alone on its harness (a group of one), and one whose share switch is off (counted nowhere).
+    const lone = await reg();
+    const off = await reg(false);
+    for (const [inst, harness, tokensIn] of [[lone, 'pi', 7], [off, 'codex', 999_999]] as const) {
+      const r = await call('PUT', '/v1/batches/stats-x', { token: inst.token, body: { schema: 1,
+        sessions: [session({ sessionId: 'st-x', harness, model: 'm-stats', startedAt: TS, finalStatus: 'done' })],
+        requests: [{ requestId: 'st-x-r', sessionId: 'st-x', turnId: 'st-x-t', seq: 0, surface: 'openai_chat', startedAt: TS, totalMs: 1000, tokensIn, status: 200, messages: [] }] } });
+      assert.equal(r.status, 200, String(r.buf));
+    }
+    const stats = (qs: string, token = reader.token) => call('GET', `/v1/read/stats?from=${TS - 3_600_000}&to=${TS + 3_600_000}${qs}`, { token });
+    // S6. A reader's token only.
+    assert.equal((await stats('', installA.token)).status, 401);
+    // S1, S2, S4. By harness: codex shown, exactly; pi suppressed; the install that stopped sharing nowhere.
+    const by = await stats('&groupBy=harness');
+    assert.equal(by.status, 200, String(by.buf));
+    assert.deepEqual([by.json.suppressed, by.json.minInstalls, typeof by.json.generatedAt], [1, 5, 'number']);
+    assert.equal(by.json.groups.length, 1, 'no total row, no small group');
+    // S1, S5. Exactly 4: the first four sharing installs alone, the fifth starting at `to`, which is left out.
+    const four = await call('GET', `/v1/read/stats?from=${TS}&to=${TS + 4 * MIN}&groupBy=harness`, { token: reader.token });
+    assert.deepEqual(note('stats.fourInstalls', [four.status, four.json.groups, four.json.suppressed]), [200, [], 2]);
+    const { decode, ...g } = by.json.groups[0];
+    assert.deepEqual(note('stats.codex', g), {
+      key: { harness: 'codex' }, installs: 5, sessions: 5, requests: 10,
+      tokens: { in: 15500, cached: 500, out: 350 },
+      context: { p50: 100, p90: 4000, p99: 5000 },
+      ttft: { p50: 200, p95: 500 },
+      errors: { 500: 1 },
+      cancels: { harness: { esc: 1 } },
+      toolCalls: { calls: 10, errors: 1 },
+      outcomes: { finalStatus: { done: 5 }, tests: { passed: 3, failed: 2 } },
+      interventions: { corrected: 1 },
+      liveSessions: { p95: 5, max: 5 },
+      concurrency: { p50: 2, p95: 2, max: 3 },
+    });
+    assert.ok(Math.abs(decode.p50 - 50 / 119.5) < 1e-9, `decode p50 ${decode.p50}`);
+    // One group of all: six installs, the lone one included; still not the one that stopped sharing.
+    const all = (await stats('&metrics=requests,tokens')).json;
+    assert.deepEqual(note('stats.all', [all.groups.length, all.groups[0].key, all.groups[0].installs, all.groups[0].requests, all.groups[0].tokens.in]),
+      [1, {}, 6, 11, 15507]);
+    // S5. A range that holds none of them: nothing.
+    assert.deepEqual((await call('GET', `/v1/read/stats?from=${TS + 3_600_000}&to=${TS + 7_200_000}`, { token: reader.token })).json.groups, []);
+    // Two dimensions at once.
+    const two = (await stats('&groupBy=day,model&metrics=requests')).json.groups;
+    assert.deepEqual(two.map((x: any) => x.key), [{ day: new Date(TS).toISOString().slice(0, 10), model: 'm-stats' }]);
+    // S3. Never by install, project or agent; nothing in an answer names one.
+    const refused = [];
+    for (const gb of ['install', 'project', 'agent']) refused.push((await stats(`&groupBy=${gb}`)).status);
+    assert.deepEqual(note('stats.refusedGroups', refused), [400, 400, 400]);
+    const ids = [...shared, lone, off].map((x) => x.installId);
+    assert.deepEqual([by.buf.toString(), all && JSON.stringify(all)].flatMap((t) => [...ids, 'st-0', 'agent-1', PROJECT].filter((x) => t.includes(x))), []);
+    // S7. Carried across an hour: each of the five opens a 2-minute request 30 s before the hour HB, and a 1 s one 10 s
+    // after it. Hour HB holds 10 at once (the 5 carried and the 5 short), its samples 5 and 5; the hour before holds
+    // the 5 carried, from their start to its end, and no minute sample. Away from the queries above (HB >= TS + 2 h).
+    const HOUR = 3_600_000;
+    const HB = Math.ceil((TS + 2 * HOUR) / HOUR) * HOUR;
+    for (const [i, inst] of shared.entries()) {
+      const r = await call('PUT', `/v1/batches/stats-carry-${i}`, { token: inst.token, body: { schema: 1,
+        sessions: [session({ sessionId: `sc-${i}`, harness: 'codex', model: 'm-stats', startedAt: HB - 30_000, finalStatus: 'done' })],
+        requests: [
+          { requestId: `sc-${i}-r1`, sessionId: `sc-${i}`, turnId: `sc-${i}-t`, seq: 0, surface: 'openai_chat', startedAt: HB - 30_000, totalMs: 2 * MIN, status: 200, messages: [] },
+          { requestId: `sc-${i}-r2`, sessionId: `sc-${i}`, turnId: `sc-${i}-t`, seq: 1, surface: 'openai_chat', startedAt: HB + 10_000, totalMs: 1_000, status: 200, messages: [] },
+        ] } });
+      assert.equal(r.status, 200, String(r.buf));
+    }
+    const hours = (await call('GET', `/v1/read/stats?from=${HB - HOUR}&to=${HB + HOUR}&groupBy=hour&metrics=concurrency`, { token: reader.token })).json.groups;
+    const hourKey = (t: number) => new Date(t).toISOString().slice(0, 13);
+    assert.deepEqual(note('stats.carriedIntoHour', hours.map((x: any) => [x.key.hour, x.installs, x.concurrency])), [
+      [hourKey(HB - HOUR), 5, { p50: null, p95: null, max: 5 }],
+      [hourKey(HB), 5, { p50: 5, p95: 5, max: 10 }],
+    ]);
+    // S8. The range starting at HB itself: the 5 requests started before it, open across it, still count from it.
+    const fromHB = (await call('GET', `/v1/read/stats?from=${HB}&to=${HB + HOUR}&groupBy=hour&metrics=concurrency`, { token: reader.token })).json.groups;
+    assert.deepEqual(note('stats.openAtRangeStart', fromHB.map((x: any) => [x.key.hour, x.installs, x.concurrency])), [[hourKey(HB), 5, { p50: 5, p95: 5, max: 10 }]]);
+    // These installs go, so the later steps count as they did.
+    for (const inst of [...shared, lone, off]) assert.equal((await call('DELETE', '/v1/installs/me', { token: inst.token })).status, 200);
+  });
+
   it('migrates a database that holds requests: down keeps every row but the marks, up reads them back unknown', async () => {
     // M1, M2. The server stopped, as an operator migrates; what it logged so far is kept for the artefact.
     const earlier = srv.log.slice();
@@ -1528,5 +1651,78 @@ describe('trace back-office, end to end', () => {
     await form('/admin/logout', { csrf: csrfOf(readers.html) });
     assert.equal((await page('/admin/installs')).status, 303);
     assert.ok(existsSync(blobDir));
+  });
+});
+
+// QA's case, added after the code at the stack's re-gate (02/12): migration 014 (#722's Audit I-2, a session's
+// endpoint_name dropped) on a database an install already runs, as the change reaches its back office. A down that gave
+// the column back filled with a default passed every test above, which checks the column is back, not that it is empty.
+//  M1. 014's up applies anything but 014 alone, or leaves the column, or loses a row or any other value of one.
+//  M2. 014's down undoes anything but 014 alone, or leaves the column out, or gives it back holding a value (its values
+//      went with the up), or loses a row or any other value of one.
+//  M3. Up again does not apply 014 alone, or leaves the column.
+describe('migration 014 on a database that already ran every migration before it', () => {
+  const COL = 'endpoint_name';
+  const columnsOf = async (db: Db): Promise<string[]> =>
+    (await db.query<{ c: string }>(`SELECT column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'sessions' ORDER BY column_name`)).rows.map((r) => r.c);
+  const rowsOf = async (db: Db): Promise<Record<string, unknown>[]> =>
+    (await db.query('SELECT * FROM sessions ORDER BY session_id')).rows.map((r) => JSON.parse(JSON.stringify(r)));
+  const without = (rs: Record<string, unknown>[], k: string) => rs.map((r) => { const c = { ...r }; delete c[k]; return c; });
+
+  it('the column goes, every row and value stays, and its down gives it back empty', async () => {
+    let own: Pg | undefined;
+    let db: Db | undefined;
+    try {
+      own = await startPostgres();
+      Object.assign(process.env, own.env);
+      db = connect();
+      // Every migration before 014, applied as the runner applies them (each up in one transaction, then its row).
+      await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())');
+      const before = migrations().filter((m) => m.version < 14);
+      assert.ok(before.some((m) => m.version === 12), 'the set holds 012, which added the endpoint class beside the label');
+      for (const m of before) {
+        const c = await db.connect();
+        try {
+          await c.query('BEGIN');
+          await c.query(m.up);
+          await c.query('INSERT INTO schema_migrations (version, name) VALUES ($1, $2)', [m.version, m.name]);
+          await c.query('COMMIT');
+        } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+      }
+      assert.ok((await columnsOf(db)).includes(COL), 'before 014, sessions still has endpoint_name');
+      const install = randomUUID();
+      await db.query('INSERT INTO installs (id, token_hash) VALUES ($1, $2)', [install, randomBytes(32)]);
+      for (const [sid, label] of [['s-labelled', 'Lab'], ['s-plain', null]] as const) {
+        await db.query(
+          `INSERT INTO sessions (install_id, session_id, harness, model, started_at, final_status, turn_count, request_count,
+             tokens_in, tokens_cached, tokens_out, changed_seq, ${COL}, endpoint_key)
+           VALUES ($1, $2, 'claude', 'open-model-a', '2026-12-01T00:00:00Z', 'ended', 2, 3, 100, 10, 50, nextval('change_seq'), $3, $4)`,
+          [install, sid, label, 'e'.repeat(16)]);
+      }
+      const seeded = await rowsOf(db);
+      assert.equal(seeded.length, 2);
+      assert.equal(seeded.find((r) => r.session_id === 's-labelled')?.[COL], 'Lab');
+
+      // M1.
+      assert.deepEqual(await migrateUp(db), ['14 drop_endpoint_name'], 'up applies 014 and nothing else');
+      const colsUp = await columnsOf(db);
+      assert.ok(!colsUp.includes(COL), 'after 014, no endpoint_name column');
+      assert.deepEqual(colsUp, Object.keys(seeded[0]!).filter((c) => c !== COL).sort(), 'after 014, every other column of sessions is still there');
+      assert.deepEqual(await rowsOf(db), without(seeded, COL), 'after 014, every row and every other value as it was');
+
+      // M2.
+      assert.deepEqual(await migrateDown(db, false), ['14 drop_endpoint_name'], 'one down undoes 014 and nothing else');
+      assert.ok((await columnsOf(db)).includes(COL), 'after 014\'s down, the column is back');
+      const back = await rowsOf(db);
+      assert.ok(back.every((r) => r[COL] === null), 'after 014\'s down, the column is empty: its values went with the up');
+      assert.deepEqual(without(back, COL), without(seeded, COL), 'after 014\'s down, every row and every other value as it was');
+
+      // M3.
+      assert.deepEqual(await migrateUp(db), ['14 drop_endpoint_name'], 'up again applies 014 alone');
+      assert.ok(!(await columnsOf(db)).includes(COL));
+    } finally {
+      await db?.end().catch(() => undefined);
+      own?.stop();
+    }
   });
 });
