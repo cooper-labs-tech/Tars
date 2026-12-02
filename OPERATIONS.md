@@ -693,9 +693,10 @@ packages that carry native code inside the asar and beside it, known by each fil
 (Mach-O, ELF, PE; `scripts/native-binaries.mjs`), never by its name: node-pty's `spawn-helper` has no
 extension. It fails on any but `better-sqlite3` and `node-pty`: the release signs every binary of the bundle with
 Tars's Team ID, so any other would load under library validation. `build.files` keeps next's
-`@next/swc-*` and sharp's `@img/sharp-*` out, which come in as next's optional dependencies and which
-Tars never loads; `__tests__/build/release-fuses.test.ts` (case 10) walks the dependency tree
-electron-builder packs and fails on a native package no negation of `build.files` keeps out. It runs the same probes
+`@next/swc-*`, `sharp` and sharp's `@img/sharp-*` out, which come in as next's optional dependencies and
+which Tars never loads; `__tests__/build/release-fuses.test.ts` (case 10) walks the dependency tree
+electron-builder packs and fails on a native package no negation of `build.files` keeps out, and on
+`sharp` shipping while nothing in `electron/` requires it. It runs the same probes
 on the stock Electron of `node_modules` as the witness that each can fail, and exits 1 on any
 failure. On the signed build, also start the app and open a vault document and an agent terminal:
 that is `better-sqlite3` and `node-pty` loading under library validation.
