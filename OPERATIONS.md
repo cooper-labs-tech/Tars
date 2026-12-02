@@ -235,7 +235,8 @@ Stand-ins a spec may point the app at, read only under `DOROTHY_E2E=1`: `TARS_CH
 chats' limit is computed from), `DOROTHY_HEALTH_EVERY_MS` (how often the health samples are taken,
 200 ms at least; `e2e/health-reports.spec.ts` takes one a second), `DOROTHY_STATUS_EVERY_MS` (how often a status is
 set against its CLI's record, 200 ms at least) and `DOROTHY_SLEEP_AFTER_MS` (the sleep's delay, 2 s at least;
-both in `e2e/status-from-events.spec.ts`). `DOROTHY_TELEGRAM_API_URL`, a stand-in of Telegram's Bot API that 2.0.4's
+both in `e2e/status-from-events.spec.ts`), and `DOROTHY_PAIR_WINDOW_MS` (how long a phone's pairing window stays
+open, 2 s at least, else 5 minutes; `e2e/mobile-pairing.spec.ts` sets 8 s to see one expire). `DOROTHY_TELEGRAM_API_URL`, a stand-in of Telegram's Bot API that 2.0.4's
 bot read, is read by nothing since the bot went in 2.0.5: `e2e/telegram-through-hermes.spec.ts` still sets it, to show
 that nothing asks the stand-in anything. And one read by any development run,
 never by a packaged Tars (`app.isPackaged`): `DOROTHY_ERROR_REPORTS_DSN`, where error reports go, a
@@ -942,6 +943,7 @@ work.
 | `~/.tars/app-settings.json` | `electron/main.ts` (`saveAppSettingsToFile`) | every setting but the secrets: Slack/X/Jira switches, CLI paths, memory backends' addresses. At each launch, before it is read, `electron/services/telegram-retired.ts` takes out the six fields of Tars's own Telegram bot (gone since 2.0.5) and, if the bot had been set up, writes `telegramBotRetired: { at, hadToken }` once |
 | `~/.tars-private/settings-secrets.json` | `electron/services/settings-secrets.ts` (`saveSettingsSplit`) | every secret of the settings: the bots' tokens, provider and CLI keys, SocialData's, X's, Jira's, Hermes's gateway token, gbrain's and Honcho's, mode `0600` (in `app-settings.json` until 2.0.4, moved at the first start with every copy of it erased) |
 | `~/.tars-private/api-token` | `electron/services/api-server.ts` | 32 random bytes hex, mode `0600` (in `~/.dorothy` until 2.0.4) |
+| `~/.tars-private/mobile-devices.sealed` | `electron/services/mobile/device-registry.ts` | the paired phones (their public keys, rights, last seen) and the Mac's pairing key, sealed (`sealed-store.ts`); one written in clear or edited by hand is refused with why, and "Forget all phones" writes a new one |
 | `~/.tars-private/hermes-connection.json` | `electron/services/hermes-config.ts` | gateway mode/url/ssh (in `~/.dorothy` until 2.0.4); its token is in `~/.tars-private/hermes-token` |
 | `~/.tars/kanban-tasks.json` | nothing (read at launch by `moveLocalKanbanToHermes`, `electron/main.ts`) | the old local board, gone since 06/10: its open tasks move to the Hermes board once, and it stays as the backup |
 | `~/.tars/kanban-moved-to-hermes.json` | `electron/services/kanban-board.ts` | local task id to Hermes task id, for every task moved |

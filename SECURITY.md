@@ -49,6 +49,7 @@ alone:
 | Tars's own pass (minted in memory, written nowhere) | the main process | every agent of every project: it is JeanBrasse's super chat, which drives every project by design. Not the webhook |
 | A Hermes gateway's secret: `~/.tars-private/hermes-webhook-secret` for the default gateway, `hermes-webhook-<id>.secret` for another (2.0.4) | that gateway | its own webhook route and nothing else, and through it the agents of the projects the user allowed that gateway, none until they do, in their own mode or a narrower one |
 | `~/.tars-private/api-token`, the shared token | nobody | reads, and the exempt routes. It drives no agent, and does not open the webhook |
+| A paired phone's keys (in the phone's Secure Enclave or Keystore; § 9) | that phone | `/api/mobile/v1/*` and nothing else, each request signed; no bearer token exists, and no token of the table opens those routes |
 
 The new agent an agent makes runs on any provider of the registry and on any CLI binary it names (`cliPath`, refused unless it is an absolute path to an executable file). This is not a boundary Tars gives away: `POST /api/agents` took a `cliPath` and any permission mode from every agent before 2.0.2, and a permission mode does not confine the agent that asks (see the ceiling below). What the API refuses is what could not start, or would not run as asked: an unknown provider, an API-key provider without its key, a `cliPath` that is not an executable file, and plan on a provider that has none, which would run as normal (2.0.2, JeanBrasse: "ça doit supporter n'importe quel provider/cli"; the Audit's gate of #407). An agent its orchestrator changes afterwards (`update_agent`, 2.0.4) is held to the same checks, and the change never ends a CLI at work.
 
@@ -1040,3 +1041,68 @@ says around them, in a message of its own, is the owner's; anything the owner
 typed by hand into a terminal, or said in Slack or Discord. The mark says
 "these are words the owner sent Tars, at that time, for that project or chat,
 as that kind of word", and no more.
+
+## 9. A paired phone
+
+Written before the code (the mobile plan, PR 1), after the Audit's reviews of
+the plan (M2, M6, M7, M8, S6 and its nits). The store app pairs with Tars and
+then speaks to it over `/api/mobile/v1/*`. This section says what that door
+is. PR 1 opens the pairing and one read; the routes that write and answer come
+with their own PRs, behind the same proof.
+
+**What a phone holds.** Two P-256 keys made in the phone's Secure Enclave or
+Keystore, which never leave it: the read key, for what the phone reads, and
+the act key, whose every use asks the owner's Face ID, for what the phone does.
+Tars keeps only their public halves. There is no bearer token: a token copied
+off the phone, or out of a file, would open nothing.
+
+**How a phone pairs.** Only the window opens a pairing (`mobile:pair:start`):
+no API route does, so no agent can. The window shows a code of 12 characters
+(60 bits, 5 minutes, held in memory and compared by its hash) and a QR that
+carries it with the fingerprint of the Mac's pairing key. `POST
+/api/mobile/v1/pair` answers a bare 404 while no window is open, reads no
+`Authorization` header, and caps its body at 8 KB. The phone first commits to
+its keys and a nonce (a SHA-256 of them), which spends the code; Tars answers
+its own key and nonce; the phone then reveals its keys, signed by the act key
+over the whole transcript. A second commitment on the same window ends it for
+both phones, five wrong codes end it, and a reveal that does not match its
+commitment ends it. Both screens then show a comparison code of 8 characters
+(40 bits of the transcript, both keys and both nonces in it): a stand-in that
+relayed the code gets a different one. Nothing is paired until the owner
+approves it in the window.
+
+**What every request carries.** `Tars-Device` and `Tars-Proof`, a compact JWS
+signed by the read or the act key over the method, the path and query as
+received, the time, a nonce and the body's SHA-256. Refused flat, with a 401
+the Mac does not sign: a proof that does not hold, a time more than 60 s off or
+before Tars started (the nonce memory dies with a restart), a nonce seen in the
+last 120 s. An act signed by the read key, or a right the phone was not paired
+with, is a 403; a revoked phone, or one unseen for 30 days, a 410 that says so.
+Those three the Mac signs, since the phone's own proof held. A phone's headers
+on any other route meet the bearer token's 401: the door is taken in
+`api-server.ts` before the token is read, so no token of § 2 opens it either.
+
+**What the Mac signs.** Its pairing key, made with the registry, signs each
+answer: a pairing answer over its status, the request's body and its own body
+(`tars-pair-v1/answer`), a phone's answer over the device, the request's
+canonical string, the status and the body (`tars-answer-v1`). A 404, a 401 and
+a 413 are never signed. The phone (`e2e/fake-phone.mjs` today, the store app
+later) checks every signature against the key it pinned at pairing, so a server
+that is not this Tars cannot answer for it.
+
+**Where it is kept.** The phones and the Mac's pairing key are one file,
+`~/.tars-private/mobile-devices.sealed`, written through the sealed store of
+#726. A file written in clear or edited by hand does not open, and the window
+says why; "Forget all phones" writes a new one with a new pairing key. At most
+3 phones are paired at once.
+
+**What it does not prove.** Where the system's store is no boundary against an
+agent, which is every system until the fuses are in and measured, the window
+shows these words with the code: "On this computer, the store that keeps your
+paired phones is not protected from your agents. An agent could add a phone of
+its own, and through it approve other agents' permission requests and send
+messages your agents take as yours. It could also answer as this computer, or
+send notifications to your phone." Even where the store is sealed, a copy of an
+older sealed file put back in place opens: it brings back a phone revoked since,
+with its old rights. The seal says the file is one Tars wrote, not that it is
+the last one. That is a residual, told to the Audit, not a guarantee.
