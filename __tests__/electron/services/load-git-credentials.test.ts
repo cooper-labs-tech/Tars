@@ -156,6 +156,13 @@ describe('gitCredentialKeys', () => {
     git(q, 'config', 'extensions.worktreeConfig', 'true');
     fs.writeFileSync(path.join(q, '.git', 'config.worktree'), '[broken\n');
     await expect(gitCredentialKeys(q, run)).rejects.toThrow();
+    // (Added after the code: a mutant that read a broken file as empty survived, since git's own rev-parse fails on
+    // the two above first.) One git never reads in the project, another worktree's, which the session reads.
+    const r = repo('r');
+    git(r, 'worktree', 'add', '-q', path.join(dir, 'r-wt'));
+    fs.writeFileSync(path.join(r, '.git', 'worktrees', 'r-wt', 'config.worktree'), '[broken\n');
+    expect(git(r, 'rev-parse', '--git-dir'), 'git itself reads the project as usual').toBe('.git');
+    await expect(gitCredentialKeys(r, run)).rejects.toThrow();
   });
 
   it('K11: each key named once, in the order git lists them', async () => {
