@@ -18,16 +18,18 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. agent:create does not answer (QA's witness waited 70 minutes), or answers an error;
  * 3. the window's vault calls are rejected with "No handler registered", or answer without the reason;
  * 4. the API's vault routes do not answer with the reason;
- * 5. the failure is not in the log;
- * 6. an uncaught error in the page.
+ * 5. an uncaught error in the page.
+ * That the failure is logged once, as an Error the error reports take, is the unit's
+ * (__tests__/electron/services/vault-db-unavailable.test.ts): the line is printed during the boot, before
+ * launchSandboxed returns, and Playwright's launcher reads the app's output from its start, so a spec could only race
+ * the boot for it.
  * The binding fails for real: DOROTHY_E2E_VAULT_UNLOADABLE=1 (under DOROTHY_E2E only, never in a packaged build,
  * services/vault-db.ts vaultTestBinding) points better-sqlite3's own loader at a path under the vault file, where no
  * binding can be, and its constructor throws as on a missing .node. Red on the fix's mutant (initVaultDb throwing again,
- * the seam kept): 1 to 4. The artefact: values.json (the answers as read, the log line) and a screenshot.
+ * the seam kept): /api/health never answers. The artefact: values.json (the answers as read) and a screenshot.
  */
 
 const UNAVAILABLE = /The vault is unavailable: Cannot find module '.*better_sqlite3\.node'/;
-const LOG_LINE = '[vault] the vault could not open, Tars starts without it:';
 /** Long enough for a loaded machine; QA's witness of the defect waited 70 minutes. */
 const ANSWER_WITHIN_MS = 45_000;
 
@@ -48,10 +50,6 @@ test('a vault that cannot open stops nothing: the API listens, an agent is creat
   const app = await launchSandboxed(electron, home, {
     env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_VAULT_UNLOADABLE: '1' },
   });
-  let stderr = '';
-  app.process().stderr?.on('data', chunk => { stderr += String(chunk); });
-  let stdout = '';
-  app.process().stdout?.on('data', chunk => { stdout += String(chunk); });
   try {
     const page = await app.firstWindow();
     listenForErrors(page, errors);
@@ -93,15 +91,8 @@ test('a vault that cannot open stops nothing: the API listens, an agent is creat
     expect(routed.status).toBe(500);
     expect(routed.body.error).toMatch(UNAVAILABLE);
 
-    // 5. The failure is in the log, once.
-    const log = `${stdout}\n${stderr}`;
-    const lines = log.split('\n').filter(line => line.includes(LOG_LINE));
-    seen.logLines = lines;
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(UNAVAILABLE);
-
     await stepShot(page, '1-agents');
-    // 6.
+    // 5.
     seen.errors = errors;
     expect(errors).toEqual([]);
   } finally {
