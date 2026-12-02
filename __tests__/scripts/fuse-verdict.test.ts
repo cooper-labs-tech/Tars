@@ -21,6 +21,9 @@ import { verdict } from '../../scripts/fuse-verdict.mjs';
  *  5. A test build (`tarsSandbox`) passes the check, which is for a release's config.
  *  6. The witness, stock Electron, does not show what a probe looks for, and the check still passes.
  *  7. The fuses, run as Node, NODE_OPTIONS, SIGUSR1 or the native code are wrong, and the check still passes.
+ *  8. A refusal is judged by its exit code alone: an exit 1 from another early exit (the sandbox guard, say) passes as
+ *     the refusal probed. The guard's own line, "[tars] started with --<switch>", must name the switch probed (the
+ *     Audit's I-8 on #735).
  */
 
 const fuses = { RunAsNode: 'on', EnableNodeOptionsEnvironmentVariable: 'off', EnableNodeCliInspectArguments: 'off', EnableEmbeddedAsarIntegrityValidation: 'on', OnlyLoadAppFromAsar: 'on' };
@@ -30,12 +33,12 @@ const native = ['better-sqlite3', 'node-pty'];
 
 const fuseCheckBuild = () => ({
   mark: 'fuseCheck',
-  tars: { fuses: { ...fuses }, nativePackages: [...native], probes: { ...asNode, remoteDebugging: { answered: false, exit: 1 }, mainInspector: { opened: false, stillRunning: true }, weakening: { exit: 'running', stillRunning: true } } },
+  tars: { fuses: { ...fuses }, nativePackages: [...native], probes: { ...asNode, remoteDebugging: { answered: false, exit: 1, refused: 'remote-debugging-port' }, mainInspector: { opened: false, stillRunning: true }, weakening: { exit: 'running', stillRunning: true, refused: null } } },
   witness: structuredClone(witness),
 });
 const releaseBuild = () => ({
   mark: 'none',
-  tars: { fuses: { ...fuses }, nativePackages: [...native], probes: { ...asNode, remoteDebugging: { answered: false, exit: 1 }, mainInspector: null, weakening: { exit: 1, stillRunning: false } } },
+  tars: { fuses: { ...fuses }, nativePackages: [...native], probes: { ...asNode, remoteDebugging: { answered: false, exit: 1, refused: 'remote-debugging-port' }, mainInspector: null, weakening: { exit: 1, stillRunning: false, refused: 'use-mock-keychain' } } },
   witness: structuredClone(witness),
 });
 
@@ -61,6 +64,22 @@ describe('the fuse check\'s verdict', () => {
     const notRefused = fuseCheckBuild();
     notRefused.tars.probes.remoteDebugging = { answered: false, exit: 'running' };
     expect(verdict(notRefused).failures).not.toEqual([]);
+  });
+
+  it('8. on the fuse check\'s build, an exit 1 that does not name --remote-debugging-port fails', () => {
+    for (const refused of [null, 'use-mock-keychain', 'sandbox']) {
+      const r = fuseCheckBuild();
+      r.tars.probes.remoteDebugging = { answered: false, exit: 1, refused };
+      expect(verdict(r).failures.join('\n'), String(refused)).toMatch(/remote-debugging-port/);
+    }
+  });
+
+  it('8. on a release, an exit 1 that does not name --use-mock-keychain fails', () => {
+    for (const refused of [null, 'remote-debugging-port']) {
+      const r = releaseBuild();
+      r.tars.probes.weakening = { exit: 1, stillRunning: false, refused };
+      expect(verdict(r).failures.join('\n'), String(refused)).toMatch(/use-mock-keychain/);
+    }
   });
 
   it('3. on a release, the weakening switch not refused fails', () => {
