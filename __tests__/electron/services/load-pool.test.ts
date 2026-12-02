@@ -39,6 +39,12 @@ import {
  * 11. (The outside project's request of 01/12, written before the code.) A task's `instruction_files` (false: its
  *     session's CLI starts with no instruction file at all, load-session.ts) is taken when it is not true or false,
  *     or a task without it is read as false.
+ * 12. (The load-window sandbox plan's C4, written before the code.) A task's `network` (the hosts its setup, its
+ *     session and its test may reach, on 443, through Tars's egress proxy) is taken when it is not a list of host
+ *     names: a wildcard, a port, a scheme or a path, an IP address (a ClientHello names none), a name in upper case (the
+ *     proxy compares them as written), an empty name, one over 253 characters or with a label over 63, a label that
+ *     begins or ends with a dash, a name twice, or more than 32 of them; or its refusal echoes a name; or a task
+ *     without one is given any host.
  */
 
 const BASE = 'a'.repeat(40);
@@ -104,6 +110,23 @@ describe('tasks.jsonl', () => {
       const r = parseTasksJsonl(task({ instruction_files: bad }));
       expect(r.tasks, JSON.stringify(bad)).toEqual([]);
       expect(r.refused[0]?.reason, JSON.stringify(bad)).toContain('instruction_files');
+    }
+    // 12: network, host names in lower case, none when absent; refused otherwise, the field named and no name echoed.
+    expect(parseTasksJsonl(task()).tasks[0]?.network).toEqual([]);
+    expect(parseTasksJsonl(task({ network: [] })).tasks[0]?.network).toEqual([]);
+    expect(parseTasksJsonl(task({ network: ['registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org'] })).tasks[0]?.network)
+      .toEqual(['registry.npmjs.org', 'pypi.org', 'files.pythonhosted.org']);
+    expect(parseTasksJsonl(task({ network: Array.from({ length: 32 }, (_, i) => `h${i}.npmjs.example`) })).tasks).toHaveLength(1);
+    const badNetworks: unknown[] = [
+      'registry.npmjs.org', null, 3, [3], ['*.npmjs.org'], ['registry.npmjs.org:443'], ['https://registry.npmjs.org'], ['registry.npmjs.org/x'],
+      ['104.16.0.1'], ['::1'], ['Registry.npmjs.org'], [''], [`${'a'.repeat(64)}.npmjs.org`], [`${'a.'.repeat(127)}npmjs.org`],
+      ['-x.npmjs.org'], ['x-.npmjs.org'], ['x..npmjs.org'], ['pypi.org', 'pypi.org'], Array.from({ length: 33 }, (_, i) => `h${i}.npmjs.example`),
+    ];
+    for (const bad of badNetworks) {
+      const r = parseTasksJsonl(task({ network: bad }));
+      expect(r.tasks, JSON.stringify(bad)).toEqual([]);
+      expect(r.refused[0]?.reason, JSON.stringify(bad)).toMatch(/^network: /);
+      expect(r.refused[0]?.reason, JSON.stringify(bad)).not.toMatch(/npmjs|pypi/);
     }
     // A task_id seen on an earlier line: the later one is refused, naming the earlier.
     const dup = parseTasksJsonl(`${task()}\n${task()}\n`);

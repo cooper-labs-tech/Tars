@@ -42,6 +42,11 @@ export interface LoadTask {
    * there). True when absent.
    */
   instruction_files: boolean;
+  /**
+   * The hosts its setup, its session and its test may reach, on 443, through its arrival's egress proxy
+   * (egress-proxy.ts): lower-case host names, 32 at most. None when absent: the proxy lets nothing through.
+   */
+  network: string[];
   language: string | null;
   setup: string[];
   test_cmd: string | null;
@@ -96,6 +101,13 @@ const hasControl = (s: string): boolean => [...s].some((ch) => {
   return PREAMBLE_CONTROLS.some(([from, to]) => c >= from && c <= to);
 });
 
+/** A task's network list: at most this many hosts. */
+const NETWORK_MAX = 32;
+/** A host name in lower case, as a ClientHello names one: labels of letters, digits and inner dashes, 63 at most. */
+const HOST_NAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+/** A host name, never an address: no ClientHello names one, and its last label is never all digits. */
+const isHostName = (v: unknown): v is string => typeof v === 'string' && HOST_NAME.test(v) && !/(^|\.)\d+$/.test(v);
+
 /** A task from one parsed line, or the reason it is refused, naming the field. */
 function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
   // The contract's id form (API.md § 5): a load session's upload names its task by it (`loadTaskId`). Never echoed.
@@ -108,6 +120,9 @@ function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
     return `preamble: text of ${PREAMBLE_MAX} characters at most, with no control or bidi character but a line feed or a tab`;
   }
   if (o.instruction_files !== undefined && typeof o.instruction_files !== 'boolean') return 'instruction_files: true or false';
+  if (o.network !== undefined && !(Array.isArray(o.network) && o.network.length <= NETWORK_MAX && o.network.every(isHostName) && new Set(o.network).size === o.network.length)) {
+    return `network: a list of at most ${NETWORK_MAX} host names, in lower case, each once (no address, port, scheme or wildcard)`;
+  }
   if (o.language !== undefined && !strOrNull(o.language)) return 'language: a string, or null';
   if (o.setup !== undefined && !strings(o.setup)) return 'setup: a list of strings';
   if (o.test_cmd !== undefined && !strOrNull(o.test_cmd)) return 'test_cmd: a string, or null';
@@ -127,6 +142,7 @@ function taskOf(o: Record<string, unknown>, line: number): LoadTask | string {
     line, task_id: o.task_id, project: o.project, repo: o.repo as string | null, base_commit: o.base_commit, prompt: o.prompt,
     ...(typeof o.preamble === 'string' ? { preamble: o.preamble } : {}),
     instruction_files: o.instruction_files !== false,
+    network: (o.network ?? []) as string[],
     language: (o.language ?? null) as string | null, setup: (o.setup ?? []) as string[], test_cmd: (o.test_cmd ?? null) as string | null,
     time_cap_min: o.time_cap_min, expected_tools: (o.expected_tools ?? []) as string[], harnesses: o.harnesses as LoadHarness[] | null,
     weight: o.weight, max_runs: o.max_runs, split: o.split as LoadSplit, train_ok: o.train_ok,

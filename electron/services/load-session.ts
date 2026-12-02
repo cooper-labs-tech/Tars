@@ -288,9 +288,12 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
  * environment, not only asked in the prompt:
  * - Tars's own environment passes by an allowlist (what a shell, git, node and the CLIs need to run), never by a
  *   denylist: a token, a key or a secret Tars inherited (GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, a cloud key), the SSH
- *   agent's socket, a pointer to the owner's config (XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL, ZDOTDIR) and a proxy carrying
- *   a password stay behind. A session's provider settings are Tars's own and pass, less any secret-named one (the
- *   owner's own provider keys): the tokens Tars mints for the terminal are added at its spawn (core/agent-pty.ts).
+ *   agent's socket, a pointer to the owner's config (XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL, ZDOTDIR) and any proxy of
+ *   the owner's (none is on the allowlist) stay behind. A session's provider settings are Tars's own and pass, less
+ *   any secret-named one (the owner's own provider keys): the tokens Tars mints for the terminal are added at its
+ *   spawn (core/agent-pty.ts).
+ * - The network is its arrival's egress proxy (egressEnv, egress-proxy.ts: its task's hosts, on 443), with Tars's own
+ *   addresses on loopback (its API, the endpoint proxy) reached directly.
  * - HOME is the arrival's own folder, beside its worktree (loadHomeOf), made fresh before its setup (load-engine.ts):
  *   gh's stored login, ~/.npmrc, ~/.aws, ~/.docker, ~/.netrc, ~/.gitconfig and the login shell's profile are not read.
  * - gh's config is an empty folder in it (GH_CONFIG_DIR): gh has no login, `gh auth token` fails and `gh pr create`
@@ -308,8 +311,6 @@ const KEPT = new Set(['PATH', 'LANG', 'LANGUAGE', 'TERM', 'COLORTERM', 'TZ', 'US
 const KEPT_WINDOWS = new Set(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432',
   'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'OS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'NUMBER_OF_PROCESSORS',
   'TEMP', 'TMP', 'USERNAME', 'COMPUTERNAME', 'PSMODULEPATH']);
-/** A proxy is kept only without a user and password in it. */
-const PROXIES = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY']);
 /** A name that says it carries a secret: never handed on by its provider either. */
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|(^|_)KEYS?(_|$)|API_?KEY/i;
 
@@ -318,9 +319,8 @@ function keptOf(inherited: Record<string, string | undefined>, platform: NodeJS.
   for (const [name, value] of Object.entries(inherited)) {
     if (value === undefined) continue;
     const up = name.toUpperCase();
-    const keep = PROXIES.has(up) ? !value.includes('@')
-      : platform === 'win32' ? KEPT.has(up) || KEPT_WINDOWS.has(up) || up.startsWith('LC_')
-        : KEPT.has(name) || name.startsWith('LC_');
+    const keep = platform === 'win32' ? KEPT.has(up) || KEPT_WINDOWS.has(up) || up.startsWith('LC_')
+      : KEPT.has(name) || name.startsWith('LC_');
     if (keep) out[name] = value;
   }
   return out;
@@ -349,6 +349,20 @@ function imposedEnv(home: string, platform: NodeJS.Platform): Record<string, str
 /** A load step's environment from Tars's own (its PATH completed by the caller), in the arrival's home (load-steps.ts). */
 export function loadStepEnv(inherited: Record<string, string | undefined>, home: string, platform: NodeJS.Platform = process.platform): Record<string, string> {
   return { ...keptOf(inherited, platform), ...imposedEnv(home, platform) };
+}
+
+/** Tars's own addresses, on loopback (its API, the endpoint proxy): never through the egress proxy. */
+const NO_PROXY = '127.0.0.1,localhost,::1';
+
+/**
+ * The environment that sends a load step's or session's network through its arrival's egress proxy (egress-proxy.ts):
+ * both cases of each name, as tools read one or the other (curl only the lower-case http_proxy). None without a port.
+ */
+export function egressEnv(port: number | undefined): Record<string, string> {
+  if (port === undefined) return {};
+  const url = `http://127.0.0.1:${port}`;
+  // NODE_USE_ENV_PROXY: Node's own fetch takes the variables only when told (the Audit's I-3 on #739).
+  return { HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url, NO_PROXY, no_proxy: NO_PROXY, NODE_USE_ENV_PROXY: '1' };
 }
 
 /**
@@ -394,6 +408,8 @@ export function loadTerminalEnv(provider: string, o: {
   platform?: NodeJS.Platform;
   /** The task's `instruction_files` (load-pool.ts): false, opencode's switches (the other CLIs' are on their line). */
   instructionFiles?: boolean;
+  /** Its arrival's egress proxy's port (load-engine.ts, through the agent's record): its network. */
+  egressPort?: number;
 }): Record<string, string> {
   const platform = o.platform ?? process.platform;
   const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name)));
@@ -404,6 +420,7 @@ export function loadTerminalEnv(provider: string, o: {
   return {
     ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform),
     ...opencodeLoadEnv(provider, fromProvider, { instructionFiles: o.instructionFiles }),
+    ...egressEnv(o.egressPort),
   };
 }
 

@@ -145,7 +145,8 @@ export interface LoadPoolView {
   /** Each project of the pool, decided as the Projects view decides it (`state`, and `reason` when refused). */
   projects: Array<{ path: string; name: string; repo: string | null; visibility: Visibility; state: LoadProjectState; reason?: string; tasks: number }>;
   /** The tasks that will run, in file order, with every setup line and test command as they will run. */
-  tasks: Array<{ n: number; line: number; taskId: string; project: string; split: LoadSplit; capMin: number; setup: string[]; testCmd: string | null; harnesses: LoadHarness[] | null }>;
+  /** Each runnable task as it will run: its setup and test, and `network`, the hosts its arrival's egress proxy lets through. */
+  tasks: Array<{ n: number; line: number; taskId: string; project: string; split: LoadSplit; capMin: number; setup: string[]; testCmd: string | null; harnesses: LoadHarness[] | null; network: string[] }>;
   refused: RefusedLine[];
   endpoints: Array<{ id: string; name: string; baseUrl: string }>;
   harnesses: LoadHarness[];
@@ -436,7 +437,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return {
       pool: pool.name, dir: pool.dir, writtenAt: pool.writtenAt, sha256: pool.sha256,
       total: parsed.tasks.length + parsed.refused.filter(r => r.line > 0).length, runnable: runnable.length, counts, projects,
-      tasks: runnable.map((t, i) => ({ n: i + 1, line: t.line, taskId: t.task_id, project: t.project, split: t.split, capMin: t.time_cap_min, setup: t.setup, testCmd: t.test_cmd, harnesses: t.harnesses })),
+      tasks: runnable.map((t, i) => ({ n: i + 1, line: t.line, taskId: t.task_id, project: t.project, split: t.split, capMin: t.time_cap_min, setup: t.setup, testCmd: t.test_cmd, harnesses: t.harnesses, network: t.network })),
       refused, endpoints: [...endpoints.values()], harnesses: [...new Set(agents.map(a => a.harness))], agents,
     };
   }

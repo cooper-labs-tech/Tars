@@ -336,6 +336,11 @@ reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
   most 4,096 characters, no control or bidi character but a line feed or a tab. It is in the bytes the approval hashes;
 - instruction_files, optional, true or false (true when absent): false starts the task's session's CLI with no
   instruction file at all (below). Per task, as the preamble: only tasks.jsonl is in the bytes the approval hashes;
+- network, optional, a list of at most 32 host names in lower case (none when absent): the hosts the task's setup,
+  session and test may reach, on 443, through its arrival's own egress proxy (`services/egress-proxy.ts`), which opens
+  a tunnel to such a host only when every address it resolves to is public and the TLS ClientHello names it, and lets
+  nothing else through, plain HTTP included. In the bytes the approval hashes, and in the pool's view (`network` on each
+  task), where the approval says an allowed host is a channel both ways: a package registry takes uploads too;
 - language, setup (a list of commands), test_cmd (or null) and time_cap_min (10 to 120);
 - expected_tools, harnesses (null for any), weight and max_runs;
 - split (train, heldout or eval), train_ok, source and licence.

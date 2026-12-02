@@ -83,9 +83,12 @@ export interface LoadEngineDeps {
   git(cwd: string, args: string[], o?: { env?: Record<string, string> }): Promise<string>;
   /**
    * The agent works in this worktree (its worktreePath), until release; with `instructionFiles` false (its task's
-   * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts).
+   * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts); its terminal's network is
+   * the arrival's egress proxy, on `egressPort`.
    */
-  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean }): void;
+  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean; egressPort: number }): void;
+  /** An egress proxy for one arrival, letting its task's hosts through and no other (egress-proxy.ts). */
+  startEgress(allow: string[]): Promise<{ port: number; close(): void }>;
   /**
    * Under a task's `instruction_files: false`, the instruction files the agent's CLI would still load there, which no
    * switch reaches (load-session.ts instructionFilesLeft): none, or no session starts.
@@ -113,8 +116,11 @@ export interface LoadEngineDeps {
     takeNow(ask: LoadSlotAsk): Promise<LoadLease | undefined>;
     takeWithin(ask: LoadSlotAsk, ms: number, signal: AbortSignal): Promise<{ lease?: LoadLease; waitedMs: number }>;
   };
-  /** Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment, `home` its HOME). */
-  runStep(o: { command: string; cwd: string; home: string; capMs: number; signal: AbortSignal }): Promise<StepResult>;
+  /**
+   * Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment, `home` its HOME,
+   * its network the arrival's egress proxy on `egressPort`).
+   */
+  runStep(o: { command: string; cwd: string; home: string; capMs: number; signal: AbortSignal; egressPort?: number }): Promise<StepResult>;
   /** The free disk, in GB (health/machine.ts), and the floor under which the run stops (the heavy runs' floor). */
   freeDiskGb(): number | null;
   diskFloorGb(): number;
@@ -186,6 +192,8 @@ interface Session {
   /** The worktree's tree after the setup: what the diff stat starts from. */
   baseTree?: string;
   launchedAt?: number;
+  /** Its egress proxy (C4): its steps' and its session's network, closed at its end. */
+  egress?: { port: number; close(): void };
 }
 
 /** What a load task's session is told before its task. */
@@ -312,7 +320,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       if (ac.signal.aborted) { got.lease?.release(); return { result: 'not_run', reason: 'stopped', slotWaitMs: got.waitedMs }; }
       if (!got.lease) return { result: 'not_run', reason: 'heavy_slot', slotWaitMs: got.waitedMs };
       try {
-        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, home, capMs, signal: ac.signal });
+        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, home, capMs, signal: ac.signal, egressPort: s.egress?.port });
         const timed = { slotWaitMs: got.waitedMs, durationMs: r.durationMs };
         if (r.aborted) return { result: 'not_run', reason: 'stopped', ...timed };
         if (r.atCap) return { result: 'failed', atCap: true, ...timed };
@@ -496,6 +504,9 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       deps.release(s.made.agentId);
       await removeWorktree(s.made);
     } finally {
+      // Its network ends with it, its test included (C4).
+      s.egress?.close();
+      s.egress = undefined;
       finishing.set(s.runId, (finishing.get(s.runId) ?? 1) - 1);
     }
   }
@@ -597,9 +608,19 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     // Its home made fresh beside the worktree (load-session.ts: the HOME of its steps and its session), its worktree
     // set and its TMPDIR emptied (load-handlers.ts): a session started without them would start on what an earlier one
     // left, or in the owner's home, so none starts.
+    // Its egress proxy (the sandbox plan's C4): its task's hosts and no other, for its steps and its session; none
+    // started, nothing runs.
+    try {
+      s.egress = await deps.startEgress(task.network ?? []);
+    } catch (err) {
+      lease?.release();
+      console.error(`[load] arrival ${planned.n} of ${runId}: no egress proxy: ${(err as Error).message}`);
+      await end(s, 'error', 'its egress proxy did not start');
+      return;
+    }
     try {
       makeLoadHome(loadHomeOf(where), { fresh: true });
-      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false });
+      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false, egressPort: s.egress.port });
     } catch (err) {
       lease?.release();
       console.error(`[load] arrival ${planned.n} of ${runId}: ${agent.id} not prepared: ${(err as Error).message}`);
@@ -629,7 +650,7 @@ export function createLoadEngine(deps: LoadEngineDeps) {
             await end(s, 'error', `no home for setup line ${i + 1}`);
             return;
           }
-          const r = await deps.runStep({ command: task.setup[i], cwd: where, home, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal });
+          const r = await deps.runStep({ command: task.setup[i], cwd: where, home, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal, egressPort: s.egress.port });
           // A stop of the run ended the task meanwhile (end() records the line it was at).
           if (r.aborted || open.get(agent.id) !== s) return;
           if (r.atCap || r.exitCode !== 0) {

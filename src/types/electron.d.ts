@@ -3179,8 +3179,12 @@ export interface LoadPoolView {
   counts: { train: number; heldout: number; eval: number; tasks: number };
   /** Each project of the pool, decided as the Projects view decides it: a refused one with its reason, its tasks left out. */
   projects: Array<{ path: string; name: string; repo: string | null; visibility: 'public' | 'allowed_by_name' | 'refused'; state: LoadProjectState; reason?: string; tasks: number }>;
-  /** The tasks that would run, in file order, with every setup line and test command as they would run. */
-  tasks: Array<{ n: number; line: number; taskId: string; project: string; split: LoadSplit; capMin: number; setup: string[]; testCmd: string | null; harnesses: LoadHarness[] | null }>;
+  /**
+   * The tasks that would run, in file order, with every setup line and test command as they would run, and `network`,
+   * the hosts its setup, session and test may reach on 443 (none: no host). The approval says an allowed host is a
+   * channel both ways: a package registry takes uploads too.
+   */
+  tasks: Array<{ n: number; line: number; taskId: string; project: string; split: LoadSplit; capMin: number; setup: string[]; testCmd: string | null; harnesses: LoadHarness[] | null; network: string[] }>;
   refused: LoadRefusedLine[];
   endpoints: Array<{ id: string; name: string; baseUrl: string }>;
   harnesses: LoadHarness[];

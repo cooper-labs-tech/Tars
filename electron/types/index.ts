@@ -369,6 +369,11 @@ export interface AgentStatus {
    * removed with it: its CLI starts with no instruction file (services/load-session.ts). Main process only.
    */
   loadInstructionFiles?: false;
+  /**
+   * A load agent's arrival's egress proxy, on 127.0.0.1 (services/egress-proxy.ts), set with its worktree and removed
+   * with it: its terminal's network (services/load-session.ts egressEnv). Main process only.
+   */
+  loadEgressPort?: number;
 }
 
 /**

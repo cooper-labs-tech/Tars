@@ -108,6 +108,11 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *  E20. (#715's contract, API.md § 5, and the Audit's L1 on #705, written before the code.) A load window's session goes
  *      up as the owner's own traffic: its trace is not marked, when its session starts, with the proposal's id and the
  *      task's (`trigger: "load"`, `loadProposalId`, `loadTaskId` in its upload's `start`).
+ *  E26. (The sandbox plan's C4, written before the code.) An arrival reaches the network around Tars's egress proxy, or
+ *      through one that lets another task's hosts through: none is started for it with its own task's `network` list
+ *      (an empty one for a task with none), its port is not given to each of its steps and to its session's agent
+ *      (prepare), or it is left open once the arrival ended (its test included), or ended before its session. A proxy
+ *      that does not start lets the arrival run without one: it must end in error, nothing run.
  */
 
 let dir: string;
@@ -167,6 +172,11 @@ interface Fakes {
   stepHomes: string[];
   /** Each session's trace as marked at its start (E20). */
   starts: Array<{ traceId: string; proposalId: string; taskId: string }>;
+  /** Each egress proxy started, with its list, its port, and whether it was closed (E26); the port each step got. */
+  egress: Array<{ allow: string[]; port: number; closed: boolean }>;
+  stepPorts: Array<number | undefined>;
+  /** What happened in what order (E26). */
+  events: string[];
   /** How each step ends (a setup line or a test_cmd), and what it does in its folder. */
   step: (o: { command: string; cwd: string; capMs: number; signal: AbortSignal }) => Promise<StepResult>;
   disk: number | null;
@@ -222,7 +232,17 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
         return f.slot.free ? { lease: lease(), waitedMs: f.slot.waitMs ?? 0 } : { waitedMs: ms };
       },
     },
-    runStep: async (o) => { f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); f.stepHomes.push((o as { home?: string }).home ?? 'none'); return f.step(o); },
+    runStep: async (o) => {
+      f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); f.stepHomes.push((o as { home?: string }).home ?? 'none');
+      f.stepPorts.push((o as { egressPort?: number }).egressPort); f.events.push(`step ${o.command}`);
+      return f.step(o);
+    },
+    startEgress: async (allow: string[]) => {
+      const e = { allow, port: 41000 + f.egress.length, closed: false };
+      f.egress.push(e);
+      f.events.push(`egress ${e.port} open`);
+      return { port: e.port, close: () => { e.closed = true; f.events.push(`egress ${e.port} closed`); } };
+    },
     freeDiskGb: () => f.disk,
     diskFloorGb: () => 15,
     traceOf: (agentId) => `tr-${agentId}`,
@@ -256,7 +276,7 @@ beforeEach(() => {
       { id: 'a2', name: 'Load 2', projectPath: project, provider: 'qwen-code', status: 'idle', endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
     ],
     grant: { endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
-    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], starts: [], step: async () => ok(), disk: 200, tags: [],
+    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], starts: [], egress: [], stepPorts: [], events: [], step: async () => ok(), disk: 200, tags: [],
     launches: [], stops: [], log: [], running: true, cap: { ok: true }, listeners: [],
   };
 });
@@ -868,6 +888,55 @@ describe('the test (part 3)', () => {
   });
 });
 
+describe('the egress proxy of an arrival (E26)', () => {
+  it('E26: started with its task\'s list, its port given to each step and to its agent, closed once its test has run', async () => {
+    const prepared: Array<Record<string, unknown>> = [];
+    const p = plan([task({ setup: ['npm ci'], test_cmd: 'npm test', network: ['registry.npmjs.org'] } as Partial<LoadTask>)], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p, { prepare: (agentId, worktreePath, o) => { prepared.push(o); f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; } }));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.egress).toEqual([{ allow: ['registry.npmjs.org'], port: 41000, closed: false }]);
+    expect(prepared).toEqual([expect.objectContaining({ egressPort: 41000 })]);
+    setStatus('a1', 'running');
+    setStatus('a1', 'waiting');
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: expect.anything() }));
+    expect(f.stepPorts).toEqual([41000, 41000]);
+    expect(f.events).toEqual(['egress 41000 open', 'step npm ci', 'step npm test', 'egress 41000 closed']);
+    await e.stop(RUN);
+  });
+
+  it('E26: a task with no list gets a proxy that lets nothing through; one ended before its session closes it; one that does not start runs nothing', async () => {
+    const p = plan([task({ setup: ['npm ci'] })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    // No list: an empty one.
+    let e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.egress.map(x => x.allow)).toEqual([[]]);
+    await e.stop(RUN);
+    expect(f.egress.every(x => x.closed)).toBe(true);
+    // Ended before its session (its setup failed): closed.
+    f.egress = []; f.events = []; f.running = true; f.launches = [];
+    f.step = async () => ok(1);
+    e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0 + 10);
+    await vi.waitFor(() => expect(f.egress[0]?.closed).toBe(true));
+    expect(f.launches).toEqual([]);
+    await e.stop(RUN);
+    // One that does not start: the arrival ends in error, no step, no session.
+    f.egress = []; f.events = []; f.running = true; f.steps = []; f.launches = []; f.log = [];
+    f.step = async () => ok();
+    e = createLoadEngine(deps(p, { startEgress: async () => { throw new Error('EADDRINUSE'); } }));
+    e.start(RUN);
+    await c.advance(T0 + 20);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'error' }));
+    expect(String(last(1)?.endDetail)).toContain('egress proxy');
+    expect(f.steps).toEqual([]);
+    expect(f.launches).toEqual([]);
+    await e.stop(RUN);
+  });
+});
+
 describe('a project config its CLI would read (E27)', () => {
   it('E27: a codex project config in the worktree ends the arrival before its setup, or at launch when the setup wrote it, the file named', async () => {
     let files: string[] = ['.codex/config.toml'];
@@ -929,7 +998,7 @@ describe('the trace and the stops (part 3)', () => {
     // None left: prepared with them off, checked before the setup and at launch, the session started.
     files = [];
     await run({ instruction_files: false });
-    expect(prepared).toEqual([{ instructionFiles: false }]);
+    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number) }]);
     expect(left.length).toBe(2);
     expect(f.steps.map(s => s.command)).toEqual(['echo one']);
     expect(f.launches).toHaveLength(1);
@@ -961,7 +1030,7 @@ describe('the trace and the stops (part 3)', () => {
     f.step = async () => ok();
     await run({});
     expect(left).toEqual([]);
-    expect(prepared).toEqual([{ instructionFiles: true }]);
+    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number) }]);
     expect(f.launches).toHaveLength(1);
   });
 

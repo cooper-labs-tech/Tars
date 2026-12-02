@@ -1,6 +1,6 @@
 import { spawn } from 'child_process';
 import { killTree } from '../platform/kill-tree';
-import { loadStepEnv } from './load-session';
+import { loadStepEnv, egressEnv } from './load-session';
 
 /**
  * A load task's steps (trace feature C3, part 3): its setup lines before its session and its test_cmd after it, from
@@ -27,8 +27,8 @@ export interface StepResult {
 }
 
 /** A step's environment, from the one given (Tars's own, its PATH completed by the caller), in the arrival's home. */
-export function stepEnv(base: Record<string, string | undefined>, home: string): Record<string, string> {
-  return { ...loadStepEnv(base, home), CI: '1' };
+export function stepEnv(base: Record<string, string | undefined>, home: string, egressPort?: number): Record<string, string> {
+  return { ...loadStepEnv(base, home), ...egressEnv(egressPort), CI: '1' };
 }
 
 /** Ends the step and everything under it. */

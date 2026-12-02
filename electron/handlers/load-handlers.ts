@@ -11,6 +11,7 @@ import { stopAgent } from '../core/agent-stop';
 import { agentStatusEmitter, emitAgentStatus } from '../services/agent-events';
 import { createLoadEngine, type LoadEngineDeps, type LoadLease, type LoadSlotAsk } from '../services/load-engine';
 import { runStep, stepEnv } from '../services/load-steps';
+import { startEgressProxy } from '../services/egress-proxy';
 import { instructionFilesLeft, loadHomeOf, loadStartPlaces, projectConfigLeft } from '../services/load-session';
 import { askSlot, giveSlotBack, slotTicketOf } from '../services/heavy-slot-runtime';
 import type { SlotAsk } from '../services/heavy-slot';
@@ -301,13 +302,19 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       a.worktreePath = worktreePath;
       // Its task's `instruction_files: false`: read at its launch (ipc-handlers.ts, core/agent-manager.ts).
       if (o.instructionFiles) delete a.loadInstructionFiles; else a.loadInstructionFiles = false;
+      // Its arrival's egress proxy: its terminal's network, read at its spawn (core/agent-manager.ts).
+      a.loadEgressPort = o.egressPort;
       save();
       emptyAgentTmp(agentId);
     },
     release: (agentId) => {
       const a = deps.agents.get(agentId);
-      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined)) { delete a.worktreePath; delete a.loadInstructionFiles; save(); }
+      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined || a.loadEgressPort !== undefined)) {
+        delete a.worktreePath; delete a.loadInstructionFiles; delete a.loadEgressPort; save();
+      }
     },
+    // Each arrival's own egress proxy (C4): its task's hosts on 443, nothing else.
+    startEgress: (allow) => startEgressProxy({ allow }).then(p => ({ port: p.port, close: () => { void p.close(); } })),
     // What the agent's CLI would load there whatever it is told: its own folders as its terminal will have them.
     instructionFilesLeft: (agentId, worktreePath) => {
       const a = deps.agents.get(agentId);
@@ -343,7 +350,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     minuteMs: loadMinuteMs(),
     slot: loadSlot(),
     // A setup line or a test_cmd: Tars's environment, its PATH completed, without its tokens (services/load-steps.ts).
-    runStep: ({ home, ...o }) => runStep({ ...o, env: stepEnv({ ...process.env, PATH: buildFullPath() }, home) }),
+    runStep: ({ home, egressPort, ...o }) => runStep({ ...o, env: stepEnv({ ...process.env, PATH: buildFullPath() }, home, egressPort) }),
     freeDiskGb: () => diskFreeGb(os.homedir()),
     // The floor every heavy run of the machine waits behind (services/heavy-slot-runtime.ts): 15 GB unless set.
     diskFloorGb: () => Number(deps.getAppSettings().heavySlotMinDiskGb ?? 15),

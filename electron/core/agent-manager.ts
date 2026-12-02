@@ -1357,6 +1357,7 @@ async function spawnShell(agent: AgentStatus): Promise<{ ptyProcess: pty.IPty; c
         ? loadTerminalEnv(agentProvider.id, {
           inherited: withPath(process.env, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome(agent), { fresh: false, cli: agentProvider.id }),
           instructionFiles: agent.loadInstructionFiles,
+          egressPort: agent.loadEgressPort,
         })
         : { ...withPath(process.env, fullPath, process.platform), ...providerEnvVars }),
       // CLAUDE_MGR_API_URL is imposed by spawnAgentPty, on the one line that
