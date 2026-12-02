@@ -14,25 +14,41 @@ type Phase = 'stopped' | 'starting' | 'retrying' | 'listening' | 'failed';
 
 let phase: Phase = 'stopped';
 const waiters = new Set<() => void>();
+/** Why the boot stopped before it started the API server (noteBootFailed), or null. */
+let bootFailure: Error | null = null;
 
 const decided = (p: Phase): boolean | undefined => (p === 'listening' || p === 'stopped' ? true : p === 'failed' ? false : undefined);
 
 export function noteApiPhase(next: Phase): void {
+  // A new boot forgets the last one's failure.
+  if (next === 'starting') bootFailure = null;
   phase = next;
   if (decided(phase) === undefined) return;
   for (const w of [...waiters]) w();
 }
 
+/**
+ * The boot stopped before it started the API server (core/boot-guard.ts, which calls this only until initApiServer has
+ * run): no server will ever settle the phase, so it is settled here, and every start waiting or to come is refused with
+ * `sentence`, which names the step, where a port given up answers false and its callers say NOT_LISTENING.
+ */
+export function noteBootFailed(sentence: string): void {
+  bootFailure = new Error(sentence);
+  noteApiPhase('failed');
+}
+
+/** True once Tars listens; false once it gave its port up; rejected with the reason once its boot stopped short of it. */
 export function apiListening(): Promise<boolean> {
-  const now = decided(phase);
-  if (now !== undefined) return Promise.resolve(now);
-  return new Promise(resolve => {
-    const w = () => {
+  return new Promise((resolve, reject) => {
+    const settle = (): boolean => {
       const v = decided(phase);
-      if (v === undefined) return;
-      waiters.delete(w);
-      resolve(v);
+      if (v === undefined) return false;
+      if (!v && bootFailure) reject(bootFailure);
+      else resolve(v);
+      return true;
     };
+    if (settle()) return;
+    const w = () => { if (settle()) waiters.delete(w); };
     waiters.add(w);
   });
 }
