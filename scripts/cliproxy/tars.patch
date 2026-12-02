@@ -238,10 +238,10 @@ index 6e5e62b..785d66b 100644
  
 diff --git a/internal/api/handlers/management/claude_usage.go b/internal/api/handlers/management/claude_usage.go
 new file mode 100644
-index 0000000..63dc8b8
+index 0000000..85b0853
 --- /dev/null
 +++ b/internal/api/handlers/management/claude_usage.go
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,107 @@
 +// Tars's patch: one fixed route reads a Claude account's usage, in place of the generic api-call route (the CLIProxyAPI
 +// plan, M33). It takes the account and nothing else: no method, URL, header, body or proxy of the caller's.
 +package management
@@ -257,6 +257,7 @@ index 0000000..63dc8b8
 +	"time"
 +
 +	"github.com/gin-gonic/gin"
++	log "github.com/sirupsen/logrus"
 +)
 +
 +// claudeUsageURL is the one URL the route reaches, fixed in the code. Only the test build (the tarstest tag,
@@ -335,6 +336,8 @@ index 0000000..63dc8b8
 +
 +	resp, err := claudeUsageClient().Do(req)
 +	if err != nil {
++		// The error names the URL tried and why it failed; never the token, which is in a header, not the URL.
++		log.WithError(err).Warn("claude-usage: Anthropic did not answer")
 +		c.JSON(http.StatusBadGateway, gin.H{"error": "Anthropic did not answer"})
 +		return
 +	}
