@@ -80,6 +80,8 @@
 //     when never sent).
 // N2. A provider off the list, or a host off it (a private one), refuses the batch, or is stored as sent.
 // N3. Sent again without them, a session loses them.
+// N4. (#722's Audit, I-2, 02/12) A session's `endpointName`, a free label no Tars sends, is taken, stored or read back
+//     on § 6.1 or § 6.2; or the sessions table keeps a column for it after the migrations, or 014's down loses a row.
 //
 // The outcome documented (01/12, API.md § 5, the Audit's C1): the ways it can fail, written before the code.
 // O1. An outcome as the trace stack writes it today (task, tasks, #689's gates, #705's load) is refused, or does not
@@ -270,6 +272,8 @@ const MIGRATION_ADDS = readdirSync(join(ROOT, 'migrations')).filter((f) => /^\d{
     version: f.slice(0, 3),
     tables: [...sql.matchAll(/CREATE TABLE (\w+)/g)].map((m) => m[1]),
     columns: [...sql.matchAll(/ALTER TABLE (\w+) ADD COLUMN (\w+)/g)].map((m) => `${m[1]}.${m[2]}`),
+    // What an up drops (014: a column no Tars sends): its down gives the column back, empty.
+    drops: [...sql.matchAll(/ALTER TABLE (\w+) DROP COLUMN (?:IF EXISTS )?(\w+)/g)].map((m) => `${m[1]}.${m[2]}`),
   };
 });
 // How a session was masked, and what was done to a turn.
@@ -282,7 +286,7 @@ const INTERVENTIONS = {
 function session(over: Record<string, unknown> = {}) {
   return {
     sessionId: 'sess-1', agentId: 'agent-1', projectKey: PROJECT, harness: 'codex', harnessVersion: '0.163.0',
-    endpointKey: 'e'.repeat(16), endpointName: 'Lab', model: 'open-model-a', startedAt: T0, finalStatus: 'open',
+    endpointKey: 'e'.repeat(16), model: 'open-model-a', startedAt: T0, finalStatus: 'open',
     turnCount: 1, requestCount: 2, tokensIn: 300, tokensCached: 100, tokensOut: 40, mixed: false, unknownTurns: 0, ...over,
   };
 }
@@ -976,6 +980,12 @@ describe('trace back-office, end to end', () => {
     assert.deepEqual(note('endpointClass.offTheLists', [b.endpointProvider, b.endpointHost]), ['other', null]);
     const wrong = await call('PUT', '/v1/batches/batch-class-4', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-class', endpointHost: 443 })] } });
     assert.deepEqual(note('endpointClass.wrongType', [wrong.status, wrong.json?.error]), [422, 'invalid_batch']);
+    // N4. A free label beside the class: refused like any unknown key, and named on neither read.
+    const named = await call('PUT', '/v1/batches/batch-class-5', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-class', endpointName: 'Lab' })] } });
+    const bRead = (await call('GET', `/v1/read/sessions/${installB.id}/b-class`, { token: reader.token })).json.session;
+    const bListed = (await call('GET', `/v1/read/sessions?install=${installB.id}`, { token: reader.token })).json.sessions;
+    assert.deepEqual(note('endpointClass.nameRefused', [named.status, named.json?.error, 'endpointName' in bRead, bListed.some((s: any) => 'endpointName' in s)]),
+      [422, 'invalid_batch', false, false]);
     // B's session goes again, so the later steps count B's sessions as they did.
     assert.equal((await call('DELETE', '/v1/sessions/b-class', { token: installB.token })).status, 200);
   });
@@ -1031,7 +1041,7 @@ describe('trace back-office, end to end', () => {
         const tables = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")).rows.map((r) => r.tablename as string).filter((t) => !skip.has(t));
         const out: Record<string, string> = {};
         for (const t of tables) {
-          const left = gone.flatMap((m) => m.columns).filter((c) => c.startsWith(`${t}.`)).map((c) => ` - '${c.slice(t.length + 1)}'`).join('');
+          const left = gone.flatMap((m) => [...m.columns, ...m.drops]).filter((c) => c.startsWith(`${t}.`)).map((c) => ` - '${c.slice(t.length + 1)}'`).join('');
           const r = (await client.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(x, '|' ORDER BY x), '')) AS d FROM (SELECT (to_jsonb(t)${left})::text AS x FROM "${t}" t) s`)).rows[0];
           out[t] = `${r.n}:${r.d}`;
         }
@@ -1043,18 +1053,20 @@ describe('trace back-office, end to end', () => {
       const schemaWithout = (gone: Adds) => {
         const tables = gone.flatMap((m) => m.tables);
         const columns = new Set(gone.flatMap((m) => m.columns));
-        return fullSchema.filter((c) => !columns.has(c) && !tables.includes(c.split('.')[0]));
+        return [...fullSchema.filter((c) => !columns.has(c) && !tables.includes(c.split('.')[0])), ...gone.flatMap((m) => m.drops)].sort();
       };
+      // N4. No column is left for the free label a session no longer carries.
+      assert.equal(note('migrate.withData.endpointNameColumn', fullSchema.includes('sessions.endpoint_name')), false);
       // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
       const downs = [...MIGRATION_ADDS].reverse();
       const steps = downs.map((_, i) => downs.slice(0, i + 1));
-      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['012', '011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['014', '012', '011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
         (await client.query('SELECT request_id, live_sessions FROM requests WHERE live_sessions IS NOT NULL ORDER BY 1')).rows.map((r) => [r.request_id, r.live_sessions]),
       ];
-      assert.ok(downs.every((m) => m.columns.length + m.tables.length > 0), 'every up file read added a column or a table');
+      assert.ok(downs.every((m) => m.columns.length + m.tables.length + m.drops.length > 0), 'every up file read added or dropped a column, or added a table');
       // Before any down, the digests each step will be held to: the same rows, without what that step's downs dropped.
       note('migrate.withData.before', await rows([]));
       const expected: Record<string, string>[] = [];
@@ -1087,11 +1099,11 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // X6, C8, T6, K6, L6, E8, M2, M3. Down through 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
+      // N4, X6, C8, T6, K6, L6, E8, M2, M3. Down through 014, 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
       for (const [i, gone] of steps.entries()) {
         const v = downs[i]!.version;
         note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());
-        assert.deepEqual(note(`migrate.withData.schemaAfterDown${v}`, await schema()), schemaWithout(gone), `the down of ${v} dropped exactly what its up added`);
+        assert.deepEqual(note(`migrate.withData.schemaAfterDown${v}`, (await schema()).sort()), schemaWithout(gone), `the down of ${v} undid exactly what its up did`);
         assert.deepEqual(note(`migrate.withData.afterDown${v}`, await rows(gone)), expected[i], `the down of ${v} kept every row and value but its own`);
       }
       note('migrate.withData.up', runCli(['migrate', 'up'], env).trim());

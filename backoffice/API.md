@@ -229,7 +229,6 @@ missing blob, then `PUT` the batch, and send any `missingBlobs` it reports.
 | `harnessVersion` | string ≤ 40 | no | |
 | `nativeSessionId` | string ≤ 128 | no | The CLI's own session id |
 | `endpointKey` | string ≤ 64 | no | An opaque key of the model endpoint the session used |
-| `endpointName` | string ≤ 60 | no | |
 | `endpointProvider` | string | no | Who serves the model, comparable across installs (`endpointKey` is per install): `openai`, `anthropic`, `openrouter`, `google`, `deepseek`, `local` or `other`. Any other string is stored as `other`, never refused. Kept when absent |
 | `endpointHost` | string | no | The endpoint's host, only when it is a public API host: `api.openai.com`, `api.anthropic.com`, `openrouter.ai`, `generativelanguage.googleapis.com` or `api.deepseek.com`, compared lowercase and whole (no port, no path, no user). Any other host is stored as nothing (`null`), never refused: a private or LAN host is never stored. Kept when absent |
 | `model` | string ≤ 200 | yes | The model id as requested |
@@ -518,8 +517,9 @@ The server stores what it is given, so privacy is decided on the client:
   in hex, with a secret that never leaves the install. Paths hold user names and private folder
   names; a reader only needs to group sessions by project, which the key allows. The same project
   on two installs gets two unrelated keys.
-- **Endpoints:** an `endpointKey` of the same kind, and a display name; a provider class (`endpointProvider`), and the
-  host only of a public API on § 5's list (`endpointHost`). Never a base URL, a private host or a key.
+- **Endpoints:** an `endpointKey` of the same kind, a provider class (`endpointProvider`), and the host only of a
+  public API on § 5's list (`endpointHost`). Never a base URL, a private host, a key, or a name: `endpointName`, a
+  free label, is refused like any unknown key, and no column holds one (migration `014_drop_endpoint_name`).
 - **The machine:** a session's `environment` holds exact values (the model, the chip, the cores, the memory, the
   system, the locale, the time zone), and only the keys of § 5's table, so no serial number, host name or user
   name can come with them. The server keeps them on the session's own row: every deletion of the session or the
@@ -562,6 +562,7 @@ before the clients.
 | 01/12/2026 | `GET /v1/health` (§ 1), `GET /v1/read/me` (§ 6.8), the token and health limits in § 2; no migration |
 | 01/12/2026 | `endpointProvider` and `endpointHost` on a session (§ 5), read back on every session, migration `012_endpoint_class` |
 | 01/12/2026 | `outcome` documented (§ 5): its named keys held to their types, every other key kept as sent; nothing Tars already sends is refused; no migration |
+| 02/12/2026 | a session's `endpointName` is refused like any unknown key, and neither read names it (§ 5, § 6.1, § 6.2); migration `014_drop_endpoint_name` drops its column |
 
 ## 9. Load window proposals
 
