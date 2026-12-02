@@ -268,6 +268,16 @@ dark and light, the narrowest window (1200 by 800), its states, and a notes fram
 provide. Once a feature is built, its frames join the line of its page above, and a new section joins
 `e2e/surfaces.mjs`.
 
+The chat as the main surface (option A, the owner's decision of 01/12), in `design/chat-redesign-a.pen` at x 10000
+(dark) and 11540 (light), each 1440 by 900; Chat · T · notes says what each shows:
+- Chat · T · a thread at work; · an approval asked; · a question asked; · waiting in its terminal; · the composer,
+  @ files and the queue; · the terminal drawer; · the sidebar, a row hovered, sections open; · Welcome, importing
+  history; · Settings, Remote access; · Settings, Chats; · the diff panel, a line commented; · an agent's thread,
+  messages from others; · a secret asked; · a new chat; · first launch, nothing yet.
+- Chat · T · Home, the navigation in the footer; · Home, More open; · Kanban, not connected; · Settings card, Agents:
+  the pages of the owner's pass (tars-redesign.pen) in this navigation, its footer icons named on hover, to set beside
+  the same pages in the owner's pass navigation.
+
 For 2.0.4:
 - Memory, one picture (Brain links to the Vault): Memory · one picture · Settings, Memory Backends, · Brain, Backends
   (each with its light copy, Settings at the narrowest window), · states (and its light copy), · notes for the Backend.
