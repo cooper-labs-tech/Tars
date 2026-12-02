@@ -14,6 +14,7 @@ import {
   Zap,
   MessagesSquare,
   Users,
+  Timer,
 } from 'lucide-react';
 import { SlackIcon } from './SlackIcon';
 import { TasmaniaIcon } from './TasmaniaIcon';
@@ -61,6 +62,7 @@ export const SECTION_GROUPS: SettingsGroup[] = [
       { id: 'inference-endpoints', label: 'Inference endpoints', description: 'OpenAI-compatible servers your agents can run on, and whether their sessions may be recorded as traces.', icon: Cloud },
       { id: 'cli', label: 'CLI Paths', description: 'Where each command line tool lives on this machine.', icon: Terminal },
       { id: 'permissions', label: 'Permissions', description: 'How far an agent may go before it asks you.', icon: Shield },
+      { id: 'load-windows', label: 'Load windows', description: 'Test runs on your projects, within limits you approve once.', icon: Timer },
     ],
   },
   {

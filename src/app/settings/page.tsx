@@ -22,6 +22,7 @@ import {
   AIProvidersSection,
   ClaudeAccountsSection,
   InferenceEndpointsSection,
+  LoadWindowsSection,
   PermissionsSection,
   SkillsSection,
   McpSection,
@@ -56,6 +57,8 @@ const HEADER_ACTIONS: Record<SettingsSection, { label: string; kind: HeaderActio
   terminal: { label: 'Save', kind: 'save' },
   notifications: { label: 'Save', kind: 'save' },
   permissions: { label: 'Save', kind: 'save' },
+  // Approve, Save and Withdraw sit in the section, as drawn.
+  'load-windows': { label: '', kind: 'none' },
   git: { label: 'Save', kind: 'save' },
   socialdata: { label: 'Save', kind: 'save' },
   'google-workspace': { label: 'Save', kind: 'save' },
@@ -199,6 +202,8 @@ function SettingsPageInner() {
         return <InferenceEndpointsSection />;
       case 'permissions':
         return <PermissionsSection settings={settings} />;
+      case 'load-windows':
+        return <LoadWindowsSection />;
       case 'skills':
         return <SkillsSection skills={skills} />;
       case 'hermes':

@@ -70,7 +70,7 @@ export const PAGES = [
   { name: 'tray-panel', route: '/tray-panel', settle: 2000 },
 ];
 
-// Les 20 sections de Settings. Depuis le regroupement, chaque section est un
+// Les 21 sections de Settings. Depuis le regroupement, chaque section est un
 // groupe cliqué puis son enfant : le nom de surface reste celui d'avant pour
 // que les baselines et l'inventaire ne bougent pas.
 const SETTINGS_TREE = [
@@ -82,6 +82,9 @@ const SETTINGS_TREE = [
   ['inference-endpoints', 'AI & Providers', 'Inference endpoints'],
   ['cli-paths', 'AI & Providers', 'CLI Paths'],
   ['permissions', 'AI & Providers', 'Permissions'],
+  // #714: the load windows' section, after Permissions as in the settings' own list (frames j4K1la/alecm, not
+  // approved, which is what the seed holds; beCof/cbGHq approved).
+  ['load-windows', 'AI & Providers', 'Load windows'],
   ['hermes', 'Hermes', 'Connection'],
   ['hermes-gateways', 'Hermes', 'Gateways'],
   ['notifications', 'General', 'Notifications'],
