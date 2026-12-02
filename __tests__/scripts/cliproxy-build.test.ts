@@ -26,6 +26,8 @@ import * as build from '../../scripts/cliproxy/build.mjs';
  *  9. A witness, the same build with `tarstest`, that the checks do not catch on all three counts is taken as proof.
  * 10. Release artefacts are made outside `npm run release`, or without a signing identity; a bench build asks for one.
  * 11. On a host the pin has no toolchain for (Windows, an unknown arch), the build goes on instead of refusing cleanly.
+ * 13. A fetched toolchain is used without its sha256 checked, or a failed download leaves a file that a later run takes.
+ * 14. The source fetched at the pin's tag is built though the tag now names another commit.
  * 12. The binary lands in the packaged app where the fuse check does not allow it, or a target's binary is left out of
  *     the package: the build's output folder, electron-builder's extraResources and scripts/native-binaries.mjs's
  *     allowed paths disagree.
@@ -246,6 +248,42 @@ describe.skipIf(windows)('the release binary carries no seam', () => {
     '9. a witness that hides %s proves nothing, and is refused', (_what, extra) => {
       refused(() => check(release(), witness(extra)), /witness/);
     });
+});
+
+describe.skipIf(windows)('fetching, on the owner\'s machine', () => {
+  it('13. a fetched toolchain is the bytes served, checked before use; a failed download leaves nothing', async () => {
+    const dir = fs.mkdtempSync(path.join(scratch, 'fetch-'));
+    const archive = toolchainArchive(dir);
+    const http = await import('node:http');
+    const server = http.createServer((req, res) => {
+      if (req.url === '/go.tar.gz') { res.writeHead(200); res.end(fs.readFileSync(archive)); return; }
+      res.writeHead(404); res.end();
+    });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    try {
+      const into = path.join(dir, 'cache');
+      const got = await build.fetchToolchain({ url: base, file: 'go.tar.gz', into });
+      expect(sha(got)).toBe(sha(archive));
+      refused(() => build.verifiedToolchain({ archive: got, sha256: '0'.repeat(64), into: path.join(dir, 'x') }), /sha256/);
+      await expect(build.fetchToolchain({ url: base, file: 'missing.tar.gz', into })).rejects.toBeInstanceOf(build.BuildRefused);
+      expect(fs.existsSync(path.join(into, 'missing.tar.gz'))).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('14. the source cloned at the tag is refused when the tag names another commit', () => {
+    const dir = fs.mkdtempSync(path.join(scratch, 'clone-'));
+    const { src, commit } = sourceRepo(dir);
+    execFileSync('git', ['tag', 'v1'], { cwd: src });
+    const into = path.join(dir, 'clone');
+    expect(build.fetchSource({ repository: src, tag: 'v1', commit, into })).toBe(into);
+    fs.writeFileSync(path.join(src, 'main.go'), 'package main // moved\n');
+    execFileSync('git', ['commit', '-qam', 'moved'], { cwd: src, env: { ...process.env, HOME: dir } });
+    execFileSync('git', ['tag', '-f', 'v1'], { cwd: src });
+    refused(() => build.fetchSource({ repository: src, tag: 'v1', commit, into: path.join(dir, 'clone2') }), /commit/);
+  });
 });
 
 describe('where the binary goes', () => {
