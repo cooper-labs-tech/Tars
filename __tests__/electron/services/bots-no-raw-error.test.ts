@@ -12,7 +12,9 @@ import * as path from 'node:path';
  * 2. a message to the Super Agent that fails says its error's words in the channel, on either bot;
  * 3. Discord's `usage` says its error's words (Slack's already says a fixed sentence);
  * 4. the reason is lost: no longer in Tars's log;
- * 5. the person who asked is not told it failed, or not where to look.
+ * 5. the person who asked is not told it failed, or not where to look;
+ * 6. the opposite: a refusal Tars writes for the channel (a chat's runner refused its slot, "2 chats are already
+ *    working", the Audit's L2 on #379) is no longer said, and the person who asked does not know to wait.
  */
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -45,6 +47,7 @@ vi.mock('../../../electron/services/claude-service', async (importOriginal) => (
 }));
 
 import { agents } from '../../../electron/core/agent-manager';
+import { RefusedStart } from '../../../electron/services/bot-core';
 import { handleSlackCommand } from '../../../electron/services/slack-bot';
 import { handleDiscordCommand } from '../../../electron/services/discord-bot';
 import type { AgentStatus, AppSettings } from '../../../electron/types';
@@ -102,5 +105,21 @@ describe('Discord', () => {
 
   it('3, 4, 5: the usage, when it cannot be read', async () => {
     expectToldWithoutWords(await reply(say => handleDiscordCommand('usage', 'C1', say, settings)), '❌');
+  });
+});
+
+describe('a refusal written for the channel', () => {
+  const refusal = '2 chats are already working, the most this Mac runs at once.';
+
+  it('6: is said on Slack, as it is written', async () => {
+    leak.error = new RefusedStart(refusal);
+    const { said } = await reply(say => handleSlackCommand('start builder ship it', 'C1', say, settings));
+    expect(said).toEqual([`:x: ${refusal}`]);
+  });
+
+  it('6: is said on Discord, as it is written', async () => {
+    leak.error = new RefusedStart(refusal);
+    const { said } = await reply(say => handleDiscordCommand('start builder ship it', 'C1', say, settings));
+    expect(said).toEqual([`❌ ${refusal}`]);
   });
 });
