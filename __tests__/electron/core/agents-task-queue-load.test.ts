@@ -11,7 +11,9 @@ import * as path from 'node:path';
  *    at boot ("queue.filter is not a function", services/chat-history.ts queueOf), and every later reader of the queue;
  * 2. it is read as empty without a word: nothing in the log names the agent whose queue went;
  * 3. a queue that is a list is changed, or an agent without one is given one;
- * 4. the other agents of the file are touched.
+ * 4. the other agents of the file are touched;
+ * 5. a list holding entries that are not tasks (null, a number, a string): queueOf throws on a null at boot, and the
+ *    others are walked as tasks; the entries that are tasks must stay, and the agent be named once, not once per entry.
  */
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -39,6 +41,7 @@ function seed(project: string): void {
       agent('null', { taskQueue: null }),
       agent('good', { taskQueue: [queued] }),
       agent('none', {}),
+      agent('mixed', { taskQueue: [null, queued, 5, 'x'] }),
     ],
   }));
 }
@@ -64,7 +67,7 @@ describe('loadAgents, on a taskQueue that is not a list', () => {
   it('2: names each agent whose queue was read as empty', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     loadAgents();
-    const said = warn.mock.calls.map(args => args.join(' ')).filter(line => /task queue/.test(line));
+    const said = warn.mock.calls.map(args => args.join(' ')).filter(line => /task queue/.test(line) && /not a list/.test(line));
     expect(said).toHaveLength(4);
     for (const id of ['object', 'string', 'number', 'null']) expect(said.some(line => line.includes(`Agent ${id}`)), id).toBe(true);
   });
@@ -74,6 +77,15 @@ describe('loadAgents, on a taskQueue that is not a list', () => {
     loadAgents();
     expect(agents.get('good')?.taskQueue).toEqual([queued]);
     expect(agents.get('none')?.taskQueue).toBeUndefined();
-    expect(agents.size).toBe(6);
+    expect(agents.size).toBe(7);
+  });
+
+  it('5: a list keeps its tasks and drops what is not one, naming the agent once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    loadAgents();
+    expect(agents.get('mixed')?.taskQueue).toEqual([queued]);
+    const said = warn.mock.calls.map(args => args.join(' ')).filter(line => line.includes('Agent mixed'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/task queue/);
   });
 });
