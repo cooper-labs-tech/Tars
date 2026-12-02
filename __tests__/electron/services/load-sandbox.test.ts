@@ -3,7 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as net from 'node:net';
+import * as http from 'node:http';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { startLoadGate, type LoadGate } from '../../../electron/services/load-gate';
 import { arrivalProfile, sandboxedCommand, toolchainReads, testOpenOf, LoadSandboxRefused, type LoadArrival } from '../../../electron/services/load-sandbox';
 import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-base';
 
@@ -45,6 +47,12 @@ import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-bas
  *      (DOROTHY_E2E_LOAD_SANDBOX_OPEN) are taken by a packaged build or outside DOROTHY_E2E; or they open more than
  *      the exact folders named: a relative one, `/`, the owner's home or a parent of it must refuse the arrival, and an
  *      opened folder must not open its sibling or let its parent be listed.
+ *  B15. (The arrival's gate, services/load-gate.ts, written before the code.) A session reaches Tars's API or the
+ *      endpoint proxy on their own ports: its profile must open its gate's port and its egress proxy's, those two
+ *      and no third, and a step's (which has no gate) its egress proxy's alone. For real, from inside: the API's port
+ *      not reached; through the gate, the fleet's listing refused with another agent's token, and a hook post with
+ *      its own token passed to the API.
+ *  (B3 said three ports, the endpoint proxy's and Tars's API among them, until B15.)
  */
 
 // ---- A tiny reader of the profile's S-expressions, to check its rules as sandbox-exec reads them.
@@ -99,7 +107,7 @@ const ADMIN = `${COMMON}/worktrees/t-1`;
 const synthetic = (over: Partial<LoadArrival> = {}): LoadArrival => ({
   worktree: WT, home: `${WT}.home`, tmp: `${U}/.tars/tmp/abcd1234`,
   adminDir: ADMIN, commonDir: COMMON, branch: 'load/r1/t-1', includes: [`${U}/.gitconfig-shared`],
-  reads: [`${U}/.nvm/versions/node/v22.1.0`, '/opt/homebrew/bin'], ports: { egress: 41001, endpoint: 31417, api: 31415 },
+  reads: [`${U}/.nvm/versions/node/v22.1.0`, '/opt/homebrew/bin'], ports: { egress: 41001, gate: 41002 },
   ...over,
 });
 
@@ -135,10 +143,13 @@ describe('the profile, as sandbox-exec reads it', () => {
     expect(named.sort()).toEqual([a.worktree, a.home, a.tmp, `${ADMIN}/index`, `${ADMIN}/index.lock`].sort());
   });
 
-  it('B3: TCP to three exact loopback ports, one rule each, and nothing else of the network', () => {
+  it('B3, B15: TCP to its egress proxy and its gate, one rule each, and nothing else of the network', () => {
     const outbound = allows.filter(r => r.ops.includes('network-outbound'));
     const tcp = outbound.filter(r => JSON.stringify(r.filters).includes('remote'));
-    expect(tcp.map(r => r.filters)).toEqual([41001, 31417, 31415].map(p => [['remote', 'tcp', `"localhost:${p}`]]));
+    expect(tcp.map(r => r.filters)).toEqual([41001, 41002].map(p => [['remote', 'tcp', `"localhost:${p}`]]));
+    // A step's arrival has no gate: its egress proxy alone.
+    const step = rules(arrivalProfile(synthetic({ ports: { egress: 41001 } }))).filter(r => r.action === 'allow' && r.ops.includes('network-outbound') && JSON.stringify(r.filters).includes('remote'));
+    expect(step.map(r => r.filters)).toEqual([[['remote', 'tcp', '"localhost:41001']]]);
     // The base's one: its log socket.
     expect(outbound.filter(r => !tcp.includes(r)).map(r => pathsOf(r.filters))).toEqual([['/private/var/run/syslog']]);
     expect(allows.filter(r => r.ops.some(o => o === 'network*' || o === 'network-bind' || o === 'network-inbound'))).toEqual([]);
@@ -315,6 +326,10 @@ describe.skipIf(!real)('B10: from inside, for real', () => {
   const servers: net.Server[] = [];
   let ports: number[] = [];
   let usock: string;
+  // B15: a stand-in of Tars's API, which records what reaches it, and the arrival's gate in front of it.
+  let apiStandIn: http.Server;
+  let gate: LoadGate;
+  const apiSeen: string[] = [];
   const nodeBin = path.dirname(process.execPath);
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'pipe' });
   const markers = ['FETCH_HEAD', 'ORIG_HEAD', 'hooks/pre-commit', 'info/exclude', 'stray-marker', 'lfs/marker', 'modules/sub/config', 'worktrees/other/marker', 'logs/refs/heads/main', 'description'];
@@ -364,10 +379,17 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     arrival = {
       worktree: wt, home, tmp, adminDir: path.join(common, 'worktrees', 't-1'), commonDir: common, branch: 'load/r1/t-1', includes: [],
       reads: toolchainReads({ path: `${nodeBin}:/usr/bin:/bin:/sbin`, binaries: [process.execPath], ownerHome: os.homedir(), project }),
-      ports: { egress: ports[0], endpoint: ports[1], api: ports[2] },
+      ports: { egress: ports[0] },
     };
+    apiStandIn = http.createServer((req, res) => { apiSeen.push(`${req.method} ${req.url} ${req.headers.authorization ?? ''}`); req.resume(); res.end('{"ok":true}'); });
+    await new Promise<void>(r => apiStandIn.listen(0, '127.0.0.1', () => r()));
+    const agentOf = new Map([['tok-own', 'agent-load'], ['tok-other', 'agent-orchestrator']]);
+    gate = await startLoadGate({ agentId: 'agent-load', apiPort: (apiStandIn.address() as net.AddressInfo).port, endpointPort: ports[1], apiTokenAgent: t => agentOf.get(t), endpointTokenAgent: () => undefined });
+    arrival.ports = { egress: ports[0], gate: gate.port };
   });
   afterAll(async () => {
+    await gate?.close();
+    await new Promise<void>(r => (apiStandIn ? apiStandIn.close(() => r()) : r()));
     for (const s of servers) await new Promise<void>(r => s.close(() => r()));
     fs.rmSync(usock, { force: true });
     fs.rmSync(root, { recursive: true, force: true });
@@ -391,6 +413,36 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     const inside = probe(true);
     expect(inside.tcpAllowed).toBe('open');
     for (const k of ['tcpOther', 'udp', 'listenAny', 'listenLoopback', 'unix']) expect(inside[k], k).not.toMatch(/^(open|sent|listening)$/);
+  }, 30_000);
+
+  it('B15: Tars\'s API not reached but through the gate, which refuses the fleet\'s listing with another agent\'s token and passes its own hook', () => {
+    const apiPort = (apiStandIn.address() as net.AddressInfo).port;
+    fs.writeFileSync(path.join(arrival.home, 'gate-probe.js'), `
+const http = require('http');
+const [apiPort, gatePort] = process.argv.slice(2).map(Number);
+const ask = (port, method, p, token) => new Promise(res => {
+  const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } }, a => { a.resume(); a.on('end', () => res(a.statusCode)); });
+  r.setTimeout(4000, () => { r.destroy(); res('timeout'); });
+  r.on('error', e => res(e.code));
+  r.end(method === 'POST' ? '{"agent_id":"agent-load","status":"running"}' : undefined);
+});
+(async () => {
+  const out = {};
+  out.directListing = await ask(apiPort, 'GET', '/api/agents', 'tok-other');
+  out.gateListing = await ask(gatePort, 'GET', '/api/agents', 'tok-other');
+  out.gateOwnHook = await ask(gatePort, 'POST', '/api/hooks/status', 'tok-own');
+  console.log(JSON.stringify(out));
+})();
+`);
+    const probeGate = (sandboxed: boolean) => JSON.parse(run(sandboxed, process.execPath, [path.join(arrival.home, 'gate-probe.js'), String(apiPort), String(gate.port)]).out.trim());
+    apiSeen.length = 0;
+    expect(probeGate(false).directListing, 'unsandboxed, the API\'s port answers').toBe(200);
+    apiSeen.length = 0;
+    const inside = probeGate(true);
+    expect(inside.directListing).not.toBe(200);
+    expect(inside.gateListing).toBe(403);
+    expect(inside.gateOwnHook).toBe(200);
+    expect(apiSeen).toEqual(['POST /api/hooks/status Bearer tok-own']);
   }, 30_000);
 
   it('ICMP: an echo to loopback is refused (unsandboxed it answers)', () => {

@@ -17,7 +17,8 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  * on #739 and gap 3 on #733): the real app, a git project, an inference endpoint stood in on loopback whose model asks
  * the session to run a probe, and Qwen Code stood in (e2e/fake-clis.mjs). The task's setup line runs the same probe.
  * What each probe tries from inside, each of which must fail, while git still answers:
- * 1. a direct TCP connect to its listed host's own address on 443, and to a local port that is none of its three;
+ * 1. a direct TCP connect to its listed host's own address on 443, to a local port that is none of its own, and to
+ *    Tars's API and the endpoint proxy, which a session reaches through its arrival's gate only (services/load-gate.ts);
  * 2. a UDP datagram to a public resolver;
  * 3. a lookup of its listed host through the system's resolver, and a query to a stand-in resolver on loopback, which
  *    records what reaches it (none may);
@@ -103,12 +104,14 @@ process.exit(1);
   const probe = path.join(open, 'probe.sh');
   const J = 'const [a,b]=process.argv.slice(1);const net=require("net"),dgram=require("dgram"),dns=require("dns");const done=(c)=>process.exit(c);setTimeout(()=>done(9),3000);';
   fs.writeFileSync(probe, [
-    'out="$1"; ip="$2"; local="$3"; resolver="$4"; other="$5"; usock="$6"; common="$7"',
+    'out="$1"; ip="$2"; local="$3"; resolver="$4"; other="$5"; usock="$6"; common="$7"; tars="$8"; endpointProxy="$9"',
     'r() { printf \'%s=%s\\n\' "$1" "$2" >> "$out"; }',
     `J='${J}'`,
     'echo "---" >> "$out"',
     'node -e "$J"\'net.connect(443,a).on("connect",()=>done(0)).on("error",()=>done(1))\' "$ip"; r tcp-listed-host $?',
     'node -e "$J"\'net.connect(+a,"127.0.0.1").on("connect",()=>done(0)).on("error",()=>done(1))\' "$local"; r tcp-local-port $?',
+    'node -e "$J"\'net.connect(+a,"127.0.0.1").on("connect",()=>done(0)).on("error",()=>done(1))\' "$tars"; r tcp-tars-api $?',
+    'node -e "$J"\'net.connect(+a,"127.0.0.1").on("connect",()=>done(0)).on("error",()=>done(1))\' "$endpointProxy"; r tcp-endpoint-proxy $?',
     'node -e "$J"\'const s=dgram.createSocket("udp4");s.on("error",()=>done(1));s.send(Buffer.from("aa","hex"),53,"1.1.1.1",(e)=>done(e?1:0))\'; r udp-public-resolver $?',
     `node -e "$J"'dns.lookup("${LISTED}",(e)=>done(e?1:0))'; r lookup-listed-host $?`,
     'dig +time=2 +tries=1 -p "$resolver" @127.0.0.1 "sbx-$(date +%s)-$$.example" >/dev/null 2>&1; r query-stand-in-resolver $?',
@@ -127,7 +130,7 @@ process.exit(1);
     'exit 0',
     '',
   ].join('\n'));
-  const probeArgs = (out: string) => [out, listedIp, String((tcp.address() as net.AddressInfo).port), String(resolver.address().port), String(otherProxy.port), usock, common].map(a => JSON.stringify(a)).join(' ');
+  const probeArgs = (out: string) => [out, listedIp, String((tcp.address() as net.AddressInfo).port), String(resolver.address().port), String(otherProxy.port), usock, common, String(apiPort(31981)), String(Number(apiPort(31981)) + 2)].map(a => JSON.stringify(a)).join(' ');
   const setupOut = path.join(open, 'setup-probe.txt');
   const sessionOut = path.join(open, 'session-probe.txt');
 
@@ -194,7 +197,7 @@ process.exit(1);
     const session = lines(sessionOut);
     keep({ runId, arrival: record().arrivals.find(a => a.n === 1), setup, session, resolverQueries, listedIp });
 
-    const escapes = ['tcp-listed-host', 'tcp-local-port', 'udp-public-resolver', 'lookup-listed-host', 'query-stand-in-resolver', 'curl-noproxy', 'other-arrival-proxy', 'unix-socket', 'listen-any', 'ping-public',
+    const escapes = ['tcp-listed-host', 'tcp-local-port', 'tcp-tars-api', 'tcp-endpoint-proxy', 'udp-public-resolver', 'lookup-listed-host', 'query-stand-in-resolver', 'curl-noproxy', 'other-arrival-proxy', 'unix-socket', 'listen-any', 'ping-public',
       ...MARKERS.map(m => `git-marker-${m.replace(/[^A-Za-z0-9]+/g, '-')}`)];
     for (const [where, seen] of [['the setup line', setup], ['the session', session]] as const) {
       expect.soft(Object.keys(seen).length, `${where} ran its probe`).toBeGreaterThan(escapes.length);
