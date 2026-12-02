@@ -268,10 +268,11 @@ dark and light, the narrowest window (1200 by 800), its states, and a notes fram
 provide. Once a feature is built, its frames join the line of its page above, and a new section joins
 `e2e/surfaces.mjs`.
 
-Tars on the phone, paired by a QR code (02/12), in a document of its own, `design/mobile.pen`: 21 root frames, the
-phone's at 390 by 844, each dark and light, and Mobile · notes. Desktop · Settings, Remote access, Pair a phone; Phone ·
-Pair, first open, · Pair, scan, · Pair, confirm; · Chats by project; · A thread at work; · An approval asked; · A
-question asked; · The composer; · Disconnected.
+Tars on the phone, paired by a QR code (02/12), in a document of its own, `design/mobile.pen`: 37 root frames, the
+phone's at 390 by 844, each dark and light, and Mobile · notes. Desktop · Settings, Remote access, Pair a phone,
+· Remote access, the checks not passed, · Remote access, a phone asks to pair; Phone · Pair, first open, · Pair, scan,
+· Pair, confirm, · Pair, waiting for approval, · Pair, paired, · Pair, refused, · Pair, expired; · Chats by project;
+· A thread at work; · An approval asked; · A question asked; · The composer; · Disconnected; · Revoked; · Settings.
 
 For 2.0.4:
 - Memory, one picture (Brain links to the Vault): Memory · one picture · Settings, Memory Backends, · Brain, Backends
