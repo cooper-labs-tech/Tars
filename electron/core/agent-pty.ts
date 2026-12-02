@@ -19,6 +19,8 @@ import { noteCodexLaunch } from '../services/codex-sessions';
 import { piSessionWatch } from '../services/pi-sessions';
 import { ensureCodexProjectTrusted } from '../providers/codex-cli';
 import { slotEnv } from '../services/heavy-slot-cli';
+import { loadSandboxWrap } from './load-sandbox-env';
+import { LoadSandboxRefused, NO_SANDBOX } from '../services/load-sandbox';
 
 export { setAccountEnvResolver } from './account-env';
 /** Moved to electron/platform/shell.ts; re-exported for the callers that import it from here. */
@@ -135,6 +137,11 @@ export function spawnAgentPty(opts: {
   refuseWhileQuitting('agent terminal');
   // Nor on a nearly full disk (core/disk-space.ts), whoever calls.
   refuseOnFullDisk();
+  // A load arrival's terminal opens in its sandbox or not at all (core/load-sandbox-env.ts), before a token is minted
+  // for a terminal that will not exist.
+  const sandbox = loadSandboxWrap(opts.env.CLAUDE_AGENT_ID, opts.env);
+  if (sandbox && typeof opts.args === 'string') throw new LoadSandboxRefused(NO_SANDBOX);
+  const run = sandbox ? sandbox(opts.shell, opts.args as string[]) : { file: opts.shell, args: opts.args };
   // Whose process this is. Set by the callers through getPtyEnvVars, and read
   // back here rather than taken as a parameter so that a caller cannot spawn
   // an agent pty with one identity in the environment and another in the
@@ -159,7 +166,7 @@ export function spawnAgentPty(opts: {
   delete env.CLAUDE_PID;
 
   const spawnedAt = Date.now();
-  const spawned = spawnPty(opts.shell, opts.args, {
+  const spawned = spawnPty(run.file, run.args, {
     name: TERMINAL_NAME,
     cols: size.cols,
     rows: size.rows,
