@@ -14,13 +14,23 @@ import * as path from 'path';
  * (os.userInfo), whatever HOME says. So it refuses, and says how to start it.
  */
 
-/** Whether this build is a test build: its own package.json says so (`electron:pack` sets `tarsSandbox`), and nothing else does. */
-export function isSandboxBuild(appPath: string): boolean {
+/** A mark in this build's own package.json, written when it was built (`-c.extraMetadata.<name>=true`). */
+function buildMark(appPath: string, name: 'tarsSandbox' | 'tarsFuseCheck'): boolean {
   try {
-    return (JSON.parse(fs.readFileSync(path.join(appPath, 'package.json'), 'utf8')) as { tarsSandbox?: unknown }).tarsSandbox === true;
+    return (JSON.parse(fs.readFileSync(path.join(appPath, 'package.json'), 'utf8')) as Record<string, unknown>)[name] === true;
   } catch {
     return false;
   }
+}
+
+/** Whether this build is a test build: its own package.json says so (`electron:pack` sets `tarsSandbox`), and nothing else does. */
+export function isSandboxBuild(appPath: string): boolean {
+  return buildMark(appPath, 'tarsSandbox');
+}
+
+/** Whether this build is the fuse check's (a release's config under another name, OPERATIONS.md): `tarsFuseCheck`. */
+export function isFuseCheckBuild(appPath: string): boolean {
+  return buildMark(appPath, 'tarsFuseCheck');
 }
 
 /**
