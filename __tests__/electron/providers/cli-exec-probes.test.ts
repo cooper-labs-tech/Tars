@@ -197,6 +197,19 @@ describe('a CLI probe', { timeout: 20_000 }, () => {
     expect(signalled.filter(s => s.pid === -probe && s.at >= settledAt)).toEqual([]);
   });
 
+  it('8: once a probe has exited, ending it signals nothing: its id may be another group\'s', async () => {
+    const { endProbe } = await import('../../../electron/core/version-probe');
+    const quick = spawn(process.execPath, ['-e', ''], { detached: process.platform !== 'win32', stdio: 'ignore' });
+    await new Promise(resolve => quick.once('exit', resolve));
+    const signalled: number[] = [];
+    vi.spyOn(process, 'kill').mockImplementation(((pid: number) => { signalled.push(pid); return true; }) as typeof process.kill);
+    const taskkill = vi.fn();
+    vi.spyOn(quick, 'kill').mockImplementation(() => { taskkill(); return true; });
+    endProbe(quick);
+    expect(signalled).toEqual([]);
+    expect(taskkill).not.toHaveBeenCalled();
+  });
+
   it("7: the quit's first pass ends them", async () => {
     const ts = await import('typescript');
     const file = path.resolve('electron/main.ts');
