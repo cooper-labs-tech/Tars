@@ -22,8 +22,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *     where it answered false and its callers said NOT_LISTENING;
  * G10. a boot that finishes is changed: the phase is the server's, as before.
  *
- * The steps, main.ts from noteApiPhase('starting') to initApiServer(), read one by one at 6fac0172b (file:line of each
- * definition in reports/boot-failed-phase/inventory.md), and which can throw out to the boot:
+ * The steps, main.ts from noteApiPhase('starting') to initApiServer(), read one by one at 6fac0172b (PR #734's body
+ * gives the file:line of each), and which can throw out to the boot:
  * - Before the window opens (uncaught.windowOpened(), right after createWindow): a throw there makes Tars quit, code 1,
  *   and the next launch reports the abrupt end (core/uncaught-guard.ts, the Audit's L1 on #474): nothing waits, so
  *   nothing hangs. Of ensureDataDir, ensureSecretFileMode, narrowDataDir, the two migrations out of agents' reach,
