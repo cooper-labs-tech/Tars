@@ -270,9 +270,9 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
  * - Tars's own environment passes by an allowlist (what a shell, git, node and the CLIs need to run), never by a
  *   denylist: a token, a key or a secret Tars inherited (GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, a cloud key), the SSH
  *   agent's socket, a pointer to the owner's config (XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL, ZDOTDIR) and any proxy of
- *   the owner's stay behind. A session's provider settings are Tars's own and pass, less any secret-named one (the
- *   owner's own provider keys) or proxy: the tokens Tars mints for the terminal are added at its spawn
- *   (core/agent-pty.ts).
+ *   the owner's (none is on the allowlist) stay behind. A session's provider settings are Tars's own and pass, less
+ *   any secret-named one (the owner's own provider keys): the tokens Tars mints for the terminal are added at its
+ *   spawn (core/agent-pty.ts).
  * - The network is its arrival's egress proxy (egressEnv, egress-proxy.ts: its task's hosts, on 443), with Tars's own
  *   addresses on loopback (its API, the endpoint proxy) reached directly.
  * - HOME is the arrival's own folder, beside its worktree (loadHomeOf), made fresh before its setup (load-engine.ts):
@@ -292,11 +292,6 @@ const KEPT = new Set(['PATH', 'LANG', 'LANGUAGE', 'TERM', 'COLORTERM', 'TZ', 'US
 const KEPT_WINDOWS = new Set(['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'SYSTEMDRIVE', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432',
   'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'OS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'NUMBER_OF_PROCESSORS',
   'TEMP', 'TMP', 'USERNAME', 'COMPUTERNAME', 'PSMODULEPATH']);
-/**
- * A proxy's name, in any case: none is kept, the owner's or a provider's. A load step or session goes out through its
- * arrival's egress proxy only (egressEnv, the sandbox plan's C4).
- */
-const PROXY_NAME = /^(https?|all|no|ftp)_proxy$/i;
 /** A name that says it carries a secret: never handed on by its provider either. */
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|(^|_)KEYS?(_|$)|API_?KEY/i;
 
@@ -307,7 +302,7 @@ function keptOf(inherited: Record<string, string | undefined>, platform: NodeJS.
     const up = name.toUpperCase();
     const keep = platform === 'win32' ? KEPT.has(up) || KEPT_WINDOWS.has(up) || up.startsWith('LC_')
       : KEPT.has(name) || name.startsWith('LC_');
-    if (keep && !PROXY_NAME.test(name)) out[name] = value;
+    if (keep) out[name] = value;
   }
   return out;
 }
@@ -397,7 +392,7 @@ export function loadTerminalEnv(provider: string, o: {
   egressPort?: number;
 }): Record<string, string> {
   const platform = o.platform ?? process.platform;
-  const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name) && !PROXY_NAME.test(name)));
+  const fromProvider = Object.fromEntries(Object.entries(o.providerEnv).filter(([name]) => !SECRET_NAME.test(name)));
   const f = loadCliFolders(o.home, platform);
   const pinned: Record<string, string> = provider === 'codex' ? { CODEX_HOME: f.codexHome }
     : provider === 'pi' ? { PI_CODING_AGENT_DIR: f.piAgentDir, PI_CODING_AGENT_SESSION_DIR: f.piSessionDir }

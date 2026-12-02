@@ -1267,7 +1267,7 @@ proposes the windows, each checked against that approval before it runs.
   task's base commit. Untracked files (a `.env`) are not in it. Its terminal's environment (`services/load-session.ts`,
   the same for a task's setup and test) holds no login of the owner's:
   - Tars's own environment passes by an allowlist (the path, the locale, the terminal, the user's name, and Windows' own
-    folders), plus the settings its CLI's provider sets less any secret-named one or proxy. No token, key or secret
+    folders), plus the settings its CLI's provider sets less any secret-named one. No token, key or secret
     Tars inherited (`GH_TOKEN`, `GITHUB_TOKEN`, `NPM_TOKEN`, a cloud key), no SSH agent (`SSH_AUTH_SOCK`), no pointer
     to the owner's config, no proxy of the owner's. The only secret-like variables are the two Tars mints for the
     terminal: its agent's own token for Tars's API, and its endpoint's token for the proxy.
