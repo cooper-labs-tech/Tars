@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -22,7 +22,10 @@ import * as path from 'node:path';
  *    (codexSignedIn reads `code === 1` and "not logged in");
  * 6. the end reaches past the probe: a process by name, or one outside its process group (macOS, Linux) or its tree
  *    (Windows);
- * 7. the quit never asks: main.ts's first pass (runShutdownSteps) does not run endCliProbes.
+ * 7. the quit never asks: main.ts's first pass (runShutdownSteps) does not run endCliProbes;
+ * 8. a probe exits while a descendant that left its group (setsid, a daemon) still holds its output: the answer never
+ *    settles, it stays among the running, and its timeout or the quit, maybe hours later, signals its group id, which
+ *    macOS may have handed to another group by then, an agent's shell included (the Audit's M1 on #740).
  *
  * Real processes: the stand-in CLI is node running a script, which ignores SIGTERM, starts a child that ignores it too,
  * and writes both ids to a file. Whatever a case leaves is ended by its own id afterwards.
@@ -85,9 +88,24 @@ beforeEach(async () => {
   cli = await import('../../../electron/providers/cli-exec');
 });
 
+/**
+ * Whether `pid` is still one of this file's stand-ins: by its command line, since an id that ended may be another
+ * process's by now. Windows has no ps: there the stand-ins' ids are ended as read.
+ */
+function stillStandIn(pid: number): boolean {
+  if (process.platform === 'win32') return true;
+  try {
+    const command = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf-8' });
+    return command.includes(dir) || command.includes('setInterval(() => {}, 1000)');
+  } catch {
+    return false;
+  }
+}
+
 afterEach(() => {
+  vi.restoreAllMocks();
   // Whatever a case left, ended by its own id, never by name: the ids it read, and those of any stand-in it did not
-  // (case 4 on a build that starts one during the quit).
+  // (case 4 on a build that starts one during the quit), each only while it is still a stand-in.
   for (const name of fs.readdirSync(dir).filter(n => n.startsWith('ids-'))) {
     try {
       const ids = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8')) as { probe: number; child: number };
@@ -95,6 +113,7 @@ afterEach(() => {
     } catch { /* not written whole */ }
   }
   for (const pid of started.splice(0)) {
+    if (!stillStandIn(pid)) continue;
     try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
   }
   fs.rmSync(dir, { recursive: true, force: true });
@@ -144,6 +163,38 @@ describe('a CLI probe', { timeout: 20_000 }, () => {
     const refused = script('refused.js', "process.stdout.write('status: '); process.stderr.write('Not logged in\\n'); process.exit(1);");
     const err = await cli.execCli(process.execPath, [refused], { encoding: 'utf-8', timeout: 10_000 }).then(() => null, (e: unknown) => e);
     expect(err).toMatchObject({ code: 1, stdout: 'status: ', stderr: 'Not logged in\n' });
+  });
+
+  it('8: one that exits while a descendant that left its group holds its output settles, and its group id is never signalled after', async () => {
+    const ids = path.join(dir, `ids-${started.length}-${Date.now()}.json`);
+    const file = script('leaves.js', [
+      "const { spawn } = require('child_process');",
+      "const fs = require('fs');",
+      // detached: a session and a group of its own, out of the probe's; it keeps the probe's stdout.
+      "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] });",
+      'fs.writeFileSync(process.argv[2], JSON.stringify({ probe: process.pid, child: child.pid }));',
+      "process.stdout.write('answered\\n');",
+      'child.unref();',
+      'process.exit(0);',
+    ].join('\n'));
+    const signalled: Array<{ pid: number; at: number }> = [];
+    const kill = process.kill.bind(process);
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
+      signalled.push({ pid, at: Date.now() });
+      return kill(pid, signal);
+    });
+    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 1_500 });
+    const { probe } = await idsOf(ids);
+    const outcome = await Promise.race([
+      asked.then(answer => answer, (err: unknown) => err),
+      new Promise(resolve => setTimeout(() => resolve('still waiting'), 3_000)),
+    ]);
+    expect(outcome).toMatchObject({ stdout: 'answered\n' });
+    const settledAt = Date.now();
+    // A quit after it, and past its timeout: neither signals the group id it had.
+    cli.endCliProbes();
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+    expect(signalled.filter(s => s.pid === -probe && s.at >= settledAt)).toEqual([]);
   });
 
   it("7: the quit's first pass ends them", async () => {
