@@ -37,6 +37,12 @@ the picture link previews show. It was forked from `tars-redesign.pen` on 2026-0
 only the landing kept, and the landing frame left the first two documents in the
 same change. Draw anything for the site in `landing.pen`.
 
+`design/modern-a.pen` is a proposal, not a specification: a modern direction for the
+whole app, square as before, with Geist, taller controls and tinted selection. Its 14
+root frames (Dashboard, a chat at work, Kanban, Settings, New agent, a phone thread,
+and the pieces: type, colour, controls and their states, empty and loading, motion;
+each dark and light) describe no surface the app renders until JeanBrasse chooses it.
+
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
 custom dashboard boards, the sidebar collapse) is deliberately absent.
