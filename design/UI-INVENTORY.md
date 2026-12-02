@@ -274,6 +274,9 @@ The chat as the main surface (option A, the owner's decision of 01/12), in `desi
   @ files and the queue; · the terminal drawer; · the sidebar, a row hovered, sections open; · Welcome, importing
   history; · Settings, Remote access; · Settings, Chats; · the diff panel, a line commented; · an agent's thread,
   messages from others; · a secret asked; · a new chat; · first launch, nothing yet.
+- Chat · T · Home, the navigation in the footer; · Home, More open; · Kanban, not connected; · Settings card, Agents:
+  the pages of the owner's pass (tars-redesign.pen) in this navigation, its footer icons named on hover, to set beside
+  the same pages in the owner's pass navigation.
 
 For 2.0.4:
 - Memory, one picture (Brain links to the Vault): Memory · one picture · Settings, Memory Backends, · Brain, Backends
