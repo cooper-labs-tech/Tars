@@ -16,6 +16,8 @@ import * as path from 'node:path';
  * 5. said at every read (each status change and each Settings read reads the outbox) instead of once;
  * 6. relay-sent.json, read by the same reader: a `null` throws in relayWasSent (a task's report asks it);
  * 7. a good list, or no file at all, is changed: an aside made, a word logged.
+ * 8. (Added by QA after the code, at #736's gate: an aside named without its time passed 1 to 7.) A second list set
+ *    aside, in a later run, replaces the first one set aside: the owner's earlier file gone.
  */
 
 import { PRIVATE_DIR } from '../../../electron/constants';
@@ -97,5 +99,21 @@ describe('the relay outbox that does not hold a list', () => {
     expect(relay.relayStatus().waiting).toBe(1);
     expect(asides(outbox)).toEqual([]);
     expect(warn.mock.calls.filter(args => args.join(' ').includes('relay-'))).toEqual([]);
+  });
+
+  it('8: two outboxes set aside one after the other are both kept, each with what it held', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A stand-in clock: the two asides at two distinct times, whatever the machine's own clock does.
+    const now = vi.spyOn(Date, 'now');
+    relay.startHermesRelay({ enabled: () => false, pollMs: 0 });
+    now.mockReturnValue(1_700_000_000_000);
+    fs.writeFileSync(outbox, 'null');
+    expect(relay.relayStatus().waiting).toBe(0);
+    now.mockReturnValue(1_700_000_060_000);
+    fs.writeFileSync(outbox, '{}');
+    expect(relay.relayStatus().waiting).toBe(0);
+    const aside = asides(outbox);
+    expect(aside).toHaveLength(2);
+    expect(aside.map(name => fs.readFileSync(path.join(PRIVATE_DIR, name), 'utf-8')).sort()).toEqual(['null', '{}']);
   });
 });
