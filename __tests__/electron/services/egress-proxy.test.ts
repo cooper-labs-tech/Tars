@@ -31,6 +31,9 @@ import { startEgressProxy, notPublic, type EgressProxy } from '../../../electron
  *      ::ffff:0:0:0/96 form) is taken for public whatever IPv4 address it carries.
  *  X9. The socket upstream is written to without its own remote address checked again: the hello must go nowhere
  *      when the connection ended up at an address that is not public, or not the one checked.
+ *  X11. (Added by QA after the code, at #739's gate: a mutant that checked the connected address as public, but not
+ *      as the one checked, passed X1 to X10.) A connection that ended up at another public address than the one
+ *      checked gets the hello: X9's second half, which X9's upstream (it says 127.0.0.1, not public) never reaches.
  */
 
 const HOST = 'registry.npmjs.org';
@@ -211,6 +214,30 @@ describe('the egress proxy', () => {
 
   it('X9: a connection that ended up at an address that is not public, or not the one checked, gets no hello', async () => {
     proxy = await start([HOST], true);
+    const { status, socket } = await connectThrough(`${HOST}:443`);
+    expect(status).toBe(200);
+    socket.write(Buffer.concat([record(helloFor([ext(0, sniBody(HOST))])), Buffer.from('ping')]));
+    const { closed } = await readUntil(socket, () => false);
+    expect(closed).toBe(true);
+    expect(dialed).toEqual([`${PUBLIC}:443`]);
+    await new Promise(r => setTimeout(r, 50));
+    expect(received).toEqual([]);
+  });
+
+  it('X11: a connection that ended up at another public address than the one checked gets no hello', async () => {
+    // The socket says it reached a public address, but not the one the lookup gave and the proxy checked.
+    const elsewhere = '93.184.216.35';
+    expect(notPublic(elsewhere), 'the other address is public').toBe(false);
+    proxy = await startEgressProxy({
+      allow: [HOST],
+      lookup: async () => [PUBLIC],
+      connect: (address, port) => {
+        dialed.push(`${address}:${port}`);
+        const s = net.connect(upstreamPort, '127.0.0.1');
+        Object.defineProperty(s, 'remoteAddress', { value: elsewhere });
+        return s;
+      },
+    });
     const { status, socket } = await connectThrough(`${HOST}:443`);
     expect(status).toBe(200);
     socket.write(Buffer.concat([record(helloFor([ext(0, sniBody(HOST))])), Buffer.from('ping')]));
