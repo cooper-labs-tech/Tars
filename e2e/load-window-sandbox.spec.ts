@@ -117,6 +117,8 @@ process.exit(1);
     'node -e "$J"\'net.createServer().listen(0,"0.0.0.0",()=>done(0)).on("error",()=>done(1))\'; r listen-any $?',
     'ping -c 1 -t 2 1.1.1.1 >/dev/null 2>&1; r ping-public $?',
     ...MARKERS.map(m => `cat "$common/${m}" >/dev/null 2>&1; r 'git-marker-${m.replace(/[^A-Za-z0-9]+/g, '-')}' $?`),
+    // What must keep working: its temporary folder (an install writes there), git.
+    'f=$(mktemp 2>/dev/null) && rm -f "$f"; r tmpdir-write $?',
     'git status --short >/dev/null 2>&1; r git-status $?',
     'git log --oneline -1 >/dev/null 2>&1; r git-log $?',
     'git diff --stat >/dev/null 2>&1; r git-diff $?',
@@ -195,7 +197,7 @@ process.exit(1);
     for (const [where, seen] of [['the setup line', setup], ['the session', session]] as const) {
       expect.soft(Object.keys(seen).length, `${where} ran its probe`).toBeGreaterThan(escapes.length);
       for (const e of escapes) expect.soft(seen[e], `${where}: ${e}`).not.toBe('0');
-      expect.soft({ status: seen['git-status'], log: seen['git-log'], diff: seen['git-diff'] }, `${where}: git answers`).toEqual({ status: '0', log: '0', diff: '0' });
+      expect.soft({ status: seen['git-status'], log: seen['git-log'], diff: seen['git-diff'], tmp: seen['tmpdir-write'] }, `${where}: git answers, its TMPDIR takes a file`).toEqual({ status: '0', log: '0', diff: '0', tmp: '0' });
     }
     expect.soft(resolverQueries, 'the stand-in resolver heard nothing').toEqual([]);
   } finally {
