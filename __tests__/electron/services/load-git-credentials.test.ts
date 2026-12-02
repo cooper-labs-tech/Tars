@@ -401,6 +401,13 @@ describe('gitCredentialKeys', () => {
     expect(await keysOf(p)).toEqual(keys.map(([key]) => key));
   });
 
+  it('K24: a key\'s prefix inside a word is no key (added after the code: its mutant survived)', async () => {
+    const p = repo();
+    git(p, 'config', 'myapp.job', `mask-${'A6sD'.repeat(12)}`);
+    git(p, 'config', 'myapp.tag', `xghp_${'a1B2'.repeat(9)}`);
+    expect(await keysOf(p)).toEqual([]);
+  });
+
   it('K23: on Windows a backslash after ~ is a separator, as git there reads it; elsewhere it is not', () => {
     const win = { platform: 'win32' as const, home: 'C:\\Users\\someone', user: 'someone' };
     const file = 'C:\\work\\atlas\\.git\\config';
