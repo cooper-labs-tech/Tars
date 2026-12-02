@@ -14,13 +14,17 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. the answer says "another process holds it" (NOT_LISTENING), which is false here;
  * 3. a second start, after the first refusal, waits again;
  * 4. an uncaught error in the page.
- * No seam: the home holds data a real machine can hold. ~/.tars-private/relay-outbox.json reads `null` (a parse error is
- * caught there, a null is not), and startHermesRelay, which runs even with the relay off, throws on it after the window
- * opened (S2 of __tests__/electron/core/boot-guard.test.ts). Red on the guard's mutant (noteBootFailed never called):
+ * No seam: the home holds data a real machine can hold. ~/.tars-private is a file, not a folder, so no API token can be
+ * kept, and initApiServer, the boot's last step and one taken after the window opened, throws before the server notes
+ * any phase (S4 of __tests__/electron/core/boot-guard.test.ts; what the folder's problem is, is #736's
+ * services/api-server.ts tokenFolderProblem). Of the four faults a home can hold, S4 is the one that stays a boot
+ * failure by design: the API cannot start without its token. The spec seeded S2 until #736, a relay outbox holding
+ * `null`; #736 sets that file aside, the relay starts, and the agent was created (QA's FIX FIRST on #736). Red on the
+ * guard's mutant (QA's B1b: the API counted as started from the first step, so a failure before it settles nothing):
  * agent:create waits. The artefact: values.json (the answers as read) and a screenshot.
  */
 
-const REFUSED = /Tars did not finish starting: starting the Hermes relay failed \((.+)\), so no agent starts until Tars is restarted/;
+const REFUSED = /Tars did not finish starting: starting the API server failed \(Tars cannot keep its API token in .+: it is a file, not a folder\), so no agent starts until Tars is restarted/;
 /** Long enough for a loaded machine; before the guard, a start waited without end. */
 const ANSWER_WITHIN_MS = 45_000;
 
@@ -34,9 +38,7 @@ test('a boot step that throws after the window opens: every agent start is refus
   fs.writeFileSync(path.join(dir, 'agents.json'), '[]');
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([project]));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9' }));
-  const privateDir = path.join(home, '.tars-private');
-  fs.mkdirSync(privateDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(privateDir, 'relay-outbox.json'), 'null', { mode: 0o600 });
+  fs.writeFileSync(path.join(home, '.tars-private'), 'not a folder\n', { mode: 0o600 });
   const seen: Record<string, unknown> = { platform: process.platform };
   const errors: string[] = [];
 
