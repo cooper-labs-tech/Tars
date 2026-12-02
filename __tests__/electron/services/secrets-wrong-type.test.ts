@@ -87,6 +87,7 @@ describe('a secret that is not of its kind', () => {
     const lines = [...warn.mock.calls, ...error.mock.calls].map(args => args.join(' '));
     const said = lines.filter(line => line.includes('discordBotToken'));
     expect(said).toHaveLength(1);
+    expect(said[0]).toContain('discordBotToken is an object, not a string');
     expect(lines.join('\n')).not.toContain(VALUE_WORDS);
   });
 
