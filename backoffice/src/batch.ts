@@ -6,7 +6,7 @@ type Spec =
   | { t: 'int' } | { t: 'bool' } | { t: 'enum'; of: readonly string[] } | { t: 'obj'; maxBytes: number }
   | { t: 'msgs' } | { t: 'count'; max: number } | { t: 'env' } | { t: 'events' }
   | { t: 'shape'; shape: Shape } | { t: 'list'; shape: Shape; max: number }
-  | { t: 're'; re: RegExp; desc: string } | { t: 'cancel' } | { t: 'start' } | { t: 'text' }
+  | { t: 're'; re: RegExp; desc: string } | { t: 'cancel' } | { t: 'start' } | { t: 'text' } | { t: 'outcome' }
   | { t: 'num' } | { t: 'true' } | { t: 'ms'; signed: boolean } | { t: 'range'; min: number; max: number };
 type Shape = { [k: string]: Spec & { req?: boolean } };
 
@@ -64,6 +64,63 @@ const API_ID = { t: 're', re: /^[A-Za-z0-9._:-]{1,128}$/, desc: '^[A-Za-z0-9._:-
 // so a private or LAN host is never stored. A host is compared lowercase and whole: no port, no path, no user.
 export const PROVIDERS: readonly string[] = ['openai', 'anthropic', 'openrouter', 'google', 'deepseek', 'local', 'other'];
 export const PUBLIC_API_HOSTS: readonly string[] = ['api.openai.com', 'api.anthropic.com', 'openrouter.ai', 'generativelanguage.googleapis.com', 'api.deepseek.com'];
+
+// A session's outcome (01/12, API.md § 5, the Audit's C1): a key named here is held to its type, a key not named, at
+// any depth, is kept as sent, so nothing the trace stack already writes (its task and tasks, #689's gates, #705's
+// load) is refused. null stands for absent, as everywhere in a batch; a key listed in `req` must have a value.
+// The forms of a load session's start-context path (#705): under the session's home, under a root's variable, or
+// already masked; / or \ after it.
+const CONTEXT_PATH = /^(~|\$[A-Z_]+|<path>)[\\/]/;
+// An absolute path: from the root (/ or \, a UNC path included), a drive letter, or a file: URL (any case).
+const ABSOLUTE_PATH = /^([\\/]|[A-Za-z]:[\\/]|file:)/i;
+/** Whether a path climbs out of where it starts: a ".." segment anywhere. */
+const climbs = (p: string) => p.split(/[\\/]/).includes('..');
+/** A path as the back-office stores one it will not keep: `<path>/` and its last segment. */
+const masked = (p: string) => `<path>/${p.split(/[\\/]/).pop()}`;
+type Typed = 'str' | 'int' | 'bool' | 'hash' | 'pair' | { one: readonly string[] } | { arr: Typed } | { obj: { [k: string]: Typed }; req?: string[] };
+const TASK: Typed = { obj: { id: 'str', status: 'str' } };
+const OUTCOME: Typed = { obj: {
+  task: TASK, tasks: { arr: TASK }, tasksOmitted: 'int',
+  tests: { obj: { status: { one: ['passed', 'failed', 'not_run', 'error'] }, passed: 'int', failed: 'int', skipped: 'int', cmdHash: 'hash', ms: 'int', at: 'int' }, req: ['status'] },
+  gates: { arr: { obj: {
+    kind: 'str', verdict: 'str', head: 'str', by: 'str', byName: 'str', byRole: 'str', report: 'str', testCmdHash: 'hash',
+    at: 'int', pr: 'int', passed: 'int', failed: 'int', skipped: 'int', turns: { arr: 'pair' },
+  } } },
+  gatesOmitted: 'int',
+  load: { obj: {
+    proposalId: 'str', taskId: 'str', tag: 'str', runId: 'str', split: 'str', n: 'int', trainOk: 'bool',
+    startContext: { obj: { sha256: 'str', files: { arr: { obj: { path: 'str', sha256: 'str' } } } } },
+    diffStat: { obj: { files: 'int', insertions: 'int', deletions: 'int' } },
+    test: { obj: { result: 'str', reason: 'str', exitCode: 'int', durationMs: 'int', slotWaitMs: 'int', atCap: 'bool' } },
+  } },
+  branch: 'str', head: 'str', pr: { obj: { number: 'int', state: 'str', at: 'int' } },
+} };
+
+/** The first value at `path` not of its named type, or null. Keys a schema does not name are never looked at. */
+function checkTyped(v: unknown, t: Typed, path: string): string | null {
+  if (v === null || v === undefined) return null;
+  if (t === 'str') return typeof v === 'string' ? null : `${path}: a string`;
+  if (t === 'int') return Number.isSafeInteger(v) ? null : `${path}: an integer`;
+  if (t === 'bool') return typeof v === 'boolean' ? null : `${path}: a boolean`;
+  if (t === 'hash') return typeof v === 'string' && /^[0-9a-f]{64}$/.test(v) ? null : `${path}: 64 lowercase hex`;
+  if (t === 'pair') return Array.isArray(v) && v.length === 2 && v.every((x) => Number.isSafeInteger(x)) ? null : `${path}: a pair of integers`;
+  if ('one' in t) return typeof v === 'string' && t.one.includes(v) ? null : `${path}: one of ${t.one.join(', ')}`;
+  if ('arr' in t) {
+    if (!Array.isArray(v)) return `${path}: an array`;
+    for (const [i, x] of v.entries()) {
+      const e = checkTyped(x, t.arr, `${path}[${i}]`);
+      if (e) return e;
+    }
+    return null;
+  }
+  if (!isObj(v)) return `${path}: an object`;
+  for (const k of t.req ?? []) if (v[k] === undefined || v[k] === null) return `${path}.${k}: required`;
+  for (const [k, sub] of Object.entries(t.obj)) {
+    const e = checkTyped(v[k], sub, `${path}.${k}`);
+    if (e) return e;
+  }
+  return null;
+}
 // What started a session: its trigger and how it came, by kind, and what is known of its task and its commit. A load
 // window's session (01/12, API.md § 9) has trigger "load" with its proposal's and its pool task's ids, and only it.
 const START: Shape = {
@@ -125,7 +182,7 @@ const SESSION: Shape = {
   nativeSessionId: str(128), endpointKey: str(64), endpointProvider: { t: 'text' }, endpointHost: { t: 'text' },
   model: r(str(200)), startedAt: r(int), endedAt: int,
   finalStatus: r({ t: 'enum', of: ['open', 'done', 'failed', 'abandoned'] }), turnCount: r(int), requestCount: r(int),
-  tokensIn: r(int), tokensCached: r(int), tokensOut: r(int), mixed: bool, unknownTurns: int, outcome: { t: 'obj', maxBytes: 16 * 1024 },
+  tokensIn: r(int), tokensCached: r(int), tokensOut: r(int), mixed: bool, unknownTurns: int, outcome: { t: 'outcome' },
   environment: { t: 'env' }, events: { t: 'events' },
   start: { t: 'start' }, lostDemand: { t: 'list', shape: LOST_DEMAND, max: 1000 }, lostDemandOmitted: int,
   maskingVersion: str(40), maskCounts: { t: 'shape', shape: MASK_COUNTS },
@@ -184,6 +241,10 @@ function checkValue(s: Spec, v: unknown): string | null {
     case 'bool': return typeof v === 'boolean' ? null : 'a boolean';
     case 'enum': return typeof v === 'string' && s.of.includes(v) ? null : `one of ${s.of.join(', ')}`;
     case 'obj': return isObj(v) && Buffer.byteLength(JSON.stringify(v)) <= s.maxBytes ? null : `an object of at most ${s.maxBytes} bytes`;
+    case 'outcome': {
+      if (!isObj(v) || Buffer.byteLength(JSON.stringify(v)) > 16 * 1024) return 'an object of at most 16384 bytes';
+      return checkTyped(v, OUTCOME, 'outcome');
+    }
     case 'count': return isInt(v) && (v as number) <= s.max ? null : `an integer from 0 to ${s.max}`;
     case 'env': return checkEnvironment(v);
     case 'events': return checkEvents(v);
@@ -301,6 +362,21 @@ export function validateBatch(body: unknown): Batch | { errors: string[] } {
     const e = s as { endpointProvider?: string | null; endpointHost?: string | null };
     if (typeof e.endpointProvider === 'string') e.endpointProvider = PROVIDERS.includes(e.endpointProvider) ? e.endpointProvider : 'other';
     if (typeof e.endpointHost === 'string') e.endpointHost = PUBLIC_API_HOSTS.includes(e.endpointHost.toLowerCase()) ? e.endpointHost.toLowerCase() : null;
+    // Paths an outcome carries are stored masked, never as sent (an absolute one names an account and its folders) and
+    // never refused: a load session's start-context path off its forms or climbing with "..", the orchestrator's
+    // decision of 01/12 and #723's Audit (I-1); a gate's report that is absolute or climbs (#723's Audit, C1).
+    const o = s.outcome as { load?: { startContext?: { files?: unknown } }; gates?: unknown } | null | undefined;
+    const files = o?.load?.startContext?.files;
+    if (Array.isArray(files)) {
+      for (const f of files) {
+        if (isObj(f) && typeof f.path === 'string' && (!CONTEXT_PATH.test(f.path) || climbs(f.path))) f.path = masked(f.path);
+      }
+    }
+    if (Array.isArray(o?.gates)) {
+      for (const g of o.gates) {
+        if (isObj(g) && typeof g.report === 'string' && (ABSOLUTE_PATH.test(g.report) || climbs(g.report))) g.report = masked(g.report);
+      }
+    }
   }
   return out;
 }

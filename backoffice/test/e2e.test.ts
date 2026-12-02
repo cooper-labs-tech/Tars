@@ -83,6 +83,15 @@
 // N4. (#722's Audit, I-2, 02/12) A session's `endpointName`, a free label no Tars sends, is taken, stored or read back
 //     on § 6.1 or § 6.2; or the sessions table keeps a column for it after the migrations, or 014's down loses a row.
 //
+// The outcome documented (01/12, API.md § 5, the Audit's C1): the ways it can fail, written before the code.
+// O1. An outcome as the trace stack writes it today (task, tasks, #689's gates, #705's load) is refused, or does not
+//     read back exactly as sent, every key the contract does not name included.
+// O2. A named key of the wrong type is stored instead of refusing the batch with `invalid_batch`.
+// O3. An absolute path in `outcome.load.startContext.files` is stored as sent, or refuses the batch, instead of
+//     being stored as `<path>/<its file name>`.
+// O4. (#723's Audit) A gate's report that is an absolute path is stored as sent, or a startContext path that climbs
+//     with ".." is kept.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -979,6 +988,42 @@ describe('trace back-office, end to end', () => {
       [422, 'invalid_batch', false, false]);
     // B's session goes again, so the later steps count B's sessions as they did.
     assert.equal((await call('DELETE', '/v1/sessions/b-class', { token: installB.token })).status, 200);
+  });
+
+  it('takes a session\'s outcome as the stack writes it, keeps what it does not name, and holds what it names to its type', async () => {
+    const H = 'd'.repeat(64);
+    const outcome = {
+      task: { id: 'task-9', status: 'done', ref: 't-0e2e0009' },
+      tests: { status: 'failed', passed: 40, failed: 2, cmdHash: H, ms: 61000 },
+      gates: [{ kind: 'audit', verdict: 'no_merge', pr: 715, head: '848509b29d', turns: [[0, 1]], by: 'agent-a', testCommand: 'npm test' }],
+      load: { proposalId: 'w-9', taskId: 'task.e2e', n: 1, trainOk: false, startContext: { sha256: H, files: [{ path: '~/CLAUDE.md', sha256: null }] },
+        test: { result: 'not_run', reason: 'heavy_slot', slotWaitMs: 1200 } },
+      somethingNew: { at: [1, 2] },
+    };
+    // O1. Taken, and read back exactly.
+    const put = await call('PUT', '/v1/batches/batch-outcome-1', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome })] } });
+    assert.equal(put.status, 200, String(put.buf));
+    const back = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome;
+    assert.deepEqual(note('outcome.readBack', back), outcome);
+    // O3. An absolute path, an account's folders in it: taken, stored as <path>/<its file name>.
+    const abs = { ...outcome, load: { ...outcome.load, startContext: { sha256: H, files: [{ path: '/Users/someone/.claude/CLAUDE.md', sha256: null }, { path: '~/CLAUDE.md', sha256: null }] } } };
+    assert.equal((await call('PUT', '/v1/batches/batch-outcome-abs', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: abs })] } })).status, 200);
+    const masked = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome.load.startContext.files;
+    assert.deepEqual(note('outcome.pathsMasked', masked.map((f: any) => f.path)), ['<path>/CLAUDE.md', '~/CLAUDE.md']);
+    // O4. A gate's report as an absolute path, and a startContext path climbing out of its home: both masked.
+    const climb = { ...outcome, gates: [{ ...outcome.gates[0], report: '/Users/someone/Documents/reports/audit-723.md' }],
+      load: { ...outcome.load, startContext: { sha256: H, files: [{ path: '~/../someone/CLAUDE.md', sha256: null }] } } };
+    assert.equal((await call('PUT', '/v1/batches/batch-outcome-climb', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: climb })] } })).status, 200);
+    const climbed = (await call('GET', `/v1/read/sessions/${installB.id}/b-outcome`, { token: reader.token })).json.session.outcome;
+    assert.deepEqual(note('outcome.reportAndClimbMasked', [climbed.gates[0].report, climbed.load.startContext.files[0].path]), ['<path>/audit-723.md', '<path>/CLAUDE.md']);
+    // O2. A named key of the wrong type refuses the batch.
+    const wrong = [];
+    for (const o of [{ tests: { passed: 1 } }, { gates: [{ turns: [[0, 'x']] }] }, { load: { n: 'one' } }]) {
+      const r = await call('PUT', '/v1/batches/batch-outcome-2', { token: installB.token, body: { schema: 1, sessions: [session({ sessionId: 'b-outcome', outcome: o })] } });
+      wrong.push([r.status, r.json?.error]);
+    }
+    assert.deepEqual(note('outcome.wrongTypes', wrong), Array(3).fill([422, 'invalid_batch']));
+    assert.equal((await call('DELETE', '/v1/sessions/b-outcome', { token: installB.token })).status, 200);
   });
 
   it('migrates a database that holds requests: down keeps every row but the marks, up reads them back unknown', async () => {
