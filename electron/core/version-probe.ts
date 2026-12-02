@@ -18,22 +18,48 @@ import { resolveCliBinary, killTree } from '../platform';
 const running = new Set<ChildProcess>();
 
 /**
- * The probe's whole group, then the probe itself should it have left it. Also
- * for the other short commands Tars runs in a group of their own so the quit
- * ends them (claude-accounts/auth.ts).
+ * The probe's whole group, then the probe itself should it have left it, while
+ * the probe runs. Also for the other short commands Tars runs in a group of
+ * their own so the quit ends them (claude-accounts/auth.ts, providers/cli-exec.ts).
  */
 export function endProbe(child: ChildProcess): void {
   if (child.pid === undefined) return;
-  // Windows has no process groups: taskkill /T ends the probe and what it
-  // started, while the probe runs. Once Node has read its exit, its id is free
-  // and Windows may have handed it to another process, whose tree /T would end
+  // Once Node has read its exit, its id is free, and the system may have
+  // handed it to another process, or another group, an agent's shell included:
+  // never signalled again (the Audit's M1 on #740). What it left in its group
+  // was ended at its exit (watchProbe). On Windows the same holds of its tree
   // (as acp/client.ts's endProcessTreeOnWindows; version-probe-windows.test.ts).
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  // Windows has no process groups: taskkill /T ends the probe and what it started.
   if (process.platform === 'win32') {
-    if (child.exitCode === null && child.signalCode === null) void killTree(child.pid).catch(() => {});
+    void killTree(child.pid).catch(() => {});
     return;
   }
   try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
   try { child.kill('SIGKILL'); } catch { /* already gone */ }
+}
+
+/** How long a probe's pipes are read after its exit, for what is still on its way, before they are closed. */
+const DRAIN_MS = 200;
+
+/**
+ * For a probe spawned in a group of its own (detached), from its spawn: at its
+ * exit, the group is ended once, right then, while its id still names it (an
+ * id stays the group's while one of its members lives), so what the probe left
+ * in it ends with it; after, the id is never signalled again (endProbe). A
+ * descendant that left the group (setsid, a daemon) may still hold the pipes,
+ * and then the probe's close never comes: they are read a moment longer, then
+ * closed, so its answer settles (the Audit's M1 on #740). Windows has no
+ * groups: there what an exited probe left is out of reach (OPERATIONS.md).
+ */
+export function watchProbe(child: ChildProcess): void {
+  child.once('exit', () => {
+    if (process.platform !== 'win32' && child.pid !== undefined) {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the group is gone */ }
+    }
+    const drain = setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, DRAIN_MS);
+    drain.unref?.();
+  });
 }
 
 export function probeVersion(
@@ -58,6 +84,7 @@ export function probeVersion(
     const child = spawn(cli.file, [...cli.prefixArgs, '--version'], {
       env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
+    watchProbe(child);
     running.add(child);
     let stdout = '';
     let stderr = '';
