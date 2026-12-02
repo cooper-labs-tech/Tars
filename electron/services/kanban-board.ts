@@ -161,11 +161,15 @@ export function setKanbanAgentDirectory(fn: (agentId: string) => { name?: string
   directory = fn;
 }
 
-function nameOfLane(assignee: string | null | undefined): string | null {
-  const id = agentOfLane(assignee);
-  if (!id) return null;
+/** An agent as a person reads it on a board: its name and the start of its id, or the start of its id alone. */
+export function agentDisplayName(id: string): string {
   const name = directory(id)?.name ?? claimedNames.get(id);
   return name ? `${name} (${id.slice(0, 8)})` : `agent ${id.slice(0, 8)}`;
+}
+
+function nameOfLane(assignee: string | null | undefined): string | null {
+  const id = agentOfLane(assignee);
+  return id ? agentDisplayName(id) : null;
 }
 
 // ── Reading the board ─────────────────────────────────────────────────────
@@ -317,7 +321,7 @@ async function withHermes<T>(h: Conn, fn: (h: KanbanHermes) => Promise<KanbanRes
 const taskLocks = new Map<string, Promise<unknown>>();
 
 /** Everything that reads a task and then writes it, for that task, one after another. */
-function underTaskLock<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
+export function underTaskLock<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
   const prior = taskLocks.get(taskId) ?? Promise.resolve();
   const run = prior.then(fn, fn);
   const settled = run.catch(() => undefined);

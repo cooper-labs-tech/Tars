@@ -23,7 +23,9 @@ let fake: FakeHermes;
 let ch: ReturnType<typeof kanbanChannels>;
 beforeEach(() => {
   fake = new FakeHermes();
-  ch = kanbanChannels(() => hermesProvider(() => fake), () => [{ id: 'hermes', name: 'Hermes', inUse: true, state: 'connected' }]);
+  // An agent of the seeded cards' project, which setAgent now checks (kanban-guards.test.ts, I-1).
+  ch = kanbanChannels(() => hermesProvider(() => fake), () => [{ id: 'hermes', name: 'Hermes', inUse: true, state: 'connected' }],
+    id => (id === 'agent-1' ? { projectPath: '/p' } : undefined));
 });
 
 async function seed(): Promise<string> {

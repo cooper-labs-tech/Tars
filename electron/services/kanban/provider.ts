@@ -42,6 +42,14 @@ export interface KanbanCard {
   kind: ColumnKind;
   /** The Tars agent that holds it (its lane, label or field), or null. */
   agentId: string | null;
+  /**
+   * A `tars:<id>` label is on it that Tars did not write (a person or an automation added it): no agent holds it, it
+   * types nothing into one, and the board shows it as claimed outside Tars (the Audit's S3 on #718). Hermes's lanes
+   * are Tars's own field, so Hermes never sets this.
+   */
+  claimedOutside?: boolean;
+  /** The column's name, when the tool names it apart from its id (Linear's states). */
+  columnName?: string;
   /** The tool's own assignee (a person, a Hermes profile), never a Tars agent; null when none. */
   assignee: string | null;
   priority: 'low' | 'medium' | 'high';

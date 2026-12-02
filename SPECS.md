@@ -955,7 +955,7 @@ Six servers ship in `extraResources` as `<name>/dist/bundle.js` and are register
 |---|---|---|
 | `mcp-orchestrator` | `claude-mgr-orchestrator` | agent lifecycle + delegation + messaging |
 | `mcp-memory` | `tars-memory` | the four memory tools of §5 |
-| `mcp-kanban` | `claude-mgr-kanban` | the Hermes board, through Tars (`/api/kanban/*`, the agent's own token): an agent's task arrives parked, one agent claims it at a time |
+| `mcp-kanban` | `claude-mgr-kanban` | the Hermes board, through Tars (`/api/kanban/*`, the agent's own token): an agent's task arrives parked, one agent claims it at a time. On a board with no dispatcher (Linear, built and not yet offered), an agent holds a card by a `tars:<agent id>` label, so its id is visible to everyone who sees the board: an opaque id, which names no person and opens nothing |
 | `mcp-vault` | `claude-mgr-vault` | documents, folders, search, attachments |
 | `mcp-socialdata` | `dorothy-socialdata` | X/Twitter read, made by Tars (`/api/socialdata/request`: SocialData's Twitter reads only) since 2.0.4 |
 | `mcp-x` | `dorothy-x` | X/Twitter post, made by Tars (`/api/x/request`: a post, a reply or a delete of one tweet, while Posting is on) since 2.0.4 |

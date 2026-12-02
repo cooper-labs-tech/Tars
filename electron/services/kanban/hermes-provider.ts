@@ -19,7 +19,7 @@ import {
 import { hermesSessionWatch } from '../hermes-session-watch';
 import {
   agentOfLane, claimTask, completeTask, createParkedTask, deleteTask, getTask, laneOf, listTasks, moveTask, priorityOf,
-  reportProgress, taskIn, HERMES_SIGNED_OUT, PRIORITY_TO_HERMES, TARS_LANE,
+  reportProgress, taskIn, underTaskLock, HERMES_SIGNED_OUT, PRIORITY_TO_HERMES, TARS_LANE, TARS_TASK_MARK,
   type Conn, type HermesTask, type KanbanHermes, type HermesUnusable,
 } from '../kanban-board';
 import type { ColumnKind, KanbanCard, KanbanColumn, KanbanComment, KanbanProvider, KanbanReply } from './provider';
@@ -79,6 +79,14 @@ const KIND: Readonly<Record<string, ColumnKind>> = {
 };
 
 const kindOf = (status: string): ColumnKind => KIND[status] ?? 'other';
+
+/** The states Hermes's dispatcher acts on by itself: it spawns `ready`, and promotes `todo` and `blocked` to it. */
+const DISPATCHER_READS: ReadonlySet<string> = new Set(['todo', 'ready', 'blocked']);
+
+/** A card Tars's agents own: one Tars filed (its mark in the body) or one on a Tars lane. */
+function isTarsCard(t: HermesTask): boolean {
+  return (t.body ?? '').includes(TARS_TASK_MARK) || (t.assignee ?? '').startsWith('tars:');
+}
 
 type Failure = { ok: false; status: number; error: string; needsSignIn?: boolean };
 type Refusal = { success: false; error?: string; needsSignIn?: boolean };
@@ -155,6 +163,20 @@ export function hermesProvider(connect: () => Conn = hermesKanban): KanbanProvid
     return r.success ? written(r.task) : refusedBy(r);
   });
 
+  /**
+   * A write from the window that reads the card first, under the card's lock, as an agent's claim does: `patchFor`
+   * turns the card as it stands into the patch to send. The Audit's I-2 on #718: a Tars card is never left on no lane
+   * by the window, where Hermes's dispatcher could take it.
+   */
+  const guarded = (id: string, patchFor: (t: HermesTask) => Record<string, unknown>) => underTaskLock(id, () => onBoard(connect, async h => {
+    const now = await h.get(id);
+    if (!now.success) return refusedBy(now);
+    const task = (now.detail as { task?: HermesTask } | null)?.task;
+    if (!task) return { ok: false, status: 502, error: `Hermes returned no task for ${id}.` };
+    const r = await h.update(id, patchFor(task));
+    return r.success ? written(r.task) : refusedBy(r);
+  }));
+
   return {
     id: 'hermes',
     name: 'Hermes',
@@ -216,8 +238,13 @@ export function hermesProvider(connect: () => Conn = hermesKanban): KanbanProvid
           return written(moved.task);
         });
       },
-      moveCard: (id, column) => update(id, { status: column }),
-      assign: (id, assignee) => update(id, { assignee: assignee || null }),
+      // A Tars card with no lane moved where the dispatcher reads lands on the Tars lane, set first in the same patch.
+      moveCard: (id, column) => guarded(id, t => (isTarsCard(t) && !t.assignee && DISPATCHER_READS.has(column)
+        ? { assignee: TARS_LANE, status: column }
+        : { status: column })),
+      // Clearing a Tars card's assignee gives it back to the Tars lane. A Hermes profile is the owner's to give.
+      assign: (id, assignee) => guarded(id, t => ({ assignee: assignee || (isTarsCard(t) ? TARS_LANE : null) })),
+      // The window's channel takes the card's lock around its check and this write (kanban-handlers.ts).
       setAgent: (id, agentId) => update(id, { assignee: agentId ? laneOf(agentId) : TARS_LANE }),
       comment: (id, markdown) => onBoard(connect, async h => {
         const r = await h.comment(id, markdown);
