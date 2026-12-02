@@ -229,7 +229,8 @@ missing blob, then `PUT` the batch, and send any `missingBlobs` it reports.
 | `harnessVersion` | string ≤ 40 | no | |
 | `nativeSessionId` | string ≤ 128 | no | The CLI's own session id |
 | `endpointKey` | string ≤ 64 | no | An opaque key of the model endpoint the session used |
-| `endpointName` | string ≤ 60 | no | |
+| `endpointProvider` | string | no | Who serves the model, comparable across installs (`endpointKey` is per install): `openai`, `anthropic`, `openrouter`, `google`, `deepseek`, `local` or `other`. Any other string is stored as `other`, never refused. Kept when absent |
+| `endpointHost` | string | no | The endpoint's host, only when it is a public API host: `api.openai.com`, `api.anthropic.com`, `openrouter.ai`, `generativelanguage.googleapis.com` or `api.deepseek.com`, compared lowercase and whole (no port, no path, no user). Any other host is stored as nothing (`null`), never refused: a private or LAN host is never stored. Kept when absent |
 | `model` | string ≤ 200 | yes | The model id as requested |
 | `startedAt` | ms | yes | |
 | `endedAt` | ms | no | Absent while the session is open |
@@ -406,7 +407,7 @@ The fields added after a client may have been built without them are always pres
 
 - every session, here and in § 6.1: `environment`, `events`, `start`, `lostDemand`, `lostDemandOmitted`,
   `maskingVersion`, `maskCounts`, `rttMedianMs`, `clockOffsetMs`, `consent`, `contextWindowGiven`, `outputCapGiven`,
-  `autoCompaction`, `compactions` and `compactionsOmitted`, each as sent; and `installConsent`, the install's current training consent,
+  `autoCompaction`, `compactions`, `compactionsOmitted`, `endpointProvider` and `endpointHost`, each as stored; and `installConsent`, the install's current training consent,
   `{ "training": bool, "at": ms }`, or `null` when it has never set one;
 - every request, here and in § 6.5: `liveSessions`, `cancel`, `rttMs`, `clockOffsetMs`, `queueMs`, `upstreamMs`, `contextReset`, `gap`, `toolCalls` and `toolCallsOmitted`;
 - every turn, here: `taskRef`, `interventions`, and its workspace (`startHead` to `survivalBasis`).
@@ -500,7 +501,9 @@ The server stores what it is given, so privacy is decided on the client:
   in hex, with a secret that never leaves the install. Paths hold user names and private folder
   names; a reader only needs to group sessions by project, which the key allows. The same project
   on two installs gets two unrelated keys.
-- **Endpoints:** an `endpointKey` of the same kind, and a display name. Never a base URL or a key.
+- **Endpoints:** an `endpointKey` of the same kind, a provider class (`endpointProvider`), and the host only of a
+  public API on § 5's list (`endpointHost`). Never a base URL, a private host, a key, or a name: `endpointName`, a
+  free label, is refused like any unknown key, and no column holds one (migration `014_drop_endpoint_name`).
 - **The machine:** a session's `environment` holds exact values (the model, the chip, the cores, the memory, the
   system, the locale, the time zone), and only the keys of § 5's table, so no serial number, host name or user
   name can come with them. The server keeps them on the session's own row: every deletion of the session or the
@@ -541,6 +544,8 @@ before the clients.
 | 01/12/2026 | a load session's `start.firstInstructionSha256` (§ 5), with `trigger: "load"` only; no migration |
 | 01/12/2026 | the request feed, `GET /v1/read/requests` without `upstreamRequestId` (§ 6.7), migration `011_request_changes` |
 | 01/12/2026 | `GET /v1/health` (§ 1), `GET /v1/read/me` (§ 6.8), the token and health limits in § 2; no migration |
+| 01/12/2026 | `endpointProvider` and `endpointHost` on a session (§ 5), read back on every session, migration `012_endpoint_class` |
+| 02/12/2026 | a session's `endpointName` is refused like any unknown key, and neither read names it (§ 5, § 6.1, § 6.2); migration `014_drop_endpoint_name` drops its column |
 
 ## 9. Load window proposals
 
