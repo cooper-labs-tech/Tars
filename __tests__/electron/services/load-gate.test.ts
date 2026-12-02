@@ -32,6 +32,10 @@ import { startLoadGate, type LoadGate } from '../../../electron/services/load-ga
  *      request's target. Each refused, nothing dialled.
  *  G8. CONNECT or an Upgrade (a WebSocket) is served or dialled.
  *  G9. It listens on another address than 127.0.0.1, or close() leaves its port listening.
+ * (Added after the code, from its mutants, which survived the first G1 to G9: a hook post with a second token as
+ * `x-api-key` (G2); /v1 by another method than GET or POST (G6); a backslash target that splits as a hook route and that
+ * the API reads as `/api/hooks/x/../../agents`, and a target with no leading `/` that splits as one (G7); CONNECT
+ * answered with the gate's 403, not merely dropped (G8).)
  */
 
 const AGENT = 'agent-load-1';
@@ -131,7 +135,7 @@ describe('load-gate', () => {
   });
 
   it('G2: another agent\'s token, a token never minted, or none: refused, on a hook too, nothing dialled', async () => {
-    for (const h of [bearer(OTHER_API), bearer('tok-never-minted'), {}, { Authorization: OWN_API }, { 'x-api-key': OWN_API }]) {
+    for (const h of [bearer(OTHER_API), bearer('tok-never-minted'), {}, { Authorization: OWN_API }, { 'x-api-key': OWN_API }, { ...bearer(OWN_API), 'x-api-key': OTHER_API }]) {
       expect((await req('POST', '/api/hooks/status', h, '{}')).status, JSON.stringify(h)).toBe(403);
       expect((await req('GET', '/api/agents', h)).status, JSON.stringify(h)).toBe(403);
     }
@@ -186,6 +190,7 @@ describe('load-gate', () => {
     expect((await req('POST', '/v1/responses', { ...bearer(OWN_EP), 'x-api-key': OTHER_EP }, '{}')).status).toBe(403);
     expect((await req('POST', '/v1/responses', { ...bearer(OTHER_EP), 'x-api-key': OWN_EP }, '{}')).status).toBe(403);
     expect((await req('POST', '/api/hooks/status', bearer(OWN_EP), '{}')).status).toBe(403);
+    for (const m of ['PUT', 'DELETE', 'PATCH']) expect((await req(m, '/v1/responses', bearer(OWN_EP), '{}')).status, m).toBe(403);
     expect(endpoint).toEqual([]);
     expect(api).toEqual([]);
   });
@@ -195,6 +200,7 @@ describe('load-gate', () => {
       '/api/hooks/../agents', '/api/hooks/./status', '/api/hooks/%2e%2e/agents', '/api/hooks/%2E%2E/agents', '/api/hooks/x%2f..%2f..%2fagents',
       '/api/hooks/status%00', '/api/hooks\\..\\agents', '/api/hooks//status', '//api/hooks/status', '/v1/../api/agents', '/v1/%2e%2e/api/agents',
       'http://127.0.0.1:31415/api/agents', '*', 'api/hooks/status', '/api/hooks/status#x',
+      '/api/hooks/x\\..\\..\\agents', 'x/api/hooks/status',
     ];
     for (const t of targets) {
       const r = await req('POST', t, bearer(t.startsWith('/v1') ? OWN_EP : OWN_API), '{}');
@@ -206,7 +212,7 @@ describe('load-gate', () => {
 
   it('G8: CONNECT and an Upgrade are neither served nor dialled', async () => {
     const c = await raw(gate.port, `CONNECT 127.0.0.1:${portOf(apiServer)} HTTP/1.1\r\n${`Authorization: Bearer ${OWN_API}`}`).catch(() => ({ status: 0, text: '' }));
-    expect(c.status).not.toBe(200);
+    expect(c.status).toBe(403);
     const u = await raw(gate.port, `GET /api/hooks/status HTTP/1.1\r\nAuthorization: Bearer ${OWN_API}\r\nUpgrade: websocket\r\nConnection: Upgrade`).catch(() => ({ status: 0, text: '' }));
     expect(u.status).not.toBe(101);
     expect(api).toEqual([]);
