@@ -13,7 +13,7 @@ import { projectName } from '../platform';
 import { getMainWindow } from '../core/window-manager';
 import { getClaudeStats } from './claude-service';
 import {
-  findAgent, forwardToOrchestrator, listedAgents, priceUsage, projectsReport, startWithTask, statusDot, statusReport, stopNow,
+  findAgent, forwardToOrchestrator, listedAgents, priceUsage, projectsReport, RefusedStart, startWithTask, statusDot, statusReport, stopNow,
   type BotFleet, type ClaudeUsageStats, type StatusGroup,
 } from './bot-core';
 
@@ -256,7 +256,9 @@ async function startCommand(text: string, say: Say, appSettings: AppSettings): P
     });
   } catch (err) {
     console.error('Failed to start agent from Discord:', err);
-    await say(`❌ Failed to start agent: ${err}`);
+    // A channel is read by everyone in it, and an error's words can name a folder or quote a token: only a refusal
+    // written for the channel is said, and any other reason stays in the log (the Audit's I-1 on #734).
+    await say(err instanceof RefusedStart ? `❌ ${err.message}` : '❌ The agent could not start. The reason is in Tars\'s log.');
   }
 }
 
@@ -301,7 +303,7 @@ const COMMANDS: Array<[(lowerText: string) => boolean, (text: string, say: Say, 
       await say(usageReport(stats as ClaudeUsageStats));
     } catch (err) {
       console.error('Failed to get usage stats:', err);
-      await say(`❌ Error fetching usage data: ${err}`);
+      await say('❌ The usage could not be read. The reason is in Tars\'s log.');
     }
   }],
   [lowerText => lowerText.startsWith('start '), startCommand],
@@ -358,7 +360,7 @@ export async function sendToSuperAgentFromDiscord(channelId: string, message: st
     });
   } catch (err) {
     console.error('Failed to send to Super Agent:', err);
-    await say(`❌ Error: ${err}`);
+    await say('❌ The message did not reach the Super Agent. The reason is in Tars\'s log.');
   }
 }
 
