@@ -219,6 +219,13 @@ export function toolchainReads(o: { path: string; binaries: string[]; ownerHome:
   const out: string[] = [];
   const add = (p: string | undefined) => { if (p && safe(p) && !out.includes(p)) out.push(p); };
   dirs.forEach(add);
+  // A Homebrew prefix (`<prefix>/bin` beside a `Cellar`): its bin holds links into its Cellar and opt, which hold its
+  // installed software; never its etc or var (configurations, databases).
+  for (const d of dirs) {
+    const prefix = path.dirname(d);
+    if (!['bin', 'sbin'].includes(path.basename(d)) || !fs.existsSync(path.join(prefix, 'Cellar'))) continue;
+    for (const sub of ['Cellar', 'opt']) add(realOf(path.join(prefix, sub)));
+  }
   // A binary named bare (a provider's default) is the one its PATH finds, as the shell would.
   const binaries = [...o.binaries.map(b => (path.isAbsolute(b) ? b : onPath(b, dirs))), onPath('node', dirs)];
   for (const bin of binaries.filter((b): b is string => !!b)) {

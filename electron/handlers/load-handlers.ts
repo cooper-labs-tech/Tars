@@ -1,5 +1,5 @@
 import { app, ipcMain, Notification, powerMonitor, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
-import { execFile, execFileSync, spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
 import { API_PORT, DATA_DIR, ENDPOINT_PROXY_PORT, privatePath } from '../constants';
@@ -22,7 +22,7 @@ import type { SlotAsk } from '../services/heavy-slot';
 import { diskFreeGb } from '../services/health/machine';
 import { endpointsOf } from '../services/inference-endpoints';
 import { updateRun } from '../services/load-run-record';
-import { safeGit } from '../utils/safe-git';
+import { safeGit, safeGitSync } from '../utils/safe-git';
 import { buildFullPath } from '../utils/path-builder';
 import { liveTraceOf, traceSettingsOf, traceStore, traceUploader } from '../services/traces-runtime';
 import { agentTmpEnv, emptyAgentTmp, shortIdOf, TMP_ROOT } from '../services/agent-tmp';
@@ -182,8 +182,8 @@ function testOpen(): string[] {
   return (process.env.DOROTHY_E2E_LOAD_SANDBOX_OPEN ?? '').split(path.delimiter).filter(p => path.isAbsolute(p));
 }
 
-/** git, synchronous, for the includes of a config (load-git-credentials.ts): no system config, no program of the repository's. */
-const gitSync = (args: string[]) => execFileSync('git', args, { encoding: 'utf8', timeout: 10_000, windowsHide: true, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } });
+/** git, synchronous, for the includes of a config (load-git-credentials.ts): through safe-git, no program of the repository's. */
+const gitSyncIn = (cwd: string) => (args: string[]) => safeGitSync(cwd, args, { encoding: 'utf8', timeout: 10_000 });
 
 /**
  * An arrival as its sandbox reads it (services/load-sandbox.ts): its worktree and home, the agent's own temporary
@@ -191,7 +191,7 @@ const gitSync = (args: string[]) => execFileSync('git', args, { encoding: 'utf8'
  * its CLI runs, the files its CLI is told to read) and its three ports.
  */
 function arrivalFor(o: { worktree: string; agentId: string; git: ArrivalGit; egressPort: number; pathVar: string; binaries: string[]; files?: string[] }): SandboxArrival {
-  const includes = gitConfigIncludes([path.join(o.git.commonDir, 'config'), path.join(o.git.adminDir, 'config.worktree')], gitSync);
+  const includes = gitConfigIncludes([path.join(o.git.commonDir, 'config'), path.join(o.git.adminDir, 'config.worktree')], gitSyncIn(o.git.commonDir));
   const reads = [
     ...toolchainReads({ path: o.pathVar, binaries: o.binaries, ownerHome: os.homedir(), project: path.dirname(o.git.commonDir) }),
     getHooksPath(), ...(o.files ?? []),
