@@ -77,6 +77,22 @@ import { sessionDocument } from '../../electron/services/trace-export';
  *     relative path that stays inside is kept as given.
  * 27. The upload leaves the report out (the contract names it), or sends one an older build recorded absolute as it
  *     is: it goes masked.
+ * Added before their code, the Audit's M1 at 47bb603d2 (02/12: a deny-list keeps missing forms, so an allow-list):
+ * 28. A report in a form the deny-list missed is kept, or goes up, as given: a file: or other URL
+ *     (file:///Users/<name>/…, FILE:/…, file://localhost/…, vscode://file/…), a home by a user's name (~<name>/…), a
+ *     drive-relative Windows path (C:Users\<name>\…), a percent-encoded climb (reports/%2e%2e/…). Only a plain relative
+ *     path (segments of letters, digits, dot, dash and underscore, none of them . or ..) is kept as given; anything else
+ *     is <path>/<file name>, or <path> when the file name is not of that kind; a relative result under the project too.
+ * 29. A path naming the account (a segment equal to the account's user name, case aside, relative or not) is kept or
+ *     sent with it: it is masked, to <path> when the file name is the account's name.
+ * Added before its code, the Audit's I-1 at 57df67976:
+ * 30. The scrub grows the outcome after the size accounting (a known secret of 8 characters or more becomes
+ *     <REDACTED:known_secret>, up to 16 characters longer each time): an outcome repeating one fits the 12 KiB budget
+ *     before the scrub and passes the back office's 16 KiB after, the batch is refused and the install's upload stalls.
+ *     The upload must drop gates, the oldest first, counted in gatesOmitted, until the scrubbed outcome fits.
+ *     On qa/traces-stack the masks are numbered and kept with the session: a part of the account's own name (3 letters)
+ *     becomes <PERSON_n>, and a trial that numbered on the session's own numbering would keep numbers for the gates it
+ *     dropped. Only what is sent may take a number.
  */
 
 let home: string;
@@ -499,4 +515,66 @@ describe('gate verdicts', () => {
     expect(gateAsSent({ ...gate, report: 'reports/qa-1.md' })).toMatchObject({ report: 'reports/qa-1.md' });
     expect(gateAsSent({ ...gate })).not.toHaveProperty('report');
   });
+
+  it('28, 29: the forms a deny-list missed, and the account\'s name, are masked, as kept and as sent', async () => {
+    // The account's own name, read here at run time, never written into the tree.
+    const user = os.userInfo().username;
+    const cases: Array<[string, string]> = [
+      ['file:///Users/someone/proj/reports/gate.md', '<path>/gate.md'],
+      ['FILE:/Users/someone/proj/gate.md', '<path>/gate.md'],
+      ['file://localhost/Users/someone/proj/gate.md', '<path>/gate.md'],
+      ['vscode://file/Users/someone/proj/gate.md', '<path>/gate.md'],
+      ['~someone/proj/reports/gate.md', '<path>/gate.md'],
+      ['C:Users\\someone\\gate.md', '<path>/gate.md'],
+      ['reports/%2e%2e/%2e%2e/Users/someone/gate.md', '<path>/gate.md'],
+      ['reports/a $HOME b.md', '<path>'],
+      ['reports/my report.md', '<path>'],
+      [`Users/${user}/reports/gate.md`, '<path>/gate.md'],
+      [`reports/${user.toUpperCase()}/gate.md`, '<path>/gate.md'],
+      [`/Users/${user}`, '<path>'],
+      ['reports/qa-28.md', 'reports/qa-28.md'],
+    ];
+    let pr = 280;
+    for (const [given, expected] of cases) {
+      expect(await recordedReport(++pr, given), `kept: ${given}`).toBe(expected);
+      expect(gateAsSent({ kind: 'qa', report: given }), `sent: ${given}`).toMatchObject({ report: expected });
+    }
+    // A report under the project whose relative path is not plain is masked too.
+    expect(await recordedReport(++pr, path.join(repo, 'reports', 'my report.md')), 'under the project').toBe('<path>');
+  });
+
+  it('30: the scrubbed outcome fits the back office\'s 16 KiB: the oldest gates dropped and counted until it does', async () => {
+    // On qa/traces-stack the masks are numbered (`<SECRET_n>`, `<PERSON_n>`, kept with the session): an 8 character
+    // secret grows by 2 only, so what grows here is a part of the account's own name, 3 letters to `<PERSON_n>`. Each
+    // gate has its own, so a trial that numbered on the session's own numbering would leave numbers behind for the
+    // gates it dropped (RESOLUTIONS.md, #689 × the numbered masks).
+    const letters = 'abcdefghijklmnopqrstuvwxyz';
+    const part = (pr: number) => `Q${letters[Math.floor(pr / 26)]}${letters[pr % 26]}`;
+    session('secret', repo, 'feat/x', Array.from({ length: 10 }, () => c2), T + 500_000);
+    // A report the scrub grows: the gate's name part, 240 times, in a plain relative path (kept as given).
+    for (let pr = 1; pr <= 40; pr++) {
+      const report = `reports/${`${part(pr)}/`.repeat(240)}x.md`;
+      await recordVerdict(deps({ now: () => T + 4_000_000 + pr }), caller(), v({ pr, report, branch: undefined }));
+    }
+    const stored = store.session('secret')!.outcome as { gates?: Array<{ pr: number }>; gatesOmitted?: number };
+    expect(Buffer.byteLength(JSON.stringify(stored)), 'the stored outcome, within its budget').toBeLessThanOrEqual(12 * 1024);
+    const ownNames = Array.from({ length: 40 }, (_, i) => `${part(i + 1)} Nowak`);
+    const u = new TraceUploader({
+      store, installFile: path.join(home, 'private', 'traces-install.json'), settings: () => ({ url: '' }), setDeletion: () => {},
+      eligible: () => true, scrubContext: () => ({ homeDirs: [os.homedir()], knownSecrets: [], envValues: [], ownNames }), withdrawConsent: () => {},
+      client: { name: 'tars', version: '0', platform: process.platform },
+    });
+    const sent = (u.preview('secret')!.document.batches[0].body as { sessions: Array<{ outcome?: { gates?: Array<{ pr: number }>; gatesOmitted?: number } }> }).sessions[0].outcome!;
+    expect(Buffer.byteLength(JSON.stringify(sent)), 'the scrubbed outcome').toBeLessThanOrEqual(16 * 1024);
+    expect(JSON.stringify(sent), 'the name parts themselves').not.toMatch(/Q[a-z]{2}\//);
+    expect(sent.gates?.length ?? 0, 'some gates kept').toBeGreaterThan(0);
+    expect((sent.gates?.length ?? 0) + (sent.gatesOmitted ?? 0), 'every gate kept or counted').toBe(40);
+    expect(sent.gates!.map(g => g.pr), 'the newest kept').toContain(40);
+    expect(sent.gates!.map(g => g.pr), 'the oldest stored dropped first').not.toContain(Math.min(...stored.gates!.map(g => g.pr)));
+    // Only what is sent took a number: one per kept gate, 1 to their count, and the session keeps no other.
+    const kept = sent.gates!.length;
+    const numbers = [...new Set([...JSON.stringify(sent).matchAll(/<PERSON_(\d+)>/g)].map(m => Number(m[1])))].sort((a, b) => a - b);
+    expect(numbers, 'the numbers sent').toEqual(Array.from({ length: kept }, (_, i) => i + 1));
+    expect(store.maskNumbers('secret').filter(r => r.type === 'PERSON').length, 'the numbers kept').toBe(kept);
+  }, 60_000);
 });

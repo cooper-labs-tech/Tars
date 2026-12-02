@@ -186,14 +186,42 @@ const DELETE_PAGE = 100;
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 /**
- * The outcome as it goes up: each gate as it is sent (trace-store.ts gateAsSent: no report path, no recorder's name,
- * the test command's SHA-256 in place of the command).
+ * The outcome as it goes up: each gate as it is sent (trace-store.ts gateAsSent: its report as recorded, a plain
+ * relative path or a file name alone; no recorder's name; the test command's SHA-256 in place of the command).
  */
 function withoutReports(outcome: unknown): unknown {
   if (!outcome || typeof outcome !== 'object') return outcome;
   const o = outcome as { gates?: unknown };
   if (!Array.isArray(o.gates)) return outcome;
   return { ...o, gates: o.gates.map(gateAsSent) };
+}
+
+/** The back office's ceiling for a session's outcome, in bytes of its JSON: it refuses the whole batch past it. */
+export const OUTCOME_MAX_BYTES = 16 * 1024;
+
+/**
+ * The outcome as it goes up, scrubbed, within OUTCOME_MAX_BYTES (the Audit's I-1 on #689). The store keeps it within
+ * its 12 KiB budget unscrubbed (refreshGates), but the scrub can grow it after that: a placeholder can be longer than
+ * what it masks (a name of three letters becomes `<PERSON_n>`, an 8 character secret `<SECRET_n>`), every time it
+ * appears. So the scrubbed form is measured, and the oldest gates are dropped, counted in gatesOmitted, until it fits.
+ * The trials scrub with `trial` (counts of their own, a copy of the session's numbering), so the session's maskCounts
+ * and the numbers it keeps are only the sent outcome's; the outcome kept is scrubbed once with `scrub`.
+ */
+function outcomeWithin(outcome: unknown, trial: (v: unknown) => unknown, scrub: (v: unknown) => unknown): unknown {
+  const fits = (o: unknown) => Buffer.byteLength(JSON.stringify(trial(withoutReports(o)))) <= OUTCOME_MAX_BYTES;
+  let o = outcome as { gates?: Array<{ at?: unknown }>; gatesOmitted?: number };
+  if (o && typeof o === 'object' && Array.isArray(o.gates) && o.gates.length > 0 && !fits(o)) {
+    const all = o.gates;
+    const newestFirst = [...all].sort((a, b) => Number(b?.at ?? 0) - Number(a?.at ?? 0));
+    const omitted = typeof o.gatesOmitted === 'number' ? o.gatesOmitted : 0;
+    for (let keep = all.length - 1; keep >= 0; keep--) {
+      const kept = new Set(newestFirst.slice(0, keep));
+      const trial: { gates?: Array<{ at?: unknown }>; gatesOmitted?: number } = { ...o, gatesOmitted: omitted + all.length - keep };
+      if (keep > 0) trial.gates = all.filter(g => kept.has(g)); else delete trial.gates;
+      if (keep === 0 || fits(trial)) { o = trial; break; }
+    }
+  }
+  return scrub(withoutReports(o));
 }
 
 /**
@@ -636,7 +664,10 @@ export class TraceUploader {
       model: String(t.model), startedAt: Number(t.started_at), endedAt: opt(t.ended_at as number),
       finalStatus: String(t.final_status), turnCount: Number(t.turn_count), requestCount: Number(t.request_count),
       tokensIn: Number(t.tokens_in), tokensCached: Number(t.tokens_cached), tokensOut: Number(t.tokens_out),
-      mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0), outcome: t.outcome ? scrub(withoutReports(t.outcome)) : undefined,
+      mixed: t.mixed === true, unknownTurns: Number(t.unknown_turns ?? 0),
+      // Scrubbed, and measured once scrubbed: within the back office's 16 KiB, the oldest gates dropped if need be. A
+      // trial numbers its masks on a copy of the session's numbering: only what is sent takes a number.
+      outcome: t.outcome ? outcomeWithin(t.outcome, v => scrubValue(v, ctx, {}, maskSessionFrom(maskSessionRows(mask))), scrub) : undefined,
       // The harness's own session id, the machine and the system, the power events: each its own line in the notice.
       nativeSessionId: within(t.native_session_id, MAX_SESSION_ID_CHARS), environment: opt(t.environment as Record<string, unknown>),
       events: Array.isArray(t.events) ? t.events : [],
