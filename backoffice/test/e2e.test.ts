@@ -92,6 +92,16 @@
 // O4. (#723's Audit) A gate's report that is an absolute path is stored as sent, or a startContext path that climbs
 //     with ".." is kept.
 //
+// A load window's report (01/12, API.md § 9.6): the ways it can fail, written before the code.
+// Q1. A stop with a report does not store it, or the proposer does not read it (`null` before any).
+// Q2. The same stop and report again is not a 200 that changes nothing; another report on the same window is not 409.
+// Q3. A window the proposer withdrew while it ran cannot get its report, or gets two; a window never taken gets one.
+//     (QA's gate at 7abba1ab6, a case added after the code, which already met it:) or the report alone is no change
+//     the proposer's feed shows after its cursor.
+// Q5. (#724's Audit, M1) A window still running takes a report alone: a stop with other, final counts is then refused,
+//     and the window stays taken, holding an open place.
+// Q4. A malformed report, or one on an answer other than a stop, is stored.
+//
 // One session deleted on its install's word (DELETE /v1/sessions/{sessionId}, 27/11: a session Tars sent and then
 // deleted, by its user or by its own retention, is deleted here too). The ways it can fail, written before the code:
 // D1. The session stays readable, or its turns, its requests, or a blob only it used stay.
@@ -1060,7 +1070,7 @@ describe('trace back-office, end to end', () => {
       // Down from the newest migration to 002, one at a time; `steps[i]` is every migration gone down after the i-th.
       const downs = [...MIGRATION_ADDS].reverse();
       const steps = downs.map((_, i) => downs.slice(0, i + 1));
-      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['014', '012', '011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
+      assert.deepEqual(note('migrate.withData.downs', downs.map((m) => m.version)), ['014', '013', '012', '011', '010', '009', '008', '007', '006', '005', '004', '003', '002']);
       const marks = async () => (await client.query('SELECT request_id, side FROM requests ORDER BY request_id')).rows.map((r) => [r.request_id, r.side]);
       const waveOne = async () => [
         (await client.query("SELECT session_id, environment->>'chip' AS chip, jsonb_array_length(events) AS n FROM sessions WHERE environment IS NOT NULL OR events IS NOT NULL ORDER BY 1")).rows.map((r) => [r.session_id, r.chip, r.n]),
@@ -1099,7 +1109,7 @@ describe('trace back-office, end to end', () => {
         (await client.query("SELECT request_id, context_reset->>'kind' AS k, (gap->>'ms')::int AS g, jsonb_array_length(tool_calls) AS t, tool_calls_omitted AS o FROM requests WHERE context_reset IS NOT NULL OR gap IS NOT NULL OR tool_calls IS NOT NULL ORDER BY 1")).rows.map((r) => [r.request_id, r.k, r.g, r.t, r.o]),
       ];
       assert.deepEqual(note('migrate.withData.waveEightBefore', await waveEight()), [[['sess-1', CONTEXT.contextWindowGiven, 'on', 2]], [['req-2', 'compact', GAP.ms, 2, 3]]]);
-      // N4, X6, C8, T6, K6, L6, E8, M2, M3. Down through 014, 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
+      // N4, X6, C8, T6, K6, L6, E8, M2, M3. Down through 014, 013, 012, 011, 010, 009, 008, 007, 006, 005, 004, 003, then 002.
       for (const [i, gone] of steps.entries()) {
         const v = downs[i]!.version;
         note(`migrate.withData.down${v}`, runCli(['migrate', 'down'], env).trim());
@@ -1171,7 +1181,7 @@ describe('trace back-office, end to end', () => {
     const p1 = await propose('w-1', W);
     assert.equal(p1.status, 201, String(p1.buf));
     const { proposedAt, ...shown } = p1.json;
-    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, startedAt: null, endedAt: null });
+    assert.deepEqual(note('proposals.created', shown), { proposalId: 'w-1', ...W, state: 'proposed', reason: null, decidedAt: null, startedAt: null, endedAt: null, report: null });
     assert.equal(typeof proposedAt, 'number');
     const again = await propose('w-1', W);
     assert.deepEqual([again.status, again.json.proposedAt], [200, proposedAt]);
@@ -1287,6 +1297,54 @@ describe('trace back-office, end to end', () => {
     const mine = (await call('GET', '/v1/installs/me/proposals', { token: installA.token })).json.proposals.map((p: any) => p.proposalId);
     assert.ok(mine.includes('s-1'));
     assert.equal((await answer(installA, 's-1', { state: 'refused', reason: 'no_approval' })).status, 200);
+  });
+
+  it('takes a load window\'s report, counts only, once, with its stop or alone after a withdrawal', async () => {
+    const REPORT = { offered: 12, started: 9, blocked: { max_concurrent: 2, busy_cap: 0, heavy_slot: 1, no_harness: 0 }, ended: 9, killedAtCap: 1 };
+    const answer = (inst: { token: string }, id: string, body: unknown) => call('PUT', `/v1/installs/me/proposals/${id}`, { token: inst.token, body });
+    const alone = (inst: { token: string }, id: string, body: unknown) => call('PUT', `/v1/installs/me/proposals/${id}/report`, { token: inst.token, body });
+    const read = async (id: string) => (await call('GET', `/v1/propose/proposals/${id}`, { token: proposer.token })).json;
+    // Q1. None yet: null. B stops its running w-4 with its report: stored, and the proposer reads it.
+    assert.equal(note('report.before', (await read('w-4')).report), null);
+    const stop = await answer(installB, 'w-4', { state: 'stopped', reason: 'ended', report: REPORT });
+    assert.deepEqual([stop.status, stop.json.state, stop.json.report], [200, 'stopped', REPORT]);
+    assert.deepEqual(note('report.read', (await read('w-4')).report), REPORT);
+    // Q2. The same again: 200; another report: 409.
+    assert.equal((await answer(installB, 'w-4', { state: 'stopped', reason: 'ended', report: REPORT })).status, 200);
+    const other = await answer(installB, 'w-4', { state: 'stopped', reason: 'ended', report: { ...REPORT, ended: 8 } });
+    assert.deepEqual(note('report.other', [other.status, other.json.error]), [409, 'report_exists']);
+    assert.deepEqual((await read('w-4')).report, REPORT, 'the first stays');
+    // Q3. A's w-1, taken then withdrawn by the proposer: its report alone, once. A never taken proposal: none.
+    let cur = '';
+    for (let more = true; more;) {
+      const p = await call('GET', `/v1/propose/proposals?limit=500${cur ? `&cursor=${cur}` : ''}`, { token: proposer.token });
+      [cur, more] = [p.json.nextCursor, p.json.more];
+    }
+    const late = await alone(installA, 'w-1', REPORT);
+    assert.deepEqual([late.status, late.json.state, late.json.report], [200, 'withdrawn', REPORT]);
+    const fed = await call('GET', `/v1/propose/proposals?cursor=${cur}`, { token: proposer.token });
+    assert.deepEqual(note('report.inFeed', fed.json.proposals.map((p: any) => [p.proposalId, p.report?.offered ?? null])), [['w-1', REPORT.offered]]);
+    assert.equal((await alone(installA, 'w-1', REPORT)).status, 200, 'the same again');
+    assert.deepEqual((await alone(installA, 'w-1', { ...REPORT, started: 1 })).json.error, 'report_exists');
+    const never = await alone(installA, 's-1', REPORT);
+    assert.deepEqual(note('report.neverTaken', [never.status, never.json.error]), [409, 'proposal_state']);
+    assert.equal((await alone(installB, 'w-1', REPORT)).status, 404, 'another install\'s');
+    // Q5. A window still running gets no report alone: its counts are not final, and a stop with the final ones would
+    // be refused after it, the window then held taken. Its stop, with its report, goes through.
+    assert.equal((await answer(installB, 'w-22', { state: 'taken', startedAt: T0 + 30_000 })).status, 200);
+    const running = await alone(installB, 'w-22', REPORT);
+    assert.deepEqual(note('report.whileRunning', [running.status, running.json.error, running.json.proposal?.report]), [409, 'proposal_state', null]);
+    const final = { ...REPORT, ended: 8 };
+    const stopped = await answer(installB, 'w-22', { state: 'stopped', reason: 'ended', report: final });
+    assert.deepEqual(note('report.stopAfterRefusedMidWindow', [stopped.status, stopped.json.state, stopped.json.report]), [200, 'stopped', final]);
+    // Q4. Malformed, or on another answer: 422, nothing stored.
+    const bad = [
+      (await alone(installB, 'w-23', { ...REPORT, extra: 1 })).status,
+      (await answer(installB, 'w-23', { state: 'refused', reason: 'too_late', report: REPORT })).status,
+      (await answer(installB, 'w-22', { state: 'stopped', reason: 'ended', report: { ...REPORT, started: -1 } })).status,
+    ];
+    assert.deepEqual(note('report.malformed', bad), [422, 422, 422]);
+    assert.equal((await read('w-23')).report, null);
   });
 
   it('holds each install to its quota and its rate', async () => {

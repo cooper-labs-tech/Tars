@@ -45,7 +45,7 @@ Every error is `{"error": "<code>", "message"?: "<text>", ...}` with these statu
 | 401 | `unauthorized` | No token, an unknown or revoked one, or the wrong kind |
 | 403 | `install_blocked`, `registration_closed` | The operator blocked the install, or registration is closed (it is, on a fresh deploy, until the operator opens it) |
 | 404 | `not_found` | |
-| 409 | `batch_conflict`, `proposal_conflict`, `proposal_state` | A `batchId` already applied with a different body; a `proposalId` used with another body; a proposal state change § 9.3 does not allow |
+| 409 | `batch_conflict`, `proposal_conflict`, `proposal_state`, `report_exists` | A `batchId` already applied with a different body; a `proposalId` used with another body; a proposal state change § 9.3 does not allow; a window's report already stored, another sent (§ 9.6) |
 | 413 | `too_large` | Body over the limit, before or after decompression |
 | 422 | `hash_mismatch`, `unknown_session`, `invalid_batch`, `invalid_proposal`, `invalid_answer` | The content does not match its hash, a row names a session the install never sent, or a field fails validation (`details` lists them) |
 | 429 | `rate_limited`, `quota_exceeded`, `too_many_open` | Too many requests (`Retry-After` in seconds), the install's stored bytes are at its quota, or the install has 20 open proposals (§ 9) |
@@ -562,6 +562,7 @@ before the clients.
 | 01/12/2026 | `GET /v1/health` (§ 1), `GET /v1/read/me` (§ 6.8), the token and health limits in § 2; no migration |
 | 01/12/2026 | `endpointProvider` and `endpointHost` on a session (§ 5), read back on every session, migration `012_endpoint_class` |
 | 01/12/2026 | `outcome` documented (§ 5): its named keys held to their types, every other key kept as sent; nothing Tars already sends is refused; no migration |
+| 01/12/2026 | a load window's report on a stop, or alone (§ 9.6), read back as `report` on every proposal, migration `013_proposal_report` |
 | 02/12/2026 | a session's `endpointName` is refused like any unknown key, and neither read names it (§ 5, § 6.1, § 6.2); migration `014_drop_endpoint_name` drops its column |
 
 ## 9. Load window proposals
@@ -618,6 +619,7 @@ What the back-office adds, read back on every route:
 | `decidedAt` | ms when it was taken or refused, else `null` |
 | `startedAt` | ms, by the install's clock: when the window started, as its taken answer said (§ 9.5); `null` until it is taken, and for a proposal never taken |
 | `endedAt` | ms when it was stopped or withdrawn, else `null` |
+| `report` | A window's report, counts only (§ 9.6), or `null` until the install sends one |
 
 ### 9.3 States
 
@@ -757,6 +759,39 @@ to plan by. The caps are the pool's, the one `poolSha256` names: each task of it
 A window the proposer withdrew while it ran stays `withdrawn` (the state, the proposer's): the install stops it and
 sends nothing more. The reason `withdrawn` is the install's user withdrawing the approval, a different thing.
 
-### 9.6 Deletion
+### 9.6 A window's report
+
+Counts only, one per arrival, as the install's engine records them. The install sends it with its stop, or alone
+after a withdrawal; the proposer reads it on the proposal itself (`report`, `null` until the install sends one).
+
+```json
+{ "state": "stopped", "reason": "ended",
+  "report": { "offered": 12, "started": 9, "blocked": { "max_concurrent": 2, "busy_cap": 0, "heavy_slot": 1, "no_harness": 0 },
+              "ended": 9, "killedAtCap": 1 } }
+```
+
+| Count | What |
+|---|---|
+| `offered` | The arrivals planned before the window's end |
+| `started` | Those given a worktree and a session (or a setup) |
+| `blocked` | Those that could not start, by the install's reason: `max_concurrent` (the window's sessions at its `maxConcurrent`), `busy_cap` (the machine too busy), `heavy_slot` (the heavy-run slot taken, for a setup), `no_harness` (no load agent free for the task) |
+| `ended` | The started ones that ended, however they ended |
+| `killedAtCap` | The started ones where something was killed at its cap (a setup at its 10 minutes, a session at its `time_cap_min`, a test at its cap), each arrival once |
+
+- So `offered` = `started` + the four `blocked`, and `ended` and `killedAtCap` are at most `started`. The back-office
+  checks that every key is there and no other, and that each count is a whole number of 0 or more (`422
+  invalid_answer` otherwise), not the sums: a stop must always be recorded. An install whose stop with a report is
+  ever refused sends the stop again without it.
+- `report` comes with `stopped` only (`422 invalid_answer` with another state), and is optional: an install that
+  could not count sends none.
+- **Once:** the same report again is `200` and changes nothing; another is `409 report_exists`, the first staying.
+- **Alone,** for a window the proposer withdrew while it ran (it ends without a stop answer, § 9.5):
+  `PUT /v1/installs/me/proposals/{proposalId}/report`, the report as its body. Only on a window withdrawn after it was
+  taken (state `withdrawn`, with a `startedAt`); on any other, a running one included, `409 proposal_state`: a running
+  window's counts are not final, and it sends its report with its stop. Another install's is `404`. Never held back by
+  the free-disk floor.
+- Storing a report is a change: both feeds give the proposal again.
+
+### 9.7 Deletion
 
 An install's proposals are deleted with it (§ 3). A proposer then gets `404` for them; nothing else names them.

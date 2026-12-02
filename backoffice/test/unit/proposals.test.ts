@@ -27,9 +27,15 @@
 //     or a withdrawal or a stop sent again on a proposal that holds a `startedAt` is no longer a repeat.
 // 13. A `startedAt` more than 5 minutes before `notBefore` or after `notAfter` is taken, or one inside, the edges
 //     included, is refused.
+// 14. (01/12, a load window's report) A report without one of its keys (offered, started, blocked, ended,
+//     killedAtCap, and blocked's max_concurrent, busy_cap, heavy_slot, no_harness), with another key, or with a
+//     count that is not a whole number of 0 or more, is taken; or a valid one, zeros included, is refused.
+// 15. A report is taken on an answer other than a stop, or a malformed one on a stop; or a stop with a valid report
+//     does not carry it, or one without a report is refused.
+// 16. Two reports alike in every count but their keys' order are told apart, or two that differ by a count are not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkProposal, checkAnswer, nextState, startFits, REFUSE_REASONS, STOP_REASONS } from '../../src/proposals.ts';
+import { checkProposal, checkAnswer, checkReport, sameReport, nextState, startFits, REFUSE_REASONS, STOP_REASONS } from '../../src/proposals.ts';
 
 const GOOD = {
   install: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', model: 'open-model-a', endpointId: 'ep-0a1b2c',
@@ -183,4 +189,39 @@ test('13. the start falls within five minutes of the window\'s range', () => {
   const FIVE = 300_000;
   for (const s of [b - FIVE, b, b + 1, a, a + FIVE]) assert.equal(startFits(b, a, s), true, String(s - b));
   for (const s of [b - FIVE - 1, a + FIVE + 1, 0]) assert.equal(startFits(b, a, s), false, String(s - b));
+});
+
+const REPORT = { offered: 12, started: 9, blocked: { max_concurrent: 2, busy_cap: 0, heavy_slot: 1, no_harness: 0 }, ended: 9, killedAtCap: 1 };
+
+test('14. a report: its counts, every key, no other, whole and 0 or more', () => {
+  assert.deepEqual(checkReport(REPORT), REPORT);
+  const zeros = { offered: 0, started: 0, blocked: { max_concurrent: 0, busy_cap: 0, heavy_slot: 0, no_harness: 0 }, ended: 0, killedAtCap: 0 };
+  assert.deepEqual(checkReport(zeros), zeros);
+  const { offered: _o, ...noOffered } = REPORT;
+  const { no_harness: _n, ...threeBlocked } = REPORT.blocked;
+  for (const bad of [
+    noOffered, { ...REPORT, extra: 1 }, { ...REPORT, blocked: threeBlocked }, { ...REPORT, blocked: { ...REPORT.blocked, other: 1 } },
+    { ...REPORT, started: -1 }, { ...REPORT, ended: 1.5 }, { ...REPORT, killedAtCap: '1' }, { ...REPORT, offered: null },
+    { ...REPORT, blocked: { ...REPORT.blocked, busy_cap: -2 } }, { ...REPORT, blocked: [] }, null, [], 'report',
+  ]) {
+    assert.ok('errors' in checkReport(bad), JSON.stringify(bad));
+  }
+});
+
+test('15. a report rides on a stop only', () => {
+  assert.deepEqual(checkAnswer({ state: 'stopped', reason: 'ended', report: REPORT }), { state: 'stopped', reason: 'ended', startedAt: null, report: REPORT });
+  assert.deepEqual(checkAnswer({ state: 'stopped', reason: 'ended' }), { state: 'stopped', reason: 'ended', startedAt: null });
+  for (const bad of [
+    { state: 'taken', startedAt: GOOD.notBefore, report: REPORT }, { state: 'refused', reason: 'too_late', report: REPORT },
+    { state: 'stopped', reason: 'ended', report: { ...REPORT, started: -1 } }, { state: 'stopped', reason: 'ended', report: null },
+  ]) {
+    assert.ok('errors' in checkAnswer(bad), JSON.stringify(bad).slice(0, 80));
+  }
+});
+
+test('16. two reports are the same by their counts, whatever their keys\' order', () => {
+  const reordered = { killedAtCap: 1, ended: 9, blocked: { no_harness: 0, heavy_slot: 1, busy_cap: 0, max_concurrent: 2 }, started: 9, offered: 12 };
+  assert.equal(sameReport(REPORT, reordered), true);
+  assert.equal(sameReport(REPORT, { ...REPORT, ended: 8 }), false);
+  assert.equal(sameReport(REPORT, { ...REPORT, blocked: { ...REPORT.blocked, heavy_slot: 2 } }), false);
 });
