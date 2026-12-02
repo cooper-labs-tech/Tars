@@ -5,7 +5,7 @@ import { spawnPty } from './pty-spawn';
 import { managedCliEnv } from '../providers/cli-provider';
 import { mintAgentToken, revokeTerminalToken, tarsInstanceId } from './agent-tokens';
 import { API_PORT } from '../constants';
-import { rememberTerminalOwner, terminalExited } from './pty-manager';
+import { rememberTerminalOwner, setLaunchFolder, terminalExited } from './pty-manager';
 import { attachTerminalMirror, panelSizeOf } from './terminal-mirror';
 import { accountEnvFor, withAccountEnv } from './account-env';
 import { refuseWhileQuitting } from './quit-state';
@@ -226,6 +226,11 @@ export function spawnAgentPty(opts: {
   // one function that spawns an agent's terminal, and a caller that has to
   // remember is a caller that will not.
   if (agentId) rememberTerminalOwner(spawned, agentId);
+  // A sandboxed terminal's launch files go in its own temporary folder, which its sandbox reads (core/pty-manager.ts).
+  if (sandbox && agentId) {
+    const own = agentTmpEnvOrNone(agentId).TMPDIR;
+    if (own) setLaunchFolder(spawned, own);
+  }
   // codex reports no turn through a hook: its session log does, and the one
   // this terminal's codex begins is the agent's (services/codex-sessions.ts).
   if (agentId && opts.binaryName === 'codex') codexLaunching(agentId, opts.cwd, opts.env.CODEX_HOME);
