@@ -7,7 +7,7 @@
  * - 'sandbox': a test build, which the check is not for.
  * Returns the failures, and what is left to the signed build.
  */
-import { ALLOWED_NATIVE } from './native-binaries.mjs';
+import { ALLOWED_NATIVE, ALLOWED_NATIVE_PATHS } from './native-binaries.mjs';
 
 const WANT = { RunAsNode: 'on', EnableNodeOptionsEnvironmentVariable: 'off', EnableNodeCliInspectArguments: 'off', EnableEmbeddedAsarIntegrityValidation: 'on', OnlyLoadAppFromAsar: 'on' };
 
@@ -19,7 +19,7 @@ export function verdict({ mark, tars, witness }) {
   if (!p.runAsNode) failures.push('Tars no longer runs as Node: its MCP servers would not start');
   if (p.nodeOptionsRan) failures.push('NODE_OPTIONS --require ran a script inside Tars');
   if (p.sigusr1InspectorAsTarsRunsIt !== false) failures.push('SIGUSR1 opened an inspector on Tars run as Node as Tars runs its MCP servers');
-  const foreign = tars.nativePackages.filter(x => !ALLOWED_NATIVE.includes(x));
+  const foreign = tars.nativePackages.filter(x => !ALLOWED_NATIVE.includes(x) && !ALLOWED_NATIVE_PATHS.includes(x));
   if (foreign.length) failures.push(`native code Tars does not load ships: ${foreign.join(', ')}`);
   for (const x of ALLOWED_NATIVE) if (!tars.nativePackages.includes(x)) failures.push(`${x} is missing from the native code: ${tars.nativePackages.join(', ')}`);
 

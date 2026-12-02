@@ -751,6 +751,41 @@ xcrun notarytool store-credentials Tars \
   --apple-id <apple-id> --team-id <team-id> --password <app-specific-password>
 ```
 
+### The account proxy's build (CLIProxyAPI)
+
+Tars builds the proxy it will ship from the pinned source with its own patch; it never re-signs a
+binary it did not build. Nothing uses the proxy yet: it comes behind a setting with the next PR, and
+`npm run release` calls the build from then on.
+
+- `scripts/cliproxy/pin.json`: the tag and commit, Go's version, and the sha256 of each host's Go
+  archive (macOS and Linux, arm64 and x64; Windows refuses as a build host, cleanly).
+- `scripts/cliproxy/tars.patch`: the patch against that commit, with its own Go tests. It applies
+  whole or the build stops.
+- `scripts/cliproxy/build.mjs` (`npm run cliproxy:build`): downloads the pinned Go archive and
+  clones the source at its tag (`--fetch`), checks the archive's sha256 at each use and extracts it
+  afresh, checks the source's commit, applies the patch to a clone, and runs Go with its HOME,
+  GOPATH and GOCACHE under `build/`, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=readonly` and, after the
+  modules are downloaded, `GOPROXY=off`. It runs `go mod verify` and the patch's tests, builds every
+  target with `-trimpath -ldflags "-s -w"` and CGO off, and checks the host's binary against a
+  witness built with the test seam's tag: no `tarstest` in `go version -m`, neither the seam file's
+  name nor its literals in the binary. It signs nothing. `--release` (release artefacts) runs only
+  inside `npm run release`, with a signing identity there.
+- The binaries go to `build/cliproxy/<os>-<arch>/`, and `extraResources` copies the packaged
+  platform's own to `cliproxy/` in the app's resources, where `scripts/check-release-fuses.mjs`
+  allows it by its exact path. A pack with no proxy built skips it.
+
+The proxy reaches no host but Anthropic's, unless the management key starts another provider's
+sign-in; Tars holds that key and starts none. The routes that reached elsewhere at a caller's word
+(the generic request route, the quota probes, the version check, the plugin store, the model
+catalogue refresh) are removed on both API versions; usage is read through one fixed route. Their
+handlers stay in the source, as upstream wrote them, and no route reaches them, so their strings are
+still in the binary: the patch stays small for each new tag. Two more reach GitHub on the config's
+word, the control panel's updater and the plugins' sync; the config Tars writes for it (the next PR) turns both off.
+Its model catalogues are the copies it embeds: the patch turns `-local-model` on by default, which
+upstream leaves off, and without which the proxy fetches them at start from raw.githubusercontent.com
+and models.router-for.me. A catalogue source named in the config still wins, and the config Tars
+writes names none. Remote management stays off.
+
 ### The two update paths
 
 Two independent code paths check for updates. **Both point at `cooper-labs-tech/Tars`**, and each
