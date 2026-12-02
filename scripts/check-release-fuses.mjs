@@ -29,6 +29,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { nativeBinaries, ALLOWED_NATIVE } from './native-binaries.mjs';
 
 const require = createRequire(import.meta.url);
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
@@ -194,30 +195,6 @@ async function fusesOf(p) {
   }
 }
 
-/**
- * Every native binary the packaged app carries (.node, .dylib, .so, .dll), inside its asar and unpacked beside it, by
- * package. Only better-sqlite3 and node-pty may carry one: under library validation the release signs every binary of
- * the bundle with Tars's Team ID, so any other would load in a Tars run as Node.
- */
-function nativeBinaries(app) {
-  const resources = app.endsWith('.app') ? path.join(app, 'Contents', 'Resources') : path.join(path.dirname(app), 'resources');
-  const native = /\.(node|dylib|so(\.\d+)*|dll)$/;
-  const files = [];
-  const asarFile = path.join(resources, 'app.asar');
-  if (fs.existsSync(asarFile)) for (const f of require('@electron/asar').listPackage(asarFile)) if (native.test(f)) files.push(f.replace(/^[\\/]/, ''));
-  const walk = (dir, rel) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p, `${rel}${e.name}/`);
-      else if (native.test(e.name)) files.push(`${rel}${e.name}`);
-    }
-  };
-  const unpacked = path.join(resources, 'app.asar.unpacked');
-  if (fs.existsSync(unpacked)) walk(unpacked, '');
-  const packageOf = f => { const m = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(f.split(path.sep).join('/')); return m ? m[1] : f; };
-  return [...new Set(files.map(packageOf))].sort();
-}
-
 const tarsExe = executableOf(target);
 const stockExe = require('electron');
 // Stock Electron's app for the remote-debugging witness: an empty main script, so it opens no window.
@@ -233,7 +210,7 @@ const want = { RunAsNode: 'on', EnableNodeOptionsEnvironmentVariable: 'off', Ena
 const failures = [];
 for (const [k, v] of Object.entries(want)) if (result.tars.fuses[k] !== v) failures.push(`fuse ${k} is ${result.tars.fuses[k]}, want ${v}`);
 if (!result.tars.probes.runAsNode) failures.push('Tars no longer runs as Node: its MCP servers would not start');
-const foreign = result.tars.nativePackages.filter(p => p !== 'better-sqlite3' && p !== 'node-pty');
+const foreign = result.tars.nativePackages.filter(p => !ALLOWED_NATIVE.includes(p));
 if (foreign.length) failures.push(`native code Tars does not load ships: ${foreign.join(', ')}`);
 if (!result.tars.nativePackages.includes('better-sqlite3') || !result.tars.nativePackages.includes('node-pty')) failures.push(`better-sqlite3 or node-pty is missing: ${result.tars.nativePackages.join(', ')}`);
 if (result.tars.probes.nodeOptionsRan) failures.push('NODE_OPTIONS --require ran a script inside Tars');
