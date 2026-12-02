@@ -1331,7 +1331,9 @@ proposes the windows, each checked against that approval before it runs.
     going through unsandboxed; node, git, `npm install` and `npm test` through the egress proxy, and a full session of
     codex, qwen-code, pi and opencode, working. What it does not hold: the project's whole history, every branch, is
     readable (its objects and refs); an allowed host is a channel both ways; `sandbox-exec` is deprecated by Apple,
-    and a Mac without it, or that refuses the profile, runs no arrival. On Windows and Linux no load window runs: a
+    and a Mac without it, or that refuses the profile, runs no arrival. A load session runs as the owner's macOS user,
+    so it shares that user's view of the machine's running processes: the profile limits what it can reach, not what
+    it can see of them. On Windows and Linux no load window runs: a
     step or a terminal of an arrival is refused there, never started unsandboxed. A load agent opens no terminal at
     its creation: its first is its arrival's, at its launch. Tars decides it in `spawnAgentPty`, the one function
     that starts an agent's terminal, from the agent's record and from the environment Tars built for it
