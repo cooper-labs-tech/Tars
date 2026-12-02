@@ -47,6 +47,14 @@ import { safeGit } from '../../../electron/utils/safe-git';
  *      modules, a linked worktree's under worktrees/<name>/modules), is not read.
  *  K18. A file under the common dir named by an includeIf whose condition is false where Tars reads it (git's
  *      --includes skips it), or by an include of an include, is not read; or a target that is not there throws.
+ * (The Audit's C1 and I-4 on #733, written before their code.)
+ *  K19. An include named from the account's own home by its name (`~<name>/x.inc`), which git expands, is taken for a
+ *      relative path, found nowhere and passed.
+ *  K20. An include Tars cannot resolve as git does (another account's `~<name>/`, git's `%(prefix)/`) is passed in
+ *      silence: it must be refused, as a file that cannot be read is.
+ *  K21. A key named the way tools name a secret with a dash (api-key, access-key, private-key) or as pwd is not
+ *      found; or a value that starts as a known token does (ghp_, github_pat_, glpat-, xoxb-, AKIA, AIza), under any
+ *      key, is passed; or a plain value under a plain key is taken for one.
  */
 
 let dir: string;
@@ -295,5 +303,55 @@ describe('gitCredentialKeys', () => {
     git(q, 'config', 'include.path', 'one.inc');
     git(q, 'config', '--add', 'include.path', 'missing.inc');
     expect(await keysOf(q)).toEqual(['remote.origin.url']);
+  });
+
+  it('K19: an include named from the account\'s own home by its name', async () => {
+    const p = repo();
+    const file = path.join(os.homedir(), `load-git-cred-${path.basename(dir)}.inc`);
+    fs.writeFileSync(file, `[http]\n\textraHeader = Authorization: Bearer ${FAKE}\n`);
+    try {
+      git(p, 'config', 'include.path', `~${os.userInfo().username}/${path.basename(file)}`);
+      expect(await keysOf(p)).toEqual(['http.extraheader']);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  });
+
+  it('K20: an include from another account\'s home, or from one that does not exist, is refused', async () => {
+    const p = repo();
+    git(p, 'config', 'include.path', '~nobody/x.inc');
+    await expect(gitCredentialKeys(p, run)).rejects.toThrow();
+    const q = repo('q');
+    git(q, 'config', 'includeIf.gitdir:/nowhere/.path', '~tars-no-such-account-0451/x.inc');
+    await expect(gitCredentialKeys(q, run)).rejects.toThrow();
+  });
+
+  it('K20: an include from git\'s prefix is refused', async () => {
+    const p = repo();
+    git(p, 'config', 'include.path', '%(prefix)/etc/x.inc');
+    await expect(gitCredentialKeys(p, run)).rejects.toThrow();
+  });
+
+  it('K21: a secret named with a dash, or as pwd', async () => {
+    const p = repo();
+    git(p, 'config', 'myapp.api-key', FAKE);
+    git(p, 'config', 'myapp.access-key', FAKE);
+    git(p, 'config', 'myapp.private-key', FAKE);
+    git(p, 'config', 'myapp.pwd', FAKE);
+    expect(await keysOf(p)).toEqual(['myapp.api-key', 'myapp.access-key', 'myapp.private-key', 'myapp.pwd']);
+  });
+
+  it('K21: a value that starts as a known token, under any key; a plain value under a plain key passes', async () => {
+    const q = repo('q');
+    const tokens: Array<[string, string]> = [
+      ['myapp.key', `ghp_${'a1B2'.repeat(9)}`], ['ci.auth', `github_pat_${'Z9y8'.repeat(6)}`], ['lab.value', `glpat-${'x7Y6'.repeat(5)}`],
+      ['chat.hook', `xoxb-${'1234'.repeat(4)}`], ['cloud.id', 'AKIAABCDEFGHIJKLMNOP'], ['maps.k', `AIza${'Sy0_'.repeat(9)}`],
+    ];
+    for (const [key, value] of tokens) git(q, 'config', key, value);
+    expect(await keysOf(q)).toEqual(['myapp.key', 'ci.auth', 'lab.value', 'chat.hook', 'cloud.id', 'maps.k']);
+    const r = repo('r');
+    git(r, 'config', 'myapp.key', 'a-plain-value');
+    git(r, 'config', 'myapp.name', 'ghp is a word here');
+    expect(await keysOf(r)).toEqual([]);
   });
 });
