@@ -50,7 +50,7 @@ function headOf(file) {
 
 /**
  * Every package (or path, outside node_modules) that carries native code, inside the app's asar (each file's first
- * bytes read at its offset in the archive) and unpacked beside it (every file read), sorted.
+ * bytes read at its offset in the archive) and anywhere else in its resources folder (every file read), sorted.
  */
 export function nativeBinaries(app) {
   const resources = resourcesOf(app);
@@ -75,14 +75,16 @@ export function nativeBinaries(app) {
       fs.closeSync(fd);
     }
   }
+  // The whole resources folder, not only the asar's unpacked files: the extraResources (mods/tars-state, the mcp-*
+  // bundles) sit beside it (the Audit's I-7). The asar itself was read above, by its header.
   const walkDir = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
+      if (rel === '' && e.name === 'app.asar') continue;
       if (e.isDirectory()) walkDir(p, `${rel}${e.name}/`);
       else if (e.isFile() && isNative(headOf(p))) files.push(`${rel}${e.name}`);
     }
   };
-  const unpacked = path.join(resources, 'app.asar.unpacked');
-  if (fs.existsSync(unpacked)) walkDir(unpacked, '');
+  if (fs.existsSync(resources)) walkDir(resources, '');
   return [...new Set(files.map(packageOf))].sort();
 }

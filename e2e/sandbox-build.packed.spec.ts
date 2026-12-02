@@ -29,6 +29,8 @@ import { apiPort } from './ports.mjs';
  *    of Tars written in its home. Skipped without it. It is packed under a product name and app id of its own, never
  *    Tars's: Chromium on macOS asks the login keychain for "<product name> Safe Storage" at boot, and the bundle id is
  *    registered with LaunchServices. Every packed launch here passes --use-mock-keychain, the fixture's included.
+ *    (#735) That switch, which weakens the secret store, is refused too, alone, even with the fuse check's mark claimed
+ *    in the arguments and the environment (--tars-fuse-check, TARS_FUSE_CHECK=1): the guard names use-mock-keychain.
  *    electron:pack's build, for its part, turns that fuse back on and carries the mark the guard reads (2 launches it).
  *
  * Needs the packed app: TARS_PACKED_APP=<path to the .app> (npm run electron:pack writes
@@ -146,6 +148,9 @@ test('a release-config pack keeps the inspect fuse off and quits when asked for 
     { args: ['--remote-debugging-address=127.0.0.1'], refused: 'remote-debugging-address' },
     { args: ['--inspect=0', '--remote-debugging-port=0'], refused: 'remote-debugging-port' },
     { args: ['--tars-sandbox', '--remote-debugging-port=0'], env: { TARS_SANDBOX: '1' }, refused: 'remote-debugging-port' },
+    // The switch that weakens the secret store, alone (every launch here carries it), with the fuse check's mark claimed
+    // in the arguments and the environment: only the fuse check's build, by its checked asar, may take it.
+    { args: ['--tars-fuse-check'], env: { TARS_FUSE_CHECK: '1' }, refused: 'use-mock-keychain' },
   ];
   const runs: Array<{ flag: string; code: number | null | 'still running'; devtools: boolean; said: string; left: string[]; refused: string }> = [];
   for (const a of asked) {

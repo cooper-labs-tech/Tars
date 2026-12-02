@@ -11,12 +11,16 @@
  * - NODE_OPTIONS=--require <script>: does that script run inside it? (it must not);
  * - --inspect on a free loopback port, run as Node: said, not failed (the inspect fuse covers the main process only);
  * - SIGUSR1 on a Tars run as Node as Tars runs its MCP servers (--disable-sigusr1): does an inspector open? (it must not).
- * - started as an app with --inspect: does the main process's inspector port open? (it must not: the inspect fuse);
- * - started as an app with Chromium's --remote-debugging-port (no fuse covers it): does /json/version answer? (it must
- *   not: a packaged Tars quits on that switch, core/debugging-guard.ts). The Tars run uses a throwaway HOME, profile
- *   and API port.
- * And for the packaged app, the packages that carry a native binary, in its asar and beside it: better-sqlite3 and
- * node-pty, and nothing else.
+ * - started as an app, always with --use-mock-keychain so that no login keychain is reached, on a throwaway HOME,
+ *   profile and API port:
+ *   - with that switch alone: a release refuses it and quits (core/debugging-guard.ts); the fuse check's build runs;
+ *   - with Chromium's --remote-debugging-port (no fuse covers it): does /json/version answer? (it must not);
+ *   - on the fuse check's build only, with --inspect: does the main process's inspector port open (it must not: the
+ *     inspect fuse), with the app still running at the end of the window? On a release, a running app could reach
+ *     the login keychain, so that port is left to the owner's signed build, and said.
+ * The build's mark is read from its asar (`tarsFuseCheck`, `tarsSandbox`, or none: a release); scripts/fuse-verdict.mjs
+ * decides. And for the packaged app, the packages that carry native code, by its first bytes, in its resources:
+ * better-sqlite3 and node-pty, and nothing else.
  * Library validation is not probed here: a test build is not signed, so it is not enforced. It is the owner's check on
  * his signed build (the PR says how).
  *
@@ -29,7 +33,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { nativeBinaries, ALLOWED_NATIVE } from './native-binaries.mjs';
+import { nativeBinaries, resourcesOf } from './native-binaries.mjs';
+import { verdict } from './fuse-verdict.mjs';
 
 const require = createRequire(import.meta.url);
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
@@ -123,8 +128,9 @@ async function remoteDebuggingAnswers(exe, appArgs) {
   const apiPort = await freePort();
   const child = spawn(exe, [...appArgs, ...APP_SWITCHES, `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
     env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  const said = stderrOf(child);
   let answered = false;
   let exit = 'running';
   try {
@@ -146,7 +152,19 @@ async function remoteDebuggingAnswers(exe, appArgs) {
     await stopApp(child);
     fs.rmSync(home, { recursive: true, force: true });
   }
-  return { answered, exit };
+  return { answered, exit, refused: refusedIn(said()) };
+}
+
+/** Everything a child writes on its standard error, read as it comes (the pipe drained, so the child never blocks). */
+function stderrOf(child) {
+  let text = '';
+  child.stderr.on('data', d => { text += d; });
+  return () => text;
+}
+
+/** The switch the guard named on its way out (core/debugging-guard.ts: "[tars] started with --<switch>: ..."), or null. */
+function refusedIn(stderr) {
+  return /\[tars\] started with --([a-z-]+):/.exec(stderr)?.[1] ?? null;
 }
 
 /**
@@ -163,17 +181,57 @@ async function mainInspectorOpens(exe, appArgs) {
     stdio: 'ignore',
   });
   let opened = false;
+  let stillRunning = false;
   try {
     const until = Date.now() + 8000;
     while (Date.now() < until && !opened) {
       opened = await listening(port);
       if (!opened) await new Promise(r => setTimeout(r, 200));
     }
+    // A shut port proves something only of an app still running at the end of the window (the Audit's I-6).
+    stillRunning = child.exitCode === null && child.signalCode === null;
   } finally {
     await stopApp(child);
     fs.rmSync(home, { recursive: true, force: true });
   }
-  return opened;
+  return { opened, stillRunning };
+}
+
+/**
+ * Starts `exe` as an app with --use-mock-keychain alone (APP_SWITCHES), and says how it ended within 8 s: a release
+ * refuses that switch and quits with 1; the fuse check's build allows it and runs. Chromium takes the switch before
+ * Tars's own code runs, so even the release's refusal reaches no login keychain.
+ */
+async function weakeningSwitch(exe, appArgs) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-weak-'));
+  const apiPort = await freePort();
+  const child = spawn(exe, [...appArgs, ...APP_SWITCHES, `--user-data-dir=${path.join(home, 'profile')}`], {
+    env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const said = stderrOf(child);
+  let exit = 'running';
+  try {
+    const until = Date.now() + 8000;
+    while (Date.now() < until && child.exitCode === null && child.signalCode === null) await new Promise(r => setTimeout(r, 200));
+    exit = child.exitCode ?? child.signalCode ?? 'running';
+  } finally {
+    await stopApp(child);
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+  return { exit, stillRunning: exit === 'running', refused: refusedIn(said()) };
+}
+
+/** The build's mark, read from the package.json inside its asar: 'fuseCheck', 'sandbox', or 'none' (a release). */
+function buildMarkOf(app) {
+  try {
+    const meta = JSON.parse(require('@electron/asar').extractFile(path.join(resourcesOf(app), 'app.asar'), 'package.json').toString());
+    if (meta.tarsSandbox === true) return 'sandbox';
+    if (meta.tarsFuseCheck === true) return 'fuseCheck';
+    return 'none';
+  } catch {
+    return 'none';
+  }
 }
 
 /** Starts `exe` as Node with `flags`, sends it SIGUSR1 once it is up, and says whether an inspector opened. */
@@ -207,26 +265,20 @@ const stockExe = require('electron');
 const emptyApp = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-empty-app-'));
 fs.writeFileSync(path.join(emptyApp, 'package.json'), JSON.stringify({ name: 'fuse-witness', main: 'main.js' }));
 fs.writeFileSync(path.join(emptyApp, 'main.js'), '');
+const mark = buildMarkOf(target);
+// Every app started here takes --use-mock-keychain. A release refuses it and quits, so on a release only the probes
+// that need no running app are made, and the main process's --inspect port is left to the owner's signed build.
+const tarsProbes = { ...await probe(tarsExe), weakening: await weakeningSwitch(tarsExe, []), remoteDebugging: await remoteDebuggingAnswers(tarsExe, []) };
+tarsProbes.mainInspector = mark === 'fuseCheck' ? await mainInspectorOpens(tarsExe, []) : null;
 const result = {
-  tars: { path: target, fuses: await fusesOf(target), probes: { ...await probe(tarsExe), remoteDebugging: await remoteDebuggingAnswers(tarsExe, []), mainInspectorOpened: await mainInspectorOpens(tarsExe, []) }, nativePackages: nativeBinaries(target) },
-  stockElectron: { path: stockExe, fuses: await fusesOf(stockExe), probes: { ...await probe(stockExe), remoteDebugging: await remoteDebuggingAnswers(stockExe, [emptyApp]), mainInspectorOpened: await mainInspectorOpens(stockExe, [emptyApp]) } },
+  mark,
+  tars: { path: target, fuses: await fusesOf(target), probes: tarsProbes, nativePackages: nativeBinaries(target) },
+  stockElectron: { path: stockExe, fuses: await fusesOf(stockExe), probes: { ...await probe(stockExe), weakening: await weakeningSwitch(stockExe, [emptyApp]), remoteDebugging: await remoteDebuggingAnswers(stockExe, [emptyApp]), mainInspector: await mainInspectorOpens(stockExe, [emptyApp]) } },
 };
 fs.rmSync(emptyApp, { recursive: true, force: true });
-const want = { RunAsNode: 'on', EnableNodeOptionsEnvironmentVariable: 'off', EnableNodeCliInspectArguments: 'off', EnableEmbeddedAsarIntegrityValidation: 'on', OnlyLoadAppFromAsar: 'on' };
-const failures = [];
-for (const [k, v] of Object.entries(want)) if (result.tars.fuses[k] !== v) failures.push(`fuse ${k} is ${result.tars.fuses[k]}, want ${v}`);
-if (!result.tars.probes.runAsNode) failures.push('Tars no longer runs as Node: its MCP servers would not start');
-const foreign = result.tars.nativePackages.filter(p => !ALLOWED_NATIVE.includes(p));
-if (foreign.length) failures.push(`native code Tars does not load ships: ${foreign.join(', ')}`);
-if (!result.tars.nativePackages.includes('better-sqlite3') || !result.tars.nativePackages.includes('node-pty')) failures.push(`better-sqlite3 or node-pty is missing: ${result.tars.nativePackages.join(', ')}`);
-if (result.tars.probes.nodeOptionsRan) failures.push('NODE_OPTIONS --require ran a script inside Tars');
-if (result.tars.probes.sigusr1InspectorAsTarsRunsIt !== false) failures.push('SIGUSR1 opened an inspector on Tars run as Node as Tars runs its MCP servers');
 // The witness: on stock Electron each probe must see what it looks for, or the probe proves nothing.
-const witness = result.stockElectron.probes;
-if (result.tars.probes.remoteDebugging.answered) failures.push('--remote-debugging-port served DevTools on Tars');
-if (result.tars.probes.mainInspectorOpened) failures.push('--inspect opened an inspector on Tars\'s main process');
-if (!witness.nodeOptionsRan || !witness.runAsNode || !witness.sigusr1InspectorWithoutFlag || !witness.remoteDebugging.answered || !witness.mainInspectorOpened) failures.push(`the witness did not bite: ${JSON.stringify(witness)}`);
-result.failures = failures;
+Object.assign(result, verdict({ mark, tars: result.tars, witness: result.stockElectron.probes }));
+const failures = result.failures;
 console.log(JSON.stringify(result, null, 2));
 if (flag === '--json' && jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2));
 process.exit(failures.length ? 1 : 0);
