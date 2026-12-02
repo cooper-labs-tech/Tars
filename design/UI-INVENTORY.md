@@ -294,7 +294,7 @@ what each answers):
 - Shell · Welcome (and · projects and phone open): the first launch, one screen; agents found, projects to import
   from the CLIs' history, the phone, one button.
 - Shell · Home (and · More open, · a load window started): the page the app opens on; the new navigation (Home,
-  Chats with Tars first, Projects; Terminals, Kanban, Schedules); More with Analytics and Changelog; the load window's
+  Chats with Tars first, Projects; Workspace, Kanban, Schedules); More with Analytics and Changelog; the load window's
   banner with Stop.
 - Shell · Projects · none yet; Shell · Kanban · not connected; Shell · Schedules · not connected.
 - Shell · Analytics card (Usage and Resources, one page).
