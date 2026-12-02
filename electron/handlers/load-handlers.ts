@@ -11,7 +11,7 @@ import { stopAgent } from '../core/agent-stop';
 import { agentStatusEmitter, emitAgentStatus } from '../services/agent-events';
 import { createLoadEngine, type LoadEngineDeps, type LoadLease, type LoadSlotAsk } from '../services/load-engine';
 import { runStep, stepEnv } from '../services/load-steps';
-import { instructionFilesLeft, loadHomeOf, loadStartPlaces } from '../services/load-session';
+import { instructionFilesLeft, loadHomeOf, loadStartPlaces, projectConfigLeft } from '../services/load-session';
 import { askSlot, giveSlotBack, slotTicketOf } from '../services/heavy-slot-runtime';
 import type { SlotAsk } from '../services/heavy-slot';
 import { diskFreeGb } from '../services/health/machine';
@@ -315,6 +315,12 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       const provider = String(a.provider ?? '');
       const places = loadStartPlaces(provider, loadHomeOf(worktreePath));
       return instructionFilesLeft(provider, { ...places, worktree: worktreePath });
+    },
+    // A project config its CLI would read there, which no session starts on whatever its task says (I-1 on #737).
+    configLeft: (agentId, worktreePath) => {
+      const a = deps.agents.get(agentId);
+      if (!a) throw new Error('the load agent is gone');
+      return projectConfigLeft(String(a.provider ?? ''), worktreePath);
     },
     launch: async (agentId, prompt) => {
       const r = await launchAgent(agentId, prompt, { resumeSessionId: null });
