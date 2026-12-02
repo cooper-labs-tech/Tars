@@ -26,6 +26,9 @@ import * as build from '../../scripts/cliproxy/build.mjs';
  *  9. A witness, the same build with `tarstest`, that the checks do not catch on all three counts is taken as proof.
  * 10. Release artefacts are made outside `npm run release`, or without a signing identity; a bench build asks for one.
  * 11. On a host the pin has no toolchain for (Windows, an unknown arch), the build goes on instead of refusing cleanly.
+ * 12. The binary lands in the packaged app where the fuse check does not allow it, or a target's binary is left out of
+ *     the package: the build's output folder, electron-builder's extraResources and scripts/native-binaries.mjs's
+ *     allowed paths disagree.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cliproxy-build-'));
@@ -243,6 +246,21 @@ describe.skipIf(windows)('the release binary carries no seam', () => {
     '9. a witness that hides %s proves nothing, and is refused', (_what, extra) => {
       refused(() => check(release(), witness(extra)), /witness/);
     });
+});
+
+describe('where the binary goes', () => {
+  it('12. every target\'s output folder is the one extraResources copies, to the path the fuse check allows', async () => {
+    // @ts-expect-error: an .mjs script of the repo, no types
+    const { ALLOWED_NATIVE_PATHS } = await import('../../scripts/native-binaries.mjs');
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8')) as { build: { extraResources: Array<{ from: string; to: string; filter?: string[] }> } };
+    const entry = pkg.build.extraResources.find(e => e.from.startsWith('build/cliproxy/'));
+    expect(entry, 'an extraResources entry for the proxy').toBeDefined();
+    for (const target of build.loadPin().targets) {
+      expect(build.outputDir('build/cliproxy', target)).toBe(entry!.from.replace('${os}', target.os).replace('${arch}', target.arch));
+      expect(entry!.filter).toContain(target.binary);
+      expect(ALLOWED_NATIVE_PATHS).toContain(`${entry!.to}/${target.binary}`);
+    }
+  });
 });
 
 describe.skipIf(windows)('release artefacts', () => {
