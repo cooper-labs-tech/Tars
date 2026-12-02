@@ -41,9 +41,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *   registration, setAccountEnvResolver, readAccountsSettings, startOverseerWatch, initVaultDb (since #732),
  *   startRelayRouting, onRelayStatus, startHermesSessionWatch and initSlackBot, none throws but on a programming error.
  *   Four throw on data a user's machine can hold, each measured below for real (S1 to S4):
- *   S1. registerChatHandlers: an agent of agents.json whose taskQueue is a list holding null, "Cannot read properties
- *       of null" (services/chat-history.ts queueOf). One that is not a list at all threw here too, until loadAgents
- *       read it as empty (__tests__/electron/core/agents-task-queue-load.test.ts);
+ *   S1. registerChatHandlers: an agent of agents.json whose taskQueue was not a list, or a list holding null, threw
+ *       here (services/chat-history.ts queueOf) until loadAgents read the queue as a list of tasks
+ *       (__tests__/electron/core/agents-task-queue-load.test.ts). No other value of an agent's fields makes it throw:
+ *       a probe at c1e919eef gave 17 of them each of null, 5, {}, [], 'x', true and [null], as a worker and as an
+ *       orchestrator, and only taskQueue [null] threw. So S1 now holds that the step registers on those queues, as S2
+ *       does for the relay; the guard itself is shown on synthetic throws (G1 to G11) and on S3 and S4;
  *   S2. startHermesRelay: ~/.tars-private/relay-outbox.json holding `null` threw here, even with the relay off, until
  *       the relay's lists were read as lists (__tests__/electron/services/relay-list-not-a-list.test.ts); nothing else
  *       it reads at boot can throw, so S2 now holds that the step starts on that file;
@@ -231,20 +234,23 @@ function expectRefusedFor(result: Awaited<ReturnType<typeof bootFailingAt>>, nam
 }
 
 describe('each step that can throw on a user\'s machine, for real', () => {
-  it('S1: the chats, with an agent whose taskQueue is a list holding null', async () => {
+  it('S1: the chats register on queues that are not lists of tasks, and no start is refused', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     fs.mkdirSync(DATA_DIR, { recursive: true });
     const project = fs.mkdtempSync(path.join(DATA_DIR, 'project-'));
-    fs.writeFileSync(path.join(DATA_DIR, 'agents.json'), JSON.stringify({
-      version: 4,
-      agents: [{ id: 'a1', name: 'Harbor Builder', projectPath: project, status: 'idle', skills: [], taskQueue: [null] }],
-    }));
+    const agent = (id: string, taskQueue: unknown) => ({ id, name: `Agent ${id}`, projectPath: project, status: 'idle', skills: [], taskQueue });
+    fs.writeFileSync(path.join(DATA_DIR, 'agents.json'), JSON.stringify({ version: 4, agents: [agent('a1', [null]), agent('a2', {})] }));
     const { loadAgents, agents } = await import('../../../electron/core/agent-manager');
     const { registerChatHandlers } = await import('../../../electron/handlers/chat-handlers');
-    loadAgents();
-    expect(agents.get('a1')?.taskQueue).toEqual([null]);
-    const result = await bootFailingAt(nameOf('registerChatHandlers('), () => registerChatHandlers({ agents, file: path.join(project, 'chats.json') }));
-    expectRefusedFor(result, 'loading the chats', /Cannot read properties of null/);
-    agents.clear();
+    try {
+      loadAgents();
+      const result = await bootFailingAt(nameOf('registerChatHandlers('), () => registerChatHandlers({ agents, file: path.join(project, 'chats.json') }));
+      expect(result.thrown).toBeUndefined();
+      expect(result.answer).toBe('pending');
+    } finally {
+      agents.clear();
+      vi.restoreAllMocks();
+    }
   });
 
   it('S2: the Hermes relay starts on an outbox holding null, and no start is refused', async () => {
