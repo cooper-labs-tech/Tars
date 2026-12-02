@@ -668,9 +668,9 @@ A packaged build's windows (the main window, the tray panel) set `webPreferences
 (`--auto-open-devtools-for-tabs`). A development run keeps them.
 
 No fuse covers Chromium's `--remote-debugging-port`, `--remote-debugging-pipe` and
-`--remote-debugging-address`: a packaged release quits when started with one
-(`electron/core/debugging-guard.ts`, main.ts's first import). A development run and a test build do
-not.
+`--remote-debugging-address`, nor a switch that weakens its secret store: a packaged release quits
+when started with one (`electron/core/debugging-guard.ts`, main.ts's first import). A development
+run and a test build do not. The fuse check's build (below) allows that last switch alone.
 
 The inspect fuse covers the main process only, so Tars starts its MCP servers with
 `--disable-sigusr1`, by platform:
@@ -690,11 +690,31 @@ node scripts/check-release-fuses.mjs release/mac-arm64/Tars.app --json fuses.jso
 ```
 
 It reads the fuse wire, then probes the binary: run as Node works, `NODE_OPTIONS --require` runs
-nothing, SIGUSR1 opens no inspector on a server started as Tars starts them, `--inspect` opens no
-port on the main process, and `--remote-debugging-port` serves nothing (it starts the app on a
-throwaway HOME, profile and API port for those two). Run it on a release's config: a test build
-keeps the inspect fuse and the debugging switches on purpose. It also lists the
-packages that carry native code inside the asar and beside it, known by each file's first bytes
+nothing, and SIGUSR1 opens no inspector on a server started as Tars starts them. A packed build must
+never create, read or prompt for a login-keychain item, so every app the check starts takes
+`--use-mock-keychain`, on a throwaway HOME, profile and API port. What it starts depends on the
+build's mark, read from its asar:
+
+- **a release** (no mark) refuses that switch and quits: the check sees it refused, and that
+  `--remote-debugging-port` serves nothing. The main process's `--inspect` port needs a running app,
+  which could reach the keychain, so it is left to the owner's signed build, and the result says so;
+- **the fuse check's build**, a release's config under another name with `tarsFuseCheck: true`,
+  allows that switch alone, so the app runs: `--remote-debugging-port` is refused,
+  and `--inspect` opens no port while the app still runs at the end of the window. Build it with:
+
+  ```bash
+  npx electron-builder --dir --mac -c.productName="Tars Fuse Check" \
+    -c.extraMetadata.productName="Tars Fuse Check" -c.extraMetadata.tarsFuseCheck=true \
+    -c.appId=xyz.cooperlabs.tars.fusecheck -c.mac.icon=build/sandbox-icon.icns -c.mac.identity=null
+  ```
+
+  No script of `package.json` writes that mark, and a release never carries it;
+- **a test build** (`tarsSandbox`) fails the check: it keeps the inspect fuse and the debugging
+  switches on purpose.
+
+`scripts/fuse-verdict.mjs` decides. It also lists the
+packages that carry native code anywhere in the app's resources (inside the asar, beside it, and the
+extra resources), known by each file's first bytes
 (Mach-O, ELF, PE; `scripts/native-binaries.mjs`), never by its name: node-pty's `spawn-helper` has no
 extension. It fails on any but `better-sqlite3` and `node-pty`: the release signs every binary of the bundle with
 Tars's Team ID, so any other would load under library validation. `build.files` keeps next's
