@@ -152,7 +152,7 @@ import { startSleepWatch, stopSleepWatch } from './services/agent-sleep';
 import { startStatusWatch, stopStatusWatch } from './services/status-truth';
 import { startBornWatch, stopBornWatch } from './services/born-watch';
 import { endUsageProbes } from './services/claude-accounts/usage-probe';
-import { initVaultDb, closeVaultDb } from './services/vault-db';
+import { initVaultDb, closeVaultDb, vaultTestBinding } from './services/vault-db';
 import { initAutoUpdater, checkForUpdates, setMainWindowGetter } from './services/update-checker';
 import { checksForUpdates } from './core/sandbox-build';
 import { startCliUpdates } from './services/cli-updater';
@@ -706,8 +706,10 @@ app.whenReady().then(async () => {
   // through the same broadcast channel every other live update uses.
   startOverseerWatch((message) => broadcastToAllWindows('overseer:briefing', message));
 
-  // Initialize vault database
-  initVaultDb();
+  // Initialize vault database. A vault that cannot open (better-sqlite3's binding not loadable, a damaged file) stops
+  // nothing below, the API server included: it is logged, and the vault's handlers answer with the reason. A spec makes
+  // the binding unloadable under DOROTHY_E2E only, never in a packaged build (services/vault-db.ts vaultTestBinding).
+  initVaultDb(vaultTestBinding(process.env, app.isPackaged));
 
   // Register vault handlers
   registerVaultHandlers({ getMainWindow });

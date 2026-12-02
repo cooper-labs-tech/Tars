@@ -4,15 +4,52 @@ import * as path from 'path';
 import { VAULT_DB_FILE, VAULT_DIR } from '../constants';
 
 let db: Database.Database | null = null;
+/** Why the vault could not open at boot, or null. */
+let unavailable: Error | null = null;
 
 export function getVaultDb(): Database.Database {
   if (!db) {
-    throw new Error('Vault database not initialized. Call initVaultDb() first.');
+    // The same Error on every call: the error reports take an Error once (services/error-reports/handled.ts), so a
+    // vault that is down is reported at boot, not once per call that meets it.
+    throw unavailable ?? new Error('Vault database not initialized. Call initVaultDb() first.');
   }
   return db;
 }
 
-export function initVaultDb(): void {
+/**
+ * Opens the vault, or keeps why it could not and says it in the log, which the error reports read. Never throws: main.ts
+ * calls it in the middle of its boot, and a throw there stopped everything after it, the API server included, so every
+ * agent start waited forever for a port nobody opened (QA's D2 on #729). Without a vault, its handlers and routes
+ * answer with the reason (getVaultDb). `nativeBinding` is a spec's only (vaultTestBinding).
+ */
+export function initVaultDb(nativeBinding?: object): void {
+  unavailable = null;
+  try {
+    openVaultDb(nativeBinding);
+  } catch (err) {
+    // A damaged file opens and throws at its first pragma: that handle is closed, never served.
+    try { db?.close(); } catch { /* it is unusable either way */ }
+    db = null;
+    // The first line: a module that cannot be found says its whole require stack after it.
+    const reason = (err instanceof Error ? err.message : String(err)).split('\n')[0];
+    unavailable = new Error(`The vault is unavailable: ${reason}`, { cause: err });
+    console.error('[vault] the vault could not open, Tars starts without it:', unavailable);
+  }
+}
+
+/**
+ * The binding better-sqlite3 is handed under a spec that sets DOROTHY_E2E_VAULT_UNLOADABLE=1
+ * (e2e/boot-without-vault.spec.ts): read under DOROTHY_E2E only, as DOROTHY_E2E_PTY_MAX is, never by a packaged build;
+ * else undefined, its own. An empty object, taken as the addon itself: the real constructor fails on it as on a binding
+ * it cannot use, and no path is resolved, so no file is ever loaded. Its first form, a path under the vault file, loaded
+ * a binding placed in a folder named vault.db (the Audit's I-1 on #732).
+ */
+export function vaultTestBinding(env: NodeJS.ProcessEnv, packaged: boolean): object | undefined {
+  if (packaged || env.DOROTHY_E2E !== '1' || env.DOROTHY_E2E_VAULT_UNLOADABLE !== '1') return undefined;
+  return {};
+}
+
+function openVaultDb(nativeBinding: object | undefined): void {
   // Ensure directories exist
   const dbDir = path.dirname(VAULT_DB_FILE);
   if (!fs.existsSync(dbDir)) {
@@ -26,7 +63,8 @@ export function initVaultDb(): void {
     fs.mkdirSync(attachmentsDir, { recursive: true });
   }
 
-  db = new Database(VAULT_DB_FILE);
+  // Its types name only a path; its constructor also takes the addon itself as an object (lib/database.js, lib/binding.js).
+  db = new Database(VAULT_DB_FILE, nativeBinding ? ({ nativeBinding } as unknown as Database.Options) : {});
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
