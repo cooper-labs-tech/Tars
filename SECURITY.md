@@ -1276,7 +1276,7 @@ proposes the windows, each checked against that approval before it runs.
     addresses on loopback, its API and the endpoint proxy, go direct). The proxy opens a tunnel only to a host of its
     task's `network` list, on 443, when:
     - every address the host resolves to is public, read by its number: an IPv6 address that carries an IPv4 one
-      (mapped, compatible, NAT64, 6to4) is held to the IPv4 address's rules, and site-local, unique-local,
+      (mapped, SIIT, compatible, NAT64, 6to4) is held to the IPv4 address's rules, and site-local, unique-local,
       link-local, 192.0.0.0/24 and 198.18.0.0/15 are not public. The tunnel goes to the address checked, and the
       connection's own remote address is checked again before a byte goes up;
     - the TLS ClientHello names that very host, read as a server reads it, over several records if need be, with no

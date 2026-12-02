@@ -41,12 +41,13 @@ function bytesOf(ip: string): number[] | null {
 }
 
 /**
- * The IPv4 address an IPv6 one carries, which reaches it: mapped (::ffff:0:0/96), compatible (::/96 but :: and ::1),
- * NAT64 (64:ff9b::/96, the IPv4 address behind the gateway) and 6to4 (2002::/16).
+ * The IPv4 address an IPv6 one carries, which reaches it: mapped (::ffff:0:0/96), SIIT (::ffff:0:0:0/96), compatible
+ * (::/96 but :: and ::1), NAT64 (64:ff9b::/96, the IPv4 address behind the gateway) and 6to4 (2002::/16).
  */
 function carriedV4(b: number[]): number[] | null {
   const zero = (from: number, to: number) => b.slice(from, to).every(x => x === 0);
   if (zero(0, 10) && b[10] === 0xff && b[11] === 0xff) return b.slice(12);
+  if (zero(0, 8) && b[8] === 0xff && b[9] === 0xff && zero(10, 12)) return b.slice(12);
   if (zero(0, 12) && !(zero(12, 15) && b[15] <= 1)) return b.slice(12);
   if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12)) return b.slice(12);
   if (b[0] === 0x20 && b[1] === 0x02) return b.slice(2, 6);
