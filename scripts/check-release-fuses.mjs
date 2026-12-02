@@ -128,8 +128,9 @@ async function remoteDebuggingAnswers(exe, appArgs) {
   const apiPort = await freePort();
   const child = spawn(exe, [...appArgs, ...APP_SWITCHES, `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(home, 'profile')}`], {
     env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  const said = stderrOf(child);
   let answered = false;
   let exit = 'running';
   try {
@@ -151,7 +152,19 @@ async function remoteDebuggingAnswers(exe, appArgs) {
     await stopApp(child);
     fs.rmSync(home, { recursive: true, force: true });
   }
-  return { answered, exit };
+  return { answered, exit, refused: refusedIn(said()) };
+}
+
+/** Everything a child writes on its standard error, read as it comes (the pipe drained, so the child never blocks). */
+function stderrOf(child) {
+  let text = '';
+  child.stderr.on('data', d => { text += d; });
+  return () => text;
+}
+
+/** The switch the guard named on its way out (core/debugging-guard.ts: "[tars] started with --<switch>: ..."), or null. */
+function refusedIn(stderr) {
+  return /\[tars\] started with --([a-z-]+):/.exec(stderr)?.[1] ?? null;
 }
 
 /**
@@ -194,8 +207,9 @@ async function weakeningSwitch(exe, appArgs) {
   const apiPort = await freePort();
   const child = spawn(exe, [...appArgs, ...APP_SWITCHES, `--user-data-dir=${path.join(home, 'profile')}`], {
     env: { ...baseEnv, HOME: home, CFFIXED_USER_HOME: home, DOROTHY_API_PORT: String(apiPort), DOROTHY_E2E: '1' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  const said = stderrOf(child);
   let exit = 'running';
   try {
     const until = Date.now() + 8000;
@@ -205,7 +219,7 @@ async function weakeningSwitch(exe, appArgs) {
     await stopApp(child);
     fs.rmSync(home, { recursive: true, force: true });
   }
-  return { exit, stillRunning: exit === 'running' };
+  return { exit, stillRunning: exit === 'running', refused: refusedIn(said()) };
 }
 
 /** The build's mark, read from the package.json inside its asar: 'fuseCheck', 'sandbox', or 'none' (a release). */

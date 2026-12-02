@@ -26,7 +26,8 @@ export function verdict({ mark, tars, witness }) {
   if (mark === 'sandbox') failures.push('a test build (tarsSandbox): run the check on a release\'s config, the fuse check\'s build or a release');
   if (p.remoteDebugging?.answered) failures.push('--remote-debugging-port served DevTools on Tars');
   if (mark === 'fuseCheck') {
-    if (p.remoteDebugging?.exit !== 1) failures.push(`--remote-debugging-port was not refused (the app ended ${p.remoteDebugging?.exit})`);
+    // Refused means the guard's own line names this switch: another early exit 1 (the sandbox guard) proves nothing.
+    if (p.remoteDebugging?.exit !== 1 || p.remoteDebugging?.refused !== 'remote-debugging-port') failures.push(`--remote-debugging-port was not refused by the guard (the app ended ${p.remoteDebugging?.exit}, the guard named ${p.remoteDebugging?.refused ?? 'no switch'})`);
     if (!p.mainInspector) failures.push('the main process\'s --inspect probe was not made');
     else {
       if (p.mainInspector.opened) failures.push('--inspect opened an inspector on Tars\'s main process');
@@ -35,7 +36,7 @@ export function verdict({ mark, tars, witness }) {
     if (!p.weakening?.stillRunning) failures.push('the fuse check\'s build did not run with --use-mock-keychain, which it allows');
   }
   if (mark === 'none') {
-    if (p.weakening?.exit !== 1) failures.push(`a release did not refuse --use-mock-keychain (the app ended ${p.weakening?.exit})`);
+    if (p.weakening?.exit !== 1 || p.weakening?.refused !== 'use-mock-keychain') failures.push(`a release did not refuse --use-mock-keychain by the guard (the app ended ${p.weakening?.exit}, the guard named ${p.weakening?.refused ?? 'no switch'})`);
     leftToSignedBuild.push('the main process\'s --inspect port: a running release could reach the login keychain, so it is measured on the owner\'s signed build');
   }
 
