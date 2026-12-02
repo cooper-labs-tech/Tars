@@ -18,11 +18,27 @@ vi.mock('electron', () => ({
   },
 }));
 
-// Mock child_process.exec (used via promisify → execAsync)
+// Mock child_process.exec (used via promisify → execAsync, for `which`), and
+// spawn, which execCli starts `gws auth status` with (the Audit on #740): its
+// argv is answered by the same mockExec, as the line it used to be.
 const mockExec = vi.fn();
-vi.mock('child_process', () => ({
-  exec: (...args: unknown[]) => mockExec(...args),
-}));
+vi.mock('child_process', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    exec: (...args: unknown[]) => mockExec(...args),
+    spawn: (file: string, args: string[], opts: unknown) => {
+      const stream = () => Object.assign(new EventEmitter(), { destroy: () => undefined });
+      const child = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null as number | null, signalCode: null, stdout: stream(), stderr: stream(), kill: () => true });
+      mockExec(`"${file}" ${args.join(' ')}`, opts, (err: Error | null, result?: { stdout: string }) => setImmediate(() => {
+        if (err) child.stderr.emit('data', Buffer.from(err.message));
+        else child.stdout.emit('data', Buffer.from(result?.stdout ?? ''));
+        child.exitCode = err ? 1 : 0;
+        child.emit('close', child.exitCode, null);
+      }));
+      return child;
+    },
+  };
+});
 
 // Mock os.homedir to use temp directory
 vi.mock('os', async (importOriginal) => {
