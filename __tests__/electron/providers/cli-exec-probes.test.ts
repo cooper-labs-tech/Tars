@@ -1,0 +1,147 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { spawn, type ChildProcess } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+/**
+ * A CLI Tars asks something of outside a terminal (execCli: `codex login status`, `codex --help`, `claude mcp list`,
+ * `claude mcp add`, `gws auth status`) never outlives its timeout or Tars's quit, nor does what it started.
+ *
+ * QA found four stand-in CLIs of create-agent-provider.spec (`my-cli --help`, `my-cli login status`) alive 15 h and
+ * 4.8 h after Tars quit, launchd their parent: the app quit mid-probe, and execFile's timeout died with it. A CLI that
+ * hangs on `login status` on a user's machine survives the quit the same way.
+ *
+ * How it can fail, written before the fix:
+ * 1. a probe that never answers outlives its timeout: execFile's timeout signals the probe alone, with SIGTERM, which a
+ *    hung CLI may ignore;
+ * 2. a probe still running when Tars quits outlives the quit: its timer dies with the app and nothing else ends it;
+ * 3. what a probe started (a CLI's own child) outlives either end;
+ * 4. a probe asked for once the quit has begun starts anyway, after the quit has ended the others;
+ * 5. the answer callers read changes: stdout on success; on a failure the exit code, stdout and stderr
+ *    (codexSignedIn reads `code === 1` and "not logged in");
+ * 6. the end reaches past the probe: a process by name, or one outside its process group (macOS, Linux) or its tree
+ *    (Windows).
+ *
+ * Real processes: the stand-in CLI is node running a script, which ignores SIGTERM, starts a child that ignores it too,
+ * and writes both ids to a file. Whatever a case leaves is ended by its own id afterwards.
+ */
+
+let dir = '';
+const started: number[] = [];
+
+function script(name: string, body: string): string {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, body);
+  return file;
+}
+
+/** A CLI that never answers: ignores SIGTERM, starts a child that ignores it too, says both ids. */
+function hungCli(): { file: string; ids: string } {
+  const ids = path.join(dir, `ids-${started.length}-${Date.now()}.json`);
+  const file = script('hung.js', [
+    "const { spawn } = require('child_process');",
+    "const fs = require('fs');",
+    "process.on('SIGTERM', () => {});",
+    "const child = spawn(process.execPath, ['-e', 'process.on(\"SIGTERM\", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+    'fs.writeFileSync(process.argv[2], JSON.stringify({ probe: process.pid, child: child.pid }));',
+    'setInterval(() => {}, 1000);',
+  ].join('\n'));
+  return { file, ids };
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+async function until(test: () => boolean, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (test()) return true;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return test();
+}
+
+async function idsOf(file: string): Promise<{ probe: number; child: number }> {
+  expect(await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf-8').length > 0, 10_000), 'the probe never started').toBe(true);
+  const ids = JSON.parse(fs.readFileSync(file, 'utf-8')) as { probe: number; child: number };
+  started.push(ids.probe, ids.child);
+  return ids;
+}
+
+type CliExec = typeof import('../../../electron/providers/cli-exec');
+let cli: CliExec;
+
+beforeEach(async () => {
+  vi.resetModules();
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-cli-probes-'));
+  cli = await import('../../../electron/providers/cli-exec');
+});
+
+afterEach(() => {
+  // Whatever a case left, ended by its own id, never by name: the ids it read, and those of any stand-in it did not
+  // (case 4 on a build that starts one during the quit).
+  for (const name of fs.readdirSync(dir).filter(n => n.startsWith('ids-'))) {
+    try {
+      const ids = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8')) as { probe: number; child: number };
+      started.push(ids.probe, ids.child);
+    } catch { /* not written whole */ }
+  }
+  for (const pid of started.splice(0)) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('a CLI probe', { timeout: 20_000 }, () => {
+  it('1, 3: one that never answers is ended at its timeout, with what it started', async () => {
+    const { file, ids } = hungCli();
+    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 500 });
+    const { probe, child } = await idsOf(ids);
+    const outcome = await Promise.race([
+      asked.then(() => 'answered', () => 'ended'),
+      new Promise(resolve => setTimeout(() => resolve('still running'), 5_000)),
+    ]);
+    expect(outcome).toBe('ended');
+    expect(await until(() => !alive(probe) && !alive(child), 5_000), `probe ${alive(probe) ? 'alive' : 'gone'}, child ${alive(child) ? 'alive' : 'gone'}`).toBe(true);
+  });
+
+  it('2, 3, 6: one still running at the quit is ended by it, with what it started, and nothing else is', async () => {
+    const bystander: ChildProcess = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    started.push(bystander.pid!);
+    const { file, ids } = hungCli();
+    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 60_000 });
+    const { probe, child } = await idsOf(ids);
+    cli.endCliProbes();
+    await expect(asked).rejects.toBeTruthy();
+    expect(await until(() => !alive(probe) && !alive(child), 5_000), `probe ${alive(probe) ? 'alive' : 'gone'}, child ${alive(child) ? 'alive' : 'gone'}`).toBe(true);
+    expect(alive(bystander.pid!), 'a process outside the probe was ended').toBe(true);
+  });
+
+  it('4: one asked for once the quit has begun never starts', async () => {
+    const { beginQuit } = await import('../../../electron/core/quit-state');
+    beginQuit();
+    const { file, ids } = hungCli();
+    const outcome = await Promise.race([
+      cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 60_000 }).then(() => 'answered', () => 'refused'),
+      new Promise(resolve => setTimeout(() => resolve('still running'), 3_000)),
+    ]);
+    expect(outcome).toBe('refused');
+    expect(fs.existsSync(ids), 'a probe started during the quit').toBe(false);
+  });
+
+  it('5: the answers its callers read are as they were', async () => {
+    const said = script('said.js', "process.stdout.write('codex-cli 0.170.0\\n');");
+    await expect(cli.execCli(process.execPath, [said], { encoding: 'utf-8', timeout: 10_000 })).resolves.toEqual({ stdout: 'codex-cli 0.170.0\n', stderr: '' });
+
+    const refused = script('refused.js', "process.stdout.write('status: '); process.stderr.write('Not logged in\\n'); process.exit(1);");
+    const err = await cli.execCli(process.execPath, [refused], { encoding: 'utf-8', timeout: 10_000 }).then(() => null, (e: unknown) => e);
+    expect(err).toMatchObject({ code: 1, stdout: 'status: ', stderr: 'Not logged in\n' });
+  });
+});
