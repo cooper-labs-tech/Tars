@@ -29,12 +29,20 @@ vi.mock('child_process', () => ({
   exec: vi.fn((_cmd: string, _opts: unknown, cb: (err: Error | null, result: { stdout: string }) => void) => {
     cb(null, { stdout: '' });
   }),
-  // The login shell that reads the user's PATH, and `which`, now an argv too.
-  execFile: vi.fn((file: string, args: string[], _opts: unknown, cb: (err: Error | null, result: { stdout: string }) => void) => {
-    if (file !== 'which') shellCalls.push({ file, args });
-    cb(null, { stdout: '' });
-  }),
 }));
+
+// The login shell goes through execCli (a spawn in a group of its own, ended at its time and at the quit): stood in
+// for here, so no real shell of the user's runs.
+vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../electron/providers/cli-exec')>();
+  return {
+    ...mod,
+    execCli: vi.fn(async (file: string, args: readonly string[]) => {
+      shellCalls.push({ file, args: [...args] });
+      return { stdout: '', stderr: '' };
+    }),
+  };
+});
 
 vi.mock('util', async (importOriginal) => {
   const mod = await importOriginal<typeof import('util')>();
