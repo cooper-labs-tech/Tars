@@ -155,6 +155,87 @@ index 554ed49..6c43d72 100644
  	ln, err := net.Listen("tcp", addr)
  	if err != nil {
  		return nil, fmt.Errorf("failed to listen on %s: %w", addr, err)
+diff --git a/internal/api/handlers/management/auth_files_v8_plugin_identity_test.go b/internal/api/handlers/management/auth_files_v8_plugin_identity_test.go
+index 6e5e62b..785d66b 100644
+--- a/internal/api/handlers/management/auth_files_v8_plugin_identity_test.go
++++ b/internal/api/handlers/management/auth_files_v8_plugin_identity_test.go
+@@ -666,11 +666,14 @@ func TestUploadAuthFileV8_AtomicReplacementSerializationAndSymlinkDestination(t
+ 		}
+ 	})
+ 
+-	t.Run("symlink-destination-retains-direct-write", func(t *testing.T) {
++	// Tars's patch: an uploaded credential is written atomically (misc.WriteFileAtomic, sealed when a key is set), so a
++	// link in the auth folder is replaced by the file, never written through: the proxy never writes where a link points.
++	t.Run("symlink-destination-replaced-never-written-through", func(t *testing.T) {
+ 		authDir := t.TempDir()
+ 		targetDir := t.TempDir()
+ 		targetPath := filepath.Join(targetDir, "real-target.json")
+-		if errWrite := os.WriteFile(targetPath, []byte(`{"type":"vendor","cred_id":"vendor-before"}`), 0o600); errWrite != nil {
++		before := `{"type":"vendor","cred_id":"vendor-before"}`
++		if errWrite := os.WriteFile(targetPath, []byte(before), 0o600); errWrite != nil {
+ 			t.Fatalf("write target: %v", errWrite)
+ 		}
+ 		linkPath := filepath.Join(authDir, "linked.json")
+@@ -693,12 +696,15 @@ func TestUploadAuthFileV8_AtomicReplacementSerializationAndSymlinkDestination(t
+ 		if errLstat != nil {
+ 			t.Fatalf("lstat symlink: %v", errLstat)
+ 		}
+-		if lstatInfo.Mode()&os.ModeSymlink == 0 {
+-			t.Fatal("v8 upload replaced symlink destination with regular file instead of preserving symlink")
++		if !lstatInfo.Mode().IsRegular() {
++			t.Fatalf("v8 upload left %v at the link's path, want a regular file", lstatInfo.Mode())
++		}
++		if got, errRead := os.ReadFile(linkPath); errRead != nil || string(got) != updated {
++			t.Fatalf("file at the link's path = %q (err=%v), want %q", string(got), errRead, updated)
+ 		}
+ 		targetData, errReadTarget := os.ReadFile(targetPath)
+-		if errReadTarget != nil || string(targetData) != updated {
+-			t.Fatalf("target file = %q (err=%v), want %q", string(targetData), errReadTarget, updated)
++		if errReadTarget != nil || string(targetData) != before {
++			t.Fatalf("the link's former target = %q (err=%v), want it untouched, %q", string(targetData), errReadTarget, before)
+ 		}
+ 	})
+ 
+@@ -1043,11 +1049,13 @@ func TestUploadAuthFileV8_WithRealFileTokenStorePreservesSymlinkAndUploadedBytes
+ 		}
+ 	})
+ 
+-	t.Run("plugin_symlink_destination_preserved_with_real_filestore", func(t *testing.T) {
++	// Tars's patch: as above, the link is replaced by the uploaded file, and its former target is left untouched.
++	t.Run("plugin_symlink_destination_replaced_with_real_filestore", func(t *testing.T) {
+ 		authDir := t.TempDir()
+ 		targetDir := t.TempDir()
+ 		targetPath := filepath.Join(targetDir, "real-linked.json")
+-		if errWrite := os.WriteFile(targetPath, []byte(`{"type":"vendor","cred_id":"vendor:old"}`), 0o600); errWrite != nil {
++		oldBytes := []byte(`{"type":"vendor","cred_id":"vendor:old"}`)
++		if errWrite := os.WriteFile(targetPath, oldBytes, 0o600); errWrite != nil {
+ 			t.Fatalf("seed symlink target: %v", errWrite)
+ 		}
+ 		symPath := filepath.Join(authDir, "linked.json")
+@@ -1101,15 +1109,18 @@ func TestUploadAuthFileV8_WithRealFileTokenStorePreservesSymlinkAndUploadedBytes
+ 		if errLstat != nil {
+ 			t.Fatalf("lstat symlink: %v", errLstat)
+ 		}
+-		if info.Mode()&os.ModeSymlink == 0 {
+-			t.Fatalf("expected %s to remain a symlink even with FileTokenStore, got mode %v", symPath, info.Mode())
++		if !info.Mode().IsRegular() {
++			t.Fatalf("expected %s to be a regular file after the upload, got mode %v", symPath, info.Mode())
++		}
++		if got, errRead := os.ReadFile(symPath); errRead != nil || !bytes.Equal(got, uploadedBytes) {
++			t.Fatalf("file at the link's path = %s (err=%v), want %s", string(got), errRead, string(uploadedBytes))
+ 		}
+ 		targetBytes, errRead := os.ReadFile(targetPath)
+ 		if errRead != nil {
+-			t.Fatalf("read symlink target: %v", errRead)
++			t.Fatalf("read the link's former target: %v", errRead)
+ 		}
+-		if !bytes.Equal(targetBytes, uploadedBytes) {
+-			t.Fatalf("symlink target bytes = %s, want %s", string(targetBytes), string(uploadedBytes))
++		if !bytes.Equal(targetBytes, oldBytes) {
++			t.Fatalf("the link's former target = %s, want it untouched, %s", string(targetBytes), string(oldBytes))
+ 		}
+ 	})
+ 
 diff --git a/internal/api/handlers/management/claude_usage.go b/internal/api/handlers/management/claude_usage.go
 new file mode 100644
 index 0000000..63dc8b8
@@ -684,6 +765,20 @@ index 0000000..913acdf
 +	claudeUsageRoots = pool
 +	return nil
 +}
+diff --git a/internal/api/max_request_body_bytes_test.go b/internal/api/max_request_body_bytes_test.go
+index 6f04270..85af094 100644
+--- a/internal/api/max_request_body_bytes_test.go
++++ b/internal/api/max_request_body_bytes_test.go
+@@ -408,7 +408,8 @@ access:
+ 			method string
+ 			path   string
+ 		}{
+-			{http.MethodPost, "/v8/management/plugins/store/demo/install"},
++			// Tars's patch: the plugin store's install route is removed; credential verify reads its JSON body first, as it did.
++			{http.MethodPost, "/v8/management/credentials/verify"},
+ 			{http.MethodPut, "/v8/management/config"},
+ 		} {
+ 			reqMgmt := httptest.NewRequest(endpoint.method, endpoint.path, io.NopCloser(strings.NewReader(`{"version":"`+strings.Repeat("v", 128)+`"}`)))
 diff --git a/internal/api/server_management.go b/internal/api/server_management.go
 index 1eabc9c..a285d94 100644
 --- a/internal/api/server_management.go
@@ -764,6 +859,24 @@ index 1dff61e..eb7d079 100644
 -	v8.DELETE("/plugins/:id/quota", s.mgmt.ResetPluginQuota)
 +	// Tars's patch: no plugin store and no plugins/:id/quota, as on /v0.
  }
+diff --git a/internal/api/server_management_v8_test.go b/internal/api/server_management_v8_test.go
+index 20bb428..5cec5a6 100644
+--- a/internal/api/server_management_v8_test.go
++++ b/internal/api/server_management_v8_test.go
+@@ -96,10 +96,9 @@ func TestManagementV8IndependentContract(t *testing.T) {
+ 		"GET /v8/management/oauth/auth-url", "POST /v8/management/oauth/auth-url", "POST /v8/management/oauth/import", "POST /v8/management/oauth/callback",
+ 		"POST /v8/management/routing/cooldown/reset",
+ 		"DELETE /v8/management/routing/session-affinity",
+-		"POST /v8/management/routing/model-definitions/refresh",
+-		"POST /v8/management/models/refresh",
+-		"GET /v8/management/plugins/:id/quota", "POST /v8/management/plugins/:id/quota", "DELETE /v8/management/plugins/:id/quota",
+-		"POST /v8/management/plugins/store/:id/install", "DELETE /v8/management/plugins/:id",
++		// Tars's patch: the model-definitions refresh, plugins/:id/quota and the plugin store are removed
++		// (tars_routes_test.go), not part of Tars's v8 contract.
++		"DELETE /v8/management/plugins/:id",
+ 	} {
+ 		if !routes[route] {
+ 			t.Errorf("missing route %s", route)
 diff --git a/internal/api/tars_download_test.go b/internal/api/tars_download_test.go
 new file mode 100644
 index 0000000..1612407
@@ -1410,6 +1523,212 @@ index 7c6831f..b6e2221 100644
  					var existingMap map[string]any
  					if errUnmarshal := json.Unmarshal(raw, &existingMap); errUnmarshal == nil && len(existingMap) > 0 {
  						coreauth.MergeExistingAuthMetadata(record, existingMap)
+diff --git a/sdk/cliproxy/service_antigravity_version_test.go b/sdk/cliproxy/service_antigravity_version_test.go
+index bdce1a1..528438f 100644
+--- a/sdk/cliproxy/service_antigravity_version_test.go
++++ b/sdk/cliproxy/service_antigravity_version_test.go
+@@ -1,8 +1,13 @@
+ package cliproxy
+ 
++// Tars's patch: the two every-3-hours calls are removed (the CLIProxyAPI plan, M31): starting the model catalogue's
++// updaters asks neither Antigravity's manifest nor xAI's npm registry, at start or when the refresh is triggered. This
++// replaces the upstream test that required the Antigravity updater to start.
++//
++// How it fails: a request reaches either stand-in, or a refresh is announced.
++
+ import (
+ 	"context"
+-	"io"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"sync/atomic"
+@@ -12,64 +17,26 @@ import (
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
+-	sdkAuth "github.com/router-for-me/CLIProxyAPI/v8/sdk/auth"
+ 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
+ )
+ 
+-func TestServiceStartModelCatalogUpdatersStartsAntigravityVersionUpdaterWithProxy(t *testing.T) {
++func TestServiceStartModelCatalogUpdatersAsksNoVersionHost(t *testing.T) {
+ 	registry.SetLocalModelCatalogs(true)
+ 	defer registry.SetLocalModelCatalogs(false)
+ 
+ 	restoreCache := misc.SetAntigravityVersionCacheForTest("", time.Time{})
+ 	defer restoreCache()
+ 
+-	var published atomic.Value
+-	published.Store("2.35.2")
+-	manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		w.Header().Set("Content-Type", "application/yaml")
+-		version, _ := published.Load().(string)
+-		_, _ = w.Write([]byte("version: " + version + "\npath: Antigravity-arm64-mac.zip\n"))
+-	}))
++	var asked atomic.Int32
++	count := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		asked.Add(1)
++		_, _ = w.Write([]byte("version: 9.9.9\n"))
++	})
++	manifestServer := httptest.NewServer(count)
+ 	defer manifestServer.Close()
+-
+-	xaiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		w.Header().Set("Content-Type", "application/json")
+-		_, _ = w.Write([]byte(`{"version":"1.0.46"}`))
+-	}))
++	xaiServer := httptest.NewServer(count)
+ 	defer xaiServer.Close()
+ 
+-	var manifestProxied atomic.Bool
+-	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		if r.URL.String() == manifestServer.URL || r.URL.Host == manifestServer.Listener.Addr().String() {
+-			manifestProxied.Store(true)
+-		}
+-		outbound, errReq := http.NewRequestWithContext(r.Context(), r.Method, r.URL.String(), nil)
+-		if errReq != nil {
+-			http.Error(w, errReq.Error(), http.StatusBadGateway)
+-			return
+-		}
+-		outbound.Header = r.Header.Clone()
+-		direct := &http.Client{Transport: &http.Transport{Proxy: nil}}
+-		resp, errDo := direct.Do(outbound)
+-		if errDo != nil {
+-			http.Error(w, errDo.Error(), http.StatusBadGateway)
+-			return
+-		}
+-		defer func() {
+-			if errClose := resp.Body.Close(); errClose != nil {
+-				t.Errorf("proxy upstream response body close error: %v", errClose)
+-			}
+-		}()
+-		for key, values := range resp.Header {
+-			for _, value := range values {
+-				w.Header().Add(key, value)
+-			}
+-		}
+-		w.WriteHeader(resp.StatusCode)
+-		_, _ = io.Copy(w, resp.Body)
+-	}))
+-	defer proxyServer.Close()
+-
+ 	restoreManifestURL := misc.OverrideAntigravityHubManifestURLForTest(manifestServer.URL)
+ 	defer restoreManifestURL()
+ 	restoreXAIURL := helps.OverrideXAINPMRegistryURLForTest(xaiServer.URL)
+@@ -82,106 +49,19 @@ func TestServiceStartModelCatalogUpdatersStartsAntigravityVersionUpdaterWithProx
+ 	restoreTrigger := misc.SetAntigravityVersionTriggerForTest(trigger)
+ 	defer restoreTrigger()
+ 
+-	waitRefresh := func(stage string) {
+-		t.Helper()
+-		timer := time.NewTimer(5 * time.Second)
+-		defer timer.Stop()
+-		select {
+-		case <-notified:
+-		case <-timer.C:
+-			t.Fatalf("timed out waiting for antigravity version refresh (%s)", stage)
+-		}
+-	}
+-
+-	s := &Service{
+-		cfg: &config.Config{
+-			SDKConfig: config.SDKConfig{
+-				ProxyURL: "direct",
+-			},
+-		},
+-	}
+-
++	s := &Service{cfg: &config.Config{SDKConfig: config.SDKConfig{ProxyURL: "direct"}}}
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	defer cancel()
+ 
+ 	s.startModelCatalogUpdaters(ctx)
+-	waitRefresh("initial direct startup")
+-
+-	if manifestProxied.Load() {
+-		t.Fatal("expected initial direct startup to bypass proxy server")
+-	}
+-	// Stale manifests below 2.36.0 must clamp to the 2.36.0 minimum floor.
+-	if got := misc.AntigravityLatestVersion(); got != "2.36.0" {
+-		t.Fatalf("AntigravityLatestVersion() = %q, want %q", got, "2.36.0")
+-	}
+-
+-	// Hot-reload ProxyURL from "direct" to proxyServer without restarting the service.
+-	if commit := s.commitConfigUpdate(&config.Config{
+-		SDKConfig: config.SDKConfig{
+-			ProxyURL: proxyServer.URL,
+-		},
+-	}); commit.cfg == nil {
+-		t.Fatal("config update rejected")
+-	}
+-	published.Store("2.36.0")
+-	trigger <- struct{}{}
+-	waitRefresh("after hot-reload to proxy")
+-
+-	if !manifestProxied.Load() {
+-		t.Fatal("expected hot-reloaded ProxyURL to route periodic antigravity refresh through proxy")
+-	}
+-	if got := misc.AntigravityLatestVersion(); got != "2.36.0" {
+-		t.Fatalf("AntigravityLatestVersion() = %q, want %q after hot-reload", got, "2.36.0")
+-	}
+-
+-	// Calling the legacy 1-arg sdk/auth.StartAntigravityVersionUpdater while the service updater
+-	// is active must be a no-op and preserve the active updater and configured proxy.
+-	legacyActiveCtx, legacyActiveCancel := context.WithCancel(context.Background())
+-	sdkAuth.StartAntigravityVersionUpdater(legacyActiveCtx)
+-	legacyActiveCancel()
+-
+-	manifestProxied.Store(false)
+-	published.Store("2.37.0")
+-	trigger <- struct{}{}
+-	waitRefresh("after legacy call while active")
+-
+-	if !manifestProxied.Load() {
+-		t.Fatal("legacy StartAntigravityVersionUpdater cleared the active service proxy")
+-	}
+-	if got := misc.AntigravityLatestVersion(); got != "2.37.0" {
+-		t.Fatalf("AntigravityLatestVersion() = %q, want %q after legacy no-op", got, "2.37.0")
+-	}
+-
+-	// Hot-reload ProxyURL back to "direct" without restarting the service.
+-	if commit := s.commitConfigUpdate(&config.Config{
+-		SDKConfig: config.SDKConfig{
+-			ProxyURL: "direct",
+-		},
+-	}); commit.cfg == nil {
+-		t.Fatal("config update back to direct rejected")
+-	}
+-	manifestProxied.Store(false)
+-	published.Store("2.38.0")
+ 	trigger <- struct{}{}
+-	waitRefresh("after hot-reload back to direct")
+ 
+-	if manifestProxied.Load() {
+-		t.Fatal("expected hot-reloaded direct ProxyURL to bypass proxy")
+-	}
+-	if got := misc.AntigravityLatestVersion(); got != "2.38.0" {
+-		t.Fatalf("AntigravityLatestVersion() = %q, want %q after reload to direct", got, "2.38.0")
++	select {
++	case <-notified:
++		t.Fatal("a version refresh ran")
++	case <-time.After(2 * time.Second):
+ 	}
+-
+-	// After service shutdown cancels the active updater, the legacy 1-arg wrapper can start cleanly.
+-	cancel()
+-	published.Store("2.39.0")
+-	legacyRestartCtx, legacyRestartCancel := context.WithCancel(context.Background())
+-	defer legacyRestartCancel()
+-
+-	sdkAuth.StartAntigravityVersionUpdater(legacyRestartCtx)
+-	waitRefresh("legacy startup after service shutdown")
+-
+-	if got := misc.AntigravityLatestVersion(); got != "2.39.0" {
+-		t.Fatalf("AntigravityLatestVersion() = %q, want %q via legacy wrapper after shutdown", got, "2.39.0")
++	if n := asked.Load(); n != 0 {
++		t.Fatalf("the version hosts were asked %d times, want 0", n)
+ 	}
+ }
 diff --git a/sdk/cliproxy/service_lifecycle.go b/sdk/cliproxy/service_lifecycle.go
 index 831e1e7..31dde1c 100644
 --- a/sdk/cliproxy/service_lifecycle.go
