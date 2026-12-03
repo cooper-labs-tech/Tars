@@ -21,9 +21,15 @@ import { FakePhone } from './fake-phone.mjs';
  * 3. a phone that types that code and reveals its keys opens the approval sheet, which shows the phone's name, the
  *    comparison code the phone computes, and the limit's words; approve pairs it, the phone is told so, and the list
  *    shows it with read and answer, which is what the registry holds;
- * 4. revoke asks once, then the phone leaves the list and is told it is revoked (410);
+ *    Escape and a click on the scrim leave the sheet open and the phone waiting (the Audit's N3 on #749);
+ * 4. revoke asks once: the first click alone changes nothing; then the phone leaves the list and is told it is
+ *    revoked (410);
  * 5. a second phone refused in the sheet is told so, and nothing pairs;
- * 6. forget all asks once, then the list is empty.
+ * 6. forget all asks once: the first click alone changes nothing; then the list is empty;
+ * 7. a revoke the registry refuses (the phone was revoked behind the page) says why (the Audit's S1);
+ * 8. the page ends any pairing window it cannot show, saying nothing (the Audit's M1): a code shown, another section
+ *    and back, and the window has ended, its code refused; a window opened while the page was elsewhere ends as the
+ *    page opens.
  * The artefact: values.json (every code, status and right asserted) and a screenshot per step, in the test's output
  * folder; the app's trace with E2E_TRACE=on.
  * Red before the code: Settings has no Remote access section.
@@ -32,6 +38,14 @@ import { FakePhone } from './fake-phone.mjs';
 type Device = { id: string; name: string; rights: string[] };
 const devices = (page: Page) => page.evaluate(() =>
   (window as unknown as { electronAPI: { mobile: { devices: () => Promise<{ ok: boolean; devices?: Device[] }> } } }).electronAPI.mobile.devices());
+type Status = { open: boolean; phase?: string; ended?: string };
+const pairStatus = (page: Page) => page.evaluate(() =>
+  (window as unknown as { electronAPI: { mobile: { pairStatus: () => Promise<Status> } } }).electronAPI.mobile.pairStatus());
+/** What an agent or another window could do behind the page: the IPC itself, never the page's controls. */
+const behind = <T>(page: Page, call: string, arg?: unknown) => page.evaluate(([c, a]) => {
+  const api = (window as unknown as { electronAPI: { mobile: Record<string, (x?: unknown) => Promise<unknown>> } }).electronAPI.mobile;
+  return api[c as string](a);
+}, [call, arg] as const) as Promise<T>;
 
 test('the Remote access page pairs a phone with the rights ticked, approves it by its code, and revokes it', async () => {
   test.setTimeout(240_000);
@@ -100,6 +114,13 @@ test('the Remote access page pairs a phone with the rights ticked, approves it b
     expect(shown).toBe(a.comparison());
     expect(limitInSheet).toMatch(/approve other agents' permission requests/);
     await stepShot(page, '3-sheet');
+    // Neither Escape nor a click outside decides.
+    await page.keyboard.press('Escape');
+    await page.mouse.click(8, 8);
+    await expect(sheet).toBeVisible();
+    const stillWaiting = await pairStatus(page);
+    keep({ afterEscapeAndScrim: stillWaiting });
+    expect(stillWaiting).toMatchObject({ open: true, phase: 'pending' });
     await sheet.getByRole('button', { name: 'approve' }).click();
     const decided = await a.waitForDecision();
     await expect(sheet).toBeHidden();
@@ -115,6 +136,9 @@ test('the Remote access page pairs a phone with the rights ticked, approves it b
     // 4. Revoke asks once; the phone is told.
     await row.getByRole('button', { name: 'revoke' }).click();
     await stepShot(page, '4-revoke-asks');
+    const afterFirstRevokeClick = await devices(page);
+    keep({ afterFirstRevokeClick });
+    expect(afterFirstRevokeClick.devices?.map((d) => d.name)).toEqual(['Studio iPhone']);
     await page.locator('[data-ask]').getByRole('button', { name: 'revoke' }).click();
     await expect(row).toBeHidden();
     // A proof dated in Tars's first minute is refused unsigned (401, the Audit's L2 on #747): asked until it is over.
@@ -140,13 +164,74 @@ test('the Remote access page pairs a phone with the rights ticked, approves it b
     expect(afterRefuse.devices).toEqual([]);
     await stepShot(page, '5-refused');
 
-    // 6. Forget all asks once.
+    /** A phone paired through the page, with the rights ticked. */
+    const pairThroughPage = async (name: string) => {
+      await show.click();
+      await expect(codeText).toHaveText(/^[2-9A-HJ-NP-Z]{4}-/);
+      const p = new FakePhone({ base, name });
+      await p.commit((await codeText.textContent()) ?? '');
+      await p.reveal();
+      await expect(sheet).toBeVisible();
+      await sheet.getByRole('button', { name: 'approve' }).click();
+      await p.waitForDecision();
+      await expect(page.locator('[data-phone-row]', { hasText: name })).toBeVisible();
+      return p;
+    };
+
+    // 6. Forget all asks once: the first click alone changes nothing.
+    const c = await pairThroughPage('Phone C');
     await page.getByRole('button', { name: 'forget all' }).click();
+    const afterFirstForgetClick = await devices(page);
+    keep({ afterFirstForgetClick });
+    expect(afterFirstForgetClick.devices?.map((d) => d.name)).toEqual(['Phone C']);
     await page.locator('[data-ask]').getByRole('button', { name: 'forget all' }).click();
     await expect(page.getByText('No phone is paired')).toBeVisible();
+    expect((await devices(page)).devices).toEqual([]);
     await stepShot(page, '6-forgot-all');
 
-    const unverified = [a, b].flatMap((p) => p.unverified.map((what) => `${p.name}: ${what}`));
+    // 7. A revoke the registry refuses says why: the phone was revoked behind the page between the ask and the yes.
+    const d = await pairThroughPage('Phone D');
+    const rowD = page.locator('[data-phone-row]', { hasText: 'Phone D' });
+    await rowD.getByRole('button', { name: 'revoke' }).click();
+    const behindRevoke = await behind<{ ok: boolean }>(page, 'revoke', d.deviceId);
+    await page.locator('[data-ask]').getByRole('button', { name: 'revoke' }).click();
+    await expect(page.getByText('No such phone.')).toBeVisible();
+    keep({ behindRevoke });
+    expect(behindRevoke.ok).toBe(true);
+    await stepShot(page, '7-revoke-refused');
+
+    // 8. The page ends any pairing window it cannot show (M1). A code shown, another section, and back.
+    const nav = page.getByTestId('settings-nav');
+    await show.click();
+    await expect(codeText).toHaveText(/^[2-9A-HJ-NP-Z]{4}-/);
+    const leftCode = (await codeText.textContent()) ?? '';
+    await nav.getByText('Telegram', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Telegram' })).toBeVisible();
+    await nav.getByText('Remote access', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Remote access' })).toBeVisible();
+    await expect.poll(async () => (await pairStatus(page)).open, { timeout: 10_000 }).toBe(false);
+    const e = new FakePhone({ base, name: 'Phone E' });
+    const leftAndBack = await e.commit(leftCode);
+    // A window opened while the page was elsewhere ends as the page opens.
+    await nav.getByText('Telegram', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Telegram' })).toBeVisible();
+    const opened = await behind<{ ok: boolean; display?: string }>(page, 'pairStart', ['read', 'write', 'answer']);
+    await nav.getByText('Remote access', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Remote access' })).toBeVisible();
+    await expect.poll(async () => (await pairStatus(page)).open, { timeout: 10_000 }).toBe(false);
+    const f = new FakePhone({ base, name: 'Phone F' });
+    const openedElsewhere = await f.commit(opened.display ?? '');
+    const sheetsAfter = await sheet.count();
+    const saidAfter = await page.getByText('You refused the phone: nothing paired.').count();
+    keep({ remount: { leftAndBack: leftAndBack.status, openedElsewhere: { started: opened.ok, commit: openedElsewhere.status }, sheetsAfter, saidAfter, status: await pairStatus(page) } });
+    expect(leftAndBack.status).toBe(404);
+    expect(opened.ok).toBe(true);
+    expect(openedElsewhere.status).toBe(404);
+    expect(sheetsAfter).toBe(0);
+    expect(saidAfter).toBe(0);
+    await stepShot(page, '8-remount-ended');
+
+    const unverified = [a, b, c, d].flatMap((p) => p.unverified.map((what) => `${p.name}: ${what}`));
     keep({ unverified });
     expect(unverified).toEqual([]);
   } finally {
