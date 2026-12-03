@@ -1,10 +1,11 @@
 import { test, expect, _electron as electron, type Page } from '@playwright/test';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeHome } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeHome, writeNodeCli } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { FakePhone } from './fake-phone.mjs';
 
@@ -27,6 +28,12 @@ import { FakePhone } from './fake-phone.mjs';
  *    when it opens the stream again; every byte of a stream is a comment or the name of what changed, with no content
  *    and no signature; events added by a server in between make the phone fetch a route it knows, through a signed
  *    answer, or nothing; a phone's own unpair closes its stream, and "Forget all phones" closes every stream.
+ * Asserted, the asks and the questions (step 3c, M5, N6, N23):
+ * 4. an orchestrator (a stand-in of claude with the state mod) asks the owner a question with choices (ask_user;
+ *    Hermes unreachable, so it waits open) and asks Tars about a call, which Tars holds; the phone's stream names
+ *    `asks` and `questions`, and following them the phone reads, in signed answers, the ask with its call and the
+ *    fingerprint of what was asked (computed here apart), its time left, its fields masked, cleaned and their lines
+ *    kept apart, and the question cleaned, with its choices in order; an answer altered in transit fails the check.
  * The artefact: values.json (every count, status and check), the app's trace with E2E_TRACE=on.
  * Red before the code: answers carry no count, so no phone pins one, and v1's signature verifies nothing under v2.
  * Negative witness (the bench): the same spec with the record's `gen` signed in place of the count is red at test 2,
@@ -319,6 +326,134 @@ test('a phone open on the event stream is told of a revoke and pins the new coun
   } finally {
     for (const s of opened) s.close?.();
     await between.close();
+    await run.app.close();
+    await removeHome(sb.home);
+  }
+});
+
+const KEY = 'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
+/** The call the stand-in asks Tars about: a secret, a second line, and a character that does not show. */
+const CALL = {
+  tool: 'Bash', tool_use_id: 'toolu_phone',
+  input: { command: `npm run release -- --token ${KEY}\nrm -rf ~/build\u{200b}`, description: 'Release' },
+};
+/** The question it asks the owner: a bidi override in it, and two choices. */
+const QUESTION = {
+  question: 'Ship 2.0.7 to\u{202e} staging first?', context: 'The release gate passed.',
+  options: [{ label: 'Staging', line: 'the safe one' }, { label: 'Prod' }],
+};
+
+/**
+ * A stand-in of an orchestrator's claude with the state mod: it registers its session, then, once the spec writes
+ * `go`, asks the owner its question (ask_user) and asks Tars about its call as the mod's tool.check does, until Tars
+ * answers anything but `pending`.
+ */
+function asker(home: string): string {
+  return writeNodeCli(path.join(home, 'asker.cjs'), [
+    "const fs = require('fs'); const crypto = require('crypto');",
+    "if (process.argv.includes('--version')) { console.log('2.1.289 (Claude Code)'); process.exit(0); }",
+    "const session = crypto.randomUUID();",
+    `const GO = ${JSON.stringify(path.join(home, 'go'))};`,
+    `const ASKED = ${JSON.stringify(path.join(home, 'asked.json'))};`,
+    `const CALL = ${JSON.stringify(CALL)};`,
+    `const QUESTION = ${JSON.stringify(QUESTION)};`,
+    "const api = (route, body) => fetch(process.env.CLAUDE_MGR_API_URL + route, {",
+    "  method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.CLAUDE_MGR_API_TOKEN },",
+    "  body: JSON.stringify(body),",
+    "}).then(r => r.json());",
+    "const hook = (route, body) => api(route, { agent_id: process.env.CLAUDE_AGENT_ID, session_id: session, ...body });",
+    "const pause = ms => new Promise(r => setTimeout(r, ms));",
+    "(async () => {",
+    "  process.stdout.write('asker ready\\r\\n');",
+    "  await hook('/api/hooks/status', { status: 'idle', source: 'startup' });",
+    "  while (!fs.existsSync(GO)) await pause(200);",
+    "  await hook('/api/hooks/status', { status: 'running', event: 'UserPromptSubmit', current_task: 'Ship the release' });",
+    "  fs.writeFileSync(ASKED, JSON.stringify(await api('/api/user/ask', QUESTION)));",
+    "  let answer;",
+    "  do answer = await hook('/api/hooks/permission', { tool: CALL.tool, input: CALL.input, tool_use_id: CALL.tool_use_id });",
+    "  while (answer.decision === 'pending');",
+    "})();",
+    "process.stdin.resume();",
+    '',
+  ].join('\n'));
+}
+
+/** What Tars fingerprints a question with, computed here apart: sha256 of the tool and the asked fields, by name. */
+const fingerprintOf = (tool: string, fields: Record<string, string>) =>
+  createHash('sha256').update(JSON.stringify([tool, Object.keys(fields).sort().map((k) => [k, fields[k]])])).digest('hex');
+
+test('a phone reads the asks Tars holds and the questions put to the owner, masked, cleaned, with what an answer must name', async () => {
+  test.setTimeout(240_000);
+  const sb = sandbox('dorothy-e2e-mobile-asks-', 31594);
+  const project = path.join(sb.home, 'projects', 'tars');
+  fs.mkdirSync(project, { recursive: true });
+  // Hermes on but unreachable: the question waits, open, as when Hermes is down.
+  fs.writeFileSync(path.join(sb.home, '.tars', 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, hermesRelayEnabled: true }));
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([{
+    id: 'orch', name: 'Release Orchestrator', character: 'robot', provider: 'claude', status: 'idle', role: 'orchestrator',
+    projectPath: project, skills: [], cliPath: asker(sb.home),
+    createdAt: '2026-12-03T08:00:00.000Z', lastActivity: '2026-12-03T08:00:00.000Z',
+  }], null, 2));
+  const run = await launch(sb);
+  const opened: Array<{ close?: () => void }> = [];
+  try {
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(run.page, a);
+    await run.page.evaluate(() => (window as unknown as { electronAPI: { agent: { start(p: { id: string; prompt: string }): Promise<unknown> } } })
+      .electronAPI.agent.start({ id: 'orch', prompt: '' }));
+    await pastFirstMinute(a);
+    const stream = await a.events();
+    opened.push(stream);
+    if (!stream.open) throw new Error(`the stream did not open: ${stream.answer.status}`);
+
+    // The orchestrator asks: the stream names what changed, and the phone follows.
+    fs.writeFileSync(path.join(sb.home, 'go'), '');
+    await expect.poll(() => [...new Set(stream.names)].filter((n) => n !== 'state').sort(), { timeout: 30_000 }).toEqual(['asks', 'questions']);
+    const asked = JSON.parse(fs.readFileSync(path.join(sb.home, 'asked.json'), 'utf8'));
+    const asks = await a.follow('asks');
+    const questions = await a.follow('questions');
+    const ask = asks.answer?.body?.asks?.[0];
+    const q = questions.answer?.body?.questions?.[0];
+    const fields = { command: CALL.input.command, description: CALL.input.description };
+
+    // An answer altered in transit fails the check.
+    const real = questions.answer!.answer;
+    const altered = a.verifies({ ...real, raw: real.raw.replace('Staging', 'Prod') });
+
+    sb.keep({
+      names: stream.names, asked,
+      asks: { status: asks.answer?.status, signed: asks.answer?.signed, revocations: asks.answer?.revocations, body: asks.answer?.body },
+      questions: { status: questions.answer?.status, signed: questions.answer?.signed, body: questions.answer?.body },
+      fingerprint: fingerprintOf(CALL.tool, fields), altered,
+    });
+
+    expect(asked).toMatchObject({ success: true });
+    expect(asks.answer).toMatchObject({ status: 200, signed: true, accepted: true, revocations: 0 });
+    expect(asks.answer!.body.asks).toHaveLength(1);
+    expect(ask).toMatchObject({
+      agent: { id: 'orch', name: 'Release Orchestrator' }, project: 'tars', tool: 'Bash',
+      toolUseId: 'toolu_phone', fingerprint: fingerprintOf(CALL.tool, fields),
+    });
+    expect(ask.leftMs).toBeGreaterThan(0);
+    expect(ask.leftMs).toBeLessThanOrEqual(10 * 60_000);
+    expect(ask.withheld).toBeUndefined();
+    expect(ask.cut).toBeUndefined();
+    // Masked, cleaned, its lines kept apart.
+    expect(JSON.stringify(ask)).not.toContain('AbCdEfGh');
+    expect(ask.fields.command).not.toContain('\u{200b}');
+    expect(ask.fields.command.split('\n')).toEqual([expect.stringMatching(/^npm run release -- --token /), 'rm -rf ~/build']);
+
+    expect(questions.answer).toMatchObject({ status: 200, signed: true, accepted: true });
+    expect(questions.answer!.body.questions).toHaveLength(1);
+    expect(q).toMatchObject({
+      id: asked.id, agent: { id: 'orch', name: 'Release Orchestrator' }, project: 'tars',
+      question: 'Ship 2.0.7 to staging first?', context: 'The release gate passed.',
+      options: [{ index: 0, label: 'Staging', line: 'the safe one' }, { index: 1, label: 'Prod' }],
+    });
+    expect(q.leftMs).toBeGreaterThan(0);
+    expect(altered).toBe(false);
+  } finally {
+    for (const s of opened) s.close?.();
     await run.app.close();
     await removeHome(sb.home);
   }
