@@ -8,7 +8,8 @@
  * after (the Audit's M8), signs every request (M7) and checks every answer against the Mac key it pinned, refusing
  * one that does not verify. With `k` from the QR it checks the Mac's key against it first, and stops on a mismatch.
  * From PR 3 it pins the record's count of revocations from the pairing's last answer, signed into every answer, and
- * refuses an answer whose count is below the pin (M14): the computer's record of phones went back.
+ * refuses an answer whose count is below the pin (M14): the computer's record of phones went back. It opens the event
+ * stream with a proof, and acts on an event only by fetching the route its name gives, through a signed answer (M11).
  */
 
 import * as crypto from 'node:crypto';
@@ -194,7 +195,60 @@ export class FakePhone {
     const r = await fetch(`${this.base}${pathAndQuery}`, {
       method, headers: { 'Tars-Device': this.deviceId ?? '', 'Tars-Proof': p.header, ...(text ? { 'Content-Type': 'application/json' } : {}), ...headers }, ...(text ? { body: text } : {}),
     });
-    const raw = await r.text();
+    return this.answerOf(r, await r.text(), p);
+  }
+
+  /**
+   * The event stream, `GET /events`, opened with a proof through `via` (this computer, or a server in between). A 200
+   * in `text/event-stream` is a stream that carries no content (M11): its events are kept as they came (`raw`), each
+   * one's name in `names`. Anything else is an answer, checked as `request()` checks one, in `answer`.
+   */
+  async events({ via = this.base } = {}) {
+    const pathAndQuery = '/api/mobile/v1/events';
+    const p = this.proof('GET', pathAndQuery);
+    const aborted = new AbortController();
+    const r = await fetch(`${via}${pathAndQuery}`, { headers: { 'Tars-Device': this.deviceId ?? '', 'Tars-Proof': p.header }, signal: aborted.signal });
+    if (r.status !== 200 || !(r.headers.get('content-type') ?? '').startsWith('text/event-stream')) {
+      return { open: false, answer: await this.answerOf(r, await r.text(), p) };
+    }
+    const stream = { open: true, status: r.status, headers: Object.fromEntries(r.headers), raw: '', names: [], ended: false, close: () => aborted.abort() };
+    const reader = r.body.getReader();
+    const text = new TextDecoder();
+    let pending = '';
+    (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = text.decode(value, { stream: true });
+          stream.raw += chunk;
+          pending += chunk;
+          const blocks = pending.split('\n\n');
+          pending = blocks.pop() ?? '';
+          for (const block of blocks) {
+            const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, ''));
+            if (data.length) stream.names.push(data.join('\n'));
+          }
+        }
+      } catch { /* closed by this phone */ }
+      stream.ended = true;
+    })();
+    return stream;
+  }
+
+  /**
+   * What the app does with an event: a name it knows makes it fetch that name's route, through an answer the Mac signs;
+   * any other is dropped. Nothing is taken from the event itself, so an event added on the way only makes it fetch (M11).
+   */
+  async follow(name) {
+    const route = name === 'state' ? '/api/mobile/v1/state'
+      : name === 'asks' || name === 'questions' || name === 'inbox' ? `/api/mobile/v1/${name}`
+        : /^thread [A-Za-z0-9_-]{1,64}$/.test(name) ? `/api/mobile/v1/threads/${name.slice(7)}/history` : null;
+    if (!route) return { fetched: null, dropped: name };
+    return { fetched: route, answer: await this.request('GET', route) };
+  }
+
+  answerOf(r, raw, p) {
     const signature = r.headers.get('tars-answer-signature');
     const revocationsHeader = r.headers.get('tars-revocations');
     const answer = { status: r.status, raw, signature, revocationsHeader, proof: p };
