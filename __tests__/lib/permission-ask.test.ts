@@ -49,8 +49,8 @@ import type { AgentStatus } from '../../src/types/electron';
  *     "rm -rf important" read as one harmless echo, and an allow covered both
  *     (the Audit's M1 on PR 544). Each break is kept: the subject marks it ⏎,
  *     and its lines are given one by one for a window that shows them so;
- *     \r\n, \r, \n, U+2028 and U+2029 are each one break, and a break at the
- *     start or the end is no line of its own.
+ *     \n alone is a break, and a break at the start or the end is no line of
+ *     its own (14 says what becomes of the others).
  * 12. whitespace within a line collapsed: a quoted path or pattern with two
  *     spaces, or a tab, read with one space, and an allow covered what was not
  *     read (the Audit's Low at its re-check of PR 544). Every space is kept,
@@ -60,9 +60,10 @@ import type { AgentStatus } from '../../src/types/electron';
  *     no-break U+202F, ideographic U+3000 and the rest of Zs) read as an
  *     ordinary one, where bash takes it as part of a word (the Audit's Low at
  *     its second re-check of PR 544): each shows as ⍽.
- * 14. a carriage return read as a line break, or not shown at all: each \r
- *     shows as ␍ where it is, within its line, and only \n (with U+0085,
- *     U+2028 and U+2029, as before) breaks one.
+ * 14. a carriage return, a next line (U+0085), a line separator (U+2028) or
+ *     a paragraph separator (U+2029) read as a line break, or not shown at
+ *     all: each stays within its line where it is, a \r as ␍ and the other
+ *     three as U+FFFD, and only \n breaks one.
  */
 
 const NOW = new Date(2026, 9, 5, 14, 30);
@@ -133,7 +134,7 @@ describe('what it names', () => {
       permissionAsk: ask({ tool: 'Ba\u202Esh', subject: 'rm -rf build\u2028&& echo \u202Eok\u200B done' }),
     }), NOW);
     expect(line?.who).toBe('Asks to use Ba sh:');
-    expect(line?.subject).toBe('rm -rf build ⏎ && echo \uFFFDok\uFFFD done');
+    expect(line?.subject).toBe('rm -rf build\uFFFD&& echo \uFFFDok\uFFFD done');
     expect(line?.title).not.toMatch(/[\u2028\u202E\u200B]/);
   });
 });
@@ -145,10 +146,10 @@ describe('its line breaks (11)', () => {
     expect(line?.lines).toEqual(['echo safe', 'rm -rf important']);
     expect(line?.title).toBe('Asks to use Bash: echo safe ⏎ rm -rf important');
   });
-  it('takes \n, U+0085, U+2028 and U+2029 for one break each, and none at the ends', () => {
-    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: '\na\nb\u0085c\u2028d\u2029e\n' }) }), NOW);
-    expect(line?.lines).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(line?.subject).toBe('a ⏎ b ⏎ c ⏎ d ⏎ e');
+  it('takes an LF alone for a break, and none at the ends', () => {
+    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: '\na\nb\n\nc\n' }) }), NOW);
+    expect(line?.lines).toEqual(['a', 'b', '', 'c']);
+    expect(line?.subject).toBe('a ⏎ b ⏎  ⏎ c');
   });
   it('one line when there is no break', () => {
     expect(permissionAskLine(agent(), NOW)?.lines).toEqual(['npm run build && npm test']);
@@ -196,6 +197,14 @@ describe('a carriage return (14)', () => {
     const line = permissionAskLine(agent({ permissionAsk: ask({ subject: '\rls\n\r\npwd\r' }) }), NOW);
     expect(line?.lines).toEqual(['␍ls', '␍', 'pwd␍']);
   });
+  for (const [name, ch] of [['U+0085', '\u0085'], ['U+2028', '\u2028'], ['U+2029', '\u2029']] as const) {
+    it(`keeps a ${name} within its line, as U+FFFD, never as a break`, () => {
+      const line = permissionAskLine(agent({ permissionAsk: ask({ subject: `echo one${ch}echo two\necho three` }) }), NOW);
+      expect(line?.lines).toEqual(['echo one\uFFFDecho two', 'echo three']);
+      expect(line?.subject).toBe('echo one\uFFFDecho two ⏎ echo three');
+      expect(line?.title).not.toContain(ch);
+    });
+  }
   it('never as U+FFFD, a space or nothing', () => {
     const line = permissionAskLine(agent({ permissionAsk: ask({ subject: 'a\rb\r\nc' }) }), NOW);
     expect(line?.title).not.toMatch(/[\r\uFFFD]/);
