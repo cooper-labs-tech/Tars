@@ -51,7 +51,8 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *     heads the orchestrator's question with "[tars #1 Main]", which 1.9.7 never did.
  * 19. (the mobile plan, PR 3, N6; written before the code on 2026-12-03) A question's choices are taken past their
  *     caps (fewer than 2 or more than 4, a label empty, past 60 characters or on two lines, a line past 200 or on two
- *     lines, anything but text), or are lost from its record, or reordered: an answer names a choice by its place.
+ *     lines, by any line break the window reads as one, U+0085, U+2028 and U+2029 included, anything but text), or are
+ *     lost from its record, or reordered: an answer names a choice by its place.
  * 20. Its choices go to the user as anything but the agent's own text: each numbered on a line of its own, quoted as
  *     the question is, secrets masked, after a line only Tars writes, so none can pass for Tars's words.
  */
@@ -476,6 +477,9 @@ describe('choices', () => {
       [{ label: 'A\nB' }, { label: 'C' }],
       [{ label: 'A', line: 'x'.repeat(201) }, { label: 'B' }],
       [{ label: 'A', line: 'one\ntwo' }, { label: 'B' }],
+      [{ label: 'A\u0085B' }, { label: 'C' }],
+      [{ label: 'A', line: 'one\u2028two' }, { label: 'B' }],
+      [{ label: 'A', line: 'one\u2029two' }, { label: 'B' }],
       [{ label: 7 }, { label: 'B' }],
       [{ label: 'A', line: 7 }, { label: 'B' }],
       ['A', 'B'],

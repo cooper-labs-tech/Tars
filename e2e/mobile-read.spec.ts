@@ -31,9 +31,11 @@ import { FakePhone } from './fake-phone.mjs';
  * Asserted, the asks and the questions (step 3c, M5, N6, N23):
  * 4. an orchestrator (a stand-in of claude with the state mod) asks the owner a question with choices (ask_user;
  *    Hermes unreachable, so it waits open) and asks Tars about a call, which Tars holds; the phone's stream names
- *    `asks` and `questions`, and following them the phone reads, in signed answers, the ask with its call and the
- *    fingerprint of what was asked (computed here apart), its time left, its fields masked, cleaned and their lines
- *    kept apart, and the question cleaned, with its choices in order; an answer altered in transit fails the check.
+ *    `asks` and `questions`, and following them the phone reads, in signed answers, the ask with its call and a handle
+ *    of what was asked, never the fingerprint (computed here apart), its time left, its subject and fields masked,
+ *    cleaned and their lines kept apart, and marked `hidden` since its command held a character that does not show
+ *    (the Audit's M1 and S1 and S2 on 3c), and the question cleaned, with its choices in order; an answer altered in
+ *    transit fails the check.
  * Asserted, the fleet and a thread (step 3d):
  * 5. a phone reads the fleet (`/state`): Main, run by the project's orchestrator, as a thread, never the orchestrator
  *    again as an agent; a worker as an agent with no thread; no path of this computer. It reads Main's conversation
@@ -438,17 +440,23 @@ test('a phone reads the asks Tars holds and the questions put to the owner, mask
     expect(asks.answer).toMatchObject({ status: 200, signed: true, accepted: true, revocations: 0 });
     expect(asks.answer!.body.asks).toHaveLength(1);
     expect(ask).toMatchObject({
-      agent: { id: 'orch', name: 'Release Orchestrator' }, project: 'tars', tool: 'Bash',
-      toolUseId: 'toolu_phone', fingerprint: fingerprintOf(CALL.tool, fields),
+      agent: { id: 'orch', name: 'Release Orchestrator' }, project: 'tars', tool: 'Bash', toolUseId: 'toolu_phone',
     });
+    // A handle of what was asked, never the fingerprint, which would check a guess at a masked secret.
+    expect(ask.handle).toMatch(/^[0-9a-f]{64}$/);
+    expect(ask.handle).not.toBe(fingerprintOf(CALL.tool, fields));
+    expect(JSON.stringify(asks.answer!.body)).not.toContain(fingerprintOf(CALL.tool, fields));
+    expect(ask.fingerprint).toBeUndefined();
     expect(ask.leftMs).toBeGreaterThan(0);
     expect(ask.leftMs).toBeLessThanOrEqual(10 * 60_000);
     expect(ask.withheld).toBeUndefined();
     expect(ask.cut).toBeUndefined();
-    // Masked, cleaned, its lines kept apart.
+    // Masked, cleaned, its lines kept apart, the subject's as the command's; and marked, since it held a zero-width.
     expect(JSON.stringify(ask)).not.toContain('AbCdEfGh');
     expect(ask.fields.command).not.toContain('\u{200b}');
     expect(ask.fields.command.split('\n')).toEqual([expect.stringMatching(/^npm run release -- --token /), 'rm -rf ~/build']);
+    expect(ask.subject.split('\n')).toEqual([expect.stringMatching(/^npm run release -- --token /), 'rm -rf ~/build']);
+    expect(ask.hidden).toBe(true);
 
     expect(questions.answer).toMatchObject({ status: 200, signed: true, accepted: true });
     expect(questions.answer!.body.questions).toHaveLength(1);
