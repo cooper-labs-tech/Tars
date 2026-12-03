@@ -5,6 +5,7 @@ import { agents } from '../core/agent-manager';
 import { DATA_DIR } from '../constants';
 import { retentionLog } from './agent-tmp';
 import { redactSecrets } from '../utils/redact-secrets';
+import { tellPhones } from './mobile/phone-news';
 
 /**
  * Permissions decided by Tars (mods step 2, ETUDE-MODS-CLAUDE-CODE.md §2).
@@ -154,6 +155,14 @@ export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNu
 
 /** One question per agent: a turn makes one tool call at a time ask. */
 const held = new Map<string, Held>();
+
+/**
+ * The questions Tars holds, each with the call it is about and the fingerprint of what was asked: what a paired
+ * phone reads with the agent's ask (`GET /asks`), and what its answer will name (the plan's PR 4, M5).
+ */
+export function heldAsks(): Array<{ agentId: string; toolUseId: string; fingerprint: string }> {
+  return [...held.values()].map(h => ({ agentId: h.agentId, toolUseId: h.toolUseId, fingerprint: h.fingerprint }));
+}
 /** A decision no ask was waiting for, kept for the next ask of that very call. */
 const kept = new Map<string, { toolUseId: string; fingerprint: string; answer: PermissionAnswer; timer: ReturnType<typeof setTimeout> }>();
 
@@ -168,6 +177,7 @@ function close(agent: AgentStatus | undefined, entry: Held, answer: PermissionAn
   }
   for (const waiter of entry.waiters) waiter(decided);
   entry.waiters.clear();
+  tellPhones('asks');
   // Every end is the window's news, the ones that come by themselves too:
   // the bound, a new session, the turn's end, a dialog shown anyway, the quit.
   if (agent) {
@@ -253,6 +263,7 @@ export function holdPermissionAsk(
   console.log(`[permission] ${agent.name || agent.id} asks Tars: ${question.tool}${question.waitingOn ? ` ${question.waitingOn.text}` : ''}`);
   const wait = waitOn(entry, pollMs);
   changed(agent);
+  tellPhones('asks');
   return wait;
 }
 

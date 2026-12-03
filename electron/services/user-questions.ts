@@ -14,6 +14,7 @@ import { ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
 import { cliRunningIn } from '../core/agent-pty';
 import { onRelayReply, receiptFor, relaySend, relayWasSent, tellUser, type RelayReply } from './hermes-relay';
 import { dialogShown } from '../core/agent-launch';
+import { tellPhones } from './mobile/phone-news';
 
 /**
  * ask_user: a project's orchestrator asks the user a question on their Telegram, through their Hermes (the relay,
@@ -34,23 +35,38 @@ import { dialogShown } from '../core/agent-launch';
  *   no answer, by the time it asked, never by its words, and a later reply is refused.
  * - Kept in ~/.tars-private (0600), not in ~/.tars, which every agent can write: a record rewritten there would
  *   send their answer to another agent.
+ * - A question may carry choices (the mobile plan, N6): 2 to 4, each a label of one line and an optional line, drawn
+ *   as the agent's text, numbered and quoted. The user answers with a number or in their own words; a paired phone
+ *   reads them in order (`GET /questions`), and is told when the open questions change (mobile/phone-news.ts).
  */
 
 export const QUESTION_LIFETIME_MS = 4 * 3_600_000;
 export const QUESTIONS_PER_DAY = 20;
 export const MAX_QUESTION = 2_000;
 export const MAX_CONTEXT = 4_000;
+export const MIN_OPTIONS = 2;
+export const MAX_OPTIONS = 4;
+export const MAX_LABEL = 60;
+export const MAX_LINE = 200;
 const DAY_MS = 24 * 3_600_000;
 const TELEGRAM_MAX_UNITS = 4096;
 const FILE = () => privatePath('user-questions.json');
 
-interface Question {
+/** A choice: a label, and a line that says more. */
+export interface QuestionOption {
+  label: string;
+  line?: string;
+}
+
+export interface Question {
   id: string;
   agentId: string;
   agentName: string;
   projectPath: string;
   question: string;
   context?: string;
+  /** In the order the agent gave them: an answer names one by its place. */
+  options?: QuestionOption[];
   askedAt: number;
   expiresAt: number;
   state: 'open' | 'answered' | 'expired';
@@ -75,10 +91,16 @@ function save(list: Question[], now: number): void {
   } catch (err) {
     console.error('[ask_user] could not record the questions:', err instanceof Error ? err.message : err);
   }
+  tellPhones('questions');
 }
 
 export function openQuestionOf(agentId: string): Question | undefined {
   return load().find(q => q.agentId === agentId && q.state === 'open');
+}
+
+/** The questions open now, none past its end: what a paired phone reads (mobile/phone-reads.ts). */
+export function openQuestions(now: number = Date.now()): Question[] {
+  return load().filter(q => q.state === 'open' && q.expiresAt > now);
 }
 
 // The user's own zone, for what goes to the user; what is typed into an agent says both (utils/two-zones.ts, 2.0.6).
@@ -88,12 +110,43 @@ const oneLine = (s: string) => s.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
 /** Every line quoted: no line of the agent's can pass for one of Tars's. */
 const quoted = (s: string) => redactSecrets(s).split(/\r?\n/).map(line => `> ${line}`).join('\n');
 
+/**
+ * A question's choices, as the agent gave them (N6): 2 to 4, each a label of one line, 1 to 60 characters, and an
+ * optional line of one line up to 200; kept trimmed, in order. None given: no choices.
+ */
+function choicesOf(input: unknown): { ok: true; options?: QuestionOption[] } | { ok: false; error: string } {
+  if (input === undefined || input === null) return { ok: true };
+  const refused = {
+    ok: false as const,
+    error: `options are ${MIN_OPTIONS} to ${MAX_OPTIONS} choices, each a label of one line, 1 to ${MAX_LABEL} characters, with an optional line of at most ${MAX_LINE}.`,
+  };
+  if (!Array.isArray(input) || input.length < MIN_OPTIONS || input.length > MAX_OPTIONS) return refused;
+  const options: QuestionOption[] = [];
+  for (const choice of input) {
+    if (!choice || typeof choice !== 'object') return refused;
+    const { label, line } = choice as { label?: unknown; line?: unknown };
+    if (typeof label !== 'string' || (line !== undefined && line !== null && typeof line !== 'string')) return refused;
+    const name = label.trim();
+    // One line: oneLine changes nothing but the ends of a text with no line end in it.
+    if (!name || name.length > MAX_LABEL || oneLine(label) !== name) return refused;
+    const more = typeof line === 'string' ? line.trim() : '';
+    if (more.length > MAX_LINE || (typeof line === 'string' && oneLine(line) !== more)) return refused;
+    options.push(more ? { label: name, line: more } : { label: name });
+  }
+  return { ok: true, options };
+}
+
 /** The question as the user reads it, within what Telegram takes: the context is cut first. */
 function compose(q: Question): string {
   const asker = `Question from ${oneLine(q.agentName)}, project ${oneLine(path.basename(q.projectPath) || q.projectPath)}:`;
   const head = q.chat ? `${oneLine(q.chat.tag)}\n${asker}` : asker;
-  const tail = `Reply to this message to answer: your reply is typed into ${oneLine(q.agentName)}'s terminal. Open until ${clock(q.expiresAt)}.`;
-  const body = quoted(q.question);
+  const how = q.options?.length ? 'Reply to this message with a choice\'s number or your own words' : 'Reply to this message to answer';
+  const tail = `${how}: your reply is typed into ${oneLine(q.agentName)}'s terminal. Open until ${clock(q.expiresAt)}.`;
+  // The choices are the agent's text: numbered, quoted as the question is, under a line only Tars writes.
+  const choices = q.options?.length
+    ? ['Choices:', quoted(q.options.map((o, i) => `${i + 1}. ${o.label}${o.line ? `: ${o.line}` : ''}`).join('\n'))]
+    : [];
+  const body = [quoted(q.question), ...choices].join('\n');
   if (!q.context) return [head, body, '', tail].join('\n');
   const without = [head, body, 'Context:', '', tail].join('\n');
   let context = quoted(q.context);
@@ -111,7 +164,7 @@ export type AskResult =
   | { ok: false; status: number; error: string };
 
 export async function askUser(
-  input: { agentId: string; question: string; context?: string },
+  input: { agentId: string; question: string; context?: string; options?: unknown },
   now: number = Date.now(),
 ): Promise<AskResult> {
   const agent = agents.get(input.agentId);
@@ -126,6 +179,8 @@ export async function askUser(
   const context = input.context?.trim() || undefined;
   if (!question || question.length > MAX_QUESTION) return { ok: false, status: 400, error: `A question is 1 to ${MAX_QUESTION} characters.` };
   if (context && context.length > MAX_CONTEXT) return { ok: false, status: 400, error: `The context is at most ${MAX_CONTEXT} characters.` };
+  const choices = choicesOf(input.options);
+  if (!choices.ok) return { ok: false, status: 400, error: `The question was not asked: ${choices.error}` };
 
   expireUserQuestions(now);
   const list = load();
@@ -147,6 +202,7 @@ export async function askUser(
     projectPath: agent.projectPath,
     question,
     context,
+    ...(choices.options ? { options: choices.options } : {}),
     askedAt: now,
     expiresAt: now + QUESTION_LIFETIME_MS,
     state: 'open',

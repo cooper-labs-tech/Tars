@@ -2,6 +2,10 @@ import type * as http from 'http';
 import type { MobileDevice, MobileRight } from './device-registry';
 import { signAnswer, signPairAnswer } from './pair-crypto';
 import { mobileService } from './mobile-service';
+import { asksForPhone, questionsForPhone } from './phone-reads';
+import { agents } from '../../core/agent-manager';
+import { heldAsks } from '../permission-asks';
+import { openQuestions } from '../user-questions';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -39,6 +43,23 @@ const ROUTES: Route[] = [
     run: (device) => {
       const svc = mobileService();
       return { status: 200, body: { mac: { name: svc.macName, version: svc.version }, device: { id: device.id, name: device.name, rights: device.rights } } };
+    },
+  },
+  {
+    // The asks Tars holds, each with the call it is about and the fingerprint of what was asked (M5), masked, cleaned
+    // and cut (N23, phone-reads.ts). A withheld ask is listed without its fields, as in the window.
+    method: 'GET', path: '/api/mobile/v1/asks', need: 'read', right: 'read',
+    run: () => {
+      const now = Date.now();
+      return { status: 200, body: { asks: asksForPhone(heldAsks().map(held => ({ agent: agents.get(held.agentId), held })), now) } };
+    },
+  },
+  {
+    // The questions put to the owner and still open, with their choices in order (N6), masked, cleaned and cut.
+    method: 'GET', path: '/api/mobile/v1/questions', need: 'read', right: 'read',
+    run: () => {
+      const now = Date.now();
+      return { status: 200, body: { questions: questionsForPhone(openQuestions(now), now) } };
     },
   },
   {

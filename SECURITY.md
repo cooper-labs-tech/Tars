@@ -1109,6 +1109,20 @@ phone's end: a revoke in the window (once every open stream is told, so the
 phones on it fetch and pin the new count at once), the phone unpairing itself,
 its lapse, "Forget all phones". A phone holds at most two streams.
 
+**What a phone reads of the asks and questions.** `GET /api/mobile/v1/asks`
+lists the permission questions Tars holds, each with the call it is about
+(`toolUseId`) and the fingerprint of what was asked, which an answer will have
+to name; a withheld ask comes without its fields, as in the window.
+`GET /api/mobile/v1/questions` lists the questions put to the owner and still
+open, with their choices in order. Every text in them was written by an agent,
+so each is cleaned first (`withoutHidden`: no control, bidi or zero-width
+character), then masked (`redactSecrets`), then cut, and says when it was cut.
+Cleaned first because masking first lets a key split by a zero-width character
+through, and the cleaning then joins it back up. The fields of a call and the
+text of a question keep their line breaks, cleaned line by line: put on one
+line, `echo hi` followed by `rm -rf ~` reads as one harmless command. A name, a
+tool, a reason or a choice stays on one line.
+
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
 #726, which refuses a file edited since it sealed it. A file written in clear

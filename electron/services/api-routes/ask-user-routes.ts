@@ -22,7 +22,7 @@ export function registerAskUserRoutes(app: RouteApp, _ctx: RouteContext): void {
       sendJson({ error: 'The user is asked from an agent\'s terminal session: a delegated run has no terminal their answer could be typed into.' }, 403);
       return;
     }
-    const { question, context } = req.body as { question?: unknown; context?: unknown };
+    const { question, context, options } = req.body as { question?: unknown; context?: unknown; options?: unknown };
     if (typeof question !== 'string' || !question.trim() || question.length > MAX_QUESTION) {
       sendJson({ error: `question is required, 1 to ${MAX_QUESTION} characters.` }, 400);
       return;
@@ -31,7 +31,8 @@ export function registerAskUserRoutes(app: RouteApp, _ctx: RouteContext): void {
       sendJson({ error: `context is text, at most ${MAX_CONTEXT} characters.` }, 400);
       return;
     }
-    const result = await askUser({ agentId: req.callerAgentId, question, context: typeof context === 'string' ? context : undefined });
+    // The choices are checked where they are kept (user-questions.ts): 400 past their caps.
+    const result = await askUser({ agentId: req.callerAgentId, question, context: typeof context === 'string' ? context : undefined, options });
     if (result.ok) sendJson({ success: true, id: result.id, expiresAt: result.expiresAt });
     else sendJson({ error: result.error }, result.status);
   });
