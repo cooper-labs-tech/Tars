@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-03',
+    updates: [
+      'Settings, Integrations, Remote access pairs a phone with Tars, for the Tars phone app to come. Tick what the phone may do (read your chats, write to your agents, answer asks and questions: all three ticked by default), then show a code: it lasts 5 minutes and pairs one phone, once, typed or scanned from its QR. When the phone answers, the window asks you to approve it only if the phone shows the same comparison code. Where the store that keeps your paired phones is not protected from your agents, the page and the approval say what that means. Paired phones are listed with what they may do and when they were last seen; revoking one, or forgetting them all, asks once.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

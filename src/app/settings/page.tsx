@@ -13,6 +13,7 @@ import {
   TerminalSection,
   GitSection,
   NotificationsSection,
+  RemoteAccessSection,
   TelegramSection,
   SlackSection,
   DiscordSection,
@@ -66,6 +67,8 @@ const HEADER_ACTIONS: Record<SettingsSection, { label: string; kind: HeaderActio
   hermes: { label: 'Test connection', kind: 'unwired' },
   // Opens the name row at the top of the list, as drawn: Gateways · states, adding a gateway.
   'hermes-gateways': { label: 'add gateway', kind: 'add-gateway' },
+  // Every control acts at once, in the card, as drawn: Remote access · Settings, Integrations.
+  'remote-access': { label: '', kind: 'none' },
   telegram: { label: '', kind: 'none' },
   slack: { label: 'Test', kind: 'unwired' },
   discord: { label: 'Test', kind: 'unwired' },
@@ -133,6 +136,8 @@ function SettingsPageInner() {
             onSaveAppSettings={handleSaveAppSettings}
           />
         );
+      case 'remote-access':
+        return <RemoteAccessSection />;
       case 'telegram':
         return (
           <TelegramSection appSettings={appSettings} onOpenHermes={() => setActiveSection('hermes')} />
