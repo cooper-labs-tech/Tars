@@ -39,9 +39,10 @@ export interface PermissionAskLine {
  * whole: in bypass, an ask rule is the only reason a call comes to Tars. Each
  * is flattened like the rest, since the agent's own shell can ask with any.
  */
-/** A line break in what is asked: \r\n, \r, \n, U+0085, U+2028 and U+2029, each one. */
-const BREAKS = /\r\n|[\n\r\u0085\u2028\u2029]/;
+/** A line break in what is asked: \n, U+0085, U+2028 and U+2029, each one. A \r is none: it stays in its line, as ␍. */
+const BREAKS = /[\n\u0085\u2028\u2029]/;
 export const BREAK_MARK = '⏎';
+export const CR_MARK = '␍';
 
 export const TAB_MARK = '⇥';
 /** Any space but U+0020 (no-break, thin, narrow no-break, ideographic...): a shell reads it as part of a word. */
@@ -53,11 +54,11 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 /**
  * The subject's lines, none blank at either end. A break is never read as a space: "echo safe" then "rm -rf
  * important" are two commands, and an allow covers both (the Audit's M1 on PR 544). Within a line every space is
- * kept, a tab shows as ⇥, any other space as ⍽ and a hidden character as U+FFFD: "a  b" is not "a b" (its Lows at
- * the re-checks).
+ * kept, a tab shows as ⇥, any other space as ⍽, a carriage return as ␍ and a hidden character as U+FFFD: "a  b" is
+ * not "a b" (its Lows at the re-checks).
  */
 function linesOf(text: string | undefined): string[] {
-  const lines = (text ?? '').split(BREAKS).map((l) => l.replace(/\t/g, TAB_MARK).replace(OTHER_SPACE, OTHER_SPACE_MARK).replace(HIDDEN, '\uFFFD'));
+  const lines = (text ?? '').split(BREAKS).map((l) => l.replace(/\r/g, CR_MARK).replace(/\t/g, TAB_MARK).replace(OTHER_SPACE, OTHER_SPACE_MARK).replace(HIDDEN, '\uFFFD'));
   while (lines.length && !lines[0].trim()) lines.shift();
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   return lines;

@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-04',
+    updates: [
+      'The permission notice shows a carriage return in what an agent asks as ␍, where it is, and starts a new line only where a shell does.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
