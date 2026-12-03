@@ -32,7 +32,9 @@
  *     field's name or its value held a character that does not show, a space a shell reads as part of a word, or a
  *     line break a shell does not read as one, and the ask is not marked `hidden`; or an ask that held none is marked;
  *     or two field names merge (one cleaned to the other, or both cut to the same 64 characters), the later value
- *     taking the earlier's place.
+ *     taking the earlier's place. (the Audit's S3 on 3c) A carriage return is such a break, alone or before a newline:
+ *     a shell keeps it in the word before it, so `cd build\r\nrm -rf *` shows two lines and runs the rm where it
+ *     stands; only a newline alone leaves an ask unmarked.
  * 13. (N34) A text of several lines loses its indentation or a run of spaces, which is not a change of what runs.
  */
 
@@ -209,7 +211,9 @@ describe('the asks a phone reads', () => {
   it('12. marks an ask whose subject, a field\'s name or its value held what does not show; one that held none is not', () => {
     const NBSP = '\u{a0}';
     const asks = asksForPhone([
-      row('plain', { ask: { askedAt: iso(NOW - 90_000), subject: 'npm test\r\nnpm run lint', fields: { command: 'npm test\r\nnpm run lint', description: 'Check' } } }),
+      row('plain', { ask: { askedAt: iso(NOW - 90_000), subject: 'npm test\nnpm run lint', fields: { command: 'npm test\nnpm run lint', description: 'Check' } } }),
+      row('crlf', { ask: { askedAt: iso(NOW - 30_000), fields: { command: 'cd build\r\nrm -rf *' } } }),
+      row('cr', { ask: { askedAt: iso(NOW - 20_000), subject: 'cd build\rrm -rf *' } }),
       row('value', { ask: { askedAt: iso(NOW - 80_000), fields: { command: `npm test${ZW}` } } }),
       row('subject', { ask: { askedAt: iso(NOW - 70_000), subject: `rm${NBSP}-rf ~/build` } }),
       row('separator', { ask: { askedAt: iso(NOW - 60_000), fields: { command: 'echo safe\u{2028}rm -rf ~/build' } } }),
@@ -217,8 +221,14 @@ describe('the asks a phone reads', () => {
       row('long', { ask: { askedAt: iso(NOW - 40_000), fields: { [`${'k'.repeat(70)}a`]: 'first', [`${'k'.repeat(70)}b`]: 'second' } } }),
     ], NOW);
     const by = Object.fromEntries(asks.map((x) => [x.agent.id, x]));
-    // A Windows line end is a line end: nothing else changed.
+    // Lines broken by a newline alone: nothing else changed.
     expect(by.plain.hidden).toBeUndefined();
+    // A carriage return, before a newline or alone, stays in the word before it for a shell: the phone shows the
+    // lines the window shows, and marks the ask (S3).
+    expect(by.crlf.hidden).toBe(true);
+    expect(by.crlf.fields.command).toBe('cd build\nrm -rf *');
+    expect(by.cr.hidden).toBe(true);
+    expect(by.cr.subject).toBe('cd build\nrm -rf *');
     expect(by.value.hidden).toBe(true);
     // A space a shell reads as part of a word, and a line break a shell does not read as one.
     expect(by.subject.hidden).toBe(true);
