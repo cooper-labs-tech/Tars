@@ -6,6 +6,8 @@ import * as path from 'path';
 import { launchSandboxed, recordValues, removeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { FakePhone, PAIR_ALPHABET, pointOf, b64u } from './fake-phone.mjs';
+import sharp from 'sharp';
+import jsQR from 'jsqr';
 
 /**
  * A phone pairs with Tars by a one-time code, and only with the owner's approval (reports/mobile/PLAN.md § 2.2, PR 1;
@@ -32,11 +34,40 @@ import { FakePhone, PAIR_ALPHABET, pointOf, b64u } from './fake-phone.mjs';
  * (N11); phone B's name, sent with characters that do not show, reads back without them (N12); a proof dated in Tars's
  * first minute is refused, unsigned, and the same phone is answered once the minute is over (L2).
  * Every answer of the pair route a phone took was signed by the key it pinned.
+ * With the QR drawn by the main process (03/12): each pairing's image, shown in an `<img>` in the window over its own
+ * dark background, photographed and decoded (jsQR), reads as the QR's text, and the phone pairs with the Mac key's
+ * fingerprint it read there.
  * The artefact: values.json (every status, code and answer asserted), the app's trace with E2E_TRACE=on.
- * Red before the code: no `electronAPI.mobile`, and the route is 401 to everyone.
+ * Red before the code: no `electronAPI.mobile`, and the route is 401 to everyone. Before the QR image: `qrImage` is
+ * missing, and the window's `<img>` never loads.
  */
 
-type Started = { ok: true; code: string; display: string; qr: string; expiresAt: number; limit: string | null } | { ok: false; why: string };
+type Started = { ok: true; code: string; display: string; qr: string; qrImage: string; expiresAt: number; limit: string | null } | { ok: false; why: string };
+
+/**
+ * What a camera reads off the window: the QR's image in an `<img>`, as the Remote access page shows it, over the
+ * window's dark background, photographed and decoded without trying the inverted colours. `img.decode()` rejects
+ * when the window does not load the image.
+ */
+async function scanWindowQr(page: Page, src: string): Promise<string | null> {
+  await page.evaluate((url) => {
+    const box = document.createElement('div');
+    box.id = 'e2e-pair-qr';
+    box.style.cssText = 'position:fixed;left:0;top:0;padding:24px;background:#121212;z-index:2147483647';
+    const img = document.createElement('img');
+    img.src = url;
+    img.width = 280;
+    img.height = 280;
+    img.alt = '';
+    box.appendChild(img);
+    document.body.appendChild(box);
+    return img.decode();
+  }, src);
+  const shot = await page.locator('#e2e-pair-qr').screenshot();
+  await page.evaluate(() => document.getElementById('e2e-pair-qr')?.remove());
+  const { data, info } = await sharp(shot).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return jsQR(new Uint8ClampedArray(data), info.width, info.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+}
 type Status = { open: boolean; phase?: string; wrongCodes?: number; ended?: string; pending?: { name: string; platform: string; comparison: string } };
 type Mobile = {
   pairStart: (rights: string[]) => Promise<Started>;
@@ -84,7 +115,9 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
     };
     const pair = async (p: FakePhone, rights: string[]) => {
       const s = await start(rights);
-      const k = new URL(s.qr.replace('tars://', 'https://')).searchParams.get('k') ?? undefined;
+      const scanned = await scanWindowQr(page, s.qrImage);
+      expect(scanned).toBe(s.qr);
+      const k = new URL((scanned ?? '').replace('tars://', 'https://')).searchParams.get('k') ?? undefined;
       const committed = await p.commit(s.display, { k });
       const revealed = await p.reveal();
       const status = await mobile(page, 'pairStatus');
@@ -93,7 +126,7 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
       const otherCode = await mobile(page, 'pairApprove', other);
       const approved = await mobile(page, 'pairApprove', shown);
       const decision = await p.waitForDecision();
-      return { s, committed, revealed, status, otherCode, approved, decision };
+      return { s, scanned, committed, revealed, status, otherCode, approved, decision };
     };
 
     // 1. No window: 404 and nothing more; a body past the cap; the shared token and a device's headers elsewhere.
@@ -123,6 +156,7 @@ test('a phone pairs by a one-time code, with the owner\'s approval, and signs ev
       expect(early.hasSignature).toBe(false);
     }
     const elsewhere = await fetch(`${base}/api/agents`, { headers: { 'Tars-Device': a.deviceId ?? '', 'Tars-Proof': a.proof('GET', '/api/agents').header } });
+    keep({ qrScanned: { text: pa.s.qr, readOffTheWindow: pa.scanned, image: pa.s.qrImage.slice(0, 40) } });
     keep({ a: { commit: pa.committed.status, refusedKey: pa.committed.refusedKey === true, reveal: pa.revealed.status, onWindow: pa.status.pending?.comparison, onPhone: a.comparison(), otherCode: pa.otherCode, approved: pa.approved, decision: pa.decision.body, state: aState }, deviceOnOtherRoute: elsewhere.status, limit: pa.s.limit });
     expect(pa.otherCode.ok).toBe(false);
     expect(pa.committed.status).toBe(200);

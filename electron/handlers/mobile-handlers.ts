@@ -6,8 +6,9 @@ import type { MobileDevice } from '../services/mobile/device-registry';
  * The window's side of the phone's pairing (reports/mobile/PLAN.md § 2.2, PR 1; the Remote access page comes with PR 2).
  * Only the window starts, approves or refuses a pairing: no API route does, so no agent can.
  *
- * - `mobile:pair:start` (the rights ticked) opens a pairing window: the code, the QR's text, its end, and the limit's
- *   words while the system's store is no boundary against an agent;
+ * - `mobile:pair:start` (the rights ticked) opens a pairing window: the code, the QR's text and its image (a
+ *   `data:image/svg+xml` URL for an `<img>`, services/mobile/pair-qr.ts), its end, and the limit's words while the
+ *   system's store is no boundary against an agent;
  * - `mobile:pair:status` says what the window shows (open, the wrong codes, why it ended, the comparison code of a
  *   phone that waits); `mobile:pair:changed` is sent at each change;
  * - `mobile:pair:approve` (the comparison code the window showed), `mobile:pair:refuse`: the owner's decision on the
