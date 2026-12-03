@@ -2899,11 +2899,14 @@ export interface ElectronAPI {
   mobile: {
     /**
      * Opens a pairing window for the rights ticked (read, write, answer): the code (12 characters, `display` with dashes),
-     * the QR's text, its end (5 minutes), and the words to show while the system's store is no boundary against an
-     * agent (null where it is one). Refused with why: no right, 3 phones paired, a record of phones that did not open.
+     * the QR's text, the QR itself, its end (5 minutes), and the words to show while the system's store is no boundary
+     * against an agent (null where it is one). `qrImage` is a `data:image/svg+xml` URL the main process drew: show it in
+     * an `<img>`, never as inline SVG. It is square with no size of its own (dark on white, its quiet zone included), so
+     * the page gives the `<img>` its size. Refused with why: no right, 3 phones paired, a record of phones that did not
+     * open, a QR that could not be drawn.
      */
     pairStart: (rights: Array<'read' | 'write' | 'answer'>) => Promise<
-      | { ok: true; code: string; display: string; qr: string; expiresAt: number; limit: string | null }
+      | { ok: true; code: string; display: string; qr: string; qrImage: string; expiresAt: number; limit: string | null }
       | { ok: false; why: string }
     >;
     /** What the window shows: open, the wrong codes, why it ended, and a phone that waits for the owner's approval. */
