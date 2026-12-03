@@ -95,7 +95,8 @@ export function RemoteAccessSection() {
     try {
       const s = await mobile.pairStart(RIGHTS.map(([r]) => r).filter((r) => rights.has(r)));
       if (!s.ok) { setRefusedStart(s.why); setShown(null); return; }
-      const qrImage = 'qrImage' in s && typeof s.qrImage === 'string' && s.qrImage.startsWith('data:image/svg+xml') ? s.qrImage : null;
+      // Only the image the main process drew, as a data URL: anything else is not put in the page.
+      const qrImage = s.qrImage.startsWith('data:image/svg+xml,') || s.qrImage.startsWith('data:image/svg+xml;') ? s.qrImage : null;
       setShown({ display: s.display, qrImage, expiresAt: s.expiresAt, limit: s.limit });
       setNow(Date.now());
       setQuiet(false);
