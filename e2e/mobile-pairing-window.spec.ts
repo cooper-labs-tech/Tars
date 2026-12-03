@@ -117,7 +117,9 @@ test('the Remote access page pairs a phone with the rights ticked, approves it b
     await stepShot(page, '4-revoke-asks');
     await page.locator('[data-ask]').getByRole('button', { name: 'revoke' }).click();
     await expect(row).toBeHidden();
-    const afterRevoke = await a.request('GET', '/api/mobile/v1/state');
+    // A proof dated in Tars's first minute is refused unsigned (401, the Audit's L2 on #747): asked until it is over.
+    let afterRevoke = await a.request('GET', '/api/mobile/v1/state');
+    await expect.poll(async () => (afterRevoke = await a.request('GET', '/api/mobile/v1/state')).status, { timeout: 90_000, intervals: [2_000] }).not.toBe(401);
     keep({ revoked: { status: afterRevoke.status, body: afterRevoke.body } });
     expect(afterRevoke.status).toBe(410);
     await stepShot(page, '4-revoked');
