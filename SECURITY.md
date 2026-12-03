@@ -259,8 +259,9 @@ and the mod takes no allow for it either. Such a question is held only for an ag
 nights this is for, and refused at the owner's delay; any other agent's goes straight to Claude Code's own dialog,
 where its owner chose to be asked. Every decision goes to
 `~/.tars/logs/permissions.log`, masked, which any agent can write, being the same user: a record for the owner, not
-evidence against a hostile agent. What another agent reads of a held question is masked too, its lines kept. In
-both, masking also covers text with invisible characters.
+evidence against a hostile agent. What another agent reads of a held question is masked too, its lines kept, and
+marked `hidden` when the cleaning changed it, as a phone's is. In both, masking also covers text with invisible
+characters.
 
 ---
 
@@ -1156,11 +1157,18 @@ and the projects' orchestrators sent the owner, newest first: each message the
 relay took, sent or waiting for Hermes, and none it refused. Each item names
 its sender from Tars's own record, apart from its text: the agent its route
 knew as the caller (`send_telegram`, `ask_user`), or Tars. A text that opens
-with "Tars:" is still the agent's text, and an app shows the sender apart. The
-inbox is kept in `~/.tars-private/owner-inbox.json`, readable by its owner
-only, so no agent can rewrite a sender; its texts are cleaned, masked and cut
-at 4,096 characters as above; it keeps the last 200, none older than 30 days.
-The window reads the same list, and is told of each new item.
+with "Tars:" is still the agent's text, and an app shows the sender apart. Only
+a newline is a line of a message: any other break in it came with a text Tars
+put on one line, and becomes a space. The texts are cleaned, masked and cut at
+4,096 characters as above, when an item is kept and again when it is read, and
+no item dated later than now is listed. The inbox keeps the last 200, none
+older than 30 days, in `~/.tars-private/owner-inbox.json`, at 0600. That folder
+is out of the ones agents are handed: no agent reaches it through `--add-dir`
+or an MCP server. An agent in bypass that goes looking can still rewrite it, as
+it can the rest of `~/.tars-private` (section 1). The window reads the same
+list, and is told of each new item. Until the window shows the inbox, it keeps
+what the relay takes: with the relay off, a message is refused and its sender
+told, so nothing is accepted that nobody can read.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of

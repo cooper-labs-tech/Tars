@@ -151,14 +151,19 @@ export const maskedForAgents = (text: string): string => redactSecrets(linesWith
 
 /**
  * The question as another agent reads it (list_agents, get_agent): a token or a URL's password in the command masked
- * (the Audit's L3 on #538), invisible characters or not (the Audit's note on #750). The window, where the owner
- * decides, keeps it whole.
+ * (the Audit's L3 on #538), invisible characters or not (the Audit's note on #750), and marked `hidden` when the
+ * cleaning changed its subject or a value, as the phone marks it (the Audit's N39 on #750's 3e). The window, where the
+ * owner decides, keeps it whole.
  */
-export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNullable<AgentStatus['permissionAsk']> {
+export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNullable<AgentStatus['permissionAsk']> & { hidden?: true } {
+  const subject = linesWithoutHidden(ask.subject);
+  const values = Object.entries(ask.fields).map(([k, v]) => [k, linesWithoutHidden(v)] as const);
+  const hidden = subject.changed || values.some(([, v]) => v.changed);
   return {
     ...ask,
-    subject: maskedForAgents(ask.subject),
-    fields: Object.fromEntries(Object.entries(ask.fields).map(([k, v]) => [k, maskedForAgents(v)])),
+    subject: redactSecrets(subject.text),
+    fields: Object.fromEntries(values.map(([k, v]) => [k, redactSecrets(v.text)])),
+    ...(hidden ? { hidden: true as const } : {}),
   };
 }
 

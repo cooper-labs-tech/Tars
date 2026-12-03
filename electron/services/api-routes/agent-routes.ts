@@ -2212,11 +2212,12 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       ...(a.checkpoint ? { checkpoint: a.checkpoint } : {}),
       // A permission question Tars holds for the owner (services/permission-asks.ts): what it runs, and why.
       ...(a.waitingReason ? { waitingReason: a.waitingReason } : {}),
-      ...(a.permissionAsk ? { permissionAsk: {
-        tool: a.permissionAsk.tool, subject: maskedAsk(a.permissionAsk).subject,
-        ...(a.permissionAsk.reason ? { reason: a.permissionAsk.reason } : {}),
-        askedAt: a.permissionAsk.askedAt, until: a.permissionAsk.until,
-      } } : {}),
+      ...(a.permissionAsk ? { permissionAsk: ((masked) => ({
+        tool: masked.tool, subject: masked.subject,
+        ...(masked.reason ? { reason: masked.reason } : {}),
+        askedAt: masked.askedAt, until: masked.until,
+        ...(masked.hidden ? { hidden: true } : {}),
+      }))(maskedAsk(a.permissionAsk)) } : {}),
       memMb: resources.get(a.id)?.memMb ?? null,
       statusSince: a.statusSince,
       // What its ended session left running (#523's records): how many processes and containers, 0 when none.

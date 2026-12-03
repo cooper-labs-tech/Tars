@@ -65,24 +65,46 @@ const recent = (items: InboxItem[], now: number) => items.filter((i) => Date.par
 /** Newest first; two of the same millisecond keep their order, the later kept first. */
 const newestFirst = (items: InboxItem[]) => [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
+/**
+ * The lines Tars wrote, and no other (the Audit's S4 on 3e): every composer joins its lines with \n, so a newline,
+ * alone or after a \r, is a line; any other break (a lone \r, U+0085, U+2028, U+2029) came with an outside text that
+ * Tars put on one line, a PR's title or an agent's words, and is a space, or it would show as one more line of a
+ * message from Tars.
+ */
+const ownLines = (s: string) => s.replace(/\r\n/g, '\n').replace(/[\r\u0085\u{2028}\u{2029}]/gu, ' ');
+
+/**
+ * An item as a reader gets it: its text on the lines Tars wrote, cleaned line by line, masked and cut; its project and
+ * its sender's name cleaned on one line; nothing else of it. The same when it is kept and when it is read, so an item
+ * written into the file by hand is read as one Tars kept (the Audit's N38 on 3e).
+ */
+function shown(i: InboxItem): InboxItem {
+  const text = phoneText(ownLines(i.text), INBOX_TEXT_MAX, true);
+  const project = i.project === undefined ? '' : phoneText(i.project, NAME_MAX, false).text;
+  return {
+    id: i.id,
+    at: i.at,
+    kind: i.kind,
+    ...(project ? { project } : {}),
+    from: i.from.kind === 'agent' ? { kind: 'agent', id: i.from.id, name: phoneText(i.from.name || i.from.id, NAME_MAX, false).text } : { kind: 'tars' },
+    text: text.text,
+    ...(i.cut || text.cut ? { cut: true as const } : {}),
+  };
+}
+
 /** A message the relay took for the owner. `from` is the agent its route knew as the caller; absent, Tars. */
 export function keepForOwner(
   message: { text: string; kind: Kind; projectPath?: string; from?: { agentId: string; name: string } },
   now: number = Date.now(),
 ): void {
-  const text = phoneText(message.text, INBOX_TEXT_MAX, true);
-  const project = message.projectPath ? phoneText(path.basename(message.projectPath) || message.projectPath, NAME_MAX, false).text : undefined;
-  const item: InboxItem = {
+  const item = shown({
     id: randomUUID(),
     at: new Date(now).toISOString(),
     kind: message.kind,
-    ...(project ? { project } : {}),
-    from: message.from
-      ? { kind: 'agent', id: message.from.agentId, name: phoneText(message.from.name || message.from.agentId, NAME_MAX, false).text }
-      : { kind: 'tars' },
-    text: text.text,
-    ...(text.cut ? { cut: true as const } : {}),
-  };
+    ...(message.projectPath ? { project: path.basename(message.projectPath) || message.projectPath } : {}),
+    from: message.from ? { kind: 'agent', id: message.from.agentId, name: message.from.name || message.from.agentId } : { kind: 'tars' },
+    text: message.text,
+  });
   const kept = newestFirst(recent([item, ...load()], now)).slice(0, INBOX_MAX);
   try {
     writeSecretFileSync(FILE(), JSON.stringify(kept));
@@ -94,7 +116,11 @@ export function keepForOwner(
   tellPhones('inbox');
 }
 
-/** The inbox, newest first: what the phones and the window read. */
+/**
+ * The inbox, newest first: what the phones and the window read. Each item as `shown` makes it; none dated later than
+ * now, which would stay at the top for as long as its date is ahead (N38). Such an item stays in the file, so a clock
+ * set back a moment loses no message: it is listed when its time comes.
+ */
 export function ownerInbox(now: number = Date.now()): InboxItem[] {
-  return newestFirst(recent(load(), now)).slice(0, INBOX_MAX);
+  return newestFirst(recent(load(), now).filter((i) => Date.parse(i.at) <= now)).slice(0, INBOX_MAX).map(shown);
 }
