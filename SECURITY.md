@@ -1099,6 +1099,16 @@ own line after the status. A 404, a 401 and a 413 are never signed. The phone
 against the key it pinned at pairing, so a server that is not this Tars cannot
 answer for it.
 
+**The event stream.** `GET /api/mobile/v1/events` checks the phone's proof as
+it opens, then carries no content: each event is the name of what changed
+(`state`, `asks`, `questions`, `inbox`, `thread <id>`), and the phone fetches
+the rest through answers the Mac signs. A signature covers one body and the
+stream's never ends, so the 200 that opens it is the one answer not signed: an
+event added on the way only makes the phone fetch. A stream closes at its
+phone's end: a revoke in the window (once every open stream is told, so the
+phones on it fetch and pin the new count at once), the phone unpairing itself,
+its lapse, "Forget all phones". A phone holds at most two streams.
+
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
 #726, which refuses a file edited since it sealed it. A file written in clear

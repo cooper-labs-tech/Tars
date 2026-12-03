@@ -15,21 +15,25 @@ import { mobileService } from './mobile-service';
  *   answer under `tars-answer-v2`, and only when the phone's proof held (S6). A 404, a 401 and a 413 are never signed.
  *   Each signed answer carries the record's count of revocations in `Tars-Revocations`, signed with it, read with the
  *   key after the route ran (M14): a phone that saw a revoke refuses a count below it.
+ * - `GET /api/mobile/v1/events` is the one answer that is not signed once its proof held: a stream whose body never
+ *   ends, so it carries names only, never content (mobile-events.ts, M11). Its refusals are signed as every route's.
  */
 
 const PAIR_PATH = '/api/mobile/v1/pair';
 const PAIR_BODY_MAX = 8 * 1024;
 const BODY_MAX = 64 * 1024;
 
-interface Route {
-  method: string;
-  path: string;
-  need: 'read' | 'act';
-  right?: MobileRight;
-  run(device: MobileDevice): { status: number; body: Record<string, unknown> };
-}
+/** A route answers once, signed, or opens the event stream, whose 200 is not signed (mobile-events.ts). */
+type Route = { method: string; path: string; need: 'read' | 'act'; right?: MobileRight } & (
+  | { run(device: MobileDevice): { status: number; body: Record<string, unknown> } }
+  | { open(device: MobileDevice, res: http.ServerResponse): void });
 
 const ROUTES: Route[] = [
+  {
+    // What changed, as it changes: names only (M11). A revoked or lapsed phone is told so in a signed 410 instead.
+    method: 'GET', path: '/api/mobile/v1/events', need: 'read', right: 'read',
+    open: (device, res) => mobileService().events.open(device.id, res),
+  },
   {
     method: 'GET', path: '/api/mobile/v1/state', need: 'read', right: 'read',
     run: (device) => {
@@ -41,7 +45,7 @@ const ROUTES: Route[] = [
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
     method: 'DELETE', path: '/api/mobile/v1/device', need: 'read',
     run: (device) => {
-      const done = mobileService().registry.unpair(device.id);
+      const done = mobileService().unpair(device.id);
       return done.ok ? { status: 200, body: { state: 'revoked' } } : { status: 500, body: { error: done.why } };
     },
   },
@@ -142,6 +146,10 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     return;
   }
   svc.registry.touch(checked.device.id);
+  if ('open' in route) {
+    route.open(checked.device, res);
+    return;
+  }
   const out = route.run(checked.device);
   send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
 }

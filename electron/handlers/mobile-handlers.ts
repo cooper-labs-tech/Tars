@@ -12,7 +12,8 @@ import type { MobileDevice } from '../services/mobile/device-registry';
  *   phone that waits); `mobile:pair:changed` is sent at each change;
  * - `mobile:pair:approve` (the comparison code the window showed), `mobile:pair:refuse`: the owner's decision on the
  *   phone that waits; an approval for another code pairs nothing;
- * - `mobile:devices`, `mobile:revoke`, `mobile:forgetAll`: the paired phones, never their keys.
+ * - `mobile:devices`, `mobile:revoke`, `mobile:forgetAll`: the paired phones, never their keys. A revoke tells every
+ *   open event stream, then closes the revoked phone's; "Forget all phones" closes them all (mobile-service.ts).
  */
 
 const view = (d: MobileDevice) => ({ id: d.id, name: d.name, platform: d.platform, rights: d.rights, pairedAt: d.pairedAt, lastSeenAt: d.lastSeenAt });
@@ -27,9 +28,9 @@ export function registerMobileHandlers(): void {
     const active = svc.registry.active();
     return active.ok ? { ok: true, devices: active.devices.map(view) } : active;
   });
-  ipcMain.handle('mobile:revoke', (_e, id: unknown) => (typeof id === 'string' ? svc.registry.revoke(id) : { ok: false, why: 'No such phone.' }));
+  ipcMain.handle('mobile:revoke', (_e, id: unknown) => (typeof id === 'string' ? svc.revoke(id) : { ok: false, why: 'No such phone.' }));
   ipcMain.handle('mobile:forgetAll', () => {
     svc.windows.refuse();
-    return svc.registry.forgetAll();
+    return svc.forgetAll();
   });
 }
