@@ -7,6 +7,7 @@ import { usableHermesConnection } from './hermes-config';
 import { resolveHermesBaseUrl, sessionToken } from '../types/hermes';
 import { setReportChannel, type ReportChannel } from './event-reports';
 import { projectWord as projectWordOf } from './orchestrator-routing';
+import { keepForOwner } from './owner-inbox';
 
 /**
  * The relay to the user's Telegram through their Hermes (DESIGN-RELAIS-HERMES-V2.md, step 2; JeanBrasse's decisions of
@@ -43,6 +44,11 @@ export interface RelayMessage {
   expiresAt?: number;
   /** The chat it comes from or is about (PR F): a reply to it goes to that chat. */
   chatId?: string;
+  /**
+   * The agent it comes from, as its route knew the caller (`send_telegram`, `ask_user`); absent, Tars. Kept in the
+   * owner's inbox apart from the text (owner-inbox.ts, S10), never sent to Hermes.
+   */
+  from?: { agentId: string; name: string };
 }
 
 export type RelaySendResult =
@@ -246,6 +252,8 @@ export async function relaySend(message: RelayMessage, now: number = Date.now())
   }
   const attempt = await trySend(message, now);
   if (attempt.refused) return { state: 'refused', reason: attempt.refused };
+  // Taken, sent or waiting for Hermes: the owner's inbox keeps it, as the phones and the window read it.
+  keepForOwner(message, now);
   if (attempt.messageId) {
     setStatus({ state: 'ready', lastSentAt: new Date(now).toISOString(), lastError: undefined });
     return { state: 'sent', messageId: attempt.messageId };

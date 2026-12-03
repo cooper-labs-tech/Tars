@@ -259,7 +259,8 @@ and the mod takes no allow for it either. Such a question is held only for an ag
 nights this is for, and refused at the owner's delay; any other agent's goes straight to Claude Code's own dialog,
 where its owner chose to be asked. Every decision goes to
 `~/.tars/logs/permissions.log`, masked, which any agent can write, being the same user: a record for the owner, not
-evidence against a hostile agent.
+evidence against a hostile agent. What another agent reads of a held question is masked too, its lines kept, and
+masking also covers text with invisible characters.
 
 ---
 
@@ -1148,6 +1149,17 @@ is cleaned, masked and cut as above, which the window, showing it on this
 computer, does not do. A phone never makes the window follow a chat. A change
 in the fleet names `state` on the stream, and the thread of the chat the agent
 runs.
+
+**What a phone reads of the inbox.** `GET /api/mobile/v1/inbox` lists what Tars
+and the projects' orchestrators sent the owner, newest first: each message the
+relay took, sent or waiting for Hermes, and none it refused. Each item names
+its sender from Tars's own record, apart from its text: the agent its route
+knew as the caller (`send_telegram`, `ask_user`), or Tars. A text that opens
+with "Tars:" is still the agent's text, and an app shows the sender apart. The
+inbox is kept in `~/.tars-private/owner-inbox.json`, readable by its owner
+only, so no agent can rewrite a sender; its texts are cleaned, masked and cut
+at 4,096 characters as above; it keeps the last 200, none older than 30 days.
+The window reads the same list, and is told of each new item.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of

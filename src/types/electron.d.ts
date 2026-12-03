@@ -1587,6 +1587,22 @@ export interface MobilePairStatus {
   pending?: { name: string; platform: string; comparison: string };
 }
 
+/**
+ * A message Tars or a project's orchestrator sent the owner, as the inbox keeps it (electron/services/owner-inbox.ts):
+ * its sender from Tars's record, apart from its text, which is cleaned, masked and cut at 4,096 characters (`cut`).
+ */
+export interface OwnerInboxItem {
+  id: string;
+  /** ISO time it was sent or queued. */
+  at: string;
+  kind: 'question' | 'report' | 'sentry';
+  /** The project's folder name, never its path. */
+  project?: string;
+  from: { kind: 'tars' } | { kind: 'agent'; id: string; name: string };
+  text: string;
+  cut?: true;
+}
+
 export interface ElectronAPI {
   // PTY terminal management
   pty: {
@@ -2924,6 +2940,14 @@ export interface ElectronAPI {
     revoke: (id: string) => Promise<{ ok: true } | { ok: false; why: string }>;
     /** Every phone forgotten and a new pairing key, also when the record could not be read. */
     forgetAll: () => Promise<{ ok: true } | { ok: false; why: string }>;
+  };
+
+  /** The owner's inbox, the same list a paired phone reads (reports/mobile/PLAN.md, PR 3, S12): the last 200, 30 days. */
+  inbox: {
+    /** Newest first. */
+    list: () => Promise<OwnerInboxItem[]>;
+    /** Called at each message kept; returns the unsubscribe. */
+    onChanged: (callback: () => void) => () => void;
   };
 
   errorReports: {

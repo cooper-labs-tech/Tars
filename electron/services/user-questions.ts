@@ -214,6 +214,7 @@ export async function askUser(
   const sent = await relaySend({
     text: compose(record), kind: 'question', ref: `question:${record.id}`, projectPath: record.projectPath, expiresAt: record.expiresAt,
     ...(record.chat ? { chatId: record.chat.id } : {}),
+    from: { agentId: record.agentId, name: record.agentName || record.agentId },
   }, now);
   if (sent.state === 'refused') {
     save(load().filter(q => q.id !== record.id), now);

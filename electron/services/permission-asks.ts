@@ -5,6 +5,7 @@ import { agents } from '../core/agent-manager';
 import { DATA_DIR } from '../constants';
 import { retentionLog } from './agent-tmp';
 import { redactSecrets } from '../utils/redact-secrets';
+import { linesWithoutHidden } from '../utils/reveal';
 import { tellPhones } from './mobile/phone-news';
 
 /**
@@ -142,14 +143,21 @@ type Held = {
 };
 
 /**
+ * A text of a held question as another agent reads it: cleaned line by line of what does not show, its lines kept, then
+ * masked. Masked first, a secret split by a character that does not show is no shape the mask knows, and gets away.
+ */
+export const maskedForAgents = (text: string): string => redactSecrets(linesWithoutHidden(text).text);
+
+/**
  * The question as another agent reads it (list_agents, get_agent): a token or a URL's password in the command masked
- * (the Audit's L3 on #538). The window, where the owner decides, keeps it whole.
+ * (the Audit's L3 on #538), invisible characters or not (the Audit's note on #750). The window, where the owner
+ * decides, keeps it whole.
  */
 export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNullable<AgentStatus['permissionAsk']> {
   return {
     ...ask,
-    subject: redactSecrets(ask.subject),
-    fields: Object.fromEntries(Object.entries(ask.fields).map(([k, v]) => [k, redactSecrets(v)])),
+    subject: maskedForAgents(ask.subject),
+    fields: Object.fromEntries(Object.entries(ask.fields).map(([k, v]) => [k, maskedForAgents(v)])),
   };
 }
 

@@ -73,6 +73,26 @@ export function withoutHidden(input: string): string {
   return hiddenRemoved(input).replace(/\s+/g, ' ').trim();
 }
 
+/** A line break as the window reads one (`BREAKS`, src/lib/permission-ask.ts): \r\n, \r, \n, U+0085, U+2028, U+2029. */
+const LINE_BREAKS = /\r\n|[\n\r\u0085\u{2028}\u{2029}]/u;
+/** The three of them a shell reads as part of a line: a reader breaks the line there, as the window does, and says so. */
+const NO_BREAK_TO_A_SHELL = /[\u0085\u{2028}\u{2029}]/u;
+/** Any space but U+0020 (no-break, thin, ideographic...): a shell reads it as part of a word. */
+const OTHER_SPACE = /(?! )\p{Zs}/gu;
+
+/**
+ * A text of several lines an agent wrote, cleaned line by line: what does not show removed, any other space made a
+ * space, each line break the window reads as one made a newline, and the rest kept as it is, indentation and runs of
+ * spaces included. `changed`: whether that changed anything but a line end. What a phone shows of an ask, a question
+ * or a thread (services/mobile/phone-reads.ts), and what another agent reads of a held ask (maskedAsk), before the
+ * mask: a key split by a character that does not show is no shape the mask knows, and the cleaning joins it back up.
+ */
+export function linesWithoutHidden(input: string): { text: string; changed: boolean } {
+  const raw = input.split(LINE_BREAKS);
+  const clean = raw.map((l) => hiddenRemoved(l).replace(OTHER_SPACE, ' '));
+  return { text: clean.join('\n'), changed: NO_BREAK_TO_A_SHELL.test(input) || clean.some((l, i) => l !== raw[i]) };
+}
+
 /**
  * The text without the characters reveal() writes out, and nothing else changed: its spaces, tabs and newlines kept.
  * A line a phone shows of what an agent wrote (services/mobile/phone-reads.ts), where indentation is part of it.

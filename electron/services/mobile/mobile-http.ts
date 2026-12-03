@@ -9,6 +9,7 @@ import { allChats, chatById, runnerOf } from '../chat-runners';
 import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
+import { ownerInbox } from '../owner-inbox';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -89,6 +90,12 @@ const ROUTES: Route[] = [
       const now = Date.now();
       return { status: 200, body: { questions: questionsForPhone(openQuestions(now), now) } };
     },
+  },
+  {
+    // The owner's inbox, newest first: what Tars and the orchestrators sent the owner, each with its sender from Tars's
+    // record (S10), kept cleaned, masked and cut (owner-inbox.ts). The window reads the same list (S12).
+    method: 'GET', path: '/api/mobile/v1/inbox', need: 'read', right: 'read',
+    run: () => ({ status: 200, body: { items: ownerInbox() } }),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).

@@ -1088,6 +1088,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     forgetAll: () => ipcRenderer.invoke('mobile:forgetAll'),
   },
 
+  // The owner's inbox, as a paired phone reads it (services/owner-inbox.ts; reports/mobile/PLAN.md, PR 3, S12).
+  inbox: {
+    list: () => ipcRenderer.invoke('inbox:list'),
+    onChanged: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('inbox:changed', listener);
+      return () => ipcRenderer.removeListener('inbox:changed', listener);
+    },
+  },
+
   // Platform info
   platform: process.platform,
 });

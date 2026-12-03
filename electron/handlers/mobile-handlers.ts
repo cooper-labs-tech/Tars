@@ -1,6 +1,9 @@
 import { ipcMain } from 'electron';
 import { mobileService } from '../services/mobile/mobile-service';
 import type { MobileDevice } from '../services/mobile/device-registry';
+import { onPhoneNews } from '../services/mobile/phone-news';
+import { ownerInbox } from '../services/owner-inbox';
+import { broadcastToAllWindows } from '../utils/broadcast';
 
 /**
  * The window's side of the phone's pairing (reports/mobile/PLAN.md § 2.2, PR 1; the Remote access page comes with PR 2).
@@ -14,6 +17,8 @@ import type { MobileDevice } from '../services/mobile/device-registry';
  *   phone that waits; an approval for another code pairs nothing;
  * - `mobile:devices`, `mobile:revoke`, `mobile:forgetAll`: the paired phones, never their keys. A revoke tells every
  *   open event stream, then closes the revoked phone's; "Forget all phones" closes them all (mobile-service.ts).
+ * - `inbox:list`: the owner's inbox, the list a paired phone reads (owner-inbox.ts, S12); `inbox:changed` is sent at
+ *   each message kept, phones paired or not.
  */
 
 const view = (d: MobileDevice) => ({ id: d.id, name: d.name, platform: d.platform, rights: d.rights, pairedAt: d.pairedAt, lastSeenAt: d.lastSeenAt });
@@ -33,4 +38,6 @@ export function registerMobileHandlers(): void {
     svc.windows.refuse();
     return svc.forgetAll();
   });
+  ipcMain.handle('inbox:list', () => ownerInbox());
+  onPhoneNews((what) => { if (what === 'inbox') broadcastToAllWindows('inbox:changed'); });
 }

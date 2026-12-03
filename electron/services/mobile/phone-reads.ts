@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'crypto';
 import * as path from 'path';
 import type { AgentStatus } from '../../types';
 import { redactSecrets } from '../../utils/redact-secrets';
-import { hiddenRemoved, reveal, withoutHidden } from '../../utils/reveal';
+import { linesWithoutHidden, reveal, withoutHidden } from '../../utils/reveal';
 
 /**
  * What a paired phone reads of the asks Tars holds and of the questions agents ask the owner, `GET /asks` and
@@ -42,26 +42,12 @@ function cut(text: string, max: number): { text: string; cut: boolean } {
 /** A name from Tars's record: cleaned and cut as a phone's name is. */
 const name = (s: string) => cut(withoutHidden(s), PHONE_CUTS.name).text;
 
-/** A line break as the window reads one (`BREAKS`, src/lib/permission-ask.ts): \r\n, \r, \n, U+0085, U+2028, U+2029. */
-const BREAKS = /\r\n|[\n\r\u0085\u{2028}\u{2029}]/u;
-/** The three of them a shell reads as part of a line: the phone breaks the line there, as the window does, and says so. */
-const NO_BREAK_TO_A_SHELL = /[\u0085\u{2028}\u{2029}]/u;
-/** Any space but U+0020 (no-break, thin, ideographic...): a shell reads it as part of a word. */
-const OTHER_SPACE = /(?! )\p{Zs}/gu;
-
 /**
- * A text of several lines, cleaned line by line: what does not show removed, any other space made a space, the rest
- * kept as it is, indentation included (N34). `changed`: whether that changed anything but a line end.
+ * A text an agent may have written: cleaned (on one line, or line by line, its indentation kept: N34, reveal.ts), then
+ * masked, then cut.
  */
-function cleanLines(s: string): { text: string; changed: boolean } {
-  const raw = s.split(BREAKS);
-  const clean = raw.map((l) => hiddenRemoved(l).replace(OTHER_SPACE, ' '));
-  return { text: clean.join('\n'), changed: NO_BREAK_TO_A_SHELL.test(s) || clean.some((l, i) => l !== raw[i]) };
-}
-
-/** A text an agent may have written: cleaned (on one line, or line by line), then masked, then cut. */
 function text(s: string, max: number, lines: boolean): { text: string; cut: boolean; changed: boolean } {
-  const clean = lines ? cleanLines(s) : { text: withoutHidden(s), changed: false };
+  const clean = lines ? linesWithoutHidden(s) : { text: withoutHidden(s), changed: false };
   return { ...cut(redactSecrets(clean.text), max), changed: clean.changed };
 }
 
