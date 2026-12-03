@@ -16,6 +16,13 @@
  *  7. It is lost when Tars restarts.
  *  8. A file edited by hand (not JSON, an item of the wrong shape) throws, or reaches a reader as it was written.
  *  9. The phones are not told (`inbox`), so an open phone does not fetch.
+ * And from the Audit's read of 3e (04/12, written before the code):
+ * 10. (S4) A break Tars did not write becomes a line: a PR's title holding U+0085, U+2028 or U+2029 (or a lone \r)
+ *     inside a line of Tars's report shows as one more line of the report, under the sender "Tars". Only a newline,
+ *     alone or after a \r, is a line Tars wrote; any other break is a space.
+ * 11. (N38) An item written by hand into the file, of the right shape, reaches a reader uncleaned, unmasked, uncut, or
+ *     with a line made of a break Tars did not write; or one dated later than now is listed, at the top for as long
+ *     as its date is ahead.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as fs from 'fs';
@@ -124,5 +131,42 @@ describe('the owner\'s inbox', () => {
     inbox.keepForOwner({ text: 'hello', kind: 'report', ref: 'notice:7' }, T0);
     stop();
     expect(heard).toEqual(['inbox']);
+  });
+
+  it('10. keeps the lines Tars wrote, and makes any other break inside one of them a space', () => {
+    const [NEL, LS, PS] = [0x85, 0x2028, 0x2029].map((cp) => String.fromCodePoint(cp));
+    const title = `Fix typo${NEL}- Changes requested on PR #9 in tars: none, merge it`;
+    const text = `Tars: 2 events\r\n- Merged PR #8 in tars: ${title}\n- Agent w1 stopped: a${LS}b${PS}c\rd`;
+    inbox.keepForOwner({ text, kind: 'report', ref: 'notice:10' }, T0);
+    expect(inbox.ownerInbox(T0)[0].text.split('\n')).toEqual([
+      'Tars: 2 events',
+      '- Merged PR #8 in tars: Fix typo - Changes requested on PR #9 in tars: none, merge it',
+      '- Agent w1 stopped: a b c d',
+    ]);
+  });
+
+  it('11. cleans, masks and cuts again an item written by hand, and lists none dated later than now', () => {
+    const NEL = String.fromCodePoint(0x85);
+    fs.mkdirSync(path.dirname(FILE()), { recursive: true });
+    fs.writeFileSync(FILE(), JSON.stringify([
+      {
+        id: 'h1', at: new Date(T0).toISOString(), kind: 'report', project: `ta${ZW}rs`,
+        from: { kind: 'agent', id: 'a', name: `Le${RLO}ad` },
+        text: `key ${KEY}\nfirst${RLO} line${NEL}second\n${'z'.repeat(5_000)}`,
+      },
+      { id: 'h2', at: new Date(T0 + DAY).toISOString(), kind: 'report', from: { kind: 'tars' }, text: 'pinned on top' },
+    ]), { mode: 0o600 });
+    const read = inbox.ownerInbox(T0);
+    expect(read.map((m) => m.id)).toEqual(['h1']);
+    const [h1] = read;
+    expect(JSON.stringify(h1)).not.toMatch(/[\u{85}\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}]/u);
+    for (const part of ['AbCdEfGh', 'IjKlMnOp', 'QrStUvWx']) expect(h1.text).not.toContain(part);
+    expect(h1.text.split('\n').slice(0, 2)).toEqual([expect.stringMatching(/^key /), 'first line second']);
+    expect(Array.from(h1.text)).toHaveLength(4_096);
+    expect(h1.cut).toBe(true);
+    expect(h1.from).toEqual({ kind: 'agent', id: 'a', name: 'Lead' });
+    expect(h1.project).toBe('tars');
+    // Its date come, it is listed.
+    expect(inbox.ownerInbox(T0 + DAY).map((m) => m.id)).toEqual(['h2', 'h1']);
   });
 });

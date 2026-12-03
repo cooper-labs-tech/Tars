@@ -108,6 +108,9 @@
  *     on) gives the secret's tail away; or the masked view runs the command's lines into one.
  * 35. The same split secret reaches permissions.log, which every agent can read: the log masked before it cleaned. Or
  *     the decision's line holds the character that does not show, or the command's lines break it in two.
+ * 36. (the Audit's N39 on 3e) What another agent reads of a held ask (list_agents, get_agent) gives no sign that the
+ *     cleaning changed it (a character that does not show, a break a shell does not read as one, gone from the
+ *     command), where the phone marks such an ask `hidden`; or an ask the cleaning left as it was is marked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
@@ -813,6 +816,38 @@ describe('Tars allows nothing by itself', () => {
       expect(log, where).not.toContain('QrStUvWx');
       expect(log, where).not.toContain(String.fromCodePoint(cp));
       expect(log.trim().split('\n'), where).toHaveLength(1);
+    }
+  });
+
+  it('36. the agents\' view of a held ask is marked `hidden` when the cleaning changed it, and only then', async () => {
+    const agentApp = makeRouteApp();
+    registerAgentRoutes(agentApp, ctx);
+    const get = async (pattern: string, url: string, params: Record<string, string> = {}) => {
+      const route = agentApp.routes.find(r => r.method === 'GET' && String(r.pattern) === pattern)!;
+      return new Promise<Record<string, unknown>>(resolve => {
+        void route.handler({ body: {}, params, url: new URL(`http://x${url}`), headers: {} } as unknown as RouteRequest, (b: Record<string, unknown>) => resolve(b), ctx);
+      });
+    };
+    const one = String(/^\/api\/agents\/([^/]+)$/);
+    const cases = [
+      ['plain', 'npm test\nrm -rf ~/build', undefined],
+      ['zero-width', `npm test${String.fromCodePoint(0x200b)}\nrm -rf ~/build`, true],
+      ['carriage return', 'cd build\r\nrm -rf *', true],
+    ] as const;
+    for (const [name, command, hidden] of cases) {
+      agents.clear();
+      resetPermissionAsks();
+      agent();
+      void askUntilAnswered(question({ tool_use_id: `toolu_hidden_${name.length}`, input: { command } }));
+      await vi.advanceTimersByTimeAsync(0);
+      const listed = await get('/api/agents', '/api/agents');
+      const single = await get(one, '/api/agents/a1', { id: 'a1' });
+      const listAsk = (listed.agents as Array<{ permissionAsk: { hidden?: true } }>)[0].permissionAsk;
+      const getAsk = (single.agent as { permissionAsk: { hidden?: true } }).permissionAsk;
+      expect(listAsk.hidden, `${name}: list_agents`).toBe(hidden);
+      expect(getAsk.hidden, `${name}: get_agent`).toBe(hidden);
+      answerPermission('a1', 'deny', 'the user');
+      await vi.advanceTimersByTimeAsync(0);
     }
   });
 });
