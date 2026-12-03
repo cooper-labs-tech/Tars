@@ -75,15 +75,19 @@ export function withoutHidden(input: string): string {
 
 /** A line break as the window reads one (`BREAKS`, src/lib/permission-ask.ts): \r\n, \r, \n, U+0085, U+2028, U+2029. */
 const LINE_BREAKS = /\r\n|[\n\r\u0085\u{2028}\u{2029}]/u;
-/** The three of them a shell reads as part of a line: a reader breaks the line there, as the window does, and says so. */
-const NO_BREAK_TO_A_SHELL = /[\u0085\u{2028}\u{2029}]/u;
+/**
+ * Those a shell reads as part of a line: a reader breaks the line there, as the window does, and says so. A carriage
+ * return, alone or before \n, stays in the word before it (`cd build\r\nrm -rf *` fails the cd and runs the rm where
+ * it stands: the Audit's S3 on #750, measured in bash and zsh), so only \n alone is a break both read.
+ */
+const NO_BREAK_TO_A_SHELL = /[\r\u0085\u{2028}\u{2029}]/u;
 /** Any space but U+0020 (no-break, thin, ideographic...): a shell reads it as part of a word. */
 const OTHER_SPACE = /(?! )\p{Zs}/gu;
 
 /**
  * A text of several lines an agent wrote, cleaned line by line: what does not show removed, any other space made a
  * space, each line break the window reads as one made a newline, and the rest kept as it is, indentation and runs of
- * spaces included. `changed`: whether that changed anything but a line end. What a phone shows of an ask, a question
+ * spaces included. `changed`: whether that changed anything but a \n. What a phone shows of an ask, a question
  * or a thread (services/mobile/phone-reads.ts), and what another agent reads of a held ask (maskedAsk), before the
  * mask: a key split by a character that does not show is no shape the mask knows, and the cleaning joins it back up.
  */

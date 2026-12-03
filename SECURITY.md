@@ -1130,10 +1130,11 @@ their indentation, cleaned line by line: put on one line, `echo hi` followed by
 `rm -rf ~` reads as one harmless command. A name, a tool, a reason or a choice
 stays on one line. An ask whose subject, a field's name or a value held what
 the phone cannot show as it runs (a character that does not show, a space a
-shell reads as part of a word, a line break a shell does not read as one) is
-marked `hidden`, and a field's name is written out rather than cleaned, so two
-names never read as one: what the owner reads there is not exactly what runs,
-and an app may refuse such an ask, never allow it.
+shell reads as part of a word, a line break a shell does not read as one, a
+carriage return included, alone or before a newline, which a shell keeps in the
+word before it) is marked `hidden`, and a field's name is written out rather
+than cleaned, so two names never read as one: what the owner reads there is not
+exactly what runs, and an app may refuse such an ask, never allow it.
 
 **What a phone reads of the fleet and the threads.** `GET /api/mobile/v1/state`
 lists the chats and the other agents. Each row gives a name, a project (the
