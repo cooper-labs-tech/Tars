@@ -7,6 +7,8 @@
  * and the act key asks Face ID at each use), and its 32-byte nonce. It commits before it sees the Mac's key, reveals
  * after (the Audit's M8), signs every request (M7) and checks every answer against the Mac key it pinned, refusing
  * one that does not verify. With `k` from the QR it checks the Mac's key against it first, and stops on a mismatch.
+ * From PR 3 it pins the record's count of revocations from the pairing's last answer, signed into every answer, and
+ * refuses an answer whose count is below the pin (M14): the computer's record of phones went back.
  */
 
 import * as crypto from 'node:crypto';
@@ -61,16 +63,29 @@ export function revealTranscript({ code, commitment, macKey, nm, readKey, actKey
   return Buffer.concat([label('reveal'), sha256(Buffer.from(code, 'ascii')), commitment, macKey, nm, readKey, actKey, np, extras]);
 }
 
-/** What the Mac's signature on a pairing answer covers: its own tag, the request's body, the status, the answer's body. */
-export const pairAnswerInput = (requestBody, status, body) =>
-  Buffer.concat([Buffer.from(`${TAG}/answer\n${status}\n`, 'utf8'), sha256(Buffer.from(requestBody, 'utf8')), sha256(Buffer.from(body, 'utf8'))]);
+/**
+ * What the Mac's signature on a pairing answer covers (PR 3): its own tag, the status, the record's count of
+ * revocations, the request's body, the answer's body.
+ */
+export const pairAnswerInput = (requestBody, status, revocations, body) =>
+  Buffer.concat([Buffer.from(`tars-pair-v2/answer\n${status}\n${revocations}\n`, 'utf8'), sha256(Buffer.from(requestBody, 'utf8')), sha256(Buffer.from(body, 'utf8'))]);
 
 /** A request's canonical string: what its proof signed, the device apart (the Audit's M7 and S6). */
 export const canonicalOf = ({ m, p, t, n, h }) => [m, p, String(t), n, h].join('\n');
 
-/** What the Mac's signature on a device's answer covers (S6): the tag, the device, the request, the status, the body. */
-export const deviceAnswerInput = ({ deviceId, canonical, status, body }) =>
-  Buffer.concat([Buffer.from(`tars-answer-v1\n${deviceId}\n${canonical}\n${status}\n`, 'utf8'), sha256(Buffer.from(body, 'utf8'))]);
+/**
+ * What the Mac's signature on a device's answer covers (S6; PR 3, M14 and N21): the tag, the device, the request, the
+ * status, the record's count of revocations on its own line, the body.
+ */
+export const deviceAnswerInput = ({ deviceId, canonical, status, revocations, body }) =>
+  Buffer.concat([Buffer.from(`tars-answer-v2\n${deviceId}\n${canonical}\n${status}\n${revocations}\n`, 'utf8'), sha256(Buffer.from(body, 'utf8'))]);
+
+/** The `Tars-Revocations` header as the app reads it: a decimal safe whole number, nothing else; null otherwise (N21). */
+export function revocationsOf(header) {
+  if (typeof header !== 'string' || !/^(0|[1-9][0-9]*)$/.test(header)) return null;
+  const n = Number(header);
+  return Number.isSafeInteger(n) ? n : null;
+}
 
 export class FakePhone {
   /** @param {{ base: string, name?: string, platform?: 'ios' | 'android', pushToken?: string }} o */
@@ -93,11 +108,15 @@ export class FakePhone {
     const text = JSON.stringify(body);
     const r = await fetch(`${this.base}/api/mobile/v1/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
     const answer = await r.text();
-    return { status: r.status, body: answer ? JSON.parse(answer) : null, raw: answer, signature: r.headers.get('tars-answer-signature'), sent: text };
+    return {
+      status: r.status, body: answer ? JSON.parse(answer) : null, raw: answer, signature: r.headers.get('tars-answer-signature'), sent: text,
+      revocations: revocationsOf(r.headers.get('tars-revocations')),
+    };
   }
 
   signedByMac(r, macKey = this.macKey) {
-    return !!(macKey && r.signature && verify(macKey, pairAnswerInput(r.sent, r.status, r.raw), b64u.decode(r.signature)));
+    return !!(macKey && r.signature && r.revocations !== null
+      && verify(macKey, pairAnswerInput(r.sent, r.status, r.revocations, r.raw), b64u.decode(r.signature)));
   }
 
   /** Step 1: the code and the commitment. With `k` (the QR path), the Mac's key is checked against it. */
@@ -137,7 +156,11 @@ export class FakePhone {
       const r = await this.post({ step: 'wait', txid: this.txid });
       this.checkAnswer('wait', r);
       if (r.status !== 200 || r.body.state !== 'pending') {
-        if (r.body?.deviceId) this.deviceId = r.body.deviceId;
+        if (r.body?.deviceId) {
+          this.deviceId = r.body.deviceId;
+          // The pin starts with the pairing's last answer (M14): the record's count of revocations, as the Mac signed it.
+          if (this.signedByMac(r)) this.pin = r.revocations;
+        }
         return r;
       }
     }
@@ -173,8 +196,21 @@ export class FakePhone {
     });
     const raw = await r.text();
     const signature = r.headers.get('tars-answer-signature');
-    const input = deviceAnswerInput({ deviceId: this.deviceId, canonical: canonicalOf(p.fields), status: r.status, body: raw });
-    const signed = !!(this.macKey && signature && verify(this.macKey, input, b64u.decode(signature)));
-    return { status: r.status, body: raw ? JSON.parse(raw) : null, signed, hasSignature: !!signature, proof: p };
+    const revocationsHeader = r.headers.get('tars-revocations');
+    const answer = { status: r.status, raw, signature, revocationsHeader, proof: p };
+    const signed = this.verifies(answer);
+    const revocations = revocationsOf(revocationsHeader);
+    // A count below the pin: this computer's record of phones went back (M14, S19). The answer is refused, for good.
+    const rollback = signed && this.pin !== undefined && revocations < this.pin;
+    if (signed && !rollback && (this.pin === undefined || revocations > this.pin)) this.pin = revocations;
+    return { status: r.status, body: raw ? JSON.parse(raw) : null, signed, hasSignature: !!signature, revocations, rollback, accepted: signed && !rollback, answer, proof: p };
+  }
+
+  /** Whether an answer verifies against the pinned key, its count read from `revocationsHeader` as the app reads it. */
+  verifies({ status, raw, signature, revocationsHeader, proof }) {
+    const revocations = revocationsOf(revocationsHeader);
+    if (!this.macKey || !signature || revocations === null) return false;
+    const input = deviceAnswerInput({ deviceId: this.deviceId, canonical: canonicalOf(proof.fields), status, revocations, body: raw });
+    return verify(this.macKey, input, b64u.decode(signature));
   }
 }

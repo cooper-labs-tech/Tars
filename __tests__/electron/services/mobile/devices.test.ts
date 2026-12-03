@@ -21,8 +21,8 @@
  * 10. An act signed by the read key is taken (the act key is the one whose every use asks Face ID).
  * 11. A right the phone was not paired with is not refused, or is refused as if the proof were bad.
  * 12. The Mac's answer is not signed, or its signature holds for another body, another status, another device or
- *     another request (the Audit's S6: the tag `tars-answer-v1`, the device id, the request's canonical string,
- *     the status and the body).
+ *     another request (the Audit's S6: the tag, `tars-answer-v2` since PR 3 (item 25), the device id, the request's
+ *     canonical string, the status, the count of revocations and the body).
  * 13. A request whose proof did not verify gets a signed answer: an agent that saw a nonce would then hold a signed
  *     "revoked" for it, and unpair the phone (S6). The verifier gives the canonical string only to a proof that held.
  * 14. A revoked or lapsed phone is answered as if it were unknown, so it never learns to forget the computer; or it is
@@ -41,6 +41,20 @@
  *     that record (damaged, or put back): a copy from before put back after it then opens while Tars runs (S15).
  * 19. An older copy refused while Tars runs stays on disk, and a restart reads it: words that leave the owner to restart
  *     bring back the phone revoked since. They must point to "Forget all phones", and never to a restart (N18).
+ *
+ * Added for the count of revocations (PR 3; the Audit's M14, N21 and N25 on the plan), before its code:
+ * 20. The count is lost or made up: a write drops it (`save()` writes its fields by name), or a record whose count is
+ *     missing, negative, fractional or past a safe integer opens.
+ * 21. Something other than the window's revoke moves it, up or down: a touch, a pairing, a phone's own unpair, a lapse.
+ *     A phone's own unpair still ends that phone.
+ * 22. The window's revoke raises it by other than one, or a revoke of a phone unknown or already revoked raises it.
+ *     The key and the count an answer is signed with come from one read of the record (`macKey()`).
+ * 23. "Forget all phones" keeps the count: the new record starts at 0, with a new Mac key.
+ * 24. A phone's answer is signed without the count, or with it where another field could take its place: under
+ *     `tars-answer-v2`, the count a decimal on its own line after the status; a count that is not a safe whole number
+ *     of 0 or more is never signed; v1's input verifies nothing.
+ * 25. A pairing answer is signed without the count: under `tars-pair-v2/answer`, the count on its own line after the
+ *     status, before the request's and the answer's digests.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -51,7 +65,7 @@ import * as path from 'node:path';
 import { sealedStore, e2eSealBackend, type SealBackend } from '../../../../electron/services/sealed-store';
 import { deviceRegistry, MAX_DEVICES, LAPSE_MS, type MobileDevice } from '../../../../electron/services/mobile/device-registry';
 import { proofVerifier } from '../../../../electron/services/mobile/device-auth';
-import { pointOf, signRaw, signAnswer, verifyAnswer, b64u } from '../../../../electron/services/mobile/pair-crypto';
+import { pointOf, signRaw, verifyRaw, signAnswer, verifyAnswer, signPairAnswer, b64u } from '../../../../electron/services/mobile/pair-crypto';
 
 const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
@@ -254,6 +268,127 @@ describe('the registry of paired phones', () => {
     expect(refused.why).toMatch(/Forget all phones/);
     expect(refused.why).not.toMatch(/restart/i);
   });
+
+  /** The count as an answer would be signed with it: one read, with the key. */
+  const countOf = (r: ReturnType<typeof deviceRegistry>) => {
+    const k = r.macKey();
+    if (!k.ok) throw new Error(k.why);
+    return k.revocations;
+  };
+
+  it('20. the count is kept by every write, and a record whose count is not a whole number of 0 or more is refused', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const a = r.add(newDevice({ name: 'a' }).device);
+    const b = r.add(newDevice({ name: 'b' }).device);
+    if (!a.ok || !b.ok) throw new Error('not added');
+    expect(r.revoke(b.device.id).ok).toBe(true);
+    t += 61_000;
+    r.touch(a.device.id);
+    expect(r.add(newDevice({ name: 'c' }).device).ok).toBe(true);
+    expect(countOf(deviceRegistry(s.sealed, { now }))).toBe(1);
+
+    const read = s.sealed.read();
+    if (!read.ok || read.value === null) throw new Error('no record');
+    const record = JSON.parse(read.value) as Record<string, unknown>;
+    const without = { ...record };
+    delete without.revocations;
+    for (const bad of [without, { ...record, revocations: -1 }, { ...record, revocations: 1.5 }, { ...record, revocations: 2 ** 53 }, { ...record, revocations: '1' }]) {
+      expect(s.sealed.write(JSON.stringify(bad)).ok).toBe(true);
+      const opened = deviceRegistry(s.sealed, { now }).active();
+      expect(opened.ok, JSON.stringify(bad.revocations)).toBe(false);
+    }
+  });
+
+  it('21. a touch, a pairing, a phone\'s own unpair and a lapse leave the count as it is', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const ids: string[] = [];
+    for (const name of ['a', 'b', 'c']) {
+      const added = r.add(newDevice({ name }).device);
+      if (!added.ok) throw new Error(added.why);
+      ids.push(added.device.id);
+    }
+    expect(countOf(r)).toBe(0);
+    expect(r.revoke(ids[0]).ok).toBe(true);
+    expect(countOf(r)).toBe(1);
+    t += 61_000;
+    r.touch(ids[1]);
+    expect(countOf(r)).toBe(1);
+    expect(r.unpair(ids[2]).ok).toBe(true);
+    expect(r.find(ids[2])).toBeUndefined();
+    expect(countOf(r)).toBe(1);
+    expect(r.add(newDevice({ name: 'd' }).device).ok).toBe(true);
+    expect(countOf(r)).toBe(1);
+    t += LAPSE_MS + 1;
+    expect(r.find(ids[1])).toBeUndefined();
+    expect(r.add(newDevice({ name: 'e' }).device).ok).toBe(true);
+    expect(countOf(deviceRegistry(s.sealed, { now }))).toBe(1);
+  });
+
+  it('22. the window\'s revoke raises the count by one, and only for a phone it revokes', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const a = r.add(newDevice({ name: 'a' }).device);
+    const b = r.add(newDevice({ name: 'b' }).device);
+    if (!a.ok || !b.ok) throw new Error('not added');
+    const before = r.macKey();
+    if (!before.ok) throw new Error(before.why);
+    expect(r.revoke(a.device.id).ok).toBe(true);
+    expect(r.revoke(a.device.id).ok).toBe(false);
+    expect(r.revoke('dv_unknownphone').ok).toBe(false);
+    expect(countOf(r)).toBe(1);
+    expect(r.revoke(b.device.id).ok).toBe(true);
+    const after = r.macKey();
+    if (!after.ok) throw new Error(after.why);
+    expect(after.revocations).toBe(2);
+    expect(after.point.equals(before.point)).toBe(true);
+  });
+
+  it('23. "forget all phones" starts a new record at 0, with a new Mac key', () => {
+    const s = store();
+    const r = deviceRegistry(s.sealed, { now });
+    const a = r.add(newDevice().device);
+    if (!a.ok) throw new Error(a.why);
+    expect(r.revoke(a.device.id).ok).toBe(true);
+    const old = r.macKey();
+    if (!old.ok) throw new Error(old.why);
+    expect(r.forgetAll().ok).toBe(true);
+    const fresh = deviceRegistry(s.sealed, { now }).macKey();
+    if (!fresh.ok) throw new Error(fresh.why);
+    expect(fresh.revocations).toBe(0);
+    expect(fresh.point.equals(old.point)).toBe(false);
+  });
+});
+
+describe('the count signed into every answer', () => {
+  const sha = (b: Buffer | string) => crypto.createHash('sha256').update(b).digest();
+  const mac = keyPair();
+  const point = pointOf(mac.publicKey);
+  const answer = { deviceId: 'dv1', canonical: 'GET\n/api/mobile/v1/state\n1700000000\nnonce\nhash', status: 200, revocations: 7, body: '{"ok":true}' };
+
+  it('24. a phone\'s answer: tars-answer-v2, the count a decimal on its own line after the status', () => {
+    // The input written out here, apart from the code: a signature over it is the code's own.
+    const v2 = Buffer.concat([Buffer.from(`tars-answer-v2\ndv1\n${answer.canonical}\n200\n7\n`, 'utf8'), sha(answer.body)]);
+    expect(verifyAnswer(point, answer, b64u.encode(signRaw(mac.privateKey, v2)))).toBe(true);
+    const sig = signAnswer(mac.privateKey, answer);
+    expect(verifyAnswer(point, { ...answer, revocations: 6 }, sig)).toBe(false);
+    expect(verifyAnswer(point, { ...answer, revocations: 70 }, sig)).toBe(false);
+    const v1 = Buffer.concat([Buffer.from(`tars-answer-v1\ndv1\n${answer.canonical}\n200\n`, 'utf8'), sha(answer.body)]);
+    expect(verifyAnswer(point, answer, b64u.encode(signRaw(mac.privateKey, v1)))).toBe(false);
+    for (const bad of [-1, 1.5, 2 ** 53, Number.NaN]) expect(() => signAnswer(mac.privateKey, { ...answer, revocations: bad }), String(bad)).toThrow();
+  });
+
+  it('25. a pairing answer: tars-pair-v2/answer, the count on its own line after the status', () => {
+    const request = Buffer.from('{"step":"wait"}');
+    const body = '{"state":"approved"}';
+    const sig = signPairAnswer(mac.privateKey, request, 200, 3, body);
+    const v2 = Buffer.concat([Buffer.from('tars-pair-v2/answer\n200\n3\n', 'utf8'), sha(request), sha(body)]);
+    expect(verifyRaw(point, v2, b64u.decode(sig, 64))).toBe(true);
+    const v1 = Buffer.concat([Buffer.from('tars-pair-v1/answer\n200\n', 'utf8'), sha(request), sha(body)]);
+    expect(verifyRaw(point, v1, b64u.decode(sig, 64))).toBe(false);
+    for (const bad of [-1, 0.5, 2 ** 53]) expect(() => signPairAnswer(mac.privateKey, request, 200, bad, body), String(bad)).toThrow();
+  });
 });
 
 describe('the proof every request carries', () => {
@@ -345,11 +480,12 @@ describe('the proof every request carries', () => {
     const point = pointOf(mac.publicKey);
     const ok = check(proof());
     if (!ok.ok) throw new Error('proof');
-    const answer = { deviceId: 'dv1', canonical: ok.canonical, status: 200, body: '{"ok":true}' };
+    const answer = { deviceId: 'dv1', canonical: ok.canonical, status: 200, revocations: 2, body: '{"ok":true}' };
     const sig = signAnswer(mac.privateKey, answer);
     expect(verifyAnswer(point, answer, sig)).toBe(true);
     expect(verifyAnswer(point, { ...answer, body: '{"ok":false}' }, sig)).toBe(false);
     expect(verifyAnswer(point, { ...answer, status: 403 }, sig)).toBe(false);
+    expect(verifyAnswer(point, { ...answer, revocations: 3 }, sig)).toBe(false);
     expect(verifyAnswer(point, { ...answer, deviceId: 'dv2' }, sig)).toBe(false);
     const other = check(proof());
     if (!other.ok) throw new Error('proof');
