@@ -73,8 +73,9 @@ const ROUTES: Route[] = [
     },
   },
   {
-    // The asks Tars holds, each with the call it is about and the fingerprint of what was asked (M5), masked, cleaned
-    // and cut (N23, phone-reads.ts). A withheld ask is listed without its fields, as in the window.
+    // The asks Tars holds, each with the call it is about and a handle of what was asked (M5, S1), masked, cleaned
+    // and cut (N23, phone-reads.ts), and marked when it held what does not show (S2). A withheld ask is listed
+    // without its fields, as in the window.
     method: 'GET', path: '/api/mobile/v1/asks', need: 'read', right: 'read',
     run: () => {
       const now = Date.now();

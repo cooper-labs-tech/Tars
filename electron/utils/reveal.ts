@@ -70,15 +70,21 @@ export function reveal(input: string): { text: string; hidden: number } {
  * space, and the ends are trimmed. An emoji keeps its joiners and its variation selector.
  */
 export function withoutHidden(input: string): string {
+  return hiddenRemoved(input).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The text without the characters reveal() writes out, and nothing else changed: its spaces, tabs and newlines kept.
+ * A line a phone shows of what an agent wrote (services/mobile/phone-reads.ts), where indentation is part of it.
+ */
+export function hiddenRemoved(input: string): string {
   const chars = Array.from(input);
   return chars
     .filter((ch, i) => {
       const cp = ch.codePointAt(0)!;
       return !hiddenCodePoint(cp) || partOfEmoji(chars, i, cp);
     })
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .join('');
 }
 
 const QUOTE_LIMIT = 60;

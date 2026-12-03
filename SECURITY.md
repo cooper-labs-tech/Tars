@@ -1111,17 +1111,28 @@ its lapse, "Forget all phones". A phone holds at most two streams.
 
 **What a phone reads of the asks and questions.** `GET /api/mobile/v1/asks`
 lists the permission questions Tars holds, each with the call it is about
-(`toolUseId`) and the fingerprint of what was asked, which an answer will have
-to name; a withheld ask comes without its fields, as in the window.
+(`toolUseId`) and a handle of what was asked, which an answer will have to
+name; a withheld ask comes without its fields, as in the window. The handle is
+the fingerprint of what was asked, keyed with a key Tars draws for the run and
+keeps in memory: the same ask has the same handle, and a phone that knows every
+other field of an ask can check no guess at what a mask hides with it, which
+the fingerprint itself would let it do for a short secret.
 `GET /api/mobile/v1/questions` lists the questions put to the owner and still
 open, with their choices in order. Every text in them was written by an agent,
 so each is cleaned first (`withoutHidden`: no control, bidi or zero-width
 character), then masked (`redactSecrets`), then cut, and says when it was cut.
 Cleaned first because masking first lets a key split by a zero-width character
-through, and the cleaning then joins it back up. The fields of a call and the
-text of a question keep their line breaks, cleaned line by line: put on one
-line, `echo hi` followed by `rm -rf ~` reads as one harmless command. A name, a
-tool, a reason or a choice stays on one line.
+through, and the cleaning then joins it back up. The subject of an ask (for a
+shell call, the command itself), the fields of a call and the text of a
+question keep their line breaks, every one the window reads as a break, and
+their indentation, cleaned line by line: put on one line, `echo hi` followed by
+`rm -rf ~` reads as one harmless command. A name, a tool, a reason or a choice
+stays on one line. An ask whose subject, a field's name or a value held what
+the phone cannot show as it runs (a character that does not show, a space a
+shell reads as part of a word, a line break a shell does not read as one) is
+marked `hidden`, and a field's name is written out rather than cleaned, so two
+names never read as one: what the owner reads there is not exactly what runs,
+and an app may refuse such an ask, never allow it.
 
 **What a phone reads of the fleet and the threads.** `GET /api/mobile/v1/state`
 lists the chats and the other agents. Each row gives a name, a project (the

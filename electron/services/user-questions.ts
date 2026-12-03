@@ -106,7 +106,7 @@ export function openQuestions(now: number = Date.now()): Question[] {
 // The user's own zone, for what goes to the user; what is typed into an agent says both (utils/two-zones.ts, 2.0.6).
 const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 const units = (s: string) => Buffer.byteLength(s, 'utf16le') / 2;
-const oneLine = (s: string) => s.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+const oneLine = (s: string) => s.replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').trim();
 /** Every line quoted: no line of the agent's can pass for one of Tars's. */
 const quoted = (s: string) => redactSecrets(s).split(/\r?\n/).map(line => `> ${line}`).join('\n');
 
