@@ -9,6 +9,8 @@ import { deviceRegistry, STORE_LIMIT_WORDS } from './device-registry';
 import { HEARTBEAT_MS, mobileEvents } from './mobile-events';
 import { PairingWindows, pairWindowMs } from './pairing-window';
 import { onPhoneNews } from './phone-news';
+import { agentStatusEmitter } from '../agent-events';
+import { allChats, runnerOf } from '../chat-runners';
 
 /**
  * The phone's side of Tars, once per process (reports/mobile/PLAN.md, PR 1): the sealed registry of paired phones
@@ -53,8 +55,15 @@ function create() {
     after: (ms, fn) => { setTimeout(fn, ms).unref?.(); },
   });
   setInterval(() => events.tick(), HEARTBEAT_MS).unref?.();
-  // What the holders tell (the held asks, the owner's questions) goes to every open stream, as a name.
+  // What the holders tell (the held asks, the owner's questions, a chat's events) goes to every open stream, as a name.
   onPhoneNews(what => events.announce(what));
+  // A change in the fleet: its rows, and the thread of the chat the agent runs, as the fleet confirms it (runnerOf).
+  agentStatusEmitter.on('fleet-change', (agentId: unknown) => {
+    if (events.count() === 0) return;
+    events.announce('state');
+    const chat = allChats().find(c => runnerOf(c)?.id === agentId);
+    if (chat) events.announce(`thread ${chat.id}`);
+  });
 
   /** The window's revoke: every open stream is told, so the phones on it fetch and pin the new count (M14); then the phone's streams close. */
   const revoke = (id: string) => {

@@ -38,6 +38,9 @@ function text(s: string, max: number, lines: boolean): { text: string; cut: bool
   return cut(redactSecrets(clean), max);
 }
 
+/** The same, for the fleet and the threads a phone reads (phone-state.ts). */
+export const phoneText = text;
+
 type PermissionAsk = NonNullable<AgentStatus['permissionAsk']>;
 
 /** A question Tars holds, with what an answer must name: the call, and the fingerprint of what was asked (M5). */

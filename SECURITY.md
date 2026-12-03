@@ -1123,6 +1123,21 @@ text of a question keep their line breaks, cleaned line by line: put on one
 line, `echo hi` followed by `rm -rf ~` reads as one harmless command. A name, a
 tool, a reason or a choice stays on one line.
 
+**What a phone reads of the fleet and the threads.** `GET /api/mobile/v1/state`
+lists the chats and the other agents. Each row gives a name, a project (the
+folder's name, never its path), a provider, a model, a status and a last
+activity. A row whose agent has an ask Tars holds, or a question still open,
+comes first, by Tars's own records, never by what an agent says of itself. A
+chat's runner is the one the fleet confirms: chats.json is in `~/.tars`, which
+every agent may write, so a record naming an agent neither lends the chat that
+agent's details nor hides the agent from the list.
+`GET /api/mobile/v1/threads/:id/history` serves a chat's conversation, as the
+window's `chat:history` reads it, 100 items at a time (200 at most). Every text
+is cleaned, masked and cut as above, which the window, showing it on this
+computer, does not do. A phone never makes the window follow a chat. A change
+in the fleet names `state` on the stream, and the thread of the chat the agent
+runs.
+
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
 #726, which refuses a file edited since it sealed it. A file written in clear

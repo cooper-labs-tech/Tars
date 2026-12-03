@@ -3,7 +3,10 @@ import type { MobileDevice, MobileRight } from './device-registry';
 import { signAnswer, signPairAnswer } from './pair-crypto';
 import { mobileService } from './mobile-service';
 import { asksForPhone, questionsForPhone } from './phone-reads';
+import { historyForPhone, stateForPhone } from './phone-state';
 import { agents } from '../../core/agent-manager';
+import { allChats, chatById, runnerOf } from '../chat-runners';
+import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
 
@@ -16,7 +19,8 @@ import { openQuestions } from '../user-questions';
  *   capped at 8 KB, and it says 404, and nothing else, while no pairing window is open (pairing-window.ts).
  * - Every other route takes a paired phone's proof (device-auth.ts), with a 64 KB cap.
  * - The Mac signs its answers with its sealed pairing key: a pairing answer under `tars-pair-v2/answer`, a phone's
- *   answer under `tars-answer-v2`, and only when the phone's proof held (S6). A 404, a 401 and a 413 are never signed.
+ *   answer under `tars-answer-v2`, and only when the phone's proof held (S6). The door's own 404 (no such route), a 401
+ *   and a 413 are never signed; a route's 404 (no such thread) comes after the proof held, and is signed.
  *   Each signed answer carries the record's count of revocations in `Tars-Revocations`, signed with it, read with the
  *   key after the route ran (M14): a phone that saw a revoke refuses a count below it.
  * - `GET /api/mobile/v1/events` is the one answer that is not signed once its proof held: a stream whose body never
@@ -27,9 +31,16 @@ const PAIR_PATH = '/api/mobile/v1/pair';
 const PAIR_BODY_MAX = 8 * 1024;
 const BODY_MAX = 64 * 1024;
 
-/** A route answers once, signed, or opens the event stream, whose 200 is not signed (mobile-events.ts). */
-type Route = { method: string; path: string; need: 'read' | 'act'; right?: MobileRight } & (
-  | { run(device: MobileDevice): { status: number; body: Record<string, unknown> } }
+type Answer = { status: number; body: Record<string, unknown> };
+/** What a route reads of the request: its path's one parameter, when its path is a pattern, and the query. */
+type Asked = { param?: string; query: URLSearchParams };
+
+/**
+ * A route answers once, signed, or opens the event stream, whose 200 is not signed (mobile-events.ts). Its path is a
+ * literal, or a pattern whose one group is a parameter of the shape the stream's names allow.
+ */
+type Route = { method: string; path: string | RegExp; need: 'read' | 'act'; right?: MobileRight } & (
+  | { run(device: MobileDevice, asked: Asked): Answer | Promise<Answer> }
   | { open(device: MobileDevice, res: http.ServerResponse): void });
 
 const ROUTES: Route[] = [
@@ -39,10 +50,26 @@ const ROUTES: Route[] = [
     open: (device, res) => mobileService().events.open(device.id, res),
   },
   {
+    // The fleet and its threads, what needs the owner first (phone-state.ts), with this Mac and this phone.
     method: 'GET', path: '/api/mobile/v1/state', need: 'read', right: 'read',
     run: (device) => {
       const svc = mobileService();
-      return { status: 200, body: { mac: { name: svc.macName, version: svc.version }, device: { id: device.id, name: device.name, rights: device.rights } } };
+      const now = Date.now();
+      const { threads } = stateForPhone({
+        agents: [...agents.values()], chats: allChats(), runnerOf, asks: heldAsks(), questions: openQuestions(now), now,
+      });
+      return { status: 200, body: { mac: { name: svc.macName, version: svc.version }, device: { id: device.id, name: device.name, rights: device.rights }, threads } };
+    },
+  },
+  {
+    // A chat's conversation, as the window's `chat:history` reads it, masked, cleaned and paged (phone-state.ts). The
+    // phone never makes the window follow a chat: no snapshot is noted.
+    method: 'GET', path: /^\/api\/mobile\/v1\/threads\/([A-Za-z0-9_-]{1,64})\/history$/, need: 'read', right: 'read',
+    run: async (_device, { param, query }) => {
+      const chat = param ? chatById(param) : undefined;
+      if (!chat) return { status: 404, body: { error: 'No thread has this id.' } };
+      const items = await readChatItems(chat, { runner: runnerOf(chat), nameOf: (id) => agents.get(id)?.name });
+      return { status: 200, body: historyForPhone(items, { before: query.get('before') ?? undefined, limit: query.get('limit') ?? undefined }) };
     },
   },
   {
@@ -142,7 +169,14 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     return;
   }
 
-  const route = ROUTES.find((r) => r.method === req.method && r.path === pathname);
+  let param: string | undefined;
+  const route = ROUTES.find((r) => {
+    if (r.method !== req.method) return false;
+    if (typeof r.path === 'string') return r.path === pathname;
+    const found = r.path.exec(pathname);
+    param = found?.[1];
+    return !!found;
+  });
   if (!route) {
     send(res, 404, { error: 'Not found' });
     return;
@@ -171,6 +205,14 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     route.open(checked.device, res);
     return;
   }
-  const out = route.run(checked.device);
+  // The door is outside the API's own catch (api-server.ts): a route that reads files (a thread's transcripts) answers
+  // a 500 when it throws, never an uncaught rejection.
+  let out: Answer;
+  try {
+    out = await route.run(checked.device, { param, query: new URL(rawUrl, 'http://localhost').searchParams });
+  } catch (err) {
+    console.error('[mobile] a phone\'s read failed:', err instanceof Error ? err.message : err);
+    out = { status: 500, body: { error: 'Tars could not read this.' } };
+  }
   send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
 }

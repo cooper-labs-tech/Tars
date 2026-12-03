@@ -6,6 +6,7 @@ import { broadcastToAllWindows } from '../utils/broadcast';
 import { joinSessions, transcriptItems, type ChatItem } from './chat-transcript';
 import { isSessionId, type Chat, sessionFoldersToRead } from './chats';
 import type { AgentStatus } from '../types';
+import { tellPhones } from './mobile/phone-news';
 
 /**
  * A chat's conversation for the window (ORCHESTRATOR-PER-CHAT.md v2.2, 4.5):
@@ -42,10 +43,11 @@ export function chatSeq(): number {
   return seq;
 }
 
-/** Sent to every window, with the next seq. */
+/** Sent to every window, with the next seq; a paired phone is told the name of what changed (mobile/phone-news.ts). */
 export function publishChatEvent(event: ChatEvent): number {
   seq += 1;
   broadcastToAllWindows('chat:events', { seq, ...event });
+  tellPhones(event.type === 'item' || event.type === 'removed' ? `thread ${event.chatId}` : 'state');
   return seq;
 }
 
