@@ -71,6 +71,12 @@ import { sessionModel, withSessionTruth, clearAgentTruthCache, pendingBackground
  *
  * 5. A character of several bytes cut at the start of what is read garbles
  *    the model's name.
+ *
+ * (The load-window sandbox plan's I-8, written before the code:)
+ * 10. A load agent's card reads its branch with git in its worktree, which
+ *     follows the `.git` the session there can rewrite (pointed at another
+ *     repository, it shows that one's branch). Its branch is the window's
+ *     record's to say. Another agent's card still reads its own.
  */
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-truth-'));
@@ -147,6 +153,33 @@ describe('what the agent list serves', () => {
     const out = withSessionTruth(agent);
     expect(out.model).toBe('claude-sonnet-5');
     expect(out.branchName).toBe('feat/x');
+  });
+
+  it('10: a load agent\'s worktree is never read for its branch; another agent\'s folder is', async () => {
+    const { execFileSync } = await import('child_process');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'truth-branch-'));
+    try {
+      const repo = path.join(root, 'other');
+      fs.mkdirSync(repo);
+      const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.invalid' };
+      execFileSync('git', ['init', '-q', '-b', 'not-the-load-branch'], { cwd: repo, env });
+      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'x'], { cwd: repo, env });
+      // Two folders whose .git points at it: one a load agent's worktree, one another agent's.
+      const [loadWt, workWt] = ['load-wt', 'work-wt'].map((name) => {
+        const wt = path.join(root, name);
+        fs.mkdirSync(wt);
+        fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(repo, '.git')}\n`);
+        return wt;
+      });
+      const loadAgent = { id: 'l1', load: true, projectPath: PROJECT, worktreePath: loadWt };
+      const work = { id: 'w1', projectPath: PROJECT, worktreePath: workWt };
+      withSessionTruth(loadAgent);
+      withSessionTruth(work);
+      await vi.waitFor(() => expect(withSessionTruth(work).branchName).toBe('not-the-load-branch'));
+      expect(withSessionTruth(loadAgent).branchName).toBeUndefined();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('keeps every other field untouched', () => {

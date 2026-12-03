@@ -16,7 +16,7 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  * holds one run, and its floors are lowered so a busy machine does not decide; a token is planted in the app's
  * environment, as when Tars runs inside an agent's terminal.
  *
- * Five windows, one after the other, one arrival each, each pool approved by the owner and its window proposed by the
+ * Six windows, one after the other, one arrival each, each pool approved by the owner and its window proposed by the
  * back office (part 4, e2e/stand-in-back-office.mjs), its arrival within 2 s of its start (its id's seed, at 3600 an
  * hour):
  * 1. A setup line (writes a file, and the environment it saw, outside the worktree) and a test that passes on that
@@ -25,6 +25,11 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    owner's GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN or SSH agent planted in Tars's environment, its HOME its arrival's own
  *    beside its worktree, gh's config an empty folder there, git without its system config. Red on 0950b2eba1.
  * 2. A test that exits 3: failed, exit code 3.
+ * 2b. The session's own index (QA's case on #730, the sandbox plan's C2): a setup line stages a file, changes it on
+ *    disk, leaves another one untracked, and lists the worktree's index at its end (`git ls-files -s`); the test lists
+ *    it again, after Tars has read the worktree's tree twice (after the setup, and after the session). The two lists
+ *    are the same: Tars's `git add -A` goes to an index of its own, and the change staged stays as staged. Red under
+ *    QA's G6 (load-handlers' git drops the environment a call adds): the changed file and the untracked one are staged.
  * 3. The slot held by the spec through the session: the test waits its cap (10 s) and is not run, `heavy_slot`; the
  *    window goes on to its end, no failure.
  * 4. The slot still held, a task with a setup line: blocked `heavy_slot`, never queued, no worktree.
@@ -178,6 +183,23 @@ process.exit(1);
     expect.soft(arrival(run2), 'the second task').toMatchObject({ end: 'done', test: { result: 'failed', exitCode: 3 } });
     expect(await load<Row>('stop')).toMatchObject({ ok: true });
 
+    // 2b. The session's own index: as the setup left it, after Tars read the tree after the setup and after the session.
+    const indexBefore = path.join(home, 'index-before.txt');
+    const indexAfter = path.join(home, 'index-after.txt');
+    const run2b = await windowOf('own-index', {
+      setup: [`echo staged > staged.txt && git add staged.txt && echo changed > staged.txt && echo new > untracked.txt && git ls-files -s > ${JSON.stringify(indexBefore)}`],
+      test_cmd: `git ls-files -s > ${JSON.stringify(indexAfter)}`,
+    });
+    await expect.poll(() => arrival(run2b)?.test ?? null, { timeout: 90_000 }).not.toBeNull();
+    const listed = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+    const stagedBlob = execFileSync('git', ['hash-object', '--stdin'], { input: 'staged\n', encoding: 'utf8', env }).trim();
+    keep({ ownIndex: { arrival: arrival(run2b), before: listed(indexBefore), after: listed(indexAfter), stagedBlob } });
+    expect.soft(arrival(run2b), 'the task with a staged change').toMatchObject({ end: 'done', setup: { result: 'passed', lines: 1 }, test: { result: 'passed', exitCode: 0 } });
+    expect.soft(listed(indexBefore), 'the index at the setup\'s end: the change staged as it was staged').toContain(`${stagedBlob} 0\tstaged.txt`);
+    expect.soft(listed(indexBefore), 'the index at the setup\'s end: the untracked file not in it').not.toContain('untracked.txt');
+    expect.soft(listed(indexAfter), 'the session\'s index after Tars read the tree twice: as the setup left it').toBe(listed(indexBefore));
+    expect(await load<Row>('stop')).toMatchObject({ ok: true });
+
     // 3. The slot held through the session: the test waits its cap and is not run.
     const held = await slot('take') as { id: string; state: string };
     expect(held.state, 'the spec holds the slot').toBe('granted');
@@ -224,7 +246,7 @@ process.exit(1);
     });
     expect.soft(tags.find(t => t.runId === run2), 'the second session\'s tags').toMatchObject({ tag: `load:${run2}`, test: { result: 'failed', exitCode: 3 } });
     expect.soft(tags.find(t => t.runId === run3), 'the third session\'s tags').toMatchObject({ tag: `load:${run3}`, test: { result: 'not_run', reason: 'heavy_slot' } });
-    for (const runId of [run1, run2, run3, run4, run5]) {
+    for (const runId of [run1, run2, run2b, run3, run4, run5]) {
       if (fs.existsSync(path.join(dir, 'load-runs', runId, 'run.json'))) fs.copyFileSync(path.join(dir, 'load-runs', runId, 'run.json'), test.info().outputPath(`run-${runId}.json`));
     }
     if (fs.existsSync(fakeLog)) fs.copyFileSync(fakeLog, test.info().outputPath('fake-cli.jsonl'));
