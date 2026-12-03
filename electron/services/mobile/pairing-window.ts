@@ -48,7 +48,7 @@ export interface PairingDeps {
   schedule?(fn: () => void, ms: number): void;
   registry: {
     active(): { ok: true; devices: MobileDevice[] } | { ok: false; why: string };
-    macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer } | { ok: false; why: string };
+    macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer; revocations: number } | { ok: false; why: string };
     add(device: NewDevice): { ok: true; device: MobileDevice } | { ok: false; why: string };
     revoke(id: string): { ok: true } | { ok: false; why: string };
   };

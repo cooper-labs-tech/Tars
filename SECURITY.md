@@ -1091,11 +1091,13 @@ reads the path the request names.
 
 **What the Mac signs.** Its pairing key, made with the registry, signs each
 answer: a pairing answer over its status, the request's body and its own body
-(`tars-pair-v1/answer`), a phone's answer over the device, the request's
-canonical string, the status and the body (`tars-answer-v1`). A 404, a 401 and
-a 413 are never signed. The phone (`e2e/fake-phone.mjs` today, the store app
-later) checks every signature against the key it pinned at pairing, so a server
-that is not this Tars cannot answer for it.
+(`tars-pair-v2/answer`), a phone's answer over the device, the request's
+canonical string, the status and the body (`tars-answer-v2`). Both also cover
+the record's count of revocations, sent in `Tars-Revocations` and signed on its
+own line after the status. A 404, a 401 and a 413 are never signed. The phone
+(`e2e/fake-phone.mjs` today, the store app later) checks every signature
+against the key it pinned at pairing, so a server that is not this Tars cannot
+answer for it.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
@@ -1119,5 +1121,12 @@ send notifications to your phone."
 of that file put back in its place still opens once Tars restarts: the seal
 shows that Tars wrote the file, not that it is the latest one, so a process of
 your user can bring back a phone revoked since. While Tars runs, such a copy is
-refused (the generation, above). When a phone is lost, revoke it and remove it
-from your tailnet too.
+refused (the generation, above). Across a restart, the phones see it: the
+record counts the revocations made in the window, and nothing else raises the
+count (a request, a pairing, a phone unpairing itself), so a copy from before a
+revoke carries a lower count than the one signed into every answer since. A
+phone pins the highest count it was answered with and refuses a lower one; the
+way back is "Forget all phones", which starts a new record with a new key. A
+rollback is seen by every phone that has had an answer since the revoke it
+undoes, and by every phone paired since; with neither, it goes unseen. So a
+lost phone is revoked, and removed from the tailnet too.

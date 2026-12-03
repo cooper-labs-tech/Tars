@@ -11,8 +11,10 @@ import { mobileService } from './mobile-service';
  * - `POST /api/mobile/v1/pair` is gated by the one-time code and the owner's approval instead of a token. Its body is
  *   capped at 8 KB, and it says 404, and nothing else, while no pairing window is open (pairing-window.ts).
  * - Every other route takes a paired phone's proof (device-auth.ts), with a 64 KB cap.
- * - The Mac signs its answers with its sealed pairing key: a pairing answer under `tars-pair-v1/answer`, a phone's
- *   answer under `tars-answer-v1`, and only when the phone's proof held (S6). A 404, a 401 and a 413 are never signed.
+ * - The Mac signs its answers with its sealed pairing key: a pairing answer under `tars-pair-v2/answer`, a phone's
+ *   answer under `tars-answer-v2`, and only when the phone's proof held (S6). A 404, a 401 and a 413 are never signed.
+ *   Each signed answer carries the record's count of revocations in `Tars-Revocations`, signed with it, read with the
+ *   key after the route ran (M14): a phone that saw a revoke refuses a count below it.
  */
 
 const PAIR_PATH = '/api/mobile/v1/pair';
@@ -36,10 +38,10 @@ const ROUTES: Route[] = [
     },
   },
   {
-    // The phone unpairs itself: any right, either key.
+    // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
     method: 'DELETE', path: '/api/mobile/v1/device', need: 'read',
     run: (device) => {
-      const done = mobileService().registry.revoke(device.id);
+      const done = mobileService().registry.unpair(device.id);
       return done.ok ? { status: 200, body: { state: 'revoked' } } : { status: 500, body: { error: done.why } };
     },
   },
@@ -66,14 +68,17 @@ async function readCapped(req: http.IncomingMessage, cap: number): Promise<Buffe
   return received > cap ? null : Buffer.concat(chunks);
 }
 
-function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => string | null): void {
+/** A signature over an answer, with the count of revocations it was signed with. */
+type Signed = { signature: string; revocations: number } | null;
+
+function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => Signed): void {
   const text = JSON.stringify(body);
-  const signature = sign?.(text) ?? null;
+  const signed = sign?.(text) ?? null;
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
-    ...(signature ? { 'Tars-Answer-Signature': signature } : {}),
+    ...(signed ? { 'Tars-Answer-Signature': signed.signature, 'Tars-Revocations': String(signed.revocations) } : {}),
   });
   res.end(text);
 }
@@ -107,7 +112,8 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
         : step === 'wait' ? await svc.windows.wait(parsed)
           : svc.windows.status().open ? { status: 400, body: { error: 'A pairing request names its step: commit, reveal or wait.' } } : { status: 404, body: { error: 'Not found' } };
     const mac = answer.status === 404 ? null : svc.registry.macKey();
-    send(res, answer.status, answer.body, (text) => (mac?.ok ? signPairAnswer(mac.privateKey, body, answer.status, text) : null));
+    send(res, answer.status, answer.body, (text) => (mac?.ok
+      ? { signature: signPairAnswer(mac.privateKey, body, answer.status, mac.revocations, text), revocations: mac.revocations } : null));
     return;
   }
 
@@ -124,9 +130,12 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     send(res, 401, { error: checked.error });
     return;
   }
-  const mac = svc.registry.macKey();
-  const signer = (device: MobileDevice, canonical: string, status: number) => (text: string) =>
-    (mac.ok ? signAnswer(mac.privateKey, { deviceId: device.id, canonical, status, body: text }) : null);
+  // The key and the count from one read, made once the route ran: the answer says the record as it is now.
+  const signer = (device: MobileDevice, canonical: string, status: number) => (text: string): Signed => {
+    const mac = svc.registry.macKey();
+    if (!mac.ok) return null;
+    return { signature: signAnswer(mac.privateKey, { deviceId: device.id, canonical, status, revocations: mac.revocations, body: text }), revocations: mac.revocations };
+  };
   if (!checked.ok) {
     const said = checked.status === 410 ? { state: checked.standing } : { error: checked.error };
     send(res, checked.status, said, signer(checked.device, checked.canonical, checked.status));

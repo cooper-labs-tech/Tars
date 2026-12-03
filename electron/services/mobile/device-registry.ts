@@ -14,8 +14,10 @@ import { b64u, pointOf } from './pair-crypto';
  * Each write raises the record's generation, and Tars keeps the highest it read or wrote in this run, reading the record
  * once as it starts (mobile-service.ts): an older sealed copy put back after that is refused with why (S15), and the
  * words point to "Forget all phones", never a restart, which would read the older copy. Across a restart it still
- * opens, until the phones pin what the Mac signs into its answers (the plan's PR 3 and PR 6). And where the system's
- * store is no boundary against an agent (below), an agent can seal a record of its own.
+ * opens, but the phones see it: the record's count of revocations, raised by one by the window's revoke and by nothing
+ * else, is signed into every answer (pair-crypto.ts), and a phone that saw a revoke refuses a count below it (the
+ * Audit's M14; the app pins it from PR 6). And where the system's store is no boundary against an agent (below), an
+ * agent can seal a record of its own.
  *
  * The Mac's pairing key (P-256) is made once, inside the sealed record: every phone pinned it at pairing.
  */
@@ -48,6 +50,12 @@ interface Registry {
   v: 1;
   /** Raised at every write, never below the write's time in ms. */
   gen: number;
+  /**
+   * The count of revocations: raised by one by the window's revoke, and by nothing else (a touch, a pairing, a phone's
+   * own unpair and a lapse leave it); 0 in a new record. Signed into every answer, so a phone that saw a revoke
+   * refuses a record from before it (M14, N25).
+   */
+  revocations: number;
   /** The Mac's pairing key, PKCS#8 DER, base64. */
   mac: { pkcs8: string };
   devices: MobileDevice[];
@@ -91,6 +99,7 @@ function isRegistry(v: unknown): v is Registry {
   if (!v || typeof v !== 'object') return false;
   const r = v as Partial<Registry>;
   if (r.v !== 1 || !Number.isSafeInteger(r.gen) || (r.gen as number) < 1) return false;
+  if (!Number.isSafeInteger(r.revocations) || (r.revocations as number) < 0) return false;
   if (!r.mac || typeof r.mac.pkcs8 !== 'string' || !Array.isArray(r.devices)) return false;
   return r.devices.every(isDevice);
 }
@@ -136,12 +145,12 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
    */
   function save(reg: Registry): { ok: true } | { ok: false; why: string } {
     const gen = Math.max(highest + 1, Math.floor(opts.now()));
-    const saved = store.write(JSON.stringify({ v: 1, gen, mac: reg.mac, devices: reg.devices }));
+    const saved = store.write(JSON.stringify({ v: 1, gen, revocations: reg.revocations, mac: reg.mac, devices: reg.devices }));
     if (saved.ok) highest = gen;
     return saved;
   }
 
-  const fresh = (): Registry => ({ v: 1, gen: 0, mac: { pkcs8: newMacKey() }, devices: [] });
+  const fresh = (): Registry => ({ v: 1, gen: 0, revocations: 0, mac: { pkcs8: newMacKey() }, devices: [] });
 
   const live = (d: MobileDevice, now: number) => d.revokedAt === undefined && now - d.lastSeenAt <= lapseMs;
 
@@ -150,6 +159,16 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
     const loaded = load();
     if (!loaded.ok) return loaded;
     return { ok: true, reg: loaded.reg ?? fresh() };
+  }
+
+  /** A phone ended, by the owner's revoke or its own unpair; the count of revocations raised by `raise`. */
+  function end(id: string, raise: 0 | 1): { ok: true } | { ok: false; why: string } {
+    const got = current();
+    if (!got.ok) return got;
+    const now = opts.now();
+    if (!got.reg.devices.some((d) => d.id === id && d.revokedAt === undefined)) return { ok: false, why: 'No such phone.' };
+    const devices = got.reg.devices.map((d) => (d.id === id ? { ...d, revokedAt: now } : d));
+    return save({ ...got.reg, revocations: got.reg.revocations + raise, devices });
   }
 
   return {
@@ -174,8 +193,11 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
       return loaded.reg.devices.find((d) => d.id === id && live(d, now));
     },
 
-    /** The Mac's pairing key, made and sealed the first time it is asked for. */
-    macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer } | { ok: false; why: string } {
+    /**
+     * The Mac's pairing key, made and sealed the first time it is asked for, with the record's count of revocations
+     * from the same read: an answer is signed with both.
+     */
+    macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer; revocations: number } | { ok: false; why: string } {
       const loaded = load();
       if (!loaded.ok) return loaded;
       let reg = loaded.reg;
@@ -185,7 +207,7 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
         if (!saved.ok) return saved;
       }
       const privateKey = crypto.createPrivateKey({ key: Buffer.from(reg.mac.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
-      return { ok: true, privateKey, point: pointOf(privateKey) };
+      return { ok: true, privateKey, point: pointOf(privateKey), revocations: reg.revocations };
     },
 
     add(device: NewDevice): { ok: true; device: MobileDevice } | { ok: false; why: string } {
@@ -200,13 +222,17 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
       return saved.ok ? { ok: true, device: added } : saved;
     },
 
+    /** The owner's revoke, in the window (`mobile:revoke`): the phone ends, and the count of revocations goes up by one. */
     revoke(id: string): { ok: true } | { ok: false; why: string } {
-      const got = current();
-      if (!got.ok) return got;
-      const now = opts.now();
-      if (!got.reg.devices.some((d) => d.id === id && d.revokedAt === undefined)) return { ok: false, why: 'No such phone.' };
-      const devices = got.reg.devices.map((d) => (d.id === id ? { ...d, revokedAt: now } : d));
-      return save({ ...got.reg, devices });
+      return end(id, 1);
+    },
+
+    /**
+     * The phone unpairs itself (`DELETE /device`): it ends, and the count stays. Its keys go with its app, never
+     * exportable, so a record that brings its entry back brings back nobody who can sign (the Audit, on the plan).
+     */
+    unpair(id: string): { ok: true } | { ok: false; why: string } {
+      return end(id, 0);
     },
 
     /** Every phone forgotten and a new Mac key, even when the record could not be read. */

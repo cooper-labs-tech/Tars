@@ -5,12 +5,14 @@ import * as crypto from 'crypto';
  *
  * Every input has a fixed length (65-byte uncompressed P-256 points, 32-byte nonces and hashes, the 12-character code)
  * and every use its own tag, so no two transcripts read alike and no signature made for one use holds for another:
- * `tars-pair-v1/commit`, `/compare`, `/reveal`, `/answer` for the pairing, `tars-answer-v1` for a paired phone's
- * answers. `e2e/fake-phone.mjs` implements the same bytes apart from this file, as the store app will.
+ * `tars-pair-v1/commit`, `/compare`, `/reveal` for the pairing's transcript, `tars-pair-v2/answer` for its answers and
+ * `tars-answer-v2` for a paired phone's (PR 3: both carry the record's count of revocations, the Audit's M14).
+ * `e2e/fake-phone.mjs` implements the same bytes apart from this file, as the store app will.
  */
 
 export const PAIR_TAG = 'tars-pair-v1';
-export const ANSWER_TAG = 'tars-answer-v1';
+export const PAIR_ANSWER_TAG = 'tars-pair-v2/answer';
+export const ANSWER_TAG = 'tars-answer-v2';
 /** T3 Code's alphabet: 32 characters, no 0, 1, I or O. */
 export const PAIR_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 12;
@@ -144,20 +146,29 @@ export function verifyRaw(point: Buffer, data: Buffer, signature: Buffer | null)
 export const canonicalOf = (f: { m: string; p: string; t: number; n: string; h: string }): string =>
   [f.m, f.p, String(f.t), f.n, f.h].join('\n');
 
-/** What the Mac signs on a pairing answer: its own tag, the request's body, the status, the answer's body. */
-const pairAnswerInput = (requestBody: Buffer, status: number, body: string): Buffer =>
-  Buffer.concat([Buffer.from(`${PAIR_TAG}/answer\n${status}\n`, 'utf8'), sha256(requestBody), sha256(Buffer.from(body, 'utf8'))]);
+/** The record's count of revocations as it is signed: a decimal safe whole number of 0 or more, never anything else (N21). */
+const countLine = (revocations: number): string => {
+  if (!Number.isSafeInteger(revocations) || revocations < 0) throw new Error(`not a count of revocations: ${revocations}`);
+  return String(revocations);
+};
 
-export const signPairAnswer = (privateKey: crypto.KeyObject, requestBody: Buffer, status: number, body: string): string =>
-  b64u.encode(signRaw(privateKey, pairAnswerInput(requestBody, status, body)));
+/** What the Mac signs on a pairing answer: its own tag, the status, the count of revocations, the request's body, the answer's. */
+const pairAnswerInput = (requestBody: Buffer, status: number, revocations: number, body: string): Buffer =>
+  Buffer.concat([Buffer.from(`${PAIR_ANSWER_TAG}\n${status}\n${countLine(revocations)}\n`, 'utf8'), sha256(requestBody), sha256(Buffer.from(body, 'utf8'))]);
 
-export interface DeviceAnswer { deviceId: string; canonical: string; status: number; body: string }
+export const signPairAnswer = (privateKey: crypto.KeyObject, requestBody: Buffer, status: number, revocations: number, body: string): string =>
+  b64u.encode(signRaw(privateKey, pairAnswerInput(requestBody, status, revocations, body)));
 
-/** What the Mac signs on a paired phone's answer (S6): the tag, the device, the request it verified, the status, the body. */
+export interface DeviceAnswer { deviceId: string; canonical: string; status: number; revocations: number; body: string }
+
+/**
+ * What the Mac signs on a paired phone's answer (S6): the tag, the device, the request it verified, the status, the
+ * record's count of revocations on its own line (M14, N21), the body.
+ */
 const deviceAnswerInput = (a: DeviceAnswer): Buffer =>
-  Buffer.concat([Buffer.from(`${ANSWER_TAG}\n${a.deviceId}\n${a.canonical}\n${a.status}\n`, 'utf8'), sha256(Buffer.from(a.body, 'utf8'))]);
+  Buffer.concat([Buffer.from(`${ANSWER_TAG}\n${a.deviceId}\n${a.canonical}\n${a.status}\n${countLine(a.revocations)}\n`, 'utf8'), sha256(Buffer.from(a.body, 'utf8'))]);
 
 export const signAnswer = (privateKey: crypto.KeyObject, a: DeviceAnswer): string => b64u.encode(signRaw(privateKey, deviceAnswerInput(a)));
 
 export const verifyAnswer = (macKey: Buffer, a: DeviceAnswer, signature: string): boolean =>
-  verifyRaw(macKey, deviceAnswerInput(a), b64u.decode(signature, 64));
+  Number.isSafeInteger(a.revocations) && a.revocations >= 0 && verifyRaw(macKey, deviceAnswerInput(a), b64u.decode(signature, 64));
