@@ -54,8 +54,9 @@ export const PERMISSION_LOG = path.join(DATA_DIR, 'logs', 'permissions.log');
 
 /** One line per decision: the agent, the tool, the decision, who decided, and what was asked (masked, one line, cut at 300). */
 export function logPermission(agent: { id: string; name?: string } | undefined, agentId: string, tool: string, decision: string, by: string, subject: string): void {
-  // Masked: every agent can read the log (the Audit's L3 on #538).
-  const what = redactSecrets(subject).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').slice(0, 300);
+  // Masked as another agent reads it, cleaned first: every agent can read the log (the Audit's L3 on #538). Then one
+  // line: what is left of a line break or a control becomes a space.
+  const what = maskedForAgents(subject).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').slice(0, 300);
   retentionLog(`[permission] ${agent?.name || agentId} (${agentId}) ${tool} ${decision} by ${by}: ${what}`, PERMISSION_LOG);
 }
 /**

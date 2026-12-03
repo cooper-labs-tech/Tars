@@ -259,8 +259,8 @@ and the mod takes no allow for it either. Such a question is held only for an ag
 nights this is for, and refused at the owner's delay; any other agent's goes straight to Claude Code's own dialog,
 where its owner chose to be asked. Every decision goes to
 `~/.tars/logs/permissions.log`, masked, which any agent can write, being the same user: a record for the owner, not
-evidence against a hostile agent. What another agent reads of a held question is masked too, its lines kept, and
-masking also covers text with invisible characters.
+evidence against a hostile agent. What another agent reads of a held question is masked too, its lines kept. In
+both, masking also covers text with invisible characters.
 
 ---
 
