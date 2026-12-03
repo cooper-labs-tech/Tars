@@ -34,6 +34,12 @@ import { FakePhone } from './fake-phone.mjs';
  *    `asks` and `questions`, and following them the phone reads, in signed answers, the ask with its call and the
  *    fingerprint of what was asked (computed here apart), its time left, its fields masked, cleaned and their lines
  *    kept apart, and the question cleaned, with its choices in order; an answer altered in transit fails the check.
+ * Asserted, the fleet and a thread (step 3d):
+ * 5. a phone reads the fleet (`/state`): Main, run by the project's orchestrator, as a thread, never the orchestrator
+ *    again as an agent; a worker as an agent with no thread; no path of this computer. It reads Main's conversation
+ *    (`/threads/:id/history`), every text masked and cleaned with its lines kept, paged by `limit`; an unknown thread
+ *    is a signed 404. A change in the fleet names `state` and the thread of the agent's chat on the stream, and
+ *    following the thread's name the phone fetches its history, signed.
  * The artefact: values.json (every count, status and check), the app's trace with E2E_TRACE=on.
  * Red before the code: answers carry no count, so no phone pins one, and v1's signature verifies nothing under v2.
  * Negative witness (the bench): the same spec with the record's `gen` signed in place of the count is red at test 2,
@@ -406,9 +412,10 @@ test('a phone reads the asks Tars holds and the questions put to the owner, mask
     opened.push(stream);
     if (!stream.open) throw new Error(`the stream did not open: ${stream.answer.status}`);
 
-    // The orchestrator asks: the stream names what changed, and the phone follows.
+    // The orchestrator asks: the stream names what changed, and the phone follows. Among the other names its turn
+    // brings (`state`, and from step 3d the thread of its Main), the two this test is about.
     fs.writeFileSync(path.join(sb.home, 'go'), '');
-    await expect.poll(() => [...new Set(stream.names)].filter((n) => n !== 'state').sort(), { timeout: 30_000 }).toEqual(['asks', 'questions']);
+    await expect.poll(() => [...new Set(stream.names)].filter((n) => n === 'asks' || n === 'questions').sort(), { timeout: 30_000 }).toEqual(['asks', 'questions']);
     const asked = JSON.parse(fs.readFileSync(path.join(sb.home, 'asked.json'), 'utf8'));
     const asks = await a.follow('asks');
     const questions = await a.follow('questions');
@@ -452,6 +459,94 @@ test('a phone reads the asks Tars holds and the questions put to the owner, mask
     });
     expect(q.leftMs).toBeGreaterThan(0);
     expect(altered).toBe(false);
+  } finally {
+    for (const s of opened) s.close?.();
+    await run.app.close();
+    await removeHome(sb.home);
+  }
+});
+
+const S1 = 'e2e00000-0000-4000-8000-00000000d001';
+let line = 0;
+const at = () => new Date(Date.UTC(2026, 11, 3, 10, 0, line)).toISOString();
+const entry = () => `00000000-0000-4000-8000-${String(++line).padStart(12, '0')}`;
+const userLine = (text: string) => ({ type: 'user', uuid: entry(), timestamp: at(), sessionId: S1, version: '2.1.296', message: { role: 'user', content: text } });
+const saidLine = (content: unknown[]) => ({ type: 'assistant', uuid: entry(), timestamp: at(), sessionId: S1, version: '2.1.296', message: { role: 'assistant', content } });
+
+test('a phone reads the fleet and a thread, masked and cleaned, and is told when they change', async () => {
+  test.setTimeout(240_000);
+  const sb = sandbox('dorothy-e2e-mobile-state-', 31595);
+  const project = path.join(sb.home, 'projects', 'tars');
+  fs.mkdirSync(project, { recursive: true });
+  const seeded = (id: string, name: string, more: Record<string, unknown> = {}) => ({
+    id, name, character: 'robot', provider: 'claude', model: 'opus', status: 'idle', role: 'worker', projectPath: project, skills: [],
+    createdAt: '2026-12-03T08:00:00.000Z', lastActivity: '2026-12-03T08:00:00.000Z', ...more,
+  });
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([
+    seeded('lead', 'Release Lead', { role: 'orchestrator', orchestratorMode: true, resumableSessionId: S1 }),
+    seeded('w1', 'Docs Worker'),
+  ], null, 2));
+  fs.writeFileSync(path.join(sb.home, '.tars', 'projects.json'), JSON.stringify([project]));
+  // Main's conversation, where Claude Code files it.
+  const transcripts = path.join(sb.home, '.claude', 'projects', fs.realpathSync(project).replace(/[^a-zA-Z0-9]/g, '-'));
+  fs.mkdirSync(transcripts, { recursive: true });
+  fs.writeFileSync(path.join(transcripts, `${S1}.jsonl`), [
+    userLine(`deploy with ${KEY}`),
+    saidLine([{ type: 'text', text: 'first\u{200b} line\nsecond line' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }]),
+    userLine('and the docs'),
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const run = await launch(sb);
+  const opened: Array<{ close?: () => void }> = [];
+  try {
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(run.page, a);
+    // The window's Chat page lists the chats, which makes each project's Main.
+    const listed = await run.page.evaluate(() => (window as unknown as { electronAPI: { chat: { list(): Promise<{ chats: Array<{ id: string; number: number }> }> } } })
+      .electronAPI.chat.list());
+    const main = listed.chats.find((c) => c.number === 1)!.id;
+    await pastFirstMinute(a);
+
+    const state = await a.request('GET', '/api/mobile/v1/state');
+    const rows = (state.body?.threads ?? []) as Array<Record<string, unknown>>;
+    const history = await a.request('GET', `/api/mobile/v1/threads/${main}/history`);
+    const items = (history.body?.items ?? []) as Array<{ n: number; kind: string; text: string }>;
+    const last = await a.request('GET', `/api/mobile/v1/threads/${main}/history?limit=1`);
+    const unknown = await a.request('GET', '/api/mobile/v1/threads/00000000-0000-4000-8000-0000000000ff/history');
+
+    // A change in the fleet: lead's status is emitted as hooks-routes emits it.
+    const stream = await a.events();
+    opened.push(stream);
+    if (!stream.open) throw new Error(`the stream did not open: ${stream.answer.status}`);
+    const dist = path.resolve('electron', 'dist');
+    await run.app.evaluate((_e, { dist }) => {
+      const req = process.mainModule!.require;
+      req(`${dist}/services/agent-events.js`).agentStatusEmitter.emit('fleet-change', 'lead');
+    }, { dist });
+    await expect.poll(() => [...new Set(stream.names)].sort(), { timeout: 15_000 }).toEqual(['state', `thread ${main}`]);
+    const followed = await a.follow(`thread ${main}`);
+
+    sb.keep({
+      main, state: { status: state.status, signed: state.signed, rows },
+      history: { status: history.status, signed: history.signed, total: history.body?.total, items },
+      last: { status: last.status, items: last.body?.items }, unknown: { status: unknown.status, signed: unknown.signed },
+      names: stream.names, followed: { fetched: followed.fetched, status: followed.answer?.status, signed: followed.answer?.signed },
+    });
+
+    expect(state).toMatchObject({ status: 200, signed: true, accepted: true });
+    expect(rows.map((r) => `${r.kind}:${r.id}`).sort()).toEqual([`chat:${main}`, 'agent:w1'].sort());
+    expect(rows.find((r) => r.id === main)).toMatchObject({
+      thread: main, name: 'Main', number: 1, project: 'tars', agent: { id: 'lead', name: 'Release Lead' }, provider: 'claude', model: 'opus',
+    });
+    expect(rows.find((r) => r.id === 'w1')).toMatchObject({ thread: null, name: 'Docs Worker', role: 'worker', status: 'idle' });
+    expect(JSON.stringify(rows)).not.toContain(sb.home);
+
+    expect(history).toMatchObject({ status: 200, signed: true, accepted: true });
+    expect(JSON.stringify(items)).not.toContain('AbCdEfGh');
+    expect(items.map((i) => i.kind)).toEqual(['user', 'text', 'tool', 'user']);
+    expect(items[1].text).toBe('first line\nsecond line');
+    expect(last.body?.items).toEqual([items[3]]);
+    expect(unknown).toMatchObject({ status: 404, signed: true });
+    expect(followed).toMatchObject({ fetched: `/api/mobile/v1/threads/${main}/history`, answer: { status: 200, signed: true } });
   } finally {
     for (const s of opened) s.close?.();
     await run.app.close();
