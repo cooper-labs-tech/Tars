@@ -106,6 +106,8 @@
  * 34. A secret split by a character that does not show (U+200B, U+2060, U+00AD) is no longer a shape the mask knows,
  *     so what another agent reads of a held question (list_agents, get_agent: its subject, its fields, what it waits
  *     on) gives the secret's tail away; or the masked view runs the command's lines into one.
+ * 35. The same split secret reaches permissions.log, which every agent can read: the log masked before it cleaned. Or
+ *     the decision's line holds the character that does not show, or the command's lines break it in two.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
@@ -787,6 +789,30 @@ describe('Tars allows nothing by itself', () => {
       expect(masked.fields.command.split('\n'), where).toEqual([expect.stringMatching(/^npm publish --token /), 'rm -rf ~/build']);
       answerPermission('a1', 'deny', 'the user');
       await vi.advanceTimersByTimeAsync(0);
+    }
+  });
+
+  it('35. a secret split by a character that does not show is masked in permissions.log, the decision on one line', async () => {
+    const fs = await import('fs');
+    const { PERMISSION_LOG } = await import('../../../../electron/services/permission-asks');
+    const key = ['sk-ant-api03-', 'AbCdEfGhIjKlMnOpQrStUvWxYz', '0123456789'].join('');
+    for (const cp of [0x200b, 0x2060, 0x00ad]) {
+      agents.clear();
+      resetPermissionAsks();
+      fs.rmSync(PERMISSION_LOG, { force: true });
+      const split = `${key.slice(0, 24)}${String.fromCodePoint(cp)}${key.slice(24)}`;
+      agent();
+      void askUntilAnswered(question({ tool_use_id: `toolu_log_${cp}`, input: { command: `npm publish --token ${split}\nrm -rf ~/build` } }));
+      await vi.advanceTimersByTimeAsync(0);
+      answerPermission('a1', 'deny', 'the user');
+      await vi.advanceTimersByTimeAsync(0);
+      const log = fs.readFileSync(PERMISSION_LOG, 'utf8');
+      const where = `U+${cp.toString(16).toUpperCase()}`;
+      expect(log, where).toMatch(/npm publish --token .* rm -rf ~\/build/);
+      expect(log, where).not.toContain('IjKlMnOp');
+      expect(log, where).not.toContain('QrStUvWx');
+      expect(log, where).not.toContain(String.fromCodePoint(cp));
+      expect(log.trim().split('\n'), where).toHaveLength(1);
     }
   });
 });
