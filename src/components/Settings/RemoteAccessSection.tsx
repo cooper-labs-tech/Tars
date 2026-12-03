@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, DialogShell, PanelCaption, StatusSquare } from '@/components/ui';
 import type { MobilePairStatus } from '@/types/electron';
 import { SettingsRow } from './SettingsRow';
@@ -15,7 +15,8 @@ import { SettingsRow } from './SettingsRow';
 
 type Right = 'read' | 'write' | 'answer';
 type Phone = { id: string; name: string; platform: 'ios' | 'android'; rights: Right[]; pairedAt: number; lastSeenAt: number };
-type Shown = { display: string; qrImage: string | null; expiresAt: number; limit: string | null };
+/** The window this mount started, with the rights it was started for: the sheet reads these, never the boxes. */
+type Shown = { display: string; qrImage: string | null; expiresAt: number; limit: string | null; rights: Right[] };
 type Ended = NonNullable<MobilePairStatus['ended']>;
 
 const RIGHTS: Array<[Right, string]> = [['read', 'Read your chats'], ['write', 'Write to your agents'], ['answer', 'Answer asks and questions']];
@@ -57,12 +58,16 @@ export function RemoteAccessSection() {
   const [refusedStart, setRefusedStart] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ kind: 'revoke'; phone: Phone } | { kind: 'forget' } | null>(null);
   const [approveError, setApproveError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // The name of the phone that waited, for the line that says it is paired once its window has ended.
   const [waitedName, setWaitedName] = useState<string | null>(null);
-  // The last end was the owner's own (stop): it says nothing.
-  const [quiet, setQuiet] = useState(false);
+  // Ends are said only for a window this mount started, and not when the owner stopped it: a mount starts quiet.
+  const [quiet, setQuiet] = useState(true);
+  // A window this mount started and that is still open: ended with the mount (the Audit's M1 on #749). Read and
+  // written in effects and handlers only, never during render.
+  const started = useRef(false);
 
   const readPhones = useCallback(async () => {
     const answer = await mobile?.devices().catch(() => null);
@@ -73,12 +78,23 @@ export function RemoteAccessSection() {
   useEffect(() => {
     if (!mobile) return;
     void readPhones();
-    void mobile.pairStatus().then(setStatus).catch(() => undefined);
-    return mobile.onPairChanged((next) => {
+    // A window open as the page opens was not started here: its rights, code and limit are not known to this page,
+    // so it is ended, saying nothing, rather than approved blind.
+    void mobile.pairStatus().then((s) => {
+      if (s.open && !started.current) void mobile.pairRefuse().catch(() => undefined);
+      else setStatus(s);
+    }).catch(() => undefined);
+    const unsubscribe = mobile.onPairChanged((next) => {
+      if (!next.open) started.current = false;
       if (next.pending) setWaitedName(next.pending.name);
       setStatus(next);
       if (next.ended === 'approved') void readPhones();
     });
+    return () => {
+      unsubscribe();
+      // Leaving the page ends the window it started: nothing could show its sheet any more.
+      if (started.current) { started.current = false; void mobile.pairRefuse().catch(() => undefined); }
+    };
   }, [mobile, readPhones]);
 
   const open = status.open && !!shown;
@@ -93,11 +109,13 @@ export function RemoteAccessSection() {
     setBusy(true);
     setRefusedStart(null);
     try {
-      const s = await mobile.pairStart(RIGHTS.map(([r]) => r).filter((r) => rights.has(r)));
+      const asked = RIGHTS.map(([r]) => r).filter((r) => rights.has(r));
+      const s = await mobile.pairStart(asked);
       if (!s.ok) { setRefusedStart(s.why); setShown(null); return; }
+      started.current = true;
       // Only the image the main process drew, as a data URL: anything else is not put in the page.
       const qrImage = s.qrImage.startsWith('data:image/svg+xml,') || s.qrImage.startsWith('data:image/svg+xml;') ? s.qrImage : null;
-      setShown({ display: s.display, qrImage, expiresAt: s.expiresAt, limit: s.limit });
+      setShown({ display: s.display, qrImage, expiresAt: s.expiresAt, limit: s.limit, rights: asked });
       setNow(Date.now());
       setQuiet(false);
       setStatus(await mobile.pairStatus());
@@ -110,6 +128,7 @@ export function RemoteAccessSection() {
     if (!mobile) return;
     setQuiet(true);
     setShown(null);
+    started.current = false;
     await mobile.pairRefuse().catch(() => undefined);
   };
 
@@ -129,15 +148,22 @@ export function RemoteAccessSection() {
   const revoke = async (phone: Phone) => {
     if (!mobile) return;
     setBusy(true);
-    try { await mobile.revoke(phone.id); } finally { setBusy(false); setAsking(null); }
+    setActionError(null);
+    try {
+      const answer = await mobile.revoke(phone.id);
+      if (!answer.ok) setActionError(answer.why);
+    } finally { setBusy(false); setAsking(null); }
     await readPhones();
   };
 
   const forgetAll = async () => {
     if (!mobile) return;
     setBusy(true);
-    try { await mobile.forgetAll(); } finally { setBusy(false); setAsking(null); }
-    setShown(null);
+    setActionError(null);
+    try {
+      const answer = await mobile.forgetAll();
+      if (answer.ok) setShown(null); else setActionError(answer.why);
+    } finally { setBusy(false); setAsking(null); }
     await readPhones();
   };
 
@@ -151,12 +177,13 @@ export function RemoteAccessSection() {
   const ended = !status.open && status.ended && !quiet ? status.ended : null;
   const endLine = ended ? ENDS[ended] : undefined;
   const why = unreadable
-    ? { line: `${unreadable} Forget all phones to pair again.`, tone: 'text-status-error' }
+    ? { line: /forget all phones/i.test(unreadable) ? unreadable : `${unreadable} Forget all phones to pair again.`, tone: 'text-status-error' }
     : rights.size === 0 ? { line: 'Choose what the phone may do: read, write, answer.', tone: 'text-status-waiting' }
       : full ? { line: `${MAX_PHONES} phones are paired: revoke one first.`, tone: 'text-status-waiting' }
         : refusedStart ? { line: refusedStart, tone: 'text-status-error' }
           : endLine ?? { line: 'Show a code, and scan it with the Tars app on the phone. It lasts 5 minutes and pairs one phone, once.', tone: 'text-muted-foreground' };
-  const pending = status.open && status.phase === 'pending' ? status.pending : undefined;
+  // Only for the window this page shows: its sheet says the rights and the limit that window was started with.
+  const pending = open && status.phase === 'pending' ? status.pending : undefined;
 
   return (
     <>
@@ -202,7 +229,7 @@ export function RemoteAccessSection() {
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <p className="text-[12.5px] leading-tight text-foreground">Scan it with the Tars app</p>
                 <p className={`max-w-[380px] ${HINT}`}>
-                  From the App Store or Google Play. Or type the code in the app, with this computer&apos;s address on your tailnet. It pairs one phone, once.
+                  Scan it with the Tars app, or type the code in it. It pairs one phone, once.
                 </p>
                 <div className="flex flex-col gap-[3px] pt-1.5">
                   <span data-pair-code className="font-mono text-[18px] leading-[1.3] text-foreground">{shown.display}</span>
@@ -257,7 +284,7 @@ export function RemoteAccessSection() {
               <SettingsRow
                 label={phone.name}
                 description={`${platformName(phone.platform)} · paired ${dayMonth(phone.pairedAt)} · ${mayLine(phone.rights)} · ${seen(phone.lastSeenAt, now)}`}
-                control={<Button size="sm" variant="danger" className={ROW_ACTION} disabled={busy} onClick={() => setAsking({ kind: 'revoke', phone })}>revoke</Button>}
+                control={<Button size="sm" variant="danger" className={ROW_ACTION} disabled={busy} onClick={() => { setActionError(null); setAsking({ kind: 'revoke', phone }); }}>revoke</Button>}
               />
               {asking?.kind === 'revoke' && asking.phone.id === phone.id && (
                 <div data-ask role="alertdialog" aria-label={`Revoke ${phone.name}`} className={ASK}>
@@ -269,12 +296,13 @@ export function RemoteAccessSection() {
               )}
             </div>
           ))}
+          {actionError && <p className="px-4 py-2.5 text-[11.5px] leading-[1.5] text-status-error">{actionError}</p>}
           <div>
             <SettingsRow
               label="Forget all phones"
               description="Every paired phone stops working at once, and the next one pairs with a new key for this computer."
               wrap
-              control={<Button size="sm" variant="danger" className={ROW_ACTION} disabled={busy || !mobile} onClick={() => setAsking({ kind: 'forget' })}>forget all</Button>}
+              control={<Button size="sm" variant="danger" className={ROW_ACTION} disabled={busy || !mobile} onClick={() => { setActionError(null); setAsking({ kind: 'forget' }); }}>forget all</Button>}
             />
             {asking?.kind === 'forget' && (
               <div data-ask role="alertdialog" aria-label="Forget all phones" className={ASK}>
@@ -296,7 +324,7 @@ export function RemoteAccessSection() {
           // A decision on who reaches this computer is the owner's: neither Escape nor the scrim makes it.
           onClose={() => undefined}
           title="A phone asks to pair"
-          subtitle={`${pending.name} · ${platformName(pending.platform)} · ${mayLine(RIGHTS.map(([r]) => r).filter((r) => rights.has(r)))}`}
+          subtitle={`${pending.name} · ${platformName(pending.platform)} · ${mayLine(shown?.rights ?? [])}`}
           headerRight={status.expiresAt ? <span className="font-mono text-[11px] text-muted-foreground">{timeLeft(status.expiresAt - now)}</span> : undefined}
           footerRight={
             <>
