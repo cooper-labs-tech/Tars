@@ -60,6 +60,9 @@ import type { AgentStatus } from '../../src/types/electron';
  *     no-break U+202F, ideographic U+3000 and the rest of Zs) read as an
  *     ordinary one, where bash takes it as part of a word (the Audit's Low at
  *     its second re-check of PR 544): each shows as ⍽.
+ * 14. a carriage return read as a line break, or not shown at all: each \r
+ *     shows as ␍ where it is, within its line, and only \n (with U+0085,
+ *     U+2028 and U+2029, as before) breaks one.
  */
 
 const NOW = new Date(2026, 9, 5, 14, 30);
@@ -142,8 +145,8 @@ describe('its line breaks (11)', () => {
     expect(line?.lines).toEqual(['echo safe', 'rm -rf important']);
     expect(line?.title).toBe('Asks to use Bash: echo safe ⏎ rm -rf important');
   });
-  it('takes \r\n, \r, U+2028 and U+2029 for one break each, and none at the ends', () => {
-    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: '\na\r\nb\rc\u2028d\u2029e\n' }) }), NOW);
+  it('takes \n, U+0085, U+2028 and U+2029 for one break each, and none at the ends', () => {
+    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: '\na\nb\u0085c\u2028d\u2029e\n' }) }), NOW);
     expect(line?.lines).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(line?.subject).toBe('a ⏎ b ⏎ c ⏎ d ⏎ e');
   });
@@ -174,6 +177,29 @@ describe('a space other than the plain one (13)', () => {
     const line = permissionAskLine(agent({ permissionAsk: ask({ subject: 'rm -rf a\u00A0b c\u2009d e\u202Ff g\u3000h' }) }), NOW);
     expect(line?.subject).toBe('rm -rf a⍽b c⍽d e⍽f g⍽h');
     expect(line?.lines).toEqual(['rm -rf a⍽b c⍽d e⍽f g⍽h']);
+  });
+});
+
+describe('a carriage return (14)', () => {
+  it('shows the CR of a CRLF as ␍ at the end of its line, the LF breaking it', () => {
+    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: 'npm test\r\nnpm run build' }) }), NOW);
+    expect(line?.lines).toEqual(['npm test␍', 'npm run build']);
+    expect(line?.subject).toBe('npm test␍ ⏎ npm run build');
+    expect(line?.title).toBe('Asks to use Bash: npm test␍ ⏎ npm run build');
+  });
+  it('keeps a lone CR within its line, as ␍, never as a break', () => {
+    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: 'echo one\recho two' }) }), NOW);
+    expect(line?.lines).toEqual(['echo one␍echo two']);
+    expect(line?.subject).toBe('echo one␍echo two');
+  });
+  it('shows a CR at either end, and a line of CR alone, rather than dropping it as blank', () => {
+    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: '\rls\n\r\npwd\r' }) }), NOW);
+    expect(line?.lines).toEqual(['␍ls', '␍', 'pwd␍']);
+  });
+  it('never as U+FFFD, a space or nothing', () => {
+    const line = permissionAskLine(agent({ permissionAsk: ask({ subject: 'a\rb\r\nc' }) }), NOW);
+    expect(line?.title).not.toMatch(/[\r\uFFFD]/);
+    expect(line?.lines.join('\n')).toBe('a␍b␍\nc');
   });
 });
 
