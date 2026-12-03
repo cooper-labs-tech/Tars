@@ -165,7 +165,7 @@ export function RemoteAccessSection() {
           <PanelCaption>Pair a phone</PanelCaption>
           <span className="font-mono text-[11px] text-muted-foreground">a code lasts 5 minutes and pairs one phone</span>
         </div>
-        <div className="divide-y divide-border border-b border-border">
+        <div className="divide-y divide-border">
           <div data-settings-row className="flex items-start justify-between gap-4 px-4 py-2.5">
             <div className="w-[420px] min-w-0">
               <p data-settings-label className="text-[12.5px] leading-tight text-foreground">What the phone may do</p>
