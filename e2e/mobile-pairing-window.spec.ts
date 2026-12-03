@@ -89,7 +89,7 @@ test('the Remote access page pairs a phone with the rights ticked, approves it b
     const a = new FakePhone({ base, name: 'Studio iPhone' });
     const committed = await a.commit(code);
     const revealed = await a.reveal();
-    const sheet = page.getByRole('dialog', { name: 'A phone asks to pair' });
+    const sheet = page.getByRole('dialog').filter({ hasText: 'A phone asks to pair' });
     await expect(sheet).toBeVisible();
     const shown = (await sheet.locator('[data-pair-comparison]').textContent()) ?? '';
     const limitInSheet = (await sheet.locator('[data-pair-limit]').textContent()) ?? '';
