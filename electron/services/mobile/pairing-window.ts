@@ -4,6 +4,7 @@ import {
   pairCodeHash, publicKeyOf, revealTranscript, verifyRaw,
 } from './pair-crypto';
 import { MAX_DEVICES, MOBILE_RIGHTS, pushTokenOk, type MobileDevice, type MobileRight, type NewDevice } from './device-registry';
+import { pairQrImage } from './pair-qr';
 import { withoutHidden } from '../../utils/reveal';
 
 /**
@@ -65,7 +66,8 @@ export interface PairStatus {
 
 export type PairAnswer = { status: number; body: Record<string, unknown> };
 
-type Started = { ok: true; code: string; display: string; qr: string; expiresAt: number; limit: string | null } | { ok: false; why: string };
+/** `qrImage`: the QR drawn as a `data:image/svg+xml` URL, for the window's `<img>` (pair-qr.ts). */
+type Started = { ok: true; code: string; display: string; qr: string; qrImage: string; expiresAt: number; limit: string | null } | { ok: false; why: string };
 
 interface Window {
   code: string;
@@ -104,16 +106,19 @@ export class PairingWindows {
     if (active.devices.length >= MAX_DEVICES) return { ok: false, why: `${MAX_DEVICES} phones are paired: revoke one first.` };
     const mac = this.deps.registry.macKey();
     if (!mac.ok) return mac;
-    if (this.w && this.w.phase !== 'ended') this.end('replaced');
     const code = newPairCode(this.deps.randomBytes);
+    const u = this.deps.baseUrl?.();
+    const qr = `tars://pair?v=1${u ? `&u=${encodeURIComponent(u)}` : ''}&c=${code}&k=${macKeyFingerprint(mac.point)}`;
+    // Drawn before anything opens: a window whose QR cannot be shown never opens, and the one already open stays.
+    const image = pairQrImage(qr);
+    if (!image.ok) return image;
+    if (this.w && this.w.phase !== 'ended') this.end('replaced');
     const expiresAt = this.deps.now() + this.deps.windowMs;
     this.w = { code, codeHash: pairCodeHash(code), rights: rights as MobileRight[], expiresAt, wrong: 0, phase: 'open', macPoint: mac.point, waiters: [] };
     const window = this.w;
     this.deps.schedule?.(() => { if (this.w === window) this.expireIfDue(); }, this.deps.windowMs + 50);
     this.deps.onChange?.();
-    const u = this.deps.baseUrl?.();
-    const qr = `tars://pair?v=1${u ? `&u=${encodeURIComponent(u)}` : ''}&c=${code}&k=${macKeyFingerprint(mac.point)}`;
-    return { ok: true, code, display: displayPairCode(code), qr, expiresAt, limit: this.deps.limit() };
+    return { ok: true, code, display: displayPairCode(code), qr, qrImage: image.url, expiresAt, limit: this.deps.limit() };
   }
 
   status(): PairStatus {

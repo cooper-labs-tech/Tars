@@ -40,6 +40,11 @@
  *     Android (N13). It is a 400 that ends nothing.
  * 20. The pairing window lasts longer than 5 minutes, or the E2E knob that shortens it is read by a packaged build
  *     (N10).
+ *
+ * Added with the QR drawn by the main process (03/12; pair-qr.test.ts says how the image itself can fail), before its code:
+ * 21. `start()` returns an image of another text than the QR text it returns, or none.
+ * 22. A window whose QR cannot be drawn opens anyway, or ends the window already open: it is refused with why before
+ *     anything opens, and the window that was open stays as it was.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -49,6 +54,7 @@ import {
   extrasDigest, pointOf, signRaw, macKeyFingerprint, b64u,
 } from '../../../../electron/services/mobile/pair-crypto';
 import { PairingWindows, pairWindowMs, type PairingDeps } from '../../../../electron/services/mobile/pairing-window';
+import { pairQrImage } from '../../../../electron/services/mobile/pair-qr';
 import type { MobileDevice, MobileRight } from '../../../../electron/services/mobile/device-registry';
 
 const keyPair = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -83,11 +89,12 @@ function revealBody(p: Phone, code: string, answer: { macKey: string; nm: string
   };
 }
 
-function harness(opts: { active?: number } = {}) {
+function harness(opts: { active?: number; baseUrl?: () => string | undefined } = {}) {
   let t = 1_000_000;
   const mac = keyPair();
   const added: Array<Omit<MobileDevice, 'id' | 'pairedAt' | 'lastSeenAt'>> = [];
   const deps: PairingDeps = {
+    ...(opts.baseUrl ? { baseUrl: opts.baseUrl } : {}),
     now: () => t,
     randomBytes: (n) => crypto.randomBytes(n),
     windowMs: 5 * 60_000,
@@ -385,5 +392,34 @@ describe('the pairing window\'s length', () => {
     expect(pairWindowMs(e2e('1000'), false)).toBe(five);
     expect(pairWindowMs(e2e('soon'), false)).toBe(five);
     expect(pairWindowMs({ DOROTHY_PAIR_WINDOW_MS: '8000' }, false)).toBe(five);
+  });
+});
+
+describe('the pairing QR the window shows', () => {
+  it('21. start() returns the image of the QR text it returns', () => {
+    const s = harness({ baseUrl: () => 'https://studio-mac.tail1234.ts.net' }).w.start(['read']);
+    if (!s.ok) throw new Error(s.why);
+    const img = pairQrImage(s.qr);
+    if (!img.ok) throw new Error(img.why);
+    expect(s.qrImage).toBe(img.url);
+  });
+
+  it('22. a window whose QR cannot be drawn opens nothing, and the window already open stays as it was', () => {
+    const never = harness({ baseUrl: () => `https://${'a'.repeat(4000)}` });
+    const none = never.w.start(['read']);
+    expect(none.ok).toBe(false);
+    if (!none.ok) expect(none.why).toMatch(/QR/);
+    expect(never.w.status().open).toBe(false);
+
+    let long = false;
+    const h = harness({ baseUrl: () => (long ? `https://${'a'.repeat(4000)}` : undefined) });
+    const first = h.w.start(['read']);
+    if (!first.ok) throw new Error(first.why);
+    long = true;
+    expect(h.w.start(['read', 'write']).ok).toBe(false);
+    const status = h.w.status();
+    expect(status.open).toBe(true);
+    expect(status.ended).toBeUndefined();
+    expect(h.w.commit(commitBody(phone(), first.code)).status).toBe(200);
   });
 });
