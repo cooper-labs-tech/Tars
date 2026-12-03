@@ -14,7 +14,7 @@ import { flat, when } from '@/lib/stop-line';
 export interface PermissionAskLine {
   /** "Asks to use Bash:", or "Asks to use <tool>" with nothing more to name. */
   who: string;
-  /** The command, the file, the address or the search; '' when there is none. Each line break marked ⏎. */
+  /** The command, the file, the address or the search; '' when there is none. Each line feed marked ⏎. */
   subject: string;
   /** The same, line by line, for a window that shows each on its own; [] when there is none. */
   lines: string[];
@@ -39,8 +39,11 @@ export interface PermissionAskLine {
  * whole: in bypass, an ask rule is the only reason a call comes to Tars. Each
  * is flattened like the rest, since the agent's own shell can ask with any.
  */
-/** A line break in what is asked: \n, U+0085, U+2028 and U+2029, each one. A \r is none: it stays in its line, as ␍. */
-const BREAKS = /[\n\u0085\u2028\u2029]/;
+/**
+ * A line break in what is asked: \n alone. A \r stays in its line as ␍; U+0085, U+2028 and U+2029 stay in theirs as
+ * U+FFFD, with the other characters that do not show.
+ */
+const BREAKS = /\n/;
 export const BREAK_MARK = '⏎';
 export const CR_MARK = '␍';
 
@@ -49,7 +52,7 @@ export const TAB_MARK = '⇥';
 export const OTHER_SPACE_MARK = '⍽';
 const OTHER_SPACE = /(?! )\p{Zs}/gu;
 /** What hides, turns or reorders text within a line: shown as U+FFFD, never as a space or nothing. */
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
 /**
  * The subject's lines, none blank at either end. A break is never read as a space: "echo safe" then "rm -rf
