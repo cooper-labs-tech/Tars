@@ -102,6 +102,10 @@
  *     main one, then each other as words (a search's path as "in <path>", any other as "<field> <value>").
  * 33. (Low) A bypass worker's AskUserQuestion waits at its terminal all night: Tars refuses it at once, telling it to
  *     ask its orchestrator with send_message. An orchestrator's, or an agent's not in bypass, stays with the person.
+ * And from the Audit's note on #750 (maskedAsk, written before the code on 2026-12-04):
+ * 34. A secret split by a character that does not show (U+200B, U+2060, U+00AD) is no longer a shape the mask knows,
+ *     so what another agent reads of a held question (list_agents, get_agent: its subject, its fields, what it waits
+ *     on) gives the secret's tail away; or the masked view runs the command's lines into one.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
@@ -748,5 +752,41 @@ describe('Tars allows nothing by itself', () => {
     expect(log).toContain('curl -H');
     expect(log).not.toContain(token);
     expect(log).not.toContain('hunter2secret');
+  });
+
+  it('34. a secret split by a character that does not show is masked for the agents too, and the command keeps its lines', async () => {
+    const key = ['sk-ant-api03-', 'AbCdEfGhIjKlMnOpQrStUvWxYz', '0123456789'].join('');
+    const agentApp = makeRouteApp();
+    registerAgentRoutes(agentApp, ctx);
+    const get = async (pattern: string, url: string, params: Record<string, string> = {}) => {
+      const route = agentApp.routes.find(r => r.method === 'GET' && String(r.pattern) === pattern)!;
+      return new Promise<Record<string, unknown>>(resolve => {
+        void route.handler({ body: {}, params, url: new URL(`http://x${url}`), headers: {} } as unknown as RouteRequest, (b: Record<string, unknown>) => resolve(b), ctx);
+      });
+    };
+    const one = String(/^\/api\/agents\/([^/]+)$/);
+    for (const cp of [0x200b, 0x2060, 0x00ad]) {
+      agents.clear();
+      resetPermissionAsks();
+      // Split past the shape's 16 characters: the mask takes the head, and the tail is what gets away.
+      const split = `${key.slice(0, 24)}${String.fromCodePoint(cp)}${key.slice(24)}`;
+      const command = `npm publish --token ${split}\nrm -rf ~/build`;
+      agent();
+      void askUntilAnswered(question({ tool_use_id: `toolu_${cp}`, input: { command } }));
+      await vi.advanceTimersByTimeAsync(0);
+      const listed = await get('/api/agents', '/api/agents');
+      const single = await get(one, '/api/agents/a1', { id: 'a1' });
+      const where = `U+${cp.toString(16).toUpperCase()}`;
+      for (const text of [JSON.stringify(listed), JSON.stringify(single)]) {
+        expect(text, where).toContain('npm publish --token');
+        expect(text, where).not.toContain('IjKlMnOp');
+        expect(text, where).not.toContain('QrStUvWx');
+      }
+      const masked = (single.agent as { permissionAsk: { subject: string; fields: Record<string, string> } }).permissionAsk;
+      expect(masked.subject.split('\n'), where).toEqual([expect.stringMatching(/^npm publish --token /), 'rm -rf ~/build']);
+      expect(masked.fields.command.split('\n'), where).toEqual([expect.stringMatching(/^npm publish --token /), 'rm -rf ~/build']);
+      answerPermission('a1', 'deny', 'the user');
+      await vi.advanceTimersByTimeAsync(0);
+    }
   });
 });

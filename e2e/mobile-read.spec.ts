@@ -42,6 +42,12 @@ import { FakePhone } from './fake-phone.mjs';
  *    (`/threads/:id/history`), every text masked and cleaned with its lines kept, paged by `limit`; an unknown thread
  *    is a signed 404. A change in the fleet names `state` and the thread of the agent's chat on the stream, and
  *    following the thread's name the phone fetches its history, signed.
+ * Asserted, the inbox (step 3e, S10, S12):
+ * 6. an orchestrator (a stand-in) asks the owner a question (`ask_user`) and writes to the owner (`send_telegram`;
+ *    Hermes unreachable, so both wait), and Tars sends a notice of its own; the stream names `inbox`, and the phone
+ *    reads the three, newest first, each with its sender from Tars's record apart from its text (the agent, or Tars),
+ *    masked; a message the relay refuses (past what Telegram takes) is not kept; the window is told at each
+ *    (`inbox:changed`) and its `inbox:list` reads the same items.
  * The artefact: values.json (every count, status and check), the app's trace with E2E_TRACE=on.
  * Red before the code: answers carry no count, so no phone pins one, and v1's signature verifies nothing under v2.
  * Negative witness (the bench): the same spec with the record's `gen` signed in place of the count is red at test 2,
@@ -555,6 +561,102 @@ test('a phone reads the fleet and a thread, masked and cleaned, and is told when
     expect(last.body?.items).toEqual([items[3]]);
     expect(unknown).toMatchObject({ status: 404, signed: true });
     expect(followed).toMatchObject({ fetched: `/api/mobile/v1/threads/${main}/history`, answer: { status: 200, signed: true } });
+  } finally {
+    for (const s of opened) s.close?.();
+    await run.app.close();
+    await removeHome(sb.home);
+  }
+});
+
+/** A stand-in of an orchestrator's claude: registers its session, then, once `go` exists, asks the owner, then writes twice. */
+function writer(home: string): string {
+  return writeNodeCli(path.join(home, 'writer.cjs'), [
+    "const fs = require('fs'); const crypto = require('crypto');",
+    "if (process.argv.includes('--version')) { console.log('2.1.289 (Claude Code)'); process.exit(0); }",
+    "const session = crypto.randomUUID();",
+    `const GO = ${JSON.stringify(path.join(home, 'go'))};`,
+    `const SENT = ${JSON.stringify(path.join(home, 'sent.json'))};`,
+    `const KEY = ${JSON.stringify(KEY)};`,
+    "const api = (route, body) => fetch(process.env.CLAUDE_MGR_API_URL + route, {",
+    "  method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.CLAUDE_MGR_API_TOKEN },",
+    "  body: JSON.stringify(body),",
+    "}).then(async r => ({ status: r.status, body: await r.json() }));",
+    "const pause = ms => new Promise(r => setTimeout(r, ms));",
+    "(async () => {",
+    "  process.stdout.write('writer ready\\r\\n');",
+    "  await api('/api/hooks/status', { agent_id: process.env.CLAUDE_AGENT_ID, session_id: session, status: 'idle', source: 'startup' });",
+    "  while (!fs.existsSync(GO)) await pause(200);",
+    "  const asked = await api('/api/user/ask', { question: 'Ship 2.0.7 to staging first?' });",
+    "  const kept = await api('/api/telegram/send', { message: 'Release 2.0.7 is out, signed with ' + KEY });",
+    "  const refused = await api('/api/telegram/send', { message: 'x'.repeat(5000) });",
+    "  fs.writeFileSync(SENT, JSON.stringify({ asked, kept, refused }));",
+    "})();",
+    "process.stdin.resume();",
+    '',
+  ].join('\n'));
+}
+
+test('a phone and the window read the owner\'s inbox, each message with its sender from Tars\'s record', async () => {
+  test.setTimeout(240_000);
+  const sb = sandbox('dorothy-e2e-mobile-inbox-', 31596);
+  const project = path.join(sb.home, 'projects', 'tars');
+  fs.mkdirSync(project, { recursive: true });
+  // Hermes on but unreachable: what is sent waits, as when Hermes is down, and the inbox has it.
+  fs.writeFileSync(path.join(sb.home, '.tars', 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, hermesRelayEnabled: true }));
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([{
+    id: 'orch', name: 'Release Orchestrator', character: 'robot', provider: 'claude', status: 'idle', role: 'orchestrator',
+    projectPath: project, skills: [], cliPath: writer(sb.home),
+    createdAt: '2026-12-03T08:00:00.000Z', lastActivity: '2026-12-03T08:00:00.000Z',
+  }], null, 2));
+  const run = await launch(sb);
+  const opened: Array<{ close?: () => void }> = [];
+  try {
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(run.page, a);
+    await run.page.evaluate(() => (window as unknown as { electronAPI: { agent: { start(p: { id: string; prompt: string }): Promise<unknown> } } })
+      .electronAPI.agent.start({ id: 'orch', prompt: '' }));
+    await pastFirstMinute(a);
+    const stream = await a.events();
+    opened.push(stream);
+    if (!stream.open) throw new Error(`the stream did not open: ${stream.answer.status}`);
+    // The window counts what it is told of the inbox.
+    await run.page.evaluate(() => {
+      const w = window as unknown as { inboxTold: number; electronAPI: { inbox: { onChanged(cb: () => void): () => void } } };
+      w.inboxTold = 0;
+      w.electronAPI.inbox.onChanged(() => { w.inboxTold += 1; });
+    });
+
+    // The orchestrator asks the owner, then writes to them; then Tars sends a notice of its own, after it.
+    fs.writeFileSync(path.join(sb.home, 'go'), '');
+    await expect.poll(() => fs.existsSync(path.join(sb.home, 'sent.json')), { timeout: 30_000 }).toBe(true);
+    const sent = JSON.parse(fs.readFileSync(path.join(sb.home, 'sent.json'), 'utf8'));
+    const dist = path.resolve('electron', 'dist');
+    await run.app.evaluate(async (_e, { dist }) => {
+      const req = process.mainModule!.require;
+      await req(`${dist}/services/hermes-relay.js`).tellUser('Tars: the nightly check passed.');
+    }, { dist });
+    await expect.poll(() => stream.names.includes('inbox'), { timeout: 15_000 }).toBe(true);
+    const read = await a.follow('inbox');
+    const items = (read.answer?.body?.items ?? []) as Array<{ kind: string; from: Record<string, unknown>; text: string; project?: string }>;
+    const windowItems = await run.page.evaluate(() => (window as unknown as { electronAPI: { inbox: { list(): Promise<unknown[]> } } })
+      .electronAPI.inbox.list());
+    const told = () => run.page.evaluate(() => (window as unknown as { inboxTold: number }).inboxTold);
+    await expect.poll(told, { timeout: 10_000 }).toBe(3);
+
+    sb.keep({ sent, names: stream.names, inbox: { status: read.answer?.status, signed: read.answer?.signed, items }, windowItems, windowTold: await told() });
+
+    expect(sent.asked).toMatchObject({ status: 200, body: { success: true } });
+    expect(sent.kept).toMatchObject({ status: 202, body: { queued: true } });
+    expect(sent.refused.status).toBe(503);
+    expect(read.answer).toMatchObject({ status: 200, signed: true, accepted: true });
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({ kind: 'report', from: { kind: 'tars' }, text: 'Tars: the nightly check passed.' });
+    expect(items[1]).toMatchObject({ kind: 'report', project: 'tars', from: { kind: 'agent', id: 'orch', name: 'Release Orchestrator' } });
+    expect(items[1].text).toMatch(/Release 2\.0\.7 is out, signed with /);
+    expect(items[2]).toMatchObject({ kind: 'question', project: 'tars', from: { kind: 'agent', id: 'orch', name: 'Release Orchestrator' } });
+    expect(items[2].text).toContain('Ship 2.0.7 to staging first?');
+    expect(JSON.stringify(items)).not.toContain('AbCdEfGh');
+    expect(windowItems).toEqual(items);
   } finally {
     for (const s of opened) s.close?.();
     await run.app.close();
