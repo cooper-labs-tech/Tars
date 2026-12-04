@@ -27,11 +27,11 @@
   --popover-foreground: #171614;
   --term-bg: #F3F0EA;              /* terminal canvas: xterm needs the literal, see lib/terminal-theme.ts */
   --scrim: #17161466;              /* the only legal modal backdrop */
-  --knob: #171614;                 /* the on-accent ink: 4.73:1 on the accent */                 /* toggle knob fill, decoupled from --primary-foreground */
+  --knob: #171614;                 /* toggle knob fill, the on-accent ink: 4.73:1 on the accent */
 
   /* Primary - Tangerine 500 */
   --primary: #C76A0E;
-  --primary-foreground: #171614;   /* white on #C77012 is 3.65:1 - fails AA. This is 4.57:1. */
+  --primary-foreground: #171614;   /* white on #C76A0E fails AA; this is 4.73:1. */
 
   /* Secondary */
   --secondary: #EAE6DE;
@@ -52,7 +52,7 @@
   --accent-ink: #8F4C06;          /* text and icons on the tint: 5.59:1 on it */
 
   /* Destructive */
-  --destructive: #CF222E;
+  --destructive: #C9212D;
 
   /* Borders & inputs */
   --border: #E3DED5;
@@ -68,17 +68,19 @@
   --border-accent: #CBC4B8;
   --text-primary: #171614;
   --text-secondary: #55514A;
-  --text-muted: #6B665E;        /* 5.01:1 on a card, 4.58 on a raised surface: #736E66 was 4.45 on a card */        /* was the DARK value: 2.6:1 on the light page */
+  --text-muted: #6B665E;        /* 5.01:1 on a card, 4.58 on a raised surface: #736E66 was 4.45 on a card */
 
-  /* Status colors */
-  --success: #1A7F37;
-  --success-muted: rgba(26, 127, 55, 0.10);
-  --warning: #9A6700;
-  --warning-muted: rgba(154, 103, 0, 0.10);
-  --danger: #CF222E;
-  --danger-muted: rgba(207, 34, 46, 0.10);
+  /* Status colors. A state word (StatusBadge) is the word alone, on a card or a raised row:
+     each clears AA there, 4.53, 4.52 and 4.51 on a raised surface (#1A7F37, #9A6700 and
+     #CF222E measured 4.08, 3.91 and 4.30). */
+  --success: #187734;
+  --success-muted: rgba(24, 119, 52, 0.10);
+  --warning: #8D5E00;
+  --warning-muted: rgba(141, 94, 0, 0.10);
+  --danger: #C9212D;
+  --danger-muted: rgba(201, 33, 45, 0.10);
   --info: #C76A0E;
-  --info-muted: rgba(199, 112, 18, 0.10);
+  --info-muted: rgba(199, 106, 14, 0.10);
   /* Idle is --text-muted, and the old argument for keeping them apart ("an idle
      mark does not have to clear AA") did not hold: StatusBadge paints the WORD
      "idle" with this token as well as the square, so it is body copy. At
@@ -88,11 +90,11 @@
   --status-idle: var(--text-muted);
 
   /* Accent colors */
-  --accent-green: #1A7F37;
+  --accent-green: #187734;
   --accent-green-dim: #166B2E;
-  --accent-amber: #9A6700;
+  --accent-amber: #8D5E00;
   --accent-amber-dim: #7A5200;
-  --accent-red: #CF222E;
+  --accent-red: #C9212D;
   --accent-red-dim: #A31C28;
 
   /* Charts */
@@ -161,7 +163,7 @@
   --warning: #E8C547;
   --warning-muted: rgba(232, 197, 71, 0.12);
   --danger: #EC625A;
-  --danger-muted: rgba(229, 83, 75, 0.12);
+  --danger-muted: rgba(236, 98, 90, 0.12);
   --info: #FF9E42;
   --info-muted: rgba(255, 158, 66, 0.12);
   /* Same binding as light. #727272 cleared 3.0 for the square but only 3.62 on

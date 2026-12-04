@@ -13,7 +13,8 @@ import { DEFAULT_APP_SETTINGS } from '../../src/components/Settings/constants';
  * A read-only field reads as read-only. The frame is `Settings · Connection`
  * (XFApe) in design/tars-redesign.pen, rows `row Gateway URL · Local` (kjeqD)
  * and the webhook URL (B85KKr): a read-only field has the panel's `surface`
- * fill (`--card`) where an editable one has `surface-raised` (`--secondary`),
+ * fill (`--card`) where an editable one has, since direction B (#755), the
+ * page's `bg` (`--background`), both in the strong line (`--border-accent`),
  * its value in `text-secondary` and the default cursor. On focus, by click or
  * by keyboard, it takes the accent border every field takes: fields draw no
  * focus outline, so that border is the only sign one holds the focus. The Local Gateway URL row says how to type one, "Derived from the
@@ -184,7 +185,7 @@ function look(element: ReactElement): { rest: Look; focused: Look; keyboard: Loo
 }
 
 const noop = () => {};
-const READ_ONLY_LOOK = { background: 'var(--card)', color: 'var(--text-secondary)', cursor: 'default', border: 'var(--border)' };
+const READ_ONLY_LOOK = { background: 'var(--card)', color: 'var(--text-secondary)', cursor: 'default', border: 'var(--border-accent)' };
 /** Focused, it keeps the read-only fill, text and cursor, and takes the accent border every field takes. */
 const FOCUSED_READ_ONLY_LOOK = { ...READ_ONLY_LOOK, border: 'var(--primary)' };
 
@@ -222,7 +223,7 @@ describe('a read-only field reads as read-only', () => {
 
   it('a disabled Input keeps its own look, not the read-only one (3)', () => {
     const { rest } = look(<Input disabled value="off" onChange={noop} />);
-    expect(rest.background).toBe('var(--secondary)');
+    expect(rest.background).toBe('var(--background)');
     expect(rest.color).toBe('var(--foreground)');
     expect(rest.cursor).toBe('not-allowed');
     expect(rest.opacity).toBe('40%');
@@ -230,16 +231,16 @@ describe('a read-only field reads as read-only', () => {
 
   it('a disabled read-only Input keeps the disabled look too (3)', () => {
     const { rest } = look(<Input disabled readOnly value="off" onChange={noop} />);
-    expect(rest.background).toBe('var(--secondary)');
+    expect(rest.background).toBe('var(--background)');
     expect(rest.cursor).toBe('not-allowed');
   });
 
   it('an editable Input keeps the field fill, its text and its focus border (4)', () => {
     const { rest, focused, keyboard } = look(<Input value="http://100.64.0.7:9119" onChange={noop} />);
-    expect(rest.background).toBe('var(--secondary)');
+    expect(rest.background).toBe('var(--background)');
     expect(rest.color).toBe('var(--foreground)');
     expect(rest.cursor).toBeUndefined();
-    expect(rest.border).toBe('var(--border)');
+    expect(rest.border).toBe('var(--border-accent)');
     expect(focused.border).toBe('var(--primary)');
     expect(keyboard.border).toBe('var(--primary)');
   });
@@ -247,7 +248,7 @@ describe('a read-only field reads as read-only', () => {
   it('a Select never takes the read-only look, though it always matches :read-only (5)', () => {
     const { rest, focused, classes } = look(<Select value="a" onChange={noop}><option value="a">A</option></Select>);
     expect(classes.some(c => c.startsWith('read-only:'))).toBe(false);
-    expect(rest.background).toBe('var(--secondary)');
+    expect(rest.background).toBe('var(--background)');
     expect(rest.color).toBe('var(--foreground)');
     expect(focused.border).toBe('var(--primary)');
   });

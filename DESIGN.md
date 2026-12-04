@@ -41,9 +41,9 @@ colors:
     on-accent: "#171614"
     scrim: "#17161466"
     knob: "#171614"
-    status-running: "#1A7F37"
-    status-waiting: "#9A6700"
-    status-error: "#CF222E"
+    status-running: "#187734"
+    status-waiting: "#8D5E00"
+    status-error: "#C9212D"
     status-idle: "#6B665E"
 typography:
   families:
@@ -212,9 +212,9 @@ re-exported to Tailwind through `@theme inline`.
 | `accent-ink` | `#FFB066` | `#8F4C06` | `--accent-ink` | Text and icons on the tint |
 | `on-accent` | `#141210` | `#171614` | `--primary-foreground`, `--knob` | Text on an accent fill, the toggle's knob when on |
 | `scrim` | `#000000` @ 70% | `#171614` @ 40% | `--scrim` | Behind a dialog or a card of More |
-| `status-running` | `#4CC38A` | `#1A7F37` | `--success` | Agent working |
-| `status-waiting` | `#E8C547` | `#9A6700` | `--warning` | Agent asking, waiting |
-| `status-error` | `#EC625A` | `#CF222E` | `--danger`, `--destructive` | Agent failed, destructive action |
+| `status-running` | `#4CC38A` | `#187734` | `--success` | Agent working |
+| `status-waiting` | `#E8C547` | `#8D5E00` | `--warning` | Agent asking, waiting |
+| `status-error` | `#EC625A` | `#C9212D` | `--danger`, `--destructive` | Agent failed, destructive action |
 | `status-idle` | `#8A857D` | `#6B665E` | `--color-status-idle` → `--text-muted` | Agent spawned, doing nothing, or stopped |
 
 The accent does not change in dark. The tint is opaque, so text on it measures
@@ -245,9 +245,9 @@ floor for body and control text.
 | `text-secondary` | 7.56 | 6.94 | 6.34 |
 | `text-muted` | 5.46 | 5.01 | 4.58 |
 | `accent` | 3.66 | 3.36 | 3.07 |
-| `status-running` | 4.87 | 4.47 | 4.08 |
-| `status-waiting` | 4.66 | 4.28 | 3.91 |
-| `status-error` | 5.13 | 4.71 | 4.30 |
+| `status-running` | 5.40 | 4.95 | 4.53 |
+| `status-waiting` | 5.39 | 4.95 | 4.52 |
+| `status-error` | 5.38 | 4.94 | 4.51 |
 
 Fills, and what the light theme has to respect:
 
@@ -257,8 +257,17 @@ Fills, and what the light theme has to respect:
 - **Light `accent` never carries body text.** 3.66:1 on `bg` clears the 3:1
   large-text threshold and nothing else. In light it is a fill, a border, and a
   figure of 24px or more; text on the tint is `accent-ink`.
-- **Light state words sit on `bg`.** On `surface`, running is 4.47 and waiting
-  4.28, under AA: there the square beside the word carries the state too.
+- **A state word clears AA wherever it sits.** `StatusBadge` paints the word
+  alone, on a card (`surface`) or a raised row, so the light states are a little
+  darker than B's first values: `#1A7F37`, `#9A6700` and `#CF222E` measured 4.08,
+  3.91 and 4.30 on `surface-raised`; `#187734`, `#8D5E00` and `#C9212D` measure
+  4.53, 4.52 and 4.51 there (the Audit of #755, M1).
+- **The chosen segment is told apart by its fill and its ink, not by a line.**
+  B draws it on `surface-raised` with no stroke (`B · The pieces`, segmented):
+  raised against `bg` is 1.19:1 light and 1.16 dark, where the same fill with the
+  strong line measured 1.84 and 1.65. Its label turns from `text-secondary` to
+  `text-primary`, which carries the state with it. Neither reaches 3:1; it is
+  written down so it is known, not found.
 - **The strong line is not a boundary by contrast**: `border-strong` is 1.68:1 on
   `bg` dark and 1.66 light, as the line it replaced was. A field is told apart by
   its label above it, never by its outline alone.
@@ -358,7 +367,8 @@ area of `tars-redesign.pen`.
 The spacing step is **8**: the terminal grid's gap is 8, and card grids and
 section stacks are multiples of it. Inside a component the steps are 2, 4, 6, 8,
 10, 12, 14, 16, 20, 24. The shell's gutters, 52, 64, 40 and 56, are B's, the same
-on every page.
+on every page. The header has no fixed height since B: a 44 title, 10, a 17
+sentence, then 32.
 
 Control heights are **32 (small)**, **40 (standard)** and **44 (the answer to
 an ask)**; a segmented option is 36, or 40 beside a 40 control. A padding-driven
@@ -422,10 +432,13 @@ per million, model id). Closes on outside mousedown and on Escape. The panel is
 as wide as its own content, at least as wide as the trigger and at most 24rem:
 sized to the trigger alone it left the model picker in a team's member grid too
 narrow to read a model name in, and uncapped a long label would widen the page.
+Its trigger is the same box as `ui/Field` (`B · New agent`): 40 tall, or 32 in a
+dense row (`size="sm"`), on `bg` in the strong line, the primary edge while open,
+its chevron 16 (14 when small).
 
 ### Pager: `ui/Pager`
-Under a table that holds more rows than a page: the rows a page (a `Dropdown`,
-26px), which rows show and of how many (`6 to 10 of 23`, `all 7` when one page
+Under a table that holds more rows than a page: the rows a page (a small
+`Dropdown`, 32px, the height of its page buttons), which rows show and of how many (`6 to 10 of 23`, `all 7` when one page
 holds them), and the pages, `icon` buttons, the one shown a box (`active`:
 `surface-raised` and `border-strong`), never an underline. Past seven pages, the
 first, the last, the one shown and its neighbours, a gap between. Narrower than
