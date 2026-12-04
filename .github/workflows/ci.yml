@@ -28,7 +28,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Electron has no postinstall since 44: its binary was downloaded by the first
+      # Electron 44 and 45 have no postinstall: its binary was downloaded by the first
       # test that loaded electron, and GitHub answered that download 500 or 503
       # twice on 01/10 (#235's merge head, then main after #266), which turned a
       # green change red. The download is cached under its version, and fetched
