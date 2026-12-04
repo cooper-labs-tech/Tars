@@ -40,6 +40,7 @@ import { cliPathDirs } from '../utils/cli-path-dirs';
 import { projectFolders } from '../services/project-index';
 import { marketplaceListing } from '../services/skills-marketplace';
 import { skillsProblem } from '../utils/skill-name';
+import { nameProblem } from '../utils/agent-name';
 import { resolveWorktreePath } from '../utils/worktree-path';
 import { landsUnderSafeRoot } from '../utils/real-target';
 import { writeAtomicSync } from '../utils/secret-file';
@@ -362,6 +363,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     // Every task the agent is given opens with its skills (gate of #204).
     const skillsWrong = skillsProblem(config.skills ?? []);
     if (skillsWrong) throw new Error(`Not created: ${skillsWrong}.`);
+    const nameWrong = typeof config.name === 'string' ? nameProblem(config.name) : null;
+    if (nameWrong) throw new Error(`Not created: ${nameWrong}.`);
 
     // Validate model name: only allow safe characters (alphanumeric, dash, dot, slash, colon, underscore)
     if (config.model && !/^[a-zA-Z0-9._\-\/:@]+$/.test(config.model)) {
