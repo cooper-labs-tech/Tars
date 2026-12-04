@@ -47,13 +47,15 @@ import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
  *    - empty words and words past 4,096 characters are refused (400), a thread Tars does not have is 404, and a message
  *      signed by the read key 403, each signed, and none typed;
  *    - one to the project, by the key the phone read in its state, goes to its inbox, Main;
+ *    - while the orchestrator waits on a permission, a message is refused as the agent's state (409, the reason says
+ *      to answer it first), as the window refuses it, and nothing is typed (the Audit's S1 on 4c);
  *    - stopped in the window, the orchestrator is started by the next message (200, `started`) on its own
  *      conversation (`--resume` with its session) and in its own mode (`--permission-mode plan`), the message under
  *      the phone's line; a chat with no agent yet is refused one (409, S9); the fleet is the one agent before and after;
  *    - each act's prompt names the act, then the agent or the project, then the words.
  * The artefact: values.json (every status, decision and prompt), the app's trace with E2E_TRACE=on.
  * Red before the code: the door has no act route, so every act is a bare 404 (4a); no route answers a question (4b);
- * no route takes a message (4c).
+ * no route takes a message (4c). Before the Audit's S1 on 4c, a message to an agent waiting on a permission was a 503.
  */
 
 type Started = { ok: true; code: string; display: string; qr: string } | { ok: false; why: string };
@@ -519,7 +521,16 @@ test('a phone sends a message to a chat and to a project: typed under its line, 
     // To the project, by its key: its inbox, Main.
     const toProject = said(await send(`/api/mobile/v1/projects/${main.projectKey}/messages`, main.project, 'PHONE-THREE for the project'));
     await expect.poll(() => received().includes('PHONE-THREE for the project'), { timeout: 30_000 }).toBe(true);
-    sb.keep({ main, first, second, typed, refused, toProject, received: received() });
+    // Waiting on a permission, as its hook reports it: a message is the agent's state to refuse, as the window does.
+    const asking = (on: boolean) => app.evaluate((_e, { dist, on }) => {
+      const orch = process.mainModule!.require(`${dist}/core/agent-manager.js`).agents.get('orch');
+      orch.status = on ? 'waiting' : 'idle';
+      orch.waitingReason = on ? 'permission' : undefined;
+    }, { dist, on });
+    await asking(true);
+    const whileAsking = said(await send(toMain, orchName, 'PHONE-ASKING are you there'));
+    await asking(false);
+    sb.keep({ main, first, second, typed, refused, toProject, whileAsking, received: received() });
     expect(first).toEqual({ status: 200, body: { state: 'typed' }, signed: true });
     expect(second).toEqual({ status: 200, body: { state: 'queued' }, signed: true });
     expect(typed.indexOf('PHONE-ONE check the build')).toBeLessThan(typed.indexOf('PHONE-TWO then tag it'));
@@ -529,7 +540,8 @@ test('a phone sends a message to a chat and to a project: typed under its line, 
     expect(refused.unknownThread).toMatchObject({ status: 404, signed: true });
     expect(refused.readKey).toMatchObject({ status: 403, signed: true });
     expect(toProject).toMatchObject({ status: 200, signed: true });
-    for (const nope of ['PHONE-NOWHERE', 'PHONE-READ-KEY', 'xxxxxxxxxx']) expect(received()).not.toContain(nope);
+    expect(whileAsking).toMatchObject({ status: 409, signed: true, body: { error: expect.stringMatching(/answer/i) } });
+    for (const nope of ['PHONE-NOWHERE', 'PHONE-READ-KEY', 'xxxxxxxxxx', 'PHONE-ASKING']) expect(received()).not.toContain(nope);
 
     // Stopped, the orchestrator is started by a message on its own conversation and in its own mode; no agent is made.
     const fleetBefore = await fleet();
@@ -553,6 +565,7 @@ test('a phone sends a message to a chat and to a project: typed under its line, 
     expect(fleetBefore).toEqual(['orch']);
     expect(fleetAfter).toEqual(['orch']);
     expect(`${JSON.stringify(starts())}${received()}`).not.toContain('PHONE-FIVE');
+    expect(`${JSON.stringify(starts())}${received()}`).not.toContain('PHONE-ASKING');
 
     // Each act's prompt names the act, then the agent (or the project), then the words.
     expect(a.prompts).toEqual([
@@ -562,6 +575,7 @@ test('a phone sends a message to a chat and to a project: typed under its line, 
       expect.stringMatching(/^Send for Release Orchestrator: x+\u{2026}$/u),
       'Send for Release Orchestrator: PHONE-NOWHERE',
       'Send for tars: PHONE-THREE for the project',
+      'Send for Release Orchestrator: PHONE-ASKING are you there',
       'Send for Release Orchestrator: PHONE-FOUR wake up',
       'Send for Fresh: PHONE-FIVE hello',
     ]);

@@ -20,6 +20,12 @@
  *     the owner's words do not say it was a message to the project.
  *  7. A message that could not go in (its runner failed to start) is said as delivered, or recorded as the owner's
  *     words, rather than 503 with the reason.
+ * Written on 2026-12-05, before their code, for the Audit's S1 and N3 on 4c:
+ *  8. (S1) A message to a chat whose agent waits on a permission or a question, as its hook reports, is typed into the
+ *     dialog (its Enter would answer it), or refused as a failure (503), rather than as the agent's state: 409, the
+ *     reason saying to answer it first, as the window is told, with nothing typed and nothing recorded.
+ *  9. (N3) A message to a project whose chats remain but whose agents are all gone (its key still in the phone's state)
+ *     is 404 "no project", rather than 409 saying it has no orchestrator.
  * Typed into a runner that runs, and queued behind what holds its field: e2e/mobile-act.spec.ts, on the real terminal.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -36,6 +42,12 @@ vi.mock('electron', () => ({
   Notification: vi.fn(),
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => { handlers.set(channel, fn); } },
 }));
+/** The terminals whose CLI runs, as node-pty would name it: only those this file opens (case 8). */
+const running = vi.hoisted(() => new Set<unknown>());
+vi.mock('../../../../electron/core/agent-pty', async (original) => ({
+  ...(await original<typeof import('../../../../electron/core/agent-pty')>()),
+  cliRunningIn: (terminal: unknown) => running.has(terminal),
+}));
 
 import { agents } from '../../../../electron/core/agent-manager';
 import { registerAgentLauncher, type AgentLaunchOptions } from '../../../../electron/core/agent-launch';
@@ -43,6 +55,7 @@ import { registerChatHandlers } from '../../../../electron/handlers/chat-handler
 import { ownerWords } from '../../../../electron/services/owner-words';
 import { sendMessage } from '../../../../electron/services/mobile/phone-acts';
 import { projectKeyOf } from '../../../../electron/services/mobile/phone-state';
+import { ptyProcesses } from '../../../../electron/core/pty-manager';
 import type { AgentStatus } from '../../../../electron/types';
 
 const ZW = String.fromCodePoint(0x200b);
@@ -171,6 +184,32 @@ describe('a message from a phone', () => {
     launchAnswer = { success: false, error: 'The CLI could not start.' };
     const r = await sendMessage({ thread: main().id }, { text: 'Hello' });
     expect(r).toMatchObject({ status: 503, body: { error: expect.stringContaining('could not start') } });
+    expect(phoneWords()).toEqual([]);
+  });
+
+  it('8. a chat whose agent waits on a permission refuses the message as its state: 409, answer it first, nothing typed', async () => {
+    const written: string[] = [];
+    const terminal = { write: (data: string) => { written.push(data); }, process: 'claude' };
+    running.add(terminal);
+    ptyProcesses.set('pty-lead', terminal as never);
+    try {
+      put('lead', { role: 'orchestrator', status: 'waiting', waitingReason: 'permission', ptyId: 'pty-lead' });
+      const r = await sendMessage({ thread: main().id }, { text: 'Are you there?' });
+      expect(r).toMatchObject({ status: 409, body: { error: expect.stringMatching(/answer/i) } });
+      expect(written).toEqual([]);
+      expect(launched).toEqual([]);
+      expect(phoneWords()).toEqual([]);
+    } finally {
+      ptyProcesses.delete('pty-lead');
+      running.delete(terminal);
+    }
+  });
+
+  it("9. a project whose chats remain and whose agents are gone is 409 'no orchestrator', not 404", async () => {
+    agents.delete('lead');
+    const r = await sendMessage({ project: projectKeyOf(project) }, { text: 'Hello' });
+    expect(r).toMatchObject({ status: 409, body: { error: expect.stringMatching(/orchestrator/) } });
+    expect(launched).toEqual([]);
     expect(phoneWords()).toEqual([]);
   });
 });
