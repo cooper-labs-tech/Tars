@@ -115022,7 +115022,7 @@
                           "id": "cvbog",
                           "name": "t",
                           "fill": "$b-text-2",
-                          "content": "on studio-mac.tail9c2e.ts.net",
+                          "content": "on studio-mac.tailnet.ts.net",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 12.5,
@@ -121100,7 +121100,7 @@
                       "content": "Tars: the nightly check passed.",
                       "lineHeight": 1.5,
                       "fontFamily": "Geist",
-                      "fontSize": 15.5,
+                      "fontSize": 15,
                       "fontWeight": "normal"
                     }
                   ]
@@ -121362,7 +121362,7 @@
                       "content": "Release 2.0.7 is out, signed and notarized. The download link serves it.",
                       "lineHeight": 1.5,
                       "fontFamily": "Geist",
-                      "fontSize": 15.5,
+                      "fontSize": 15,
                       "fontWeight": "normal"
                     }
                   ]
@@ -121612,8 +121612,8 @@
                               "id": "HB4Ib",
                               "name": "square",
                               "fill": "$b-wait",
-                              "width": 6,
-                              "height": 6
+                              "width": 7,
+                              "height": 7
                             },
                             {
                               "type": "text",
@@ -121658,7 +121658,7 @@
                       "content": "> Ship 2.0.7 to staging first?",
                       "lineHeight": 1.5,
                       "fontFamily": "Geist",
-                      "fontSize": 15.5,
+                      "fontSize": 15,
                       "fontWeight": "normal"
                     },
                     {
@@ -141429,7 +141429,7 @@
                           "id": "fl5pA",
                           "name": "t",
                           "fill": "$b-text-2",
-                          "content": "on studio-mac.tail9c2e.ts.net",
+                          "content": "on studio-mac.tailnet.ts.net",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 12.5,
@@ -147507,7 +147507,7 @@
                       "content": "Tars: the nightly check passed.",
                       "lineHeight": 1.5,
                       "fontFamily": "Geist",
-                      "fontSize": 15.5,
+                      "fontSize": 15,
                       "fontWeight": "normal"
                     }
                   ]
@@ -147769,7 +147769,7 @@
                       "content": "Release 2.0.7 is out, signed and notarized. The download link serves it.",
                       "lineHeight": 1.5,
                       "fontFamily": "Geist",
-                      "fontSize": 15.5,
+                      "fontSize": 15,
                       "fontWeight": "normal"
                     }
                   ]
@@ -148019,8 +148019,8 @@
                               "id": "x27bE6",
                               "name": "square",
                               "fill": "$b-wait",
-                              "width": 6,
-                              "height": 6
+                              "width": 7,
+                              "height": 7
                             },
                             {
                               "type": "text",
@@ -148065,7 +148065,7 @@
                       "content": "> Ship 2.0.7 to staging first?",
                       "lineHeight": 1.5,
                       "fontFamily": "Geist",
-                      "fontSize": 15.5,
+                      "fontSize": 15,
                       "fontWeight": "normal"
                     },
                     {
@@ -148522,7 +148522,7 @@
                   "content": "Chats",
                   "lineHeight": 1.1,
                   "fontFamily": "Geist",
-                  "fontSize": 36,
+                  "fontSize": 34,
                   "fontWeight": "600",
                   "letterSpacing": -1.08
                 },
@@ -148822,7 +148822,7 @@
                           "content": "Wire the inbox panel",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -148902,7 +148902,7 @@
                           "content": "Fix the scroll lock",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -148982,7 +148982,7 @@
                           "content": "Release notes 2.0.7",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -149082,7 +149082,7 @@
                           "content": "Invoice rounding",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -149536,7 +149536,7 @@
               "content": "The panel is in and the probe is green. Now the empty inbox: it will say who it waits for.",
               "lineHeight": 1.5,
               "fontFamily": "Geist",
-              "fontSize": 17.5,
+              "fontSize": 17,
               "fontWeight": "normal"
             },
             {
@@ -150593,7 +150593,7 @@
                   "content": "In Tars on the Mac: Settings, Remote access, Show a code.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
-                  "fontSize": 16.5,
+                  "fontSize": 16,
                   "fontWeight": "normal"
                 }
               ]
@@ -150786,7 +150786,7 @@
                   "id": "KMHTe",
                   "name": "t",
                   "fill": "$b-text-2",
-                  "content": "studio-mac.tail9c2e.ts.net",
+                  "content": "studio-mac.tailnet.ts.net",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist Mono",
                   "fontSize": 14.5,
@@ -151174,7 +151174,7 @@
                   "content": "Chats",
                   "lineHeight": 1.1,
                   "fontFamily": "Geist",
-                  "fontSize": 36,
+                  "fontSize": 34,
                   "fontWeight": "600",
                   "letterSpacing": -1.08
                 },
@@ -151474,7 +151474,7 @@
                           "content": "Wire the inbox panel",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -151554,7 +151554,7 @@
                           "content": "Fix the scroll lock",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -151634,7 +151634,7 @@
                           "content": "Release notes 2.0.7",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -151734,7 +151734,7 @@
                           "content": "Invoice rounding",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
-                          "fontSize": 16.5,
+                          "fontSize": 16,
                           "fontWeight": "500"
                         },
                         {
@@ -152188,7 +152188,7 @@
               "content": "The panel is in and the probe is green. Now the empty inbox: it will say who it waits for.",
               "lineHeight": 1.5,
               "fontFamily": "Geist",
-              "fontSize": 17.5,
+              "fontSize": 17,
               "fontWeight": "normal"
             },
             {
@@ -153245,7 +153245,7 @@
                   "content": "In Tars on the Mac: Settings, Remote access, Show a code.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
-                  "fontSize": 16.5,
+                  "fontSize": 16,
                   "fontWeight": "normal"
                 }
               ]
@@ -153438,7 +153438,7 @@
                   "id": "U9eE5",
                   "name": "t",
                   "fill": "$b-text-2",
-                  "content": "studio-mac.tail9c2e.ts.net",
+                  "content": "studio-mac.tailnet.ts.net",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist Mono",
                   "fontSize": 14.5,
@@ -154354,7 +154354,7 @@
                   "content": "Rate-limits the export route. 14 tests passed.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
-                  "fontSize": 15.5,
+                  "fontSize": 15,
                   "fontWeight": "normal"
                 }
               ]
@@ -157912,7 +157912,7 @@
                   "content": "Rate-limits the export route. 14 tests passed.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
-                  "fontSize": 15.5,
+                  "fontSize": 15,
                   "fontWeight": "normal"
                 }
               ]
@@ -160657,7 +160657,7 @@
           "content": "What B changes: every page is laid out again around one thing. A large title says what is going on in a sentence (\"Three agents at work.\"), a second line says what to do, and the page shows less at once and scrolls more. The accent marks only what asks for you: an ask, the current page, the primary button.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160667,10 +160667,10 @@
           "fill": "$b-text-2",
           "textGrowth": "fixed-width",
           "width": 920,
-          "content": "Colour: the b-* variables, dark and light. Warmer and a little darker than today; the accent stays #FF9E42 in dark, #C76A0E in light, with its tint (b-accent-tint) for the current item and the asks, and its ink (b-accent-ink) for text on the tint. On the accent, text is dark in both themes (4.6:1 in light).",
+          "content": "Colour: the b-* variables, dark and light. Warmer and a little darker than today; the accent stays #FF9E42 in dark, #C76A0E in light, with its tint (b-accent-tint) for the current item and the asks, and its ink (b-accent-ink) for text on the tint. On the accent, text is dark in both themes (4.73:1 in light). The QR code stays black on white in both themes, for the scan.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160680,10 +160680,10 @@
           "fill": "$b-text-2",
           "textGrowth": "fixed-width",
           "width": 920,
-          "content": "Type: Geist for the interface, Geist Mono for what a machine says (paths, models, times, commands), Instrument Serif for the wordmark only. Page titles 44 (36 for a thread, a dialog, a phone screen), 600, -3% tracking.",
+          "content": "Type: Geist for the interface, Geist Mono for what a machine says (paths, models, times, commands), Instrument Serif for the wordmark only. Page titles 44 (36 for a thread, 32 for a dialog, 34 for a phone screen), 600, -3% tracking. The scale: 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 18, 20, 26, 28, 32, 34, 36, 44.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160693,10 +160693,10 @@
           "fill": "$b-text-2",
           "textGrowth": "fixed-width",
           "width": 920,
-          "content": "Controls grow: 40 standard, 44 for the answer to an ask, 32 small, 52 on the phone. Today they are 26 and 32. Rows of the sidebar are 40, chat rows 52.",
+          "content": "Controls grow: 40 standard, 44 for the answer to an ask, 32 small, 52 on the phone; a segmented option is 36, or 40 beside a 40 control. Today they are 26 and 32. In the sidebar, a chat row is 54, a project head 36, Snoozed and Settled 32. A state is a square of 7 on the desktop, 8 on the phone; More's unseen mark is 6.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160709,7 +160709,7 @@
           "content": "Still square: no radius, no shadow, no gradient. Separators are hairlines (b-line) above an item, never boxes around it; a box is kept for what you act on (an ask, a card on the board, a code to scan).",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160722,7 +160722,7 @@
           "content": "Navigation: #719, as the owner chose on 4 December. The sidebar holds the chats, by project, each with its state as a square and its state or age at the right; the pages are six icons at its foot (Home, Workspace, Kanban, Schedules, More, Settings). Projects and Inbox open from More, whose square says something new came in. The current page or chat is the tinted box.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160735,7 +160735,7 @@
           "content": "The phone follows the same rules: a large title, a sentence, one thing at a time, the asks in the tint, controls of 52. The mobile follow-ups (pairing, chats, thread, approval) take these frames as their style.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         },
         {
@@ -160745,10 +160745,10 @@
           "fill": "$b-text-2",
           "textGrowth": "fixed-width",
           "width": 920,
-          "content": "Not done yet: the code. src/ is untouched; DESIGN.md says what moves, before and after.",
+          "content": "Not done yet: the code. src/ is untouched here; the PR's body says what moves in DESIGN.md, before and after, and the token PR carries it.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
-          "fontSize": 15.5,
+          "fontSize": 15,
           "fontWeight": "normal"
         }
       ]
