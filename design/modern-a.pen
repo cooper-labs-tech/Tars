@@ -161739,7 +161739,7 @@
                           "id": "PD0tf",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Orchestrator",
+                          "content": "Main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -162619,7 +162619,7 @@
                       "id": "fJxGQ",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "thursday 4 december",
+                      "content": "atlas-api · friday 4 december",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -163617,6 +163617,272 @@
                           "fontWeight": "normal"
                         }
                       ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "b18XE",
+                      "name": "agent Frontend",
+                      "width": "fill_container",
+                      "stroke": "$b-line",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": [
+                        20,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "V1YVW",
+                          "name": "h",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "eYsQG",
+                              "name": "mark Frontend",
+                              "width": 15,
+                              "height": 15,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "X45KOl",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "oyKLL",
+                                  "x": 4,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "mHR67",
+                                  "x": 8,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "TaY0L",
+                                  "x": 12,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "sNge3",
+                                  "x": 0,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "jtLCT",
+                                  "x": 4,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "dc7zp",
+                                  "x": 8,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "N1YsfY",
+                                  "x": 12,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "e2NTr",
+                                  "x": 0,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "G0dAD",
+                                  "x": 4,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "Q8XTr",
+                                  "x": 8,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "rh7rh",
+                                  "x": 12,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "e1EzID",
+                                  "x": 0,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "QU5NQ",
+                                  "x": 4,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "EHyax",
+                                  "x": 8,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "qHNmK",
+                                  "x": 12,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "oXPB5",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Frontend",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 16,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "xSccx",
+                              "name": "t",
+                              "fill": "$b-text-3",
+                              "content": "sonnet 5",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist Mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "nYf0t",
+                              "name": "sp",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "type": "frame",
+                              "id": "TMq4W",
+                              "name": "state idle",
+                              "gap": 6,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "frmc9",
+                                  "name": "square",
+                                  "fill": "$b-text-3",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "j1lBr",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "idle",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "b5S0s",
+                          "name": "t",
+                          "fill": "$b-text-2",
+                          "content": "Wired the inbox panel. Waits for its next task.",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "normal"
+                        }
+                      ]
                     }
                   ]
                 }
@@ -164158,7 +164424,7 @@
                           "id": "CpIiY",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Orchestrator",
+                          "content": "Main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -165038,7 +165304,7 @@
                       "id": "LrxR2",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "thursday 4 december",
+                      "content": "atlas-api · friday 4 december",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -166036,6 +166302,272 @@
                           "fontWeight": "normal"
                         }
                       ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "L5XSb",
+                      "name": "agent Frontend",
+                      "width": "fill_container",
+                      "stroke": "$b-line",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": [
+                        20,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "yQQsM",
+                          "name": "h",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Pm0sD",
+                              "name": "mark Frontend",
+                              "width": 15,
+                              "height": 15,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "h6ONb",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "dRSME",
+                                  "x": 4,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "DQGtQ",
+                                  "x": 8,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "togZf",
+                                  "x": 12,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "f2h0J",
+                                  "x": 0,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "OdOAE",
+                                  "x": 4,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "g8rAnS",
+                                  "x": 8,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "G2gPqA",
+                                  "x": 12,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "MVFi5",
+                                  "x": 0,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "tjbe9",
+                                  "x": 4,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "xvQxO",
+                                  "x": 8,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "mgVjW",
+                                  "x": 12,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "KADBv",
+                                  "x": 0,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "ZgxXS",
+                                  "x": 4,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "VvFYb",
+                                  "x": 8,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "bD5z5",
+                                  "x": 12,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "E6yny",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Frontend",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 16,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "BauKl",
+                              "name": "t",
+                              "fill": "$b-text-3",
+                              "content": "sonnet 5",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist Mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "m5x0sd",
+                              "name": "sp",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "type": "frame",
+                              "id": "httr6",
+                              "name": "state idle",
+                              "gap": 6,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "nqujN",
+                                  "name": "square",
+                                  "fill": "$b-text-3",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "A8XPV",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "idle",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "u70qaw",
+                          "name": "t",
+                          "fill": "$b-text-2",
+                          "content": "Wired the inbox panel. Waits for its next task.",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "normal"
+                        }
+                      ]
                     }
                   ]
                 }
@@ -166577,7 +167109,7 @@
                           "id": "aNXPI",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Orchestrator",
+                          "content": "Main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -167457,7 +167989,7 @@
                       "id": "a47mFg",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "thursday 4 december",
+                      "content": "atlas-api · friday 4 december",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -168101,6 +168633,272 @@
                     },
                     {
                       "type": "frame",
+                      "id": "Qe7uz",
+                      "name": "agent Frontend",
+                      "width": "fill_container",
+                      "stroke": "$b-line",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": [
+                        20,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ZqRjA",
+                          "name": "h",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "CzSGV",
+                              "name": "mark Frontend",
+                              "width": 15,
+                              "height": 15,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "tWnfk",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "jmcbi",
+                                  "x": 4,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "cvsxS",
+                                  "x": 8,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "v2Ftk1",
+                                  "x": 12,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "L6bZQ",
+                                  "x": 0,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "LGeFM",
+                                  "x": 4,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "e3BsKj",
+                                  "x": 8,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "F8SR2P",
+                                  "x": 12,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "dm5nr",
+                                  "x": 0,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "iO6gb",
+                                  "x": 4,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "ar16z",
+                                  "x": 8,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "ZlbhE",
+                                  "x": 12,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "N46y9V",
+                                  "x": 0,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "whXSs",
+                                  "x": 4,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "P9QJX",
+                                  "x": 8,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "qg9wd",
+                                  "x": 12,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "xuRsu",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Frontend",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 16,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Q0KQ8",
+                              "name": "t",
+                              "fill": "$b-text-3",
+                              "content": "sonnet 5",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist Mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "w1gZEA",
+                              "name": "sp",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Bvf6j",
+                              "name": "state idle",
+                              "gap": 6,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "kXNOd",
+                                  "name": "square",
+                                  "fill": "$b-text-3",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "vbMxF",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "idle",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "T7wmx",
+                          "name": "t",
+                          "fill": "$b-text-2",
+                          "content": "Last: wired the inbox panel, yesterday.",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
                       "id": "zhDuu",
                       "name": "agent QA",
                       "width": "fill_container",
@@ -168330,12 +169128,13 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "rectangle",
-                                  "id": "p28VO",
-                                  "name": "square",
-                                  "fill": "$b-text-3",
+                                  "type": "frame",
+                                  "id": "tfRp4",
+                                  "name": "square hollow",
                                   "width": 7,
-                                  "height": 7
+                                  "height": 7,
+                                  "stroke": "$b-text-3",
+                                  "strokeWidth": 1
                                 },
                                 {
                                   "type": "text",
@@ -168905,7 +169704,7 @@
                           "id": "LkXEB",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Orchestrator",
+                          "content": "Main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -169785,7 +170584,7 @@
                       "id": "AVag0",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "thursday 4 december",
+                      "content": "atlas-api · friday 4 december",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -170429,6 +171228,272 @@
                     },
                     {
                       "type": "frame",
+                      "id": "O4ZoD",
+                      "name": "agent Frontend",
+                      "width": "fill_container",
+                      "stroke": "$b-line",
+                      "strokeWidth": {
+                        "top": 1
+                      },
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": [
+                        20,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "UK8RY",
+                          "name": "h",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "TffFh",
+                              "name": "mark Frontend",
+                              "width": 15,
+                              "height": 15,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "r5pMZu",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "K4ZubQ",
+                                  "x": 4,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "RUDT6",
+                                  "x": 8,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "HcNeT",
+                                  "x": 12,
+                                  "y": 0,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "DCO7i",
+                                  "x": 0,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "XU6u7",
+                                  "x": 4,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "evk1f",
+                                  "x": 8,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "C2RvAg",
+                                  "x": 12,
+                                  "y": 4,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "gZ36C",
+                                  "x": 0,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "vidpi",
+                                  "x": 4,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "cYcoY",
+                                  "x": 8,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "PkX2J",
+                                  "x": 12,
+                                  "y": 8,
+                                  "name": "m",
+                                  "fill": "$b-text-2",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "Q170vb",
+                                  "x": 0,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "MjAWg",
+                                  "x": 4,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "uWO7z",
+                                  "x": 8,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "id": "C6Zhm2",
+                                  "x": 12,
+                                  "y": 12,
+                                  "name": "m",
+                                  "fill": "$b-line",
+                                  "width": 3,
+                                  "height": 3
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "Qo3bO",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Frontend",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 16,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "N4pkPH",
+                              "name": "t",
+                              "fill": "$b-text-3",
+                              "content": "sonnet 5",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist Mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "og9VV",
+                              "name": "sp",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "type": "frame",
+                              "id": "P5XhtO",
+                              "name": "state idle",
+                              "gap": 6,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "id": "cMnSD",
+                                  "name": "square",
+                                  "fill": "$b-text-3",
+                                  "width": 7,
+                                  "height": 7
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "lB7eK",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "idle",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "O14Eu",
+                          "name": "t",
+                          "fill": "$b-text-2",
+                          "content": "Last: wired the inbox panel, yesterday.",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
                       "id": "u8u9Rs",
                       "name": "agent QA",
                       "width": "fill_container",
@@ -170658,12 +171723,13 @@
                               "alignItems": "center",
                               "children": [
                                 {
-                                  "type": "rectangle",
-                                  "id": "eBvxq",
-                                  "name": "square",
-                                  "fill": "$b-text-3",
+                                  "type": "frame",
+                                  "id": "Qz9X8",
+                                  "name": "square hollow",
                                   "width": 7,
-                                  "height": 7
+                                  "height": 7,
+                                  "stroke": "$b-text-3",
+                                  "strokeWidth": 1
                                 },
                                 {
                                   "type": "text",
@@ -171389,7 +172455,7 @@
                       "id": "myH8v",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "thursday 4 december",
+                      "content": "no project yet · friday 4 december",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -172233,7 +173299,7 @@
                       "id": "Fbdjk",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "thursday 4 december",
+                      "content": "no project yet · friday 4 december",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
