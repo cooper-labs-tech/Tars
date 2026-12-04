@@ -375,6 +375,11 @@ export interface AgentStatus {
    */
   loadEgressPort?: number;
   /**
+   * A load agent's arrival's gate, on 127.0.0.1 (services/load-gate.ts), set with its worktree and removed with it:
+   * where its terminal and its harness reach Tars, its own hooks and endpoint requests alone. Main process only.
+   */
+  loadGatePort?: number;
+  /**
    * A load agent's arrival's git, from the record Tars took at `worktree add` (services/load-engine.ts), set with its
    * worktree and removed with it: what its terminal's sandbox reads of the project's `.git`
    * (services/load-sandbox.ts). Main process only.

@@ -120,6 +120,10 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *  E29. (The sandbox plan's C5, written before the code.) A step its sandbox refuses (no sandbox on this machine) is
  *      read as a step that ran, or leaves its arrival open: a setup line refused ends the arrival in error, saying it
  *      could not start in its sandbox, and no session starts; a test refused is not run (`no_sandbox`).
+ *  E30. (The arrival's gate, services/load-gate.ts, written before the code.) An arrival's session reaches Tars around
+ *      its gate: none is started for the arrival's own agent, its port is not given to the agent (prepare), or it is
+ *      left open once the arrival ended. A gate that does not start lets the session run without one: the arrival
+ *      must end in error, nothing run. Its steps hold no token and get no gate.
  */
 
 let dir: string;
@@ -182,6 +186,8 @@ interface Fakes {
   /** Each egress proxy started, with its list, its port, and whether it was closed (E26); the port each step got. */
   egress: Array<{ allow: string[]; port: number; closed: boolean }>;
   stepPorts: Array<number | undefined>;
+  /** Each gate started, for which agent, its port, and whether it was closed (E30). */
+  gates: Array<{ agentId: string; port: number; closed: boolean }>;
   /** What happened in what order (E26). */
   events: string[];
   /** How each step ends (a setup line or a test_cmd), and what it does in its folder. */
@@ -250,6 +256,11 @@ function deps(p: LoadRunPlan, over: Partial<LoadEngineDeps> = {}): LoadEngineDep
       f.events.push(`egress ${e.port} open`);
       return { port: e.port, close: () => { e.closed = true; f.events.push(`egress ${e.port} closed`); } };
     },
+    startGate: async (agentId: string) => {
+      const g = { agentId, port: 42000 + f.gates.length, closed: false };
+      f.gates.push(g);
+      return { port: g.port, close: () => { g.closed = true; } };
+    },
     freeDiskGb: () => f.disk,
     diskFloorGb: () => 15,
     traceOf: (agentId) => `tr-${agentId}`,
@@ -283,7 +294,7 @@ beforeEach(() => {
       { id: 'a2', name: 'Load 2', projectPath: project, provider: 'qwen-code', status: 'idle', endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
     ],
     grant: { endpointId: 'ep-0a0b0c', model: 'open-coder-1' },
-    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], starts: [], egress: [], stepPorts: [], events: [], step: async () => ok(), disk: 200, tags: [],
+    slot: { free: true }, leases: { taken: 0, released: 0 }, steps: [], stepHomes: [], starts: [], egress: [], stepPorts: [], gates: [], events: [], step: async () => ok(), disk: 200, tags: [],
     launches: [], stops: [], log: [], running: true, cap: { ok: true }, listeners: [],
   };
 });
@@ -944,6 +955,37 @@ describe('the egress proxy of an arrival (E26)', () => {
   });
 });
 
+describe('the gate of an arrival (E30)', () => {
+  it('E30: started for its own agent, its port given to the agent and to no step, closed at its end', async () => {
+    const prepared: Array<Record<string, unknown>> = [];
+    const p = plan([task({ setup: ['npm ci'], test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p, { prepare: (agentId, worktreePath, o) => { prepared.push(o); f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; } }));
+    e.start(RUN);
+    await c.advance(T0);
+    expect(f.gates).toEqual([{ agentId: 'a1', port: 42000, closed: false }]);
+    expect(prepared).toEqual([expect.objectContaining({ gatePort: 42000 })]);
+    setStatus('a1', 'running');
+    setStatus('a1', 'waiting');
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'done', test: expect.anything() }));
+    expect(f.gates[0].closed).toBe(true);
+    expect(f.stepPorts).toEqual([41000, 41000]);
+    await e.stop(RUN);
+  });
+
+  it('E30: one that does not start runs nothing, and the arrival ends in error', async () => {
+    const p = plan([task({ setup: ['npm ci'] })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    const e = createLoadEngine(deps(p, { startGate: async () => { throw new Error('EADDRINUSE'); } }));
+    e.start(RUN);
+    await c.advance(T0 + 20);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'error' }));
+    expect(String(last(1)?.endDetail)).toContain('gate');
+    expect(f.steps).toEqual([]);
+    expect(f.launches).toEqual([]);
+    expect(f.egress.every(x => x.closed)).toBe(true);
+    await e.stop(RUN);
+  });
+});
+
 describe('a project config its CLI would read (E27)', () => {
   it('E27: a codex project config in the worktree ends the arrival before its setup, or at launch when the setup wrote it, the file named', async () => {
     let files: string[] = ['.codex/config.toml'];
@@ -1005,7 +1047,7 @@ describe('the trace and the stops (part 3)', () => {
     // None left: prepared with them off, checked before the setup and at launch, the session started.
     files = [];
     await run({ instruction_files: false });
-    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
+    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number), gatePort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
     expect(left.length).toBe(2);
     expect(f.steps.map(s => s.command)).toEqual(['echo one']);
     expect(f.launches).toHaveLength(1);
@@ -1037,7 +1079,7 @@ describe('the trace and the stops (part 3)', () => {
     f.step = async () => ok();
     await run({});
     expect(left).toEqual([]);
-    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
+    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number), gatePort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
     expect(f.launches).toHaveLength(1);
   });
 
