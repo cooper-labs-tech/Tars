@@ -27,6 +27,17 @@
 // pattern grep refused and a violation in a file grep could not open all
 // printed five green ticks. Each of them fails here, and says so in grep's
 // words, "(grep exited 2)", so that the output reads as it always did.
+//
+// Comments: the hex rule and the shadow rule leave out a line of a .ts or .tsx
+// file that is a comment, from its first character to its last (`// ...`,
+// `/** ...`, ` * ...`). A comment after code on the same line, or a JSX comment
+// (`{/* ... */}`), is still read: telling it from a string that holds `//` or
+// `/*` needs a parser, not a pattern. So a comment that names a shadow or a
+// colour goes on a line of its own, or is reworded.
+//
+// Next, once Frontend's CodePanel change (#766) is on main: white and black
+// in the palette rule (`bg-white/5` and the like), which main's
+// AgentWorld/CodePanel.tsx still uses.
 
 import fs from 'node:fs';
 import path from 'node:path';
