@@ -13,6 +13,7 @@ export const CHANGELOG: Release[] = [
     updates: [
       'The new interface is now the only one: the sidebar lists your chats by project, with Tars pinned first, and six icons at its foot, each named on hover, open Home, the Workspace (every terminal you have open, side by side), Kanban, Schedules, More and Settings. More opens Projects, and every other page as a card above the app. Press / to search your chats. The classic interface and its New interface switch are gone.',
       'The theme is in Settings, Preferences, Appearance: Dark or Light, kept across restarts.',
+      'Add a project, at the top of the sidebar, says why when Tars refuses a folder, and a Projects page already open lists the folder it adds. In Settings, Git and Memory Backends are under Tools: Workspace is the terminals grid.',
       'Cmd and a digit (Ctrl on Windows) work as before: 1 Workspace, 3 Kanban, 4 Schedules and 8 Projects open their page, and 2 Agents, 5 Review, 6 Logs, 7 Vault, 9 Extensions and 0 Usage open their card.',
       'On Windows, the caption band works over the new interface: the window drags by its top, and the caption buttons follow the theme.',
       'A new look begins: warmer greys, square corners, the Geist typeface, larger page titles, and buttons, fields and menus a size up (32 and 40), in dark and light. The colours of a state are a little darker in light, so its word reads on every background.',

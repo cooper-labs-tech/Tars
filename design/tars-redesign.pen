@@ -25358,7 +25358,7 @@
                             {
                               "type": "frame",
                               "id": "p5mIi1",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -25380,7 +25380,7 @@
                                   "id": "ml46E",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -26775,7 +26775,7 @@
                             {
                               "type": "frame",
                               "id": "Jicf4",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -26797,7 +26797,7 @@
                                   "id": "GC7qd",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -28168,7 +28168,7 @@
                             {
                               "type": "frame",
                               "id": "YoSx3",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -28190,7 +28190,7 @@
                                   "id": "y1nZyv",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -29762,7 +29762,7 @@
                             {
                               "type": "frame",
                               "id": "DZwrL",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -29784,7 +29784,7 @@
                                   "id": "z3rnYG",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -31689,7 +31689,7 @@
                             {
                               "type": "frame",
                               "id": "qxwq0",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -31711,7 +31711,7 @@
                                   "id": "v3JjnU",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -33140,7 +33140,7 @@
                             {
                               "type": "frame",
                               "id": "jv5jY",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -33162,7 +33162,7 @@
                                   "id": "OCaPC",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -34657,7 +34657,7 @@
                             {
                               "type": "frame",
                               "id": "CtnFJ",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -34679,7 +34679,7 @@
                                   "id": "r9cnRM",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -36052,7 +36052,7 @@
                             {
                               "type": "frame",
                               "id": "kQAO9",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -36074,7 +36074,7 @@
                                   "id": "jCsPf",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -37453,7 +37453,7 @@
                             {
                               "type": "frame",
                               "id": "Nyoj4",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "fill": "$surface",
                               "stroke": "$accent",
@@ -37477,7 +37477,7 @@
                                   "id": "yNDHM",
                                   "name": "l",
                                   "fill": "$text-primary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -39011,7 +39011,7 @@
                             {
                               "type": "frame",
                               "id": "aq9i9",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "fill": "$surface",
                               "stroke": "$accent",
@@ -39035,7 +39035,7 @@
                                   "id": "BXcGa",
                                   "name": "l",
                                   "fill": "$text-primary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -40175,7 +40175,7 @@
                             {
                               "type": "frame",
                               "id": "CaV66",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -40197,7 +40197,7 @@
                                   "id": "P6bj1V",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -41972,7 +41972,7 @@
                             {
                               "type": "frame",
                               "id": "MrsWi",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -41994,7 +41994,7 @@
                                   "id": "dnrSt",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -43457,7 +43457,7 @@
                             {
                               "type": "frame",
                               "id": "IHORv",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -43479,7 +43479,7 @@
                                   "id": "uqULy",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -44913,7 +44913,7 @@
                             {
                               "type": "frame",
                               "id": "fa098",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -44935,7 +44935,7 @@
                                   "id": "UHZJj",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -46259,7 +46259,7 @@
                             {
                               "type": "frame",
                               "id": "oTOJa",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -46281,7 +46281,7 @@
                                   "id": "yd2tX",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -55977,7 +55977,7 @@
                             {
                               "type": "frame",
                               "id": "J8kIxe",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -55999,7 +55999,7 @@
                                   "id": "ZJLip",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -78760,7 +78760,7 @@
                             {
                               "type": "frame",
                               "id": "X96Pvl",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -78782,7 +78782,7 @@
                                   "id": "XJOJB",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -123883,7 +123883,7 @@
                             {
                               "type": "frame",
                               "id": "aOBH7",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -123905,7 +123905,7 @@
                                   "id": "lgLcR",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -128733,7 +128733,7 @@
                             {
                               "type": "frame",
                               "id": "m4qbe",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -128755,7 +128755,7 @@
                                   "id": "kdbve",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -137729,7 +137729,7 @@
                             {
                               "type": "frame",
                               "id": "leYFx",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -137751,7 +137751,7 @@
                                   "id": "K1sPDP",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -155871,7 +155871,7 @@
                             {
                               "type": "frame",
                               "id": "odolI",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -155893,7 +155893,7 @@
                                   "id": "T7r7X",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -164540,7 +164540,7 @@
                             {
                               "type": "frame",
                               "id": "rP6zp",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -164562,7 +164562,7 @@
                                   "id": "KbutY",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -190628,7 +190628,7 @@
                             {
                               "type": "frame",
                               "id": "Dho20",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -190650,7 +190650,7 @@
                                   "id": "UWDOW",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -191766,7 +191766,7 @@
                             {
                               "type": "frame",
                               "id": "hz2Bx",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -191788,7 +191788,7 @@
                                   "id": "ua7Xp",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -197081,7 +197081,7 @@
                             {
                               "type": "frame",
                               "id": "F2uStu",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -197103,7 +197103,7 @@
                                   "id": "ZcRhl",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -206389,7 +206389,7 @@
                             {
                               "type": "frame",
                               "id": "ZoZPr",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -206411,7 +206411,7 @@
                                   "id": "CPEcN",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -291524,7 +291524,7 @@
                             {
                               "type": "frame",
                               "id": "vkQen",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -291546,7 +291546,7 @@
                                   "id": "C2mXP7",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -292941,7 +292941,7 @@
                             {
                               "type": "frame",
                               "id": "U44JPc",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -292963,7 +292963,7 @@
                                   "id": "APpsM",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -401287,7 +401287,7 @@
                             {
                               "type": "frame",
                               "id": "STU4m",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "fill": "$surface",
                               "stroke": "$accent",
@@ -401312,7 +401312,7 @@
                                   "id": "uUJqu",
                                   "name": "l",
                                   "fill": "$text-primary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -405375,7 +405375,7 @@
                             {
                               "type": "frame",
                               "id": "t8ga0p",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "fill": "$surface",
                               "stroke": "$accent",
@@ -405400,7 +405400,7 @@
                                   "id": "h7mPR",
                                   "name": "l",
                                   "fill": "$text-primary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -409463,7 +409463,7 @@
                             {
                               "type": "frame",
                               "id": "xhhaz",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "fill": "$surface",
                               "stroke": "$accent",
@@ -409488,7 +409488,7 @@
                                   "id": "b0GPKO",
                                   "name": "l",
                                   "fill": "$text-primary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -415225,7 +415225,7 @@
                             {
                               "type": "frame",
                               "id": "lH8fi",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -415247,7 +415247,7 @@
                                   "id": "WCwsn",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -416843,7 +416843,7 @@
                             {
                               "type": "frame",
                               "id": "GYE9r",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -416865,7 +416865,7 @@
                                   "id": "B5ZweB",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -418850,7 +418850,7 @@
                             {
                               "type": "frame",
                               "id": "Z1rp7",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -418872,7 +418872,7 @@
                                   "id": "EnLor",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -420512,7 +420512,7 @@
                             {
                               "type": "frame",
                               "id": "C95Ne",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -420534,7 +420534,7 @@
                                   "id": "MbGko",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -422374,7 +422374,7 @@
                             {
                               "type": "frame",
                               "id": "DxlLU",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -422396,7 +422396,7 @@
                                   "id": "dCe1B",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -423992,7 +423992,7 @@
                             {
                               "type": "frame",
                               "id": "k5c9EM",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -424014,7 +424014,7 @@
                                   "id": "fskgb",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -425654,7 +425654,7 @@
                             {
                               "type": "frame",
                               "id": "q5o5nv",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -425676,7 +425676,7 @@
                                   "id": "NyxgS",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -427516,7 +427516,7 @@
                             {
                               "type": "frame",
                               "id": "K1kUUJ",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -427538,7 +427538,7 @@
                                   "id": "J3iRrd",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -433282,7 +433282,7 @@
                             {
                               "type": "frame",
                               "id": "KROMI",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -433304,7 +433304,7 @@
                                   "id": "axevD",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -436010,7 +436010,7 @@
                             {
                               "type": "frame",
                               "id": "sUxU7",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -436032,7 +436032,7 @@
                                   "id": "jzdRE",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -438573,7 +438573,7 @@
                             {
                               "type": "frame",
                               "id": "A623yv",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -438595,7 +438595,7 @@
                                   "id": "Gmuvk",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -441301,7 +441301,7 @@
                             {
                               "type": "frame",
                               "id": "hNsaq",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -441323,7 +441323,7 @@
                                   "id": "b0EAF",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -482777,7 +482777,7 @@
                             {
                               "type": "frame",
                               "id": "p133ty",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -482799,7 +482799,7 @@
                                   "id": "kIi5y",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -484357,7 +484357,7 @@
                             {
                               "type": "frame",
                               "id": "gD2DU",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -484379,7 +484379,7 @@
                                   "id": "XnRgK",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -640136,7 +640136,7 @@
                             {
                               "type": "frame",
                               "id": "vfQqQ",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -640158,7 +640158,7 @@
                                   "id": "n211Mc",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -642185,7 +642185,7 @@
                             {
                               "type": "frame",
                               "id": "Mf9Cw",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -642207,7 +642207,7 @@
                                   "id": "fZCBG",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -644180,7 +644180,7 @@
                             {
                               "type": "frame",
                               "id": "ADX1a",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -644202,7 +644202,7 @@
                                   "id": "WCINK",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -645920,7 +645920,7 @@
                             {
                               "type": "frame",
                               "id": "lPeX8",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -645942,7 +645942,7 @@
                                   "id": "u4XaeI",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -657620,7 +657620,7 @@
                             {
                               "type": "frame",
                               "id": "E2mC8",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -657642,7 +657642,7 @@
                                   "id": "y4Ovj",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -659802,7 +659802,7 @@
                             {
                               "type": "frame",
                               "id": "qCbis",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -659824,7 +659824,7 @@
                                   "id": "u5zNp",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -661984,7 +661984,7 @@
                             {
                               "type": "frame",
                               "id": "tPPBf",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -662006,7 +662006,7 @@
                                   "id": "zHh3z",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -686323,7 +686323,7 @@
                             {
                               "type": "frame",
                               "id": "Pj1iP",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -686345,7 +686345,7 @@
                                   "id": "D8yOP",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -688037,7 +688037,7 @@
                             {
                               "type": "frame",
                               "id": "I4Fejt",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -688059,7 +688059,7 @@
                                   "id": "nU2VF",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,
@@ -719565,7 +719565,7 @@
                             {
                               "type": "frame",
                               "id": "W3yZu",
-                              "name": "g Workspace",
+                              "name": "g Tools",
                               "width": "fill_container",
                               "gap": 8,
                               "padding": [
@@ -719587,7 +719587,7 @@
                                   "id": "muVXp",
                                   "name": "l",
                                   "fill": "$text-secondary",
-                                  "content": "Workspace",
+                                  "content": "Tools",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 12.5,

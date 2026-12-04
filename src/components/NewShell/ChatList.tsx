@@ -6,7 +6,6 @@ import {
   CalendarClock, Check, ChevronDown, ChevronRight, Ellipsis, Folder, Inbox, Pencil, Pin, Trash2,
 } from 'lucide-react';
 import { Button, StatusSquare } from '@/components/ui';
-import { BrandMark } from '@/components/Brand';
 import { useElectronAgents } from '@/hooks/useElectron';
 import type { ChatError, ChatView, ChatWorkItem } from '@/types/electron';
 import { chatSections, chatStateWord, sectionOf, type ChatSectionName } from '@/lib/chat-sections';
@@ -424,7 +423,8 @@ export function ChatList({ query, selectedId, tarsCurrent }: {
             className={`h-[54px] px-3 flex flex-col justify-center gap-[3px] transition-colors ${tarsCurrent ? 'bg-accent-dim' : 'hover:bg-secondary'}`}
           >
             <span className="flex items-center gap-2.5">
-              <BrandMark className="w-[7px] h-[7px] shrink-0" />
+              {/* A state square, as every chat row has (`chat Tars` in the `B · …` sidebars): Tars, all projects, is never at work on its own. */}
+              <span aria-hidden className="w-[7px] h-[7px] shrink-0 bg-text-muted" />
               <span className={`text-[14.5px] leading-[1.3] ${tarsCurrent ? 'text-accent-ink font-medium' : 'text-foreground'}`}>Tars</span>
             </span>
             <span className="pl-[17px] font-mono text-[11.5px] leading-[1.3] text-text-muted">all projects</span>

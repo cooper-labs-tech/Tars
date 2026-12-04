@@ -44,3 +44,29 @@ export function shellPlaceFor(raw: string): ShellPlace | null {
   }
   return null;
 }
+
+/**
+ * What the Settings icon says, and whether it is in its box. Settings opens as a
+ * card, a dialog: the icon is expanded while that card is open, and only then.
+ * At its address, /settings, with no card, it is the page on screen instead.
+ */
+export function settingsButtonAria(place: ShellPlace | null, openPage: string | null): { expanded: boolean; current: 'page' | undefined; lit: boolean } {
+  const expanded = openPage === 'settings';
+  const atItsPage = place === 'settings' && openPage === null;
+  return { expanded, current: atItsPage ? 'page' : undefined, lit: expanded || atItsPage };
+}
+
+/**
+ * Whether "/" goes to the chats' search, as the field's hint says: not while the
+ * person types somewhere (a field, an editable element, a terminal), not with a
+ * modifier, and not while a card covers the app, whose search sits behind it.
+ */
+export function slashGoesToSearch(
+  event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean },
+  target: { tagName: string; isContentEditable: boolean; inTerminal: boolean } | null,
+  cardOpen: boolean,
+): boolean {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || cardOpen) return false;
+  if (!target) return true;
+  return !(target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.inTerminal);
+}

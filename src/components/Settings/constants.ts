@@ -95,7 +95,8 @@ export const SECTION_GROUPS: SettingsGroup[] = [
   },
   {
     id: 'workspace',
-    label: 'Workspace',
+    // Tools, not Workspace, which names the terminals grid since direction B (#759, the orchestrator's call on the Audit's S2).
+    label: 'Tools',
     icon: GitCommit,
     children: [
       { id: 'git', label: 'Git', description: 'How Tars commits, branches and worktrees on your behalf.', icon: GitCommit },

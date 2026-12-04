@@ -4,14 +4,15 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  ArrowDownToLine, CalendarClock, Ellipsis, FolderPlus, House, LayoutGrid, Search, Settings, SquareKanban, SquarePen,
+  ArrowDownToLine, CalendarClock, Ellipsis, FolderPlus, House, LayoutGrid, Search, Settings, SquareKanban, SquarePen, X,
 } from 'lucide-react';
 import { ChatList } from './ChatList';
-import { BrandMark } from '@/components/Brand';
+import { BrandGrid } from '@/components/Brand';
 import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
-import { shellPlaceFor, type ShellPlace } from '@/lib/new-shell';
+import { settingsButtonAria, shellPlaceFor, slashGoesToSearch, type ShellPlace } from '@/lib/new-shell';
+import { addProject } from '@/lib/add-project';
 import { useStore } from '@/store';
 import { MORE_PAGES, type MorePageId } from './more-pages';
 import { hoverEnd, hoverStart } from '@/lib/prefetch-on-hover';
@@ -69,6 +70,8 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
   const { vaultUnreadCount, pendingUpdateVersion, setUpdateBannerDismissed } = useStore();
   const [moreOpen, setMoreOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // Why Tars refused the last folder picked with Add a project, until closed or the next one.
+  const [refusal, setRefusal] = useState<string | null>(null);
   const moreArea = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const router = useRouter();
@@ -94,40 +97,42 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
     };
   }, [moreOpen]);
 
-  // "/" goes to the search, as the field's hint says, unless the person is typing somewhere already.
+  // "/" goes to the search, as the field's hint says, unless the person is typing somewhere already
+  // or a card covers the app, the search behind it.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.closest('.xterm'))) return;
+      const el = event.target instanceof HTMLElement ? event.target : null;
+      const target = el && { tagName: el.tagName, isContentEditable: el.isContentEditable, inTerminal: !!el.closest('.xterm') };
+      if (!slashGoesToSearch(event, target, openPage !== null)) return;
       event.preventDefault();
       searchField.current?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [openPage]);
 
-  const addProject = async () => {
-    const chosen = await openFolderDialog?.();
-    if (!chosen) return;
-    await window.electronAPI?.fs?.addCustomProject(chosen.replace(/\/+$/, ''));
-    router.push('/projects');
+  // A folder Tars adds opens Projects, which reads its list again; one it refuses is said here, in its words.
+  const onAddProject = async () => {
+    setRefusal(null);
+    const outcome = await addProject(() => openFolderDialog(), window.electronAPI?.fs?.addCustomProject);
+    if (outcome.kind === 'refused') setRefusal(outcome.reason);
+    else if (outcome.kind === 'added') router.push('/projects');
   };
 
   const moreCurrent = place === 'more' || (openPage !== null && openPage !== 'settings');
-  const settingsCurrent = openPage === 'settings' || (place === 'settings' && openPage === null);
+  const settings = settingsButtonAria(place, openPage);
 
   return (
     <aside aria-label="Sidebar" className="fixed left-0 top-0 h-screen w-[264px] bg-background flex flex-col gap-4 pt-6 px-3 z-50">
       <div className="window-drag flex items-center gap-3 h-9 pl-3 pr-1 shrink-0">
-        <BrandMark className="w-[15px] h-[15px] shrink-0" />
+        <BrandGrid />
         <span className="font-serif text-[28px] leading-none text-foreground">Tars</span>
         <span className="flex-1" />
         <button
           type="button"
           aria-label="Add a project"
           title="Add a project"
-          onClick={() => { void addProject(); }}
+          onClick={() => { void onAddProject(); }}
           className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors"
         >
           <FolderPlus className="w-[18px] h-[18px]" />
@@ -143,6 +148,24 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
           <SquarePen className="w-[18px] h-[18px]" />
         </button>
       </div>
+
+      {refusal && (
+        <div role="alert" className="flex items-start gap-2.5 py-3 pl-3 pr-1.5 bg-card shrink-0">
+          <span aria-hidden className="mt-[6px] w-[7px] h-[7px] shrink-0 bg-status-error" />
+          <div className="flex-1 min-w-0 flex flex-col gap-0.5 text-[13.5px] leading-[1.45]">
+            <p className="font-medium text-status-error">Not added.</p>
+            <p className="text-text-secondary break-words">{refusal}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setRefusal(null)}
+            className="-mt-1.5 w-8 h-8 shrink-0 flex items-center justify-center text-text-muted hover:text-foreground transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <label className="flex items-center gap-2.5 h-10 px-3 bg-card shrink-0 cursor-text">
         <Search className="w-4 h-4 text-text-muted shrink-0" />
@@ -255,11 +278,12 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
           type="button"
           aria-label="Settings"
           aria-haspopup="dialog"
-          aria-expanded={settingsCurrent}
+          aria-expanded={settings.expanded}
+          aria-current={settings.current}
           onPointerEnter={() => hoverStart(ROUTE_OF.settings)}
           onPointerLeave={hoverEnd}
           onClick={() => onOpenPage('settings')}
-          className={iconBox(settingsCurrent)}
+          className={iconBox(settings.lit)}
         >
           <Settings className="w-[18px] h-[18px]" />
           <Tip label="Settings" />
