@@ -199,12 +199,14 @@ export function agentLine(a: HomeAgent, now: Date): string {
   }
 }
 
-/** How many of a call's lines the ask's block shows before it scrolls (`B · Home, a long call`: 160 high). */
-export const CALL_LINES = 8;
-
-/** Under a call longer than its block: how many lines it holds, so the person scrolls before allowing it. */
-export function callCaption(lineCount: number): string {
-  return lineCount > CALL_LINES ? `${lineCount} lines. The call scrolls here; the answers stay.` : '';
+/**
+ * Under a call that overflows its block (`B · Home, a long call`: 160 high, then it scrolls): how many lines it
+ * holds, so the person scrolls before allowing it. Whether it overflows is measured, not counted: a single line
+ * wraps past the block as surely as forty do.
+ */
+export function callCaption(lineCount: number, overflows: boolean): string {
+  if (!overflows) return '';
+  return `${lineCount} ${lineCount === 1 ? 'line' : 'lines'}. The call scrolls here; the answers stay.`;
 }
 
 const WITHHELD_SENTENCE = 'Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its terminal.';
