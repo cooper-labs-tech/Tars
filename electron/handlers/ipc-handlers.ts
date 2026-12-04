@@ -16,6 +16,7 @@ import { noteWaker, publishedWaking, screenWhileAsleep, wakeAgent, wakesOnKey } 
 import { publishedWaitingOn } from '../utils/waiting-on';
 import { defaultShell } from '../utils/default-shell';
 import { openTerminal } from '../utils/open-terminal';
+import { openExternalUrl, OPENS_HTTPS } from '../utils/external-url';
 import { checkForUpdates, downloadUpdate, quitAndInstall } from '../services/update-checker';
 import { registerMemoryHandlers } from './memory-handlers';
 import { registerObsidianHandlers } from './obsidian-handlers';
@@ -2259,10 +2260,10 @@ function registerUpdateHandlers(): void {
 
   ipcMain.handle('app:quitAndInstall', async () => quitAndInstall());
 
-  ipcMain.handle('app:openExternal', async (_event, url: string) => {
-    shell.openExternal(url);
-    return { success: true };
-  });
+  // The update's download page, from Settings and the update banner: an https: page and nothing else.
+  ipcMain.handle('app:openExternal', async (_event, url: unknown) => ({
+    success: openExternalUrl(url, OPENS_HTTPS, 'app:openExternal'),
+  }));
 }
 
 // ============== File System IPC Handlers ==============
