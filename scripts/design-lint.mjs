@@ -169,11 +169,15 @@ function main() {
   };
 
   check('no inline border-radius', String.raw`style=\{\{ *borderRadius`);
-  check('no drop shadows', String.raw`shadow-(sm|md|lg|xl|2xl)`);
-  check('no gradients', String.raw`bg-gradient`);
+  // Every size, the bare one included; not shadow-none, a shadowRoot or a box-shadow.
+  check('no drop shadows', String.raw`shadow-(2xs|xs|sm|md|lg|xl|2xl)|(^|[^-[:alnum:]_])shadow([^-[:alnum:]_]|$)`);
+  // Tailwind 3's name, and Tailwind 4's three.
+  check('no gradients', String.raw`bg-(gradient|linear|radial|conic)([^[:alnum:]_]|$)`);
   check('no decorative ping', String.raw`animate-ping`);
-  // Every colour family of Tailwind 4.3's theme (__tests__/scripts/design-lint.test.ts reads them from it).
-  check('no raw tailwind palette', String.raw`(text|bg|border)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)-[0-9]`);
+  // Every colour family of Tailwind 4.3's theme (__tests__/scripts/design-lint.test.ts reads them from it),
+  // on every prefix that takes a colour: a border side, a ring, a fill, a gradient's stops. The prefix
+  // stands on its own, so a word that only ends like one ("onto") is not read as one.
+  check('no raw tailwind palette', String.raw`(^|[^-[:alnum:]_])(text|bg|border|border-[trblxyse]|ring|fill|divide|outline|placeholder|from|via|to)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)-[0-9]`);
   // Three, four, six or eight hex digits standing on their own: #fff, #1a1a1aff,
   // and the same inside a class, a style or a stylesheet. Not &#8226;, which is an
   // HTML entity, and not #12345, which is no colour at all.
