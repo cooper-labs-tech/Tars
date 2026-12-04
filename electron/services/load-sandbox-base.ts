@@ -1,12 +1,13 @@
 /**
- * Codex's macOS seatbelt base policy, verbatim: the policy and its macOS platform defaults as compiled into
- * openai/codex 0.163.0 (https://github.com/openai/codex), up to its read of /Applications. Licensed under the Apache
- * License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Deny by default: no LaunchServices, no Apple Event,
- * no job creation, signals and process information within the sandbox only, every XPC service refused by name.
+ * Codex's macOS seatbelt policy as compiled into openai/codex 0.163.0 (https://github.com/openai/codex), verbatim: its
+ * base policy, its preferences policy (which Codex adds only when a session reads the whole disk) and its read-only
+ * platform defaults, then its read of /Applications. Licensed under the Apache License, Version 2.0
+ * (http://www.apache.org/licenses/LICENSE-2.0). Deny by default: no LaunchServices, no Apple Event, no job creation,
+ * signals and process information within the sandbox only, every XPC service refused by name.
  *
- * Not changed here: services/load-sandbox.ts makes its changes where it uses it (the preference reads, audio, power
- * management, the app-sandbox extensions, trustd and notifyd taken out; the firmlink lines' filters required together),
- * and fails when a line it changes is not found, so a new copy of this text cannot drop a change silently.
+ * Not changed here: services/load-sandbox.ts makes its changes where it uses it (the preferences policy's rules, audio,
+ * power management, the app-sandbox extensions, trustd and notifyd taken out; the firmlink lines' filters required
+ * together), and fails when a line it changes is not found, so a new copy of this text cannot drop a change silently.
  */
 export const CODEX_SEATBELT_BASE = [
   '(version 1)',
