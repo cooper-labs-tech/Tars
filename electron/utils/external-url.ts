@@ -33,7 +33,18 @@ export function externalUrlOf(raw: unknown, schemes: readonly WebScheme[]): { hr
   // An http: or https: URL parses only with a host; a mail link has none.
   if (!(schemes as readonly string[]).includes(url.protocol)) return { refused: 'not a link Tars opens' };
   if (url.username || url.password) return { refused: 'a user name or a password in it' };
-  return { href: url.href };
+  return { href: url.protocol === 'mailto:' ? mailLink(url) : url.href };
+}
+
+/** The fields of a mail link the mail app gets; some mail apps read others too (an attachment, a header). */
+const MAIL_FIELDS = new Set(['to', 'cc', 'bcc', 'subject', 'body']);
+
+/** A mail link with its addresses and only those fields, each as it was written. */
+function mailLink(url: URL): string {
+  const kept = url.search.slice(1).split('&').filter((field) => {
+    try { return MAIL_FIELDS.has(decodeURIComponent(field.split('=')[0]).toLowerCase()); } catch { return false; }
+  });
+  return `mailto:${url.pathname}${kept.length ? `?${kept.join('&')}` : ''}`;
 }
 
 /** Opens it in the system's browser when it is a web page of `schemes`; false, logged, when it is refused. */
