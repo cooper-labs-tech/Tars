@@ -28,7 +28,9 @@ import { shellPlaceFor } from '../../src/lib/new-shell';
  * 10. the terminals grid, at /, keeps the Dashboard's name instead of
  *     Workspace's, the owner's name for it;
  * 11. Projects, which opens from More in B, lights an entry of its own: the
- *     frames light More under /projects and a project's page.
+ *     frames light More under /projects and a project's page;
+ * 12. Settings, its own icon in B, lights nothing at its address, /settings,
+ *     or a path that only starts like it (/settingsX) lights it.
  */
 
 describe('shellPlaceFor', () => {
@@ -61,7 +63,7 @@ describe('shellPlaceFor', () => {
   });
 
   it('lights no main entry for a page of More or a path no entry owns (6)', () => {
-    for (const path of ['/usage', '/settings', '/agents', '/skills', '/whats-new', '/nowhere']) {
+    for (const path of ['/usage', '/agents', '/skills', '/whats-new', '/nowhere']) {
       expect(shellPlaceFor(path)).toBeNull();
     }
   });
@@ -77,6 +79,13 @@ describe('shellPlaceFor', () => {
     expect(shellPlaceFor('/home/')).toBe('home');
     expect(shellPlaceFor('/home?x=1')).toBe('home');
     expect(shellPlaceFor('/homepage')).toBeNull();
+  });
+
+  it('gives /settings to Settings, its own icon since B (12)', () => {
+    expect(shellPlaceFor('/settings')).toBe('settings');
+    expect(shellPlaceFor('/settings/')).toBe('settings');
+    expect(shellPlaceFor('/settings?section=system')).toBe('settings');
+    expect(shellPlaceFor('/settingsX')).toBeNull();
   });
 
   it('does not light an entry for a path that only starts like it (7)', () => {
