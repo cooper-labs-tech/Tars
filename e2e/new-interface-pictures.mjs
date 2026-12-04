@@ -338,8 +338,7 @@ try {
   // 2.1.0, where the New interface switch was).
   await page.goto(`${DEV_URL}/chats?chat=${encodeURIComponent(scroll.id)}`, { waitUntil: 'domcontentloaded' });
   await thread.getByText('Both are in.', { exact: false }).waitFor({ timeout: 60_000 });
-  await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Settings' }).click();
+  await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('navigation', { name: 'Main menu' }).getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   const row = settings.locator('[data-settings-row]', { hasText: 'Appearance' });
   await row.getByRole('radiogroup', { name: 'Appearance' }).getByRole('radio', { name: 'Dark', checked: true }).waitFor({ timeout: 60_000 });

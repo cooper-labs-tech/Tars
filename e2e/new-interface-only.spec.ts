@@ -22,8 +22,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    Settings, Preferences but does not switch the theme, or the choice is lost at the next launch. Or
  *    Preferences still offers the New interface switch, which would do nothing.
  * 4. The digit shortcuts are dead: they were mounted by the classic sidebar only. Or a digit is moved:
- *    1 Dashboard, 2 Agents, 3 Kanban, 4 Schedules, 5 Review, 6 Logs, 7 Vault, 8 Projects, 9 Extensions,
- *    0 Usage. A page of the main menu is navigated to and its entry is current; a page of More opens as
+ *    1 Workspace (the terminals grid), 2 Agents, 3 Kanban, 4 Schedules, 5 Review, 6 Logs, 7 Vault,
+ *    8 Projects, 9 Extensions, 0 Usage. A page of the main menu is navigated to and its entry is current
+ *    (Projects, which opens from More since direction B, makes More current); a page of More opens as
  *    its card, over the page that was there, which does not move.
  * 5. A chat's conversation is not followed: the follower ran only while the switch was on, so for
  *    everyone who never turned the preview on a chat would stay silent.
@@ -41,21 +42,23 @@ import { DEV_URL, apiPort } from './ports.mjs';
 
 /** The launch splash, over the page on every document load until its checks answer (4 s at most). */
 const SPLASH = 'div.fixed.inset-0.z-\\[200\\]';
-const MAIN = ['Chat', 'Projects', 'Dashboard', 'Kanban', 'Schedules'];
+/** The page links of the sidebar's foot, by their names (B: icons, each named on hover); More and Settings are buttons. */
+const MAIN = ['Home', 'Workspace', 'Kanban', 'Schedules'];
 const SETTINGS = (dir: string) => path.join(dir, 'app-settings.json');
 const QUIET = { autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9' };
 const THEME_LABEL = /\b(theme|appearance|light|dark)\b/i;
 /** Cmd on macOS and Linux, Ctrl on Windows (pageShortcutDigit). */
 const MOD = process.platform === 'win32' ? 'Control' : 'Meta';
-const DIGITS: Array<{ digit: string; label: string; kind: 'main' | 'more'; href?: string }> = [
-  { digit: '1', label: 'Dashboard', kind: 'main', href: '/' },
+/** `lights`: the control of the foot that shows the page as current, when it is not the page's own link (Projects opens from More). */
+const DIGITS: Array<{ digit: string; label: string; kind: 'main' | 'more'; href?: string; lights?: string }> = [
+  { digit: '1', label: 'Workspace', kind: 'main', href: '/' },
   { digit: '2', label: 'Agents', kind: 'more' },
   { digit: '3', label: 'Kanban', kind: 'main', href: '/kanban' },
   { digit: '4', label: 'Schedules', kind: 'main', href: '/crons' },
   { digit: '5', label: 'Review', kind: 'more' },
   { digit: '6', label: 'Logs', kind: 'more' },
   { digit: '7', label: 'Vault', kind: 'more' },
-  { digit: '8', label: 'Projects', kind: 'main', href: '/projects' },
+  { digit: '8', label: 'Projects', kind: 'main', href: '/projects', lights: 'More' },
   { digit: '9', label: 'Extensions', kind: 'more' },
   { digit: '0', label: 'Usage', kind: 'more' },
 ];
@@ -90,10 +93,12 @@ const menuOf = (page: Page) => sidebarOf(page).getByRole('navigation', { name: '
 /** The new shell, and nothing of the classic one: its main menu, More, and no sidebar theme button. */
 async function expectNewShell(page: Page): Promise<string[]> {
   await expect(menuOf(page), 'the new shell: its main menu').toBeVisible({ timeout: 90_000 });
-  await expect(menuOf(page).getByRole('link')).toHaveText(MAIN);
+  const names = () => menuOf(page).getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('aria-label')));
+  await expect.poll(names).toEqual(MAIN);
   await expect(sidebarOf(page).getByRole('button', { name: 'More' })).toBeVisible();
+  await expect(menuOf(page).getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^(Light|Dark) Mode$/ }), 'the classic sidebar\'s theme button').toHaveCount(0);
-  return (await menuOf(page).getByRole('link').allInnerTexts()).map(s => s.trim());
+  return (await names()).map(name => name ?? '');
 }
 
 const readFile = (dir: string): Record<string, unknown> | null =>
@@ -102,17 +107,11 @@ const pathOf = (page: Page) => new URL(page.url()).pathname.replace(/(.)\/$/, '$
 const isDark = (page: Page) => page.evaluate(() => document.documentElement.classList.contains('dark'));
 const storedTheme = (page: Page) => page.evaluate(() => localStorage.getItem('tars-theme'));
 
-async function openMorePage(page: Page, label: string): Promise<Locator> {
-  await sidebarOf(page).getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: label, exact: true }).click();
-  const card = page.getByRole('dialog', { name: label });
-  await expect(card).toBeVisible({ timeout: 30_000 });
-  return card;
-}
-
-/** Settings, opened from More, at Preferences, which it opens on. */
+/** Settings, opened from its own icon at the sidebar's foot, at Preferences, which it opens on. */
 async function openPreferences(page: Page): Promise<Locator> {
-  const card = await openMorePage(page, 'Settings');
+  await menuOf(page).getByRole('button', { name: 'Settings', exact: true }).click();
+  const card = page.getByRole('dialog', { name: 'Settings' });
+  await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card.locator('[data-settings-row]', { hasText: 'Start agents when Tars opens' })).toBeVisible({ timeout: 60_000 });
   return card;
 }
@@ -260,7 +259,9 @@ test('every digit shortcut keeps its page: a main menu page is navigated to, a p
       await page.keyboard.press(`${MOD}+${d.digit}`);
       let ok: boolean;
       if (d.kind === 'main') {
-        const entry = menuOf(page).getByRole('link', { name: d.label, exact: true });
+        const entry = d.lights
+          ? menuOf(page).getByRole('button', { name: d.lights, exact: true })
+          : menuOf(page).getByRole('link', { name: d.label, exact: true });
         ok = await expect.poll(async () => pathOf(page) === d.href && (await entry.getAttribute('aria-current')) === 'page', { timeout: 8_000 })
           .toBe(true).then(() => true, () => false);
       } else {

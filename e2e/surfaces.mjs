@@ -21,6 +21,8 @@ import * as path from 'node:path';
 /** @type {Surface[]} */
 export const PAGES = [
   { name: 'dashboard', route: '/' },
+  // Home, the first of the six page icons since direction B (frame `B · Home`, design/modern-a.pen).
+  { name: 'home', route: '/home' },
   // The room list counts the agents the sweep launches as it starts, and chat
   // is the second surface visited: waiting lets those counts settle. Better
   // than masking the list: a masked panel is a pink rectangle in the baseline
