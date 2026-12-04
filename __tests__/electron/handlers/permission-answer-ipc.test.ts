@@ -35,6 +35,9 @@
  * 14. A refused answer leaves no line in permissions.log, which records every decision with who decided, so an allow
  *     that changed nothing cannot be told later; or its line holds what it said (a deny's reason) or what was asked.
  *     Nor is a line written for an agent Tars does not know.
+ * 15. An answer that names the question held but that the question does not take (an allow of a call not shown whole,
+ *     a decision none of allow, deny and ask) is written nowhere, though permissions.log holds every answer not taken;
+ *     or it is, without why; or its return changes for the window.
  *
  * The handlers are the real ones; the question is held as the route holds it.
  */
@@ -147,6 +150,7 @@ describe('an answer lands only on the question it was given for', () => {
   const next = (agent: AgentStatus) => holdPermissionAsk(agent, { tool: 'Bash', toolUseId: 'toolu_2', fields: { command: 'git push --force' }, waitingOn: { kind: 'permission', text: 'git push --force' } }, () => undefined);
   const ended = { success: false, error: 'the question it answers has ended' };
   const namesNone = { success: false, error: 'it names no question' };
+  const log = () => (fs.existsSync(PERMISSION_LOG) ? fs.readFileSync(PERMISSION_LOG, 'utf8') : '');
 
   // The questions left held end, their waits with them.
   afterEach(() => { endPermissionAsks(); vi.useRealTimers(); });
@@ -250,7 +254,6 @@ describe('an answer lands only on the question it was given for', () => {
     const shown = agent.permissionAsk!.askedAt;
     vi.setSystemTime(Date.now() + 1_000);
     void next(agent);
-    const log = () => (fs.existsSync(PERMISSION_LOG) ? fs.readFileSync(PERMISSION_LOG, 'utf8') : '');
     const before = log().length;
 
     await answer('deny', 'REASON-TYPED-IN-THE-WINDOW', shown);
@@ -260,12 +263,34 @@ describe('an answer lands only on the question it was given for', () => {
 
     const added = log().slice(before).split('\n').filter(Boolean);
     expect(added).toHaveLength(3);
-    expect(added[0]).toMatch(/ \[permission\] Backend \(a1\) the user's deny not taken: the question it answers has ended$/);
-    expect(added[1]).toMatch(/ \[permission\] Backend \(a1\) the user's allow not taken: it names no question$/);
-    expect(added[2]).toMatch(/ \[permission\] Backend \(a1\) the user's answer not taken: the question it answers has ended$/);
+    expect(added[0]).toMatch(/ \[permission\] Backend \(a1\) the user's deny not taken by Tars: the question it answers has ended$/);
+    expect(added[1]).toMatch(/ \[permission\] Backend \(a1\) the user's allow not taken by Tars: it names no question$/);
+    expect(added[2]).toMatch(/ \[permission\] Backend \(a1\) the user's answer not taken by Tars: the question it answers has ended$/);
     for (const line of added) {
       for (const content of ['REASON-TYPED', 'rm -rf', 'git push', shown]) expect(line, content).not.toContain(content);
     }
+  });
+
+  it('15. an answer its question does not take is written down with why, and the window reads the same', async () => {
+    const { agent } = held();
+    dropPermissionAsks('a1');
+    // A file tool, asked by its path alone: the window may refuse it, never allow it.
+    const pending = holdPermissionAsk(agent, { tool: 'Write', toolUseId: 'toolu_w', fields: { file_path: '/p/notes.md' }, waitingOn: { kind: 'permission', text: 'Write /p/notes.md' }, withheld: true }, () => undefined);
+    const askedAt = agent.permissionAsk!.askedAt;
+    const before = log().length;
+
+    expect(await answer('allow', undefined, askedAt)).toEqual({ success: false });
+    expect(await answer('yes', 'REASON-TYPED-IN-THE-WINDOW', askedAt)).toEqual({ success: false });
+    expect(await settled(pending)).toBe(false);
+    expect(await answer('deny', undefined, askedAt)).toEqual({ success: true });
+    expect(await pending).toMatchObject({ decision: 'deny' });
+
+    const added = log().slice(before).split('\n').filter(Boolean);
+    expect(added).toHaveLength(3);
+    expect(added[0]).toMatch(/ \[permission\] Backend \(a1\) the user's allow not taken by Tars: what it asks was not shown whole, so the window may refuse it but not allow it$/);
+    expect(added[1]).toMatch(/ \[permission\] Backend \(a1\) the user's answer not taken by Tars: it is not allow, deny or ask$/);
+    expect(added[2]).toMatch(/ \[permission\] Backend \(a1\) Write deny by the user: Write \/p\/notes\.md$/);
+    for (const line of added.slice(0, 2)) expect(line).not.toContain('REASON-TYPED');
   });
 });
 
