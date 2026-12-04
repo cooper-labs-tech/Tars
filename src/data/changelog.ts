@@ -24,6 +24,7 @@ export const CHANGELOG: Release[] = [
       'Traces: a new page lists the recorded sessions, filtered by project, harness and date, and opens one with its turns and each request\'s exchange. You can export sessions to a JSONL file or delete them. Storage shows the cap and the retention, and makes, rotates or revokes the reader token, which is shown once. Who may be traced holds your CLI and model pairs: add one, remove one with an undo, or import a list from a file.',
       'Traces, Upload: the back-office address, the notice of what leaves this computer, a session previewed exactly as it would be sent, your consent, the upload\'s state, and "Delete everything" with what follows it: in progress, waiting for the back-office to confirm, given up, or cleared. A call that fails says why where you made it.',
       'When Tars cannot save a change that takes something away from sharing, it says so on Traces, Upload until the change is saved, and beside the control you used until then or until you leave that view.',
+      'Tars now carries a NOTICE file that names the code it takes from other projects and their licences: the macOS sandbox policy taken from OpenAI Codex (Apache License 2.0), with Codex\'s own notice, and the terminal status parser ported from Orca (MIT). It sits in the app\'s resources folder with Tars\'s licence and the Apache License\'s text.',
     ],
   },
   {

@@ -58,6 +58,18 @@
     ],
     "extraResources": [
       {
+        "from": "NOTICE",
+        "to": "NOTICE"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "licenses",
+        "to": "licenses"
+      },
+      {
         "from": "mods/tars-state",
         "to": "mods/tars-state"
       },
