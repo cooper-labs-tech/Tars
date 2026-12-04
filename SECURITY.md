@@ -975,8 +975,9 @@ tell where such a message starts or ends.
 **What it is.** Tars records each of those messages when it receives it: an
 id (`ow-` and 12 hex characters), its text as received, when, how
 (`window`, `Telegram` or `phone`), the project it was addressed to, the chat that
-received it when one did, what it was (an answer to a question, a reply to a
-report or to a message, a message to the project) and, for an answer, the
+received it when one did, what it was (an answer to a question, a choice among
+a question's, a reply to a report or to a message, a message to the project)
+and, for an answer, the
 question with who asked it and when. In memory only:
 a restart of Tars forgets them, and nothing is ever written where an agent can
 write. Those who could have received them may ask Tars to relay one, by its id
@@ -1192,7 +1193,11 @@ words, one or the other. Words are cleaned of what does not show and refused
 past 4,096 characters, never cut. The answer goes in after `Message from the
 user via phone: `, a choice as its number and label, and is recorded as the
 owner's words with `via: 'phone'` (§ 8): that route makes both, and nothing
-else does (a test reads the main process for any other). The first answer wins,
+else does (a test reads the main process for any other). A choice's label is
+the asking agent's text, so its words say "a choice among the question's", and
+a label or a line holding a character that does not show is refused when the
+question is asked: what Telegram, the phone and the window show of a choice is
+what goes in and is recorded. The first answer wins,
 on the relay or the phone: the question is marked answered before anything is
 awaited, so a second answer is a 409 on the phone, or told on Telegram that it
 was already answered.

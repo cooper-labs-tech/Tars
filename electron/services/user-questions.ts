@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { privatePath } from '../constants';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { redactSecrets } from '../utils/redact-secrets';
+import { hiddenRemoved } from '../utils/reveal';
 import { ownerWords, type OwnerWordsVia } from './owner-words';
 import { twoZones } from '../utils/two-zones';
 import { hasOrchestratorPowers } from '../core/agent-role';
@@ -116,13 +117,17 @@ const quoted = (s: string) => redactSecrets(s).split(/\r?\n/).map(line => `> ${l
 /**
  * A question's choices, as the agent gave them (N6): 2 to 4, each a label of one line, 1 to 60 characters, and an
  * optional line of one line up to 200; kept trimmed, in order. None given: no choices.
+ * Neither holds a character reveal() writes out (the Audit's M1 on #753): the phone and the window show a choice
+ * cleaned and Telegram shows such a character as nothing, while a choice taken goes into the owner's words, verified
+ * by Tars, as its label is written. An emoji keeps its joiners and its variation selector.
  */
 function choicesOf(input: unknown): { ok: true; options?: QuestionOption[] } | { ok: false; error: string } {
   if (input === undefined || input === null) return { ok: true };
   const refused = {
     ok: false as const,
-    error: `options are ${MIN_OPTIONS} to ${MAX_OPTIONS} choices, each a label of one line, 1 to ${MAX_LABEL} characters, with an optional line of at most ${MAX_LINE}.`,
+    error: `options are ${MIN_OPTIONS} to ${MAX_OPTIONS} choices, each a label of one line, 1 to ${MAX_LABEL} characters, with an optional line of at most ${MAX_LINE}, and nothing in either that does not show.`,
   };
+  const shows = (s: string) => hiddenRemoved(s) === s;
   if (!Array.isArray(input) || input.length < MIN_OPTIONS || input.length > MAX_OPTIONS) return refused;
   const options: QuestionOption[] = [];
   for (const choice of input) {
@@ -131,9 +136,9 @@ function choicesOf(input: unknown): { ok: true; options?: QuestionOption[] } | {
     if (typeof label !== 'string' || (line !== undefined && line !== null && typeof line !== 'string')) return refused;
     const name = label.trim();
     // One line: oneLine changes nothing but the ends of a text with no line end in it.
-    if (!name || name.length > MAX_LABEL || oneLine(label) !== name) return refused;
+    if (!name || name.length > MAX_LABEL || oneLine(label) !== name || !shows(name)) return refused;
     const more = typeof line === 'string' ? line.trim() : '';
-    if (more.length > MAX_LINE || (typeof line === 'string' && oneLine(line) !== more)) return refused;
+    if (more.length > MAX_LINE || (typeof line === 'string' && oneLine(line) !== more) || !shows(more)) return refused;
     options.push(more ? { label: name, line: more } : { label: name });
   }
   return { ok: true, options };
@@ -263,12 +268,15 @@ export async function answerUserQuestion(id: string, given: { text: string } | {
     };
   }
   let answer: string;
+  // A choice is the asking agent's text, which the owner chose (the Audit's N3 on #753): its words say so.
+  let about = 'an answer to a question';
   if ('choice' in given) {
     const chosen = q.options?.[given.choice];
     if (!chosen) {
       return { state: 'refused', question: q, why: q.options ? `That question has ${q.options.length} choices, from index 0.` : 'That question has no choices: answer it in words.' };
     }
     answer = `Choice ${given.choice + 1}: ${chosen.label}`;
+    about = 'a choice among the question\'s';
   } else {
     answer = given.text.trim();
   }
@@ -276,7 +284,7 @@ export async function answerUserQuestion(id: string, given: { text: string } | {
   // The owner's own words, for the project that asked: what its orchestrator may relay under Tars's mark (SECURITY.md §8).
   ownerWords.record({
     text: answer, via, projectPath: q.projectPath, ...(q.chat ? { chatId: q.chat.id } : {}),
-    about: 'an answer to a question', question: { text: q.question, by: q.agentName, at: q.askedAt },
+    about, question: { text: q.question, by: q.agentName, at: q.askedAt },
   });
   const answered = list.map(x => (x.id === q.id ? { ...x, state: 'answered' as const } : x));
   const agent = agents.get(q.agentId);
