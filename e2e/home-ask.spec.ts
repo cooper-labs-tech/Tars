@@ -18,21 +18,27 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *      Allow once reaches the agent as allow;
  *   1b. a Bash of one line and 1,200 characters, which wraps past its block: it
  *      scrolls and says "1 line" (S2); Allow once reaches it as allow;
- *   2. a Bash of 38 lines (a heredoc): its block scrolls, says "38 lines", the
- *      answers and the terminal in front keep their place, and no terminal of the
- *      agent is ever sized under 8 rows; Decline reaches it as deny;
+ *   2. a Bash of 38 lines (a heredoc): its block scrolls, says "38 lines", and the
+ *      answers keep their place; with the window lowered to 640 while it shows, the
+ *      terminal in front keeps 240 and Main's terminal is never sized under 8 rows (at
+ *      900 neither guard could fail: the S3 of the Audit's delta); Decline reaches it
+ *      as deny;
  *   3. a Write, by its path (withheld): "Frontend asks to use Write", the path,
  *      "content withheld" and why there is no Allow once; no Allow once button;
  *      Decline reaches it as deny.
- * Before any answer, keys typed on Home once Main's terminal is up, with no click
- * anywhere, reach neither agent (a terminal that took the keyboard by itself would
- * get them); a click in Main's terminal, then a key, reaches Main alone.
+ * Before any answer, 2 s after Main's terminal is up and with no click anywhere,
+ * the keyboard is not in Main's terminal and keys typed on Home reach neither agent
+ * (a terminal that took the keyboard by itself would get them); a click in Main's
+ * terminal, then a key, reaches Main alone.
  *
- * Red on #759's build (9187bb6542): /home has no page, no heading. Red at 279928416e:
- * no caption, the terminal in front squeezed under 240 and its agent under 8 rows.
- * Red on a mutant that gives the terminal the keyboard (focusOnOpen true): the keys;
- * and on one that offers Allow once for a withheld call. Green at #766's head. The artefact: a screenshot per step and values.json (every answer, the
- * keys and sizes each stand-in recorded, the blocks' measures).
+ * Red on #759's build (9187bb6542): /home has no page, no heading. Red at 279928416e,
+ * each on its own (soft): no bounded block and no caption, the terminal in front
+ * squeezed under 240 and Main's terminal under 8 rows. Red on a mutant without the
+ * 240 minimum and with minRows 0: the 240 and the 8 rows. Red on a mutant that gives
+ * the terminal the keyboard (focusOnOpen true): the keys; and on one that offers Allow
+ * once for a withheld call. Green at #766's head. The artefact: a screenshot per step
+ * and values.json (every answer, the keys and sizes each stand-in recorded, the
+ * blocks' measures).
  */
 
 const STAND_IN = (home: string, project: string) => [
@@ -80,10 +86,17 @@ const read = (home: string, file: string) => {
   return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 };
 
-const box = (page: Page, selector: string) => page.locator(selector).first().evaluate(el => {
-  const r = el.getBoundingClientRect();
-  return { top: Math.round(r.top), height: Math.round(r.height), scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
-});
+/** A box's measures, or null where the build draws no such box (279928416e has no bounded call block). */
+const box = async (page: Page, selector: string) => {
+  const found = page.locator(selector).first();
+  if (await found.count() === 0) return null;
+  return found.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), height: Math.round(r.height), scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+  });
+};
+
+const CAPTION = (n: string) => `${n}. The call scrolls here; the answers stay.`;
 
 test('home answers a held question with Allow once and Decline, scrolls a long call in its block, never allows a withheld one, and types nowhere until a click', async () => {
   test.setTimeout(420_000);
@@ -118,13 +131,15 @@ test('home answers a held question with Allow once and Decline, scrolls a long c
     await expect(main.getByRole('heading', { level: 1, name: 'Two agents at work.' })).toBeVisible({ timeout: 120_000 });
     await expect(main.getByText('One asks you something.')).toBeVisible();
     await expect(ask).toContainText('Frontend asks to run a command', { timeout: 60_000 });
-    await expect(ask.locator('[data-home-call]')).toHaveText('npm run e2e -- --grep inbox');
+    await expect(ask).toContainText('npm run e2e -- --grep inbox');
     await expect(main.locator('[data-home-focus="main"] .xterm')).toBeVisible();
     await stepShot(page, '01-short-call');
 
-    // Keys typed on Home once the terminal is up, with no click anywhere: no agent gets them. A click would blur
-    // a terminal that took the keyboard by itself, which is what this checks.
-    await page.waitForTimeout(500);
+    // Keys typed on Home 2 s after the terminal is up, with no click anywhere: the keyboard is not in the terminal,
+    // and no agent gets them. A click would blur a terminal that took the keyboard by itself, which is what this checks.
+    await page.waitForTimeout(2_000);
+    seen.focusedInTerminal = await page.evaluate(() => !!document.activeElement?.closest('[data-home-focus]'));
+    expect(seen.focusedInTerminal, 'the keyboard is not in the terminal in front').toBe(false);
     const keysBefore = read(home, 'keys.jsonl').length;
     await page.keyboard.type('zq');
     await page.waitForTimeout(1500);
@@ -141,26 +156,42 @@ test('home answers a held question with Allow once and Decline, scrolls a long c
     expect(read(home, 'answers.jsonl')[0]).toMatchObject({ call: 'toolu_short', decision: 'allow' });
 
     // 1b. One line of 1,200 characters: it wraps past its block, scrolls, and says so in the singular (S2).
-    await expect(ask.getByText('1 line. The call scrolls here; the answers stay.')).toBeVisible({ timeout: 60_000 });
+    await expect(ask).toContainText('x'.repeat(60), { timeout: 60_000 });
+    await expect.soft(ask.getByText(CAPTION('1 line')), 'the wide call says it scrolls').toBeVisible();
     const wide = await box(page, '[data-home-ask="fe"] [data-home-call]');
     seen.wideCall = wide;
-    expect(wide.height, 'the wide call is at most 160 high').toBeLessThanOrEqual(160);
-    expect(wide.scrollHeight, 'and scrolls').toBeGreaterThan(wide.clientHeight);
+    expect.soft(wide, 'the wide call has its bounded block').not.toBeNull();
+    expect.soft(wide?.height ?? Infinity, 'the wide call is at most 160 high').toBeLessThanOrEqual(160);
+    expect.soft(wide?.scrollHeight ?? 0, 'and scrolls').toBeGreaterThan(wide?.clientHeight ?? 0);
     await stepShot(page, '01b-wide-call');
     await ask.getByRole('button', { name: 'Allow once', exact: true }).click();
     await expect.poll(() => read(home, 'answers.jsonl').length, { timeout: 15_000 }).toBe(2);
     expect(read(home, 'answers.jsonl')[1]).toMatchObject({ call: 'toolu_wide', decision: 'allow' });
 
     // 2. The long call: its block scrolls, says its length; the answers and the terminal keep their place.
-    await expect(ask.getByText('38 lines. The call scrolls here; the answers stay.')).toBeVisible({ timeout: 60_000 });
+    await expect(ask).toContainText('echo step 1', { timeout: 60_000 });
+    await expect.soft(ask.getByText(CAPTION('38 lines')), 'the long call says it scrolls').toBeVisible();
     const call = await box(page, '[data-home-ask="fe"] [data-home-call]');
-    const focus = await box(page, '[data-home-focus="main"]');
-    seen.longCall = call; seen.focusUnderLongCall = focus;
-    expect(call.height, 'the call is at most 160 high').toBeLessThanOrEqual(160);
-    expect(call.scrollHeight, 'and scrolls').toBeGreaterThan(call.clientHeight);
-    expect(focus.height, 'the terminal in front keeps 240').toBeGreaterThanOrEqual(240);
+    seen.longCall = call;
+    expect.soft(call, 'the long call has its bounded block').not.toBeNull();
+    expect.soft(call?.height ?? Infinity, 'the call is at most 160 high').toBeLessThanOrEqual(160);
+    expect.soft(call?.scrollHeight ?? 0, 'and scrolls').toBeGreaterThan(call?.clientHeight ?? 0);
     await expect(ask.getByRole('button', { name: 'Allow once', exact: true })).toBeInViewport();
     await stepShot(page, '02-long-call');
+
+    // The window lowered to 640 while the long call shows (S3): at 900 the terminal in front has room enough, and
+    // neither guard below could fail. The box keeps 240, and Main's terminal is never fitted under 8 rows.
+    const sizesBeforeLow = read(home, 'sizes.jsonl').length;
+    await page.setViewportSize({ width: 1440, height: 640 });
+    await page.waitForTimeout(2_000);
+    const low = await box(page, '[data-home-focus="main"]');
+    seen.focusAt640 = low;
+    seen.sizesAt640 = read(home, 'sizes.jsonl').slice(sizesBeforeLow);
+    await stepShot(page, '02b-long-call-at-640');
+    expect.soft(low?.height ?? 0, 'at 640, the terminal in front keeps 240').toBeGreaterThanOrEqual(240);
+    expect.soft((seen.sizesAt640 as Array<{ id: string; rows: number }>).filter(s => s.id === 'main' && s.rows < 8), 'at 640, Main\'s terminal is never under 8 rows').toEqual([]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(1_000);
     await ask.getByRole('button', { name: 'Decline', exact: true }).click();
     await expect.poll(() => read(home, 'answers.jsonl').length, { timeout: 15_000 }).toBe(3);
     expect(read(home, 'answers.jsonl')[2]).toMatchObject({ call: 'toolu_long', decision: 'deny' });
@@ -179,7 +210,7 @@ test('home answers a held question with Allow once and Decline, scrolls a long c
     // No terminal of either agent was sized under 8 rows, whatever stood above it.
     seen.sizes = read(home, 'sizes.jsonl');
     const small = (seen.sizes as Array<{ id: string; rows: number }>).filter(s => s.rows < 8);
-    expect(small, 'no terminal under 8 rows').toEqual([]);
+    expect.soft(small, 'no terminal under 8 rows').toEqual([]);
     seen.answers = read(home, 'answers.jsonl');
     recordValues(seen);
     expect(pageErrors, 'no uncaught page error').toEqual([]);
