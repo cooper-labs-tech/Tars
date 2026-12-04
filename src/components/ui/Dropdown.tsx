@@ -66,7 +66,7 @@ export function Dropdown<T extends string = string>({
   ariaLabel?: string;
   /** Native tooltip on the trigger, for a consequence the label cannot hold. */
   title?: string;
-  /** 32px (default) or the 26px row used in dense tables, e.g. a team's member grid. */
+  /** 40px (default), or 32 in dense rows, e.g. a team's member grid or the Pager. */
   size?: 'sm' | 'md';
   /** Which way the panel opens. `up` for a control near the bottom of the
    *  window, where a downward panel would open off-screen: the Chat composer
@@ -216,20 +216,21 @@ export function Dropdown<T extends string = string>({
         className={`w-full flex items-center justify-between gap-2 transition-colors ${
           quiet
             ? 'bg-transparent border border-transparent text-muted-foreground hover:text-foreground hover:border-border'
-            : 'bg-secondary border text-foreground'
+            : 'bg-background border text-foreground'
         } ${
-          size === 'sm' ? 'h-[26px] px-2 text-xs' : 'h-8 px-3 text-sm'
+          // The control scale (DESIGN.md): 32 small, 40 standard, the same box as ui/Field (`B · New agent`).
+          size === 'sm' ? 'h-8 px-3 text-[13.5px]' : 'h-10 px-3.5 text-[15px]'
         } ${
           open
             ? 'border-primary'
-            : quiet ? '' : 'border-border hover:border-border-accent'
+            : quiet ? '' : 'border-border-accent'
         } ${mono ? 'font-mono' : ''}`}
       >
         <span className={`truncate ${current || quiet ? '' : 'text-muted-foreground'}`}>
           {triggerLabel ?? current?.label ?? placeholder}
         </span>
         <ChevronDown
-          className={`w-3 h-3 text-muted-foreground shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`${size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-muted-foreground shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
