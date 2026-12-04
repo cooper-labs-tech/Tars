@@ -44,6 +44,11 @@ import { EventEmitter } from 'events';
  *     what agents are never handed (the Audit's L1 on #480).
  * 12c. The same folder is taken by the window's agent:update, which calls
  *     core/agent-update.ts without the route's check (the Audit's L4 on #480).
+ * 12d. A name that is not one line is taken, by update_agent, by the window's
+ *     agent:update or by create_agent: one holding a line feed, a carriage
+ *     return, another control character, or a line or paragraph separator
+ *     (written before the code, 2026-12-04). Or a plain name is refused with
+ *     it: spaces, accents, an emoji.
  *
  * When it applies (a running turn is never cut)
  * 13. A change of provider or CLI path while a CLI runs, or starts, in the
@@ -418,6 +423,53 @@ describe('the folder handed besides the project', () => {
       expect(recordOf('w2'), folder).toEqual(before);
     }
     expect(saveAgents).not.toHaveBeenCalled();
+  });
+});
+
+describe("an agent's name is one line", () => {
+  /** A line feed, a carriage return, a tab, a bell, DEL, a C1 control, a line separator, a paragraph separator. */
+  const notOneLine = ['Coder\nTester', 'Coder\rTester', 'Coder\tTester', 'Coder\u0007', 'Coder\u007f', 'Coder\u0085Tester', 'Coder\u2028Tester', 'Coder\u2029Tester'];
+  const plain = ['Coder two', 'Léa', 'Agent 🚀'];
+
+  it('12d. update_agent refuses a name that is not one line, and writes nothing', async () => {
+    for (const name of notOneLine) {
+      const before = recordOf('w2');
+      const { answer, status } = await update('w2', { name });
+      expect(status, JSON.stringify(name)).toBe(400);
+      expect(String(answer.error), JSON.stringify(name)).toMatch(/one line/);
+      expect(recordOf('w2'), JSON.stringify(name)).toEqual(before);
+    }
+    expect(saveAgents).not.toHaveBeenCalled();
+  });
+
+  it("12d. the window's agent:update refuses the same, and writes nothing", async () => {
+    for (const name of notOneLine) {
+      const before = recordOf('w2');
+      const result = await updateAgent({ id: 'w2', name });
+      expect(result.success, JSON.stringify(name)).toBe(false);
+      expect(result.success ? '' : result.error, JSON.stringify(name)).toMatch(/one line/);
+      expect(recordOf('w2'), JSON.stringify(name)).toEqual(before);
+    }
+    expect(saveAgents).not.toHaveBeenCalled();
+  });
+
+  it('12d. create_agent refuses the same, and creates nothing', async () => {
+    for (const name of notOneLine) {
+      const { answer, status } = await create({ projectPath: PROJECT, name });
+      expect(status, JSON.stringify(name)).toBe(400);
+      expect(String(answer.error), JSON.stringify(name)).toMatch(/one line/);
+    }
+    expect([...agents.keys()].sort()).toEqual(['far', 'far-lead', 'lead', 'runner', 'w1', 'w2']);
+  });
+
+  it('12d. a plain name is taken, by update_agent and by the window', async () => {
+    for (const name of plain) {
+      expect((await update('w2', { name })).status, name).toBe(200);
+      expect(agents.get('w2')!.name).toBe(name);
+      const result = await updateAgent({ id: 'w1', name });
+      expect(result.success, name).toBe(true);
+      expect(agents.get('w1')!.name).toBe(name);
+    }
   });
 });
 
