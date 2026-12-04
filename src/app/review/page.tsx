@@ -125,7 +125,7 @@ export default function ReviewPage() {
   const title = pick?.kind === 'repo' && project ? `${pathName(project.path) || project.path} / ${insidePath(project.path, pick.repo)}` : null;
 
   return (
-    <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-44px)] flex flex-col">
+    <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-92px)] flex flex-col">
       <PageHeader
         title="Review"
         subtitle="What your agents changed, in every repository of every project."

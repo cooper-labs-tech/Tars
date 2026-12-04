@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  CalendarClock, Check, ChevronDown, ChevronRight, Ellipsis, FolderKanban, Inbox, Pencil, Pin, Trash2,
+  CalendarClock, Check, ChevronDown, ChevronRight, Ellipsis, Folder, Inbox, Pencil, Pin, Trash2,
 } from 'lucide-react';
-import { Button, PanelCaption, StatusSquare } from '@/components/ui';
+import { Button, StatusSquare } from '@/components/ui';
+import { BrandMark } from '@/components/Brand';
+import { useElectronAgents } from '@/hooks/useElectron';
 import type { ChatError, ChatView, ChatWorkItem } from '@/types/electron';
 import { chatSections, chatStateWord, sectionOf, type ChatSectionName } from '@/lib/chat-sections';
 import { snoozeLabel, snoozeUntil, type SnoozeChoice } from '@/lib/chat-snooze';
@@ -129,7 +131,18 @@ function ChatMenu({ chat, at, onClose, onRename, onAskDelete, onRefused }: {
   );
 }
 
-function ChatRow({ chat, current, at, onDeleted }: { chat: ChatView; current: boolean; at: number; onDeleted: (notice: DeletedNotice) => void }) {
+/** How long ago, as the sidebar of `B · …` writes it at a row's right: now, 12m, 2h, 1d. */
+function ageOf(iso: string, now: number): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / (24 * 60))}d`;
+}
+
+function ChatRow({ chat, line, current, at, onDeleted }: { chat: ChatView; line: string; current: boolean; at: number; onDeleted: (notice: DeletedNotice) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(chat.title);
@@ -188,7 +201,7 @@ function ChatRow({ chat, current, at, onDeleted }: { chat: ChatView; current: bo
   return (
     <div ref={area} data-chat-row className="group relative">
       {renaming ? (
-        <div className="px-2.5 py-[5px] border border-border-accent bg-secondary">
+        <div className="px-3 py-2 bg-secondary">
           <input
             autoFocus
             aria-label={`Title of ${chat.title}`}
@@ -205,33 +218,24 @@ function ChatRow({ chat, current, at, onDeleted }: { chat: ChatView; current: bo
               setDraft(chat.title);
               setRenaming(false);
             }}
-            className="w-full h-[26px] px-2 bg-card border border-primary text-[12.5px] text-foreground outline-none"
+            className="w-full h-8 px-2.5 bg-background border border-primary text-[14.5px] text-foreground outline-none"
           />
-          <p className="mt-0.5 font-mono text-[10.5px] text-status-idle">{name} #{chat.number}</p>
+          <p className="mt-1 font-mono text-[11.5px] text-text-muted">{name} #{chat.number}</p>
         </div>
       ) : (
         <Link
           href={`/chats?chat=${encodeURIComponent(chat.id)}`}
           aria-current={current ? 'page' : undefined}
-          className={`block px-2.5 py-[5px] border transition-colors ${current ? 'bg-secondary border-border-accent' : 'border-transparent hover:bg-secondary'}`}
+          className={`h-[54px] px-3 flex flex-col justify-center gap-[3px] transition-colors ${current ? 'bg-accent-dim' : 'hover:bg-secondary'}`}
         >
-          {/* The spaces between the parts are not drawn (white space between flex items is not), but the link's name and its text read "Release notes tars-demo #2", not "Release notestars-demo#2". */}
-          <span className="block pr-7 text-[12.5px] leading-[1.4] truncate text-foreground">{chat.title}</span>{' '}
-          <span className="flex items-center gap-1.5 min-w-0">
-            <span className="font-mono text-[10.5px] text-status-idle truncate">{name}</span>{' '}
-            <span className="font-mono text-[10.5px] text-status-idle shrink-0">#{chat.number}</span>
-            <span className="flex-1" />
-            {words && (
-              <>
-                {' '}
-                <span className="flex items-center gap-1.5 shrink-0">
-                  <span className={`w-1.5 h-1.5 ${words.mark}`} />
-                  <span className={`font-mono text-[10.5px] ${words.ink}`}>{words.word}</span>
-                </span>
-              </>
-            )}
-            {snooze && <>{' '}<span className="font-mono text-[10.5px] text-status-idle shrink-0">{snooze}</span></>}
-          </span>
+          {/* A row of `B · …`'s sidebar: its state as a square, its title, its state or its age at the right, and its
+              line (CLI, model, branch) under it. The spaces between the parts are not drawn but keep the link's name readable. */}
+          <span className="flex items-center gap-2.5 min-w-0 pr-8">
+            <span aria-hidden className={`w-[7px] h-[7px] shrink-0 ${words ? words.mark : 'bg-text-muted'}`} />
+            <span data-chat-title className={`flex-1 min-w-0 truncate text-[14.5px] leading-[1.3] ${current ? 'text-accent-ink font-medium' : 'text-foreground'}`}>{chat.title}</span>{' '}
+            <span className={`font-mono text-[11.5px] shrink-0 ${words ? words.ink : 'text-text-muted'}`}>{words ? words.word : snooze ?? ageOf(chat.lastActivityAt, at)}</span>
+          </span>{' '}
+          <span className="block pl-[17px] pr-8 font-mono text-[11.5px] leading-[1.3] text-text-muted truncate">{line}</span>
         </Link>
       )}
 
@@ -245,11 +249,11 @@ function ChatRow({ chat, current, at, onDeleted }: { chat: ChatView; current: bo
             setRefused(null);
             setMenuOpen(open => !open);
           }}
-          className={`absolute right-2 top-[3px] w-[26px] h-[26px] flex items-center justify-center border border-border bg-card text-text-secondary transition-opacity ${
+          className={`absolute right-1.5 top-[11px] w-8 h-8 flex items-center justify-center bg-card text-text-secondary transition-opacity ${
             menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
           }`}
         >
-          <Ellipsis className="w-3 h-3" />
+          <Ellipsis className="w-4 h-4" />
         </button>
       )}
 
@@ -301,42 +305,72 @@ function SectionHead({ name, count, folded, onToggle }: { name: string; count: n
       type="button"
       aria-expanded={!folded}
       onClick={onToggle}
-      className="w-full flex items-center gap-1.5 pl-2.5 pr-2.5 pt-2 pb-[3px] text-left"
+      className="w-full flex items-center gap-2 h-8 px-3 text-left hover:bg-secondary transition-colors"
     >
-      <PanelCaption>{name}</PanelCaption>
-      <span className="font-mono text-[10px] text-status-idle">{count}</span>
+      <span className="text-[14px] text-text-secondary">{name}</span>
+      <span className="font-mono text-[11.5px] text-text-muted">{count}</span>
       <span className="flex-1" />
-      {folded ? <ChevronRight className="w-3 h-3 text-status-idle" /> : <ChevronDown className="w-3 h-3 text-status-idle" />}
+      {folded ? <ChevronRight className="w-[15px] h-[15px] text-text-muted" /> : <ChevronDown className="w-[15px] h-[15px] text-text-muted" />}
     </button>
   );
 }
 
-export function ChatList({ filter, onFilter, selectedId }: {
-  filter: string | null;
-  onFilter: (projectPath: string | null) => void;
+/** A group's head: the project, its page a click away, and how many of its chats show (`project` in `B · …`'s sidebar). */
+function ProjectHead({ path, count }: { path: string; count: number }) {
+  const name = projectNameOf(path);
+  return (
+    <div className="flex items-center gap-2.5 h-9 pt-2 px-3">
+      <Folder aria-hidden className="w-[15px] h-[15px] text-text-muted shrink-0" />
+      <Link
+        href={`/project?path=${encodeURIComponent(path)}`}
+        aria-label={name}
+        className="flex-1 min-w-0 truncate text-[13.5px] font-semibold text-text-secondary hover:text-foreground transition-colors"
+      >
+        {name}
+      </Link>
+      <span className="font-mono text-[11.5px] text-text-muted">{count}</span>
+    </div>
+  );
+}
+
+export function ChatList({ query, selectedId, tarsCurrent }: {
+  /** What the search holds: the chats whose title has it, whatever its case. */
+  query: string;
   selectedId: string | null;
+  /** Today's room, /chat, is the page on screen: Tars's row is the current one. */
+  tarsCurrent: boolean;
 }) {
   const { chats, at, limit } = useChats();
+  const { agents } = useElectronAgents();
   const working = workingLine(limit);
   const [folded, setFolded] = useState<Set<ChatSectionName>>(() => new Set(FOLDED_FIRST));
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterArea = useRef<HTMLDivElement>(null);
   const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
 
-  const projects = useMemo(() => {
-    const paths = Array.from(new Set((chats ?? []).map(chat => chat.projectPath)));
-    return paths.sort((a, b) => projectNameOf(a).localeCompare(projectNameOf(b)));
-  }, [chats]);
-  const sections = useMemo(() => chatSections(chats ?? [], { now: at, project: filter }), [chats, at, filter]);
+  const sections = useMemo(() => chatSections(chats ?? [], { now: at, project: null }), [chats, at]);
+  const wanted = query.trim().toLowerCase();
+  const shown = (chat: ChatView) => !wanted || chat.title.toLowerCase().includes(wanted);
+  const chatsOf = (name: ChatSectionName) => (sections.find(section => section.name === name)?.chats ?? []).filter(shown);
 
-  useEffect(() => {
-    if (!filterOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (!filterArea.current?.contains(event.target as Node)) setFilterOpen(false);
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [filterOpen]);
+  // The chats that are neither pinned nor put away, by project, the project worked in last first; in each, the
+  // order of their sections (working, then the rest, each the more recent first).
+  const groups = useMemo(() => {
+    const byProject = new Map<string, ChatView[]>();
+    for (const name of ['Working', 'Active'] as ChatSectionName[]) {
+      for (const chat of sections.find(section => section.name === name)?.chats ?? []) {
+        if (wanted && !chat.title.toLowerCase().includes(wanted)) continue;
+        byProject.set(chat.projectPath, [...(byProject.get(chat.projectPath) ?? []), chat]);
+      }
+    }
+    const latest = (list: ChatView[]) => Math.max(...list.map(chat => Date.parse(chat.lastActivityAt) || 0));
+    return Array.from(byProject.entries()).sort((a, b) => latest(b[1]) - latest(a[1]));
+  }, [sections, wanted]);
+
+  /** A row's line: the CLI, model and branch of the agent it runs on, or "chat" before it has one. */
+  const lineOf = (chat: ChatView) => {
+    const runner = chat.runner ? agents.find(agent => agent.id === chat.runner?.id) : undefined;
+    if (!runner) return chat.runner ? chat.runner.name : 'chat';
+    return [runner.provider ?? 'claude', runner.model, runner.branchName].filter(Boolean).join(' · ');
+  };
 
   const toggle = (name: ChatSectionName) => setFolded(previous => {
     const next = new Set(previous);
@@ -345,53 +379,18 @@ export function ChatList({ filter, onFilter, selectedId }: {
     return next;
   });
 
+  const row = (chat: ChatView) => (
+    <ChatRow key={chat.id} chat={chat} line={lineOf(chat)} current={chat.id === selectedId} at={at} onDeleted={setDeleted} />
+  );
   const none = chats !== null && chats.length === 0;
+  const pinned = chatsOf('Pinned');
+  const later = (['Snoozed', 'Settled'] as ChatSectionName[]).map(name => ({ name, chats: chatsOf(name) })).filter(section => section.chats.length > 0);
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-2 pl-[18px] pr-2 pt-3 pb-0.5 shrink-0">
-        <PanelCaption>Chats</PanelCaption>
-        <div ref={filterArea} className="relative">
-          <button
-            type="button"
-            aria-label="Project filter"
-            aria-haspopup="menu"
-            aria-expanded={filterOpen}
-            disabled={none}
-            onClick={() => setFilterOpen(open => !open)}
-            className={`h-[26px] px-2 flex items-center gap-1.5 border text-[11.5px] disabled:opacity-40 disabled:cursor-not-allowed ${
-              filter ? 'border-border-accent bg-secondary text-foreground' : 'border-border bg-card text-text-secondary'
-            }`}
-          >
-            <FolderKanban className="w-3 h-3 text-status-idle" />
-            <span className="max-w-[96px] truncate">{filter ? projectNameOf(filter) : 'All projects'}</span>
-            <ChevronDown className="w-3 h-3 text-status-idle" />
-          </button>
-          {filterOpen && (
-            <div role="menu" aria-label="Project filter" className="absolute right-0 top-full mt-1 z-30 min-w-[160px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
-              {[null, ...projects].map(projectPath => (
-                <button
-                  key={projectPath ?? 'all'}
-                  type="button"
-                  role="menuitem"
-                  className={menuItemClass()}
-                  onClick={() => {
-                    setFilterOpen(false);
-                    onFilter(projectPath);
-                  }}
-                >
-                  <span className={`w-1 h-1 shrink-0 ${projectPath === filter ? 'bg-primary' : ''}`} />
-                  {projectPath ? projectNameOf(projectPath) : 'All projects'}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* How many chats work of the most this Mac runs (system:chatLimit): the frames' Working count. */}
+    <div className="flex-1 min-h-0 flex flex-col">
+      {/* How many chats work of the most this Mac runs (system:chatLimit). */}
       {!none && working && (
-        <div data-chats-working className="flex items-center gap-1.5 px-[18px] pt-0.5 shrink-0 font-mono text-[10.5px] leading-[1.35] text-text-secondary">
+        <div data-chats-working className="flex items-center gap-2 px-3 pb-1 shrink-0 font-mono text-[11.5px] text-text-secondary">
           <StatusSquare tone={working.tone} />
           {working.text}
         </div>
@@ -399,10 +398,10 @@ export function ChatList({ filter, onFilter, selectedId }: {
 
       {/* A chat deleted whose runner's worktree or work stays: what, and where, until ok. */}
       {deleted && (
-        <div className="px-2 pt-1.5 shrink-0">
-          <div data-chat-deleted role="status" className="px-2.5 py-2 bg-secondary border border-border flex flex-col gap-1.5">
-            <div className="flex gap-2 text-[11.5px] leading-[1.45] text-foreground">
-              <span className="mt-[5px] w-1.5 h-1.5 shrink-0 bg-status-waiting" />
+        <div className="pb-2 shrink-0">
+          <div data-chat-deleted role="status" className="px-3 py-2.5 bg-card border border-border flex flex-col gap-2">
+            <div className="flex gap-2 text-[13px] leading-[1.45] text-foreground">
+              <span className="mt-[6px] w-[7px] h-[7px] shrink-0 bg-status-waiting" />
               <div className="min-w-0 flex flex-col gap-1">
                 <p className="break-words">{deleted.text}</p>
                 {deleted.saved && <p className="break-words">{deleted.saved}</p>}
@@ -415,33 +414,56 @@ export function ChatList({ filter, onFilter, selectedId }: {
         </div>
       )}
 
-      {none ? (
-        <div className="px-[18px] pt-2.5 shrink-0">
-          <p className="text-[12.5px] leading-[1.4] text-text-secondary">No chats yet</p>
-          <p className="mt-1 text-[11px] leading-[1.45] text-status-idle">
-            A project gets its chat Main once it has an orchestrator. Talk to Tars, all projects meanwhile.
-          </p>
-        </div>
-      ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
-          {chats !== null && sections.length === 0 && filter && (
-            <p className="px-2.5 pt-2.5 text-[11px] text-status-idle">No chats in {projectNameOf(filter)}.</p>
-          )}
-          {sections.map(section => {
-            const isFolded = folded.has(section.name);
-            return (
-              <section key={section.name} aria-label={section.name}>
-                <SectionHead name={section.name} count={section.chats.length} folded={isFolded} onToggle={() => toggle(section.name)} />
-                {!isFolded && (
-                  <div className="flex flex-col gap-px">
-                    {section.chats.map(chat => <ChatRow key={chat.id} chat={chat} current={chat.id === selectedId} at={at} onDeleted={setDeleted} />)}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-    </>
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5">
+        <section aria-label="Pinned" className="flex flex-col gap-0.5">
+          <h2 className="pt-1.5 pb-1 px-3 text-[13px] font-medium text-text-muted">Pinned</h2>
+          <Link
+            href="/chat"
+            aria-label="Tars, all projects"
+            aria-current={tarsCurrent ? 'page' : undefined}
+            className={`h-[54px] px-3 flex flex-col justify-center gap-[3px] transition-colors ${tarsCurrent ? 'bg-accent-dim' : 'hover:bg-secondary'}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <BrandMark className="w-[7px] h-[7px] shrink-0" />
+              <span className={`text-[14.5px] leading-[1.3] ${tarsCurrent ? 'text-accent-ink font-medium' : 'text-foreground'}`}>Tars</span>
+            </span>
+            <span className="pl-[17px] font-mono text-[11.5px] leading-[1.3] text-text-muted">all projects</span>
+          </Link>
+          {pinned.map(row)}
+        </section>
+
+        {none ? (
+          <div className="px-3 pt-3">
+            <p className="text-[14.5px] text-text-secondary">No chats yet</p>
+            <p className="mt-1 text-[13px] leading-[1.45] text-text-muted">
+              A project gets its chat Main once it has an orchestrator. Talk to Tars, all projects meanwhile.
+            </p>
+          </div>
+        ) : (
+          groups.map(([path, list]) => (
+            <section key={path} aria-label={projectNameOf(path)} className="flex flex-col gap-0.5">
+              <ProjectHead path={path} count={list.length} />
+              {list.map(row)}
+            </section>
+          ))
+        )}
+
+        {chats !== null && wanted && pinned.length === 0 && groups.length === 0 && later.length === 0 && (
+          <p className="px-3 pt-3 text-[13px] text-text-muted">No chat has {query.trim()} in its title.</p>
+        )}
+
+        {/* Snoozed and Settled, folded at the foot of the list. */}
+        {later.length > 0 && <div className="flex-1 min-h-3" />}
+        {later.map(section => {
+          const isFolded = folded.has(section.name);
+          return (
+            <section key={section.name} aria-label={section.name} className="flex flex-col gap-0.5">
+              <SectionHead name={section.name} count={section.chats.length} folded={isFolded} onToggle={() => toggle(section.name)} />
+              {!isFolded && section.chats.map(row)}
+            </section>
+          );
+        })}
+      </div>
+    </div>
   );
 }

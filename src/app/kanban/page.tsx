@@ -15,7 +15,7 @@ import HermesBoard from '@/components/KanbanBoard/HermesBoard';
  */
 export default function KanbanPage() {
   return (
-    <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-44px)] flex flex-col">
+    <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-92px)] flex flex-col">
       {/* HermesBoard draws the header, so "New task" sits beside the title
           rather than on a row of its own underneath it. */}
       <div className="flex-1 min-h-0">

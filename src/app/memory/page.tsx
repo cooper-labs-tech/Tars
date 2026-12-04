@@ -541,7 +541,7 @@ export default function MemoryPage() {
   );
 
   return (
-    <div className={`flex flex-col ${inCard ? 'h-full' : 'h-[calc(100vh-7rem)] lg:h-[calc(100vh-44px)]'} overflow-hidden`}>
+    <div className={`flex flex-col ${inCard ? 'h-full' : 'h-[calc(100vh-7rem)] lg:h-[calc(100vh-92px)]'} overflow-hidden`}>
 
       <PageHeader
         title="Brain"

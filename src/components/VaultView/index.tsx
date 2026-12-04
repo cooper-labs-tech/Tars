@@ -399,7 +399,7 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
   );
 
   return (
-    <div className={embedded ? 'flex flex-col h-full overflow-hidden' : 'flex flex-col h-[calc(100vh-7rem)] lg:h-[calc(100vh-44px)] overflow-hidden'}>
+    <div className={embedded ? 'flex flex-col h-full overflow-hidden' : 'flex flex-col h-[calc(100vh-7rem)] lg:h-[calc(100vh-92px)] overflow-hidden'}>
       {/* One header, whoever renders the route. The embedded case used to put
           the action on its own row below a header the route drew, which left
           "+ Document" floating under the title instead of beside it. */}
