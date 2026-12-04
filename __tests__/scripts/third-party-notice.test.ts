@@ -29,6 +29,11 @@ import * as path from 'path';
  *     an entry whose file is gone, or no longer reads as vendored, stays and excuses whatever comes next under its name.
  *  8. The packaged app carries neither Electron's licence nor Chromium's (measured on the installed 2.0.6: neither is
  *     in Tars.app). Both are in node_modules/electron/dist, and NOTICE must say where they land.
+ *  And, from the Audit's gate of #755 (S2): the fonts next/font downloads at build and the app serves keep their
+ *  copyright and their licence's URL, but not its text.
+ *  9. A font family the app loads (next/font/google in src/) is named nowhere in NOTICE: a family added later ships
+ *     unattributed.
+ * 10. NOTICE names a font under the SIL Open Font License, and licenses/OFL-1.1.txt is missing or is not its whole text.
  */
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -132,5 +137,21 @@ describe('the third-party NOTICE', () => {
       expect(fs.existsSync(path.join(ROOT, e.from)), e.from).toBe(true);
       expect(notice()).toContain(e.to);
     }
+  });
+
+  it('9. every font family the app loads is named in NOTICE', () => {
+    const families = sourceFiles('src').flatMap(f => {
+      const m = fs.readFileSync(path.join(ROOT, f), 'utf8').match(/import\s*\{([^}]*)\}\s*from\s*['"]next\/font\/google['"]/);
+      return m ? m[1].split(',').map(s => s.trim().split(/\s+as\s+/)[0].replace(/_/g, ' ')).filter(Boolean) : [];
+    });
+    expect(families.length, 'the scan finds the app\'s fonts (src/app/layout.tsx)').toBeGreaterThan(0);
+    expect(families.filter(f => !notice().includes(f))).toEqual([]);
+  });
+
+  it('10. a font under the SIL Open Font License comes with the licence\'s whole text', () => {
+    if (!/SIL Open Font License/.test(notice())) return;
+    const licence = fs.readFileSync(path.join(ROOT, 'licenses', 'OFL-1.1.txt'), 'utf8');
+    expect(licence).toMatch(/SIL OPEN FONT LICENSE Version 1\.1 - 26 February 2007/);
+    expect(licence).toContain('OTHER DEALINGS IN THE FONT SOFTWARE.');
   });
 });
