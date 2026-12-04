@@ -2,7 +2,7 @@ import { test, expect, _electron as electron, type Page } from '@playwright/test
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, seedSandbox, stepShot, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeHome, seedSandbox, stepShot, writeNodeCli } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -102,7 +102,7 @@ test('home answers a held question with Allow once and Decline, scrolls a long c
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ ollamaBaseUrl: 'http://127.0.0.1:9' }, null, 2));
 
   const app = await launchSandboxed(electron, home, {
-    env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: apiPort(31459), DOROTHY_E2E: '1' },
+    env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: apiPort(31941), DOROTHY_E2E: '1' },
   });
   const seen: Record<string, unknown> = {};
   const pageErrors: string[] = [];
@@ -185,6 +185,6 @@ test('home answers a held question with Allow once and Decline, scrolls a long c
     expect(pageErrors, 'no uncaught page error').toEqual([]);
   } finally {
     await app.close().catch(() => {});
-    fs.rmSync(home, { recursive: true, force: true });
+    await removeHome(home);
   }
 });
