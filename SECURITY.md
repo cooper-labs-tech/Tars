@@ -1170,6 +1170,20 @@ list, and is told of each new item. Until the window shows the inbox, it keeps
 what the relay takes: with the relay off, a message is refused and its sender
 told, so nothing is accepted that nobody can read.
 
+**What a phone does.** Every act is signed by the act key, so the owner is
+asked at each one, and needs the right it was paired with. `POST
+/api/mobile/v1/asks/:agentId` allows once, or declines with a reason, the ask
+Tars holds for that agent, and only the one the phone read: it names the call
+(`toolUseId`) and the handle, compared in constant time, and anything else (an
+ask that ended, another that took its place, one the window or another phone
+answered first) is a 409 that changes nothing. The first answer wins, on
+whichever side. A phone never allows an ask it reads withheld, `hidden` or
+`cut` (it was shown part of it), and may decline it; the 403 says which of the
+three. A phone answers allow or deny only: never "always", never back
+to the terminal's dialog. The agent and `permissions.log` read which phone
+answered, by its name, cleaned; a reason reaches the agent on one line, cleaned
+and cut at 200 characters.
+
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
 #726, which refuses a file edited since it sealed it. A file written in clear

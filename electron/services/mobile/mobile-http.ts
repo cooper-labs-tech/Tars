@@ -10,6 +10,7 @@ import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
 import { ownerInbox } from '../owner-inbox';
+import { answerAsk } from './phone-acts';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -33,8 +34,11 @@ const PAIR_BODY_MAX = 8 * 1024;
 const BODY_MAX = 64 * 1024;
 
 type Answer = { status: number; body: Record<string, unknown> };
-/** What a route reads of the request: its path's one parameter, when its path is a pattern, and the query. */
-type Asked = { param?: string; query: URLSearchParams };
+/**
+ * What a route reads of the request: its path's one parameter, when its path is a pattern, the query, and the body as
+ * JSON (undefined when there is none or it is not JSON), which the proof covered by its hash.
+ */
+type Asked = { param?: string; query: URLSearchParams; body: unknown };
 
 /**
  * A route answers once, signed, or opens the event stream, whose 200 is not signed (mobile-events.ts). Its path is a
@@ -96,6 +100,11 @@ const ROUTES: Route[] = [
     // record (S10), kept cleaned, masked and cut (owner-inbox.ts). The window reads the same list (S12).
     method: 'GET', path: '/api/mobile/v1/inbox', need: 'read', right: 'read',
     run: () => ({ status: 200, body: { items: ownerInbox() } }),
+  },
+  {
+    // Allow once or decline the ask held for an agent, the one the phone read (phone-acts.ts: M5, S13), by the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/asks\/([A-Za-z0-9_-]{1,64})$/, need: 'act', right: 'answer',
+    run: (device, { param, body }) => answerAsk(device, param ?? '', body),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
@@ -215,12 +224,18 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
   }
   // The door is outside the API's own catch (api-server.ts): a route that reads files (a thread's transcripts) answers
   // a 500 when it throws, never an uncaught rejection.
+  let json: unknown;
+  try {
+    json = body.length ? JSON.parse(body.toString('utf8')) : undefined;
+  } catch {
+    json = undefined;
+  }
   let out: Answer;
   try {
-    out = await route.run(checked.device, { param, query: new URL(rawUrl, 'http://localhost').searchParams });
+    out = await route.run(checked.device, { param, query: new URL(rawUrl, 'http://localhost').searchParams, body: json });
   } catch (err) {
-    console.error('[mobile] a phone\'s read failed:', err instanceof Error ? err.message : err);
-    out = { status: 500, body: { error: 'Tars could not read this.' } };
+    console.error(`[mobile] a phone's ${route.need === 'act' ? 'act' : 'read'} failed:`, err instanceof Error ? err.message : err);
+    out = { status: 500, body: { error: route.need === 'act' ? 'Tars could not do this.' : 'Tars could not read this.' } };
   }
   send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
 }
