@@ -26,6 +26,8 @@
  * 10. The channel drops what the answer names: the preload does not pass it on, or the renderer's type has no place
  *     for it or for why it was refused.
  * 11. An answer naming no question no longer lands on the question held, before the window's answers name theirs.
+ * 12. An answer is checked against another agent's question: one naming a teammate's question lands on this agent's,
+ *     or one naming this agent's own is refused while a teammate's is held too.
  *
  * The handlers are the real ones; the question is held as the route holds it.
  */
@@ -204,6 +206,23 @@ describe('an answer lands only on the question it was given for', () => {
     }
     expect(await settled(pending)).toBe(false);
     expect(agent.status).toBe('waiting');
+  });
+
+  it("12. each agent's answer is checked against its own question, a teammate's held too", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { agent: first, answer: forFirst } = held();
+    vi.setSystemTime(Date.now() + 1_000);
+    const second = { ...first, id: 'a2', name: 'Frontend', status: 'running', permissionAsk: undefined } as AgentStatus;
+    agents.set('a2', second);
+    const forSecond = holdPermissionAsk(second, { tool: 'Bash', toolUseId: 'toolu_9', fields: { command: 'npm publish' }, waitingOn: { kind: 'permission', text: 'npm publish' } }, () => undefined);
+    const toA2 = (...args: unknown[]) => handlers.get('agent:answerPermission')!({}, 'a2', ...args);
+
+    expect(await toA2('allow', undefined, first.permissionAsk!.askedAt)).toEqual(ended);
+    expect(await settled(forSecond)).toBe(false);
+    expect(await toA2('allow', undefined, second.permissionAsk!.askedAt)).toEqual({ success: true });
+    expect(await forSecond).toMatchObject({ decision: 'allow' });
+    expect(await answer('deny', undefined, first.permissionAsk!.askedAt)).toEqual({ success: true });
+    expect(await forFirst).toMatchObject({ decision: 'deny' });
   });
 
   it('11. naming none still lands on the question held, until the window\'s answers name theirs', async () => {
