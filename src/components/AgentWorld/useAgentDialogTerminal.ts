@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { AgentStatus } from '@/types/electron';
 import { isElectron } from '@/hooks/useElectron';
 import { onAgentMoveLine } from '@/hooks/useClaudeAccounts';
-import { attachShiftEnterHandler, connectionLine, disposeTerminalSafely, keySender, passWheelToProgram, stripCursorSequences, stripTerminalReplies, suppressMouseTracking } from '@/lib/terminal';
+import { attachShiftEnterHandler, connectionLine, refitAllowed, disposeTerminalSafely, keySender, passWheelToProgram, stripCursorSequences, stripTerminalReplies, suppressMouseTracking } from '@/lib/terminal';
 import { createXtermOptions, useTerminalTheme } from '@/lib/terminal-theme';
 
 interface UseAgentDialogTerminalOptions {
@@ -15,6 +15,9 @@ interface UseAgentDialogTerminalOptions {
   /** Give the terminal the keyboard once it is up. Off for a page that shows it among others (Home): a key typed
    *  there would go to the agent. A click in the terminal gives it the focus. */
   focusOnOpen?: boolean;
+  /** Fit, and resize the agent's terminal, only while the box holds this many rows (refitAllowed). 0, the window:
+   *  always. Home asks a minimum, so a box squeezed under a long question never resizes the program to a row. */
+  minRows?: number;
 }
 
 export function useAgentDialogTerminal({
@@ -23,6 +26,7 @@ export function useAgentDialogTerminal({
   isFullscreen,
   skipHistoricalOutput,
   focusOnOpen = true,
+  minRows = 0,
 }: UseAgentDialogTerminalOptions) {
   const [terminalReady, setTerminalReady] = useState(false);
   const [isAtBottom, setIsAtBottom] = useState(true);
@@ -114,6 +118,7 @@ export function useAgentDialogTerminal({
 
         const fitAndResize = () => {
           try {
+            if (!refitAllowed(fitAddon.proposeDimensions(), minRows)) return;
             fitAddon.fit();
             term.scrollToBottom();
             if (window.electronAPI?.agent?.resize && agent?.id) {
@@ -246,6 +251,7 @@ export function useAgentDialogTerminal({
     const observer = new ResizeObserver(() => {
       if (fitAddonRef.current && xtermRef.current) {
         try {
+          if (!refitAllowed(fitAddonRef.current.proposeDimensions(), minRows)) return;
           fitAddonRef.current.fit();
           // Only scroll to bottom if user was already at the bottom: don't hijack manual scroll position
           if (isAtBottomRef.current) {
@@ -262,13 +268,14 @@ export function useAgentDialogTerminal({
     });
     observer.observe(terminalRef.current);
     return () => observer.disconnect();
-  }, [terminalReady]);
+  }, [terminalReady, minRows]);
 
   // Re-fit when entering/exiting fullscreen
   useEffect(() => {
     if (!terminalReady || !fitAddonRef.current || !xtermRef.current) return;
     const t1 = setTimeout(() => {
-      fitAddonRef.current?.fit();
+      if (!fitAddonRef.current || !refitAllowed(fitAddonRef.current.proposeDimensions(), minRows)) return;
+      fitAddonRef.current.fit();
       if (isAtBottomRef.current) {
         xtermRef.current?.scrollToBottom();
       }
@@ -278,13 +285,14 @@ export function useAgentDialogTerminal({
       }
     }, 50);
     const t2 = setTimeout(() => {
-      fitAddonRef.current?.fit();
+      if (!fitAddonRef.current || !refitAllowed(fitAddonRef.current.proposeDimensions(), minRows)) return;
+      fitAddonRef.current.fit();
       if (isAtBottomRef.current) {
         xtermRef.current?.scrollToBottom();
       }
     }, 150);
     return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [isFullscreen, terminalReady]);
+  }, [isFullscreen, terminalReady, minRows]);
 
   // Exposed scroll-to-bottom: re-anchors viewport and re-enables auto-scroll
   const scrollToBottom = useCallback(() => {

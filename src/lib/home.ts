@@ -174,10 +174,13 @@ export function agentLine(a: HomeAgent, now: Date): string {
       const since = time(a.asleepSince);
       if (Number.isNaN(since)) return 'Asleep. It wakes when it is given a task.';
       const at = new Date(since);
-      return `Asleep since ${pad(at.getHours())}:${pad(at.getMinutes())}. It wakes when it is given a task.`;
+      return `Asleep since ${at.getHours()}:${pad(at.getMinutes())}. It wakes when it is given a task.`;
     }
     case 'waiting': {
       if (!a.permissionAsk) return 'Waits on you in its terminal.';
+      // Its own words, said since its task began; else what it asks, which the banner shows whole.
+      const task = a.taskBanner?.task;
+      if (a.checkpoint && (!task || time(a.checkpoint.at) >= time(task.startedAt))) return a.checkpoint.line;
       return a.permissionAsk.tool === 'Bash' ? 'Asks to run a command.' : `Asks to use ${a.permissionAsk.tool}.`;
     }
     case 'running': {
@@ -194,4 +197,19 @@ export function agentLine(a: HomeAgent, now: Date): string {
       return `Last: ${inSentence(a.checkpoint.line)}${age ? `, ${age}` : ''}.`;
     }
   }
+}
+
+/** How many of a call's lines the ask's block shows before it scrolls (`B · Home, a long call`: 160 high). */
+export const CALL_LINES = 8;
+
+/** Under a call longer than its block: how many lines it holds, so the person scrolls before allowing it. */
+export function callCaption(lineCount: number): string {
+  return lineCount > CALL_LINES ? `${lineCount} lines. The call scrolls here; the answers stay.` : '';
+}
+
+const WITHHELD_SENTENCE = 'Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its terminal.';
+
+/** Under a withheld call (`B · Home, a call withheld`): why it was withheld, then why there is only Decline. */
+export function withheldLines(ask: { withheld?: true; withheldWhy?: string }): string[] {
+  return ask.withheld ? [ask.withheldWhy || 'content withheld', WITHHELD_SENTENCE] : [];
 }

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { AgentMark, Button } from '@/components/ui';
 import { permissionAskLine } from '@/lib/permission-ask';
+import { callCaption, withheldLines } from '@/lib/home';
 import type { AgentStatus } from '@/types/electron';
 
 type Phase = 'answers' | 'sending' | 'late';
@@ -11,8 +12,10 @@ type Phase = 'answers' | 'sending' | 'late';
  * The question waiting longest, on top of Home (`Ask` in `B · Home`): who asks and
  * what, whole, line by line, and the two answers, 44 high. Allow once runs the
  * call, Decline refuses it, through the state mod's question (agent:answerPermission),
- * as the agent window's notice does. A file tool's content withheld from Tars is
- * never allowed from here: only declined, or answered in the terminal. Once
+ * as the agent window's notice does. A long call scrolls inside its block, with
+ * how many lines it holds (`B · Home, a long call`). A file tool's content withheld
+ * from Tars is never allowed from here: only declined, or answered in the
+ * terminal, and the banner says why (`B · Home, a call withheld`). Once
  * answered, the agent's next state takes the banner away; a question Tars no
  * longer holds says so.
  */
@@ -55,13 +58,25 @@ export function HomeAsk({ agent }: { agent: AgentStatus }) {
           {heading}
         </h2>
         {line.lines.length > 0 && (
-          <div className="font-mono text-[13.5px] leading-[1.45] text-foreground break-all">
+          // At most CALL_LINES lines, 160 high, then it scrolls inside the block: the answers and the terminal
+          // in front keep their place whatever the call's length (`B · Home, a long call`).
+          <div
+            data-home-call
+            tabIndex={0}
+            aria-label="The call"
+            className="max-h-[160px] overflow-y-auto font-mono text-[13.5px] leading-[1.45] text-foreground break-all"
+          >
             {line.lines.map((text, i) => <p key={i} className="whitespace-pre-wrap">{text}</p>)}
           </div>
         )}
-        {withheld && agent.permissionAsk.withheldWhy && (
-          <p className="font-mono text-[11.5px] text-text-muted">{agent.permissionAsk.withheldWhy}</p>
+        {callCaption(line.lines.length) && (
+          <p className="font-mono text-[11.5px] leading-[1.45] text-text-muted">{callCaption(line.lines.length)}</p>
         )}
+        {withheldLines(agent.permissionAsk).map((text, i) => (
+          <p key={i} className={i === 0 ? 'font-mono text-[11.5px] leading-[1.45] text-text-muted' : 'max-w-[640px] text-[13.5px] leading-[1.45] text-text-secondary'}>
+            {text}
+          </p>
+        ))}
         {phase === 'late' && (
           <p className="text-[13.5px] text-text-secondary">Tars no longer holds this question: if its terminal asks, answer there.</p>
         )}

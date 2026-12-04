@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FolderPlus, MessageSquare, Plus } from 'lucide-react';
 import { AgentMark, Button, StatusBadge, StatusSquare } from '@/components/ui';
@@ -55,12 +54,20 @@ function AgentList({ caption, agents, now }: { caption: string; agents: AgentSta
   );
 }
 
+/**
+ * The rows the terminal in front keeps at least: its box is 240 high whatever stands above it, and a box squeezed
+ * under that is never fitted, so the agent's program is never resized to a row or two (the Audit's S1 on #766).
+ */
+const FOCUS_MIN_ROWS = 8;
+
 /** The agent in front (`Focus`): its head on the raised surface, then its own terminal, live. */
 function Focus({ agent }: { agent: AgentStatus }) {
-  const { terminalRef } = useAgentDialogTerminal({ open: true, agent, isFullscreen: false, skipHistoricalOutput: true, focusOnOpen: false });
+  const { terminalRef } = useAgentDialogTerminal({
+    open: true, agent, isFullscreen: false, skipHistoricalOutput: true, focusOnOpen: false, minRows: FOCUS_MIN_ROWS,
+  });
   const name = agent.name || agent.id;
   return (
-    <section aria-label={`${name}'s terminal`} data-home-focus={agent.id} className="w-[640px] max-w-[62%] shrink-0 flex flex-col min-h-0">
+    <section aria-label={`${name}'s terminal`} data-home-focus={agent.id} className="w-[640px] max-w-[62%] shrink-0 flex flex-col min-h-[240px]">
       <div className="h-11 px-4 flex items-center gap-2.5 bg-card shrink-0 min-w-0">
         <AgentMark name={name} orchestrator={agent.role === 'orchestrator'} />
         <span className="text-[14.5px] font-medium leading-[1.45] text-foreground truncate">{name}</span>
@@ -135,7 +142,7 @@ export default function HomePage() {
       {asker && <HomeAsk agent={asker} />}
 
       {view.state === 'busy' && focus && (
-        <div className="flex-1 min-h-0 flex gap-10">
+        <div className="flex-1 min-h-[240px] flex gap-10">
           <Focus agent={focus} />
           <div className="flex-1 min-w-0 overflow-y-auto">
             {others.length > 0 && <AgentList caption="The others" agents={others} now={now} />}
@@ -156,13 +163,10 @@ export default function HomePage() {
               <FolderPlus className="w-[15px] h-[15px]" />
               Add a project
             </Button>
-            <Link
-              href="/chat"
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 border border-border-accent text-[13.5px] font-medium text-foreground hover:bg-secondary transition-colors"
-            >
+            <Button variant="secondary" onClick={() => router.push('/chat')}>
               <MessageSquare className="w-[15px] h-[15px]" />
               Talk to Tars
-            </Link>
+            </Button>
           </div>
           <p className="w-[600px] max-w-full text-[15px] leading-[1.45] text-text-muted">
             Tars, all projects, answers about every project at once, even before the first agent.
