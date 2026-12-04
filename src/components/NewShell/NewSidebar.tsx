@@ -115,7 +115,7 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
   };
 
   const moreCurrent = place === 'more' || (openPage !== null && openPage !== 'settings');
-  const settingsCurrent = openPage === 'settings';
+  const settingsCurrent = openPage === 'settings' || (place === 'settings' && openPage === null);
 
   return (
     <aside aria-label="Sidebar" className="fixed left-0 top-0 h-screen w-[264px] bg-background flex flex-col gap-4 pt-6 px-3 z-50">

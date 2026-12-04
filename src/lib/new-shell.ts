@@ -8,7 +8,7 @@
  */
 
 /** The sidebar's entries that open a page in the main column: the Tars chat, the chats page, and the icons at its foot. */
-export type ShellPlace = 'tars' | 'chat' | 'home' | 'workspace' | 'kanban' | 'schedules' | 'more';
+export type ShellPlace = 'tars' | 'chat' | 'home' | 'workspace' | 'kanban' | 'schedules' | 'more' | 'settings';
 
 /** Each entry and the path it owns, along with what is under it. */
 const OWNERS: Array<[ShellPlace, string]> = [
@@ -20,6 +20,8 @@ const OWNERS: Array<[ShellPlace, string]> = [
   ['more', '/project'],
   ['kanban', '/kanban'],
   ['schedules', '/crons'],
+  // Settings has its own icon; it opens as a card, and lights at its address too.
+  ['settings', '/settings'],
 ];
 
 /**
@@ -29,7 +31,7 @@ const OWNERS: Array<[ShellPlace, string]> = [
  * entry owns its path and what is under it, never a path that only starts like
  * it. Workspace, the terminals grid, is /, a prefix of every path: it owns / alone. A query, a
  * hash, a trailing slash and the packaged app's index.html are not part of the
- * page. The pages of More, and anything else, light no main entry.
+ * page. The pages of More, and anything else, light no entry.
  */
 export function shellPlaceFor(raw: string): ShellPlace | null {
   const path = raw
