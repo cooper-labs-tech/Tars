@@ -6,16 +6,7 @@
 }
 
 /* ============================================
-   DOROTHY: WARM RETRO LIGHT THEME
-   ============================================
-
-   Philosophy:
-   - Warm cream/beige surfaces (1960s print aesthetic)
-   - Vibrant teal & copper accent palette
-   - Dark brown text for contrast
-   - Generous rounded corners for retro charm
-   - Matches the Tars landing page design
-
+   TARS: LIGHT THEME, direction B (design/modern-a.pen, the variables b-*)
    ============================================ */
 
 /* `.light` names the same values as `:root` so a theme the document is not
@@ -28,65 +19,68 @@
 :root,
 .light {
   /* Surfaces */
-  --background: #FAF9F7;
-  --foreground: #1E1E1E;
-  --card: #FFFFFF;
-  --card-foreground: #1E1E1E;
-  --popover: #FFFFFF;
-  --popover-foreground: #1E1E1E;
-  --term-bg: #F3F1EE;              /* terminal canvas: xterm needs the literal, see lib/terminal-theme.ts */
-  --scrim: #1E1E1E66;              /* the only legal modal backdrop */
-  --knob: #FFFFFF;                 /* toggle knob fill, decoupled from --primary-foreground */
+  --background: #FBFAF7;
+  --foreground: #171614;
+  --card: #F3F0EA;
+  --card-foreground: #171614;
+  --popover: #F3F0EA;
+  --popover-foreground: #171614;
+  --term-bg: #F3F0EA;              /* terminal canvas: xterm needs the literal, see lib/terminal-theme.ts */
+  --scrim: #17161466;              /* the only legal modal backdrop */
+  --knob: #171614;                 /* toggle knob fill, the on-accent ink: 4.73:1 on the accent */
 
   /* Primary - Tangerine 500 */
-  --primary: #C77012;
-  --primary-foreground: #1E1E1E;   /* white on #C77012 is 3.65:1 - fails AA. This is 4.57:1. */
+  --primary: #C76A0E;
+  --primary-foreground: #171614;   /* white on #C76A0E fails AA; this is 4.73:1. */
 
   /* Secondary */
-  --secondary: #F3F1EE;
-  --secondary-foreground: #1E1E1E;
+  --secondary: #EAE6DE;
+  --secondary-foreground: #171614;
 
   /* Muted */
-  --muted: #F3F1EE;
-  --muted-foreground: #4A4A4A;
+  --muted: #EAE6DE;
+  --muted-foreground: #55514A;
 
   /* Accent - Tangerine.
      NOTE: in this codebase --accent is the BRAND ORANGE, not shadcn's subtle
      hover surface. `hover:bg-accent` / `hover:bg-accent/50` is a bug, not a
      hover state. Use `hover:bg-secondary`. --accent-dim is the 8% wash used
      for active rows and boxes (R2a). */
-  --accent: #C77012;
-  --accent-foreground: #1E1E1E;
-  --accent-dim: #C7701214;
+  --accent: #C76A0E;
+  --accent-foreground: #171614;
+  --accent-dim: #F8EBDC;          /* the tint: an opaque fill for the current item and an ask (B) */
+  --accent-ink: #8F4C06;          /* text and icons on the tint: 5.59:1 on it */
 
   /* Destructive */
-  --destructive: #CF222E;
+  --destructive: #C9212D;
 
   /* Borders & inputs */
-  --border: #DAD6CE;
-  --input: #FFFFFF;
-  --ring: #C77012;
+  --border: #E3DED5;
+  --input: #FBFAF7;
+  --ring: #C76A0E;
 
   /* Legacy variables for backwards compatibility */
-  --bg-primary: #FAF9F7;
-  --bg-secondary: #FFFFFF;
-  --bg-tertiary: #F3F1EE;
-  --bg-elevated: #FFFFFF;
-  --border-primary: #DAD6CE;
-  --border-accent: #BFBAB1;
-  --text-primary: #1E1E1E;
-  --text-secondary: #4A4A4A;
-  --text-muted: #6B6B6B;        /* was the DARK value: 2.6:1 on the light page */
+  --bg-primary: #FBFAF7;
+  --bg-secondary: #F3F0EA;
+  --bg-tertiary: #EAE6DE;
+  --bg-elevated: #F3F0EA;
+  --border-primary: #E3DED5;
+  --border-accent: #CBC4B8;
+  --text-primary: #171614;
+  --text-secondary: #55514A;
+  --text-muted: #6B665E;        /* 5.01:1 on a card, 4.58 on a raised surface: #736E66 was 4.45 on a card */
 
-  /* Status colors */
-  --success: #1A7F37;
-  --success-muted: rgba(26, 127, 55, 0.10);
-  --warning: #9A6700;
-  --warning-muted: rgba(154, 103, 0, 0.10);
-  --danger: #CF222E;
-  --danger-muted: rgba(207, 34, 46, 0.10);
-  --info: #C77012;
-  --info-muted: rgba(199, 112, 18, 0.10);
+  /* Status colors. A state word (StatusBadge) is the word alone, on a card or a raised row:
+     each clears AA there, 4.53, 4.52 and 4.51 on a raised surface (#1A7F37, #9A6700 and
+     #CF222E measured 4.08, 3.91 and 4.30). */
+  --success: #187734;
+  --success-muted: rgba(24, 119, 52, 0.10);
+  --warning: #8D5E00;
+  --warning-muted: rgba(141, 94, 0, 0.10);
+  --danger: #C9212D;
+  --danger-muted: rgba(201, 33, 45, 0.10);
+  --info: #C76A0E;
+  --info-muted: rgba(199, 106, 14, 0.10);
   /* Idle is --text-muted, and the old argument for keeping them apart ("an idle
      mark does not have to clear AA") did not hold: StatusBadge paints the WORD
      "idle" with this token as well as the square, so it is body copy. At
@@ -96,19 +90,19 @@
   --status-idle: var(--text-muted);
 
   /* Accent colors */
-  --accent-green: #1A7F37;
+  --accent-green: #187734;
   --accent-green-dim: #166B2E;
-  --accent-amber: #9A6700;
+  --accent-amber: #8D5E00;
   --accent-amber-dim: #7A5200;
-  --accent-red: #CF222E;
+  --accent-red: #C9212D;
   --accent-red-dim: #A31C28;
 
   /* Charts */
-  --chart-1: #C77012;
+  --chart-1: #C76A0E;
   --chart-2: #5E5E5E;
   --chart-3: #1A7F37;
   --chart-4: #CF222E;
-  --chart-5: #1E1E1E;
+  --chart-5: #171614;
 }
 
 /* ============================================
@@ -116,59 +110,60 @@
    ============================================ */
 .dark {
   /* Surfaces */
-  --background: #121212;
-  --foreground: #F5F4F2;
-  --card: #1A1A1A;
-  --card-foreground: #F5F4F2;
-  --popover: #1A1A1A;
-  --popover-foreground: #F5F4F2;
-  --term-bg: #0F0F0F;
-  --scrim: #00000099;
-  --knob: #121212;
+  --background: #0E0E0D;
+  --foreground: #F4F2EE;
+  --card: #161615;
+  --card-foreground: #F4F2EE;
+  --popover: #161615;
+  --popover-foreground: #F4F2EE;
+  --term-bg: #0A0A09;
+  --scrim: #000000B3;
+  --knob: #141210;
 
   /* Primary - Tangerine 400 */
   --primary: #FF9E42;
-  --primary-foreground: #121212;
+  --primary-foreground: #141210;
 
   /* Secondary */
-  --secondary: #222222;
-  --secondary-foreground: #F5F4F2;
+  --secondary: #1F1E1C;
+  --secondary-foreground: #F4F2EE;
 
   /* Muted */
-  --muted: #222222;
-  --muted-foreground: #9B9B9B;
+  --muted: #1F1E1C;
+  --muted-foreground: #ABA79F;
 
   /* Accent - Tangerine */
   --accent: #FF9E42;
-  --accent-foreground: #121212;
-  --accent-dim: #FF9E4216;
+  --accent-foreground: #141210;
+  --accent-dim: #2A1C0F;
+  --accent-ink: #FFB066;          /* 9.17:1 on the tint */
 
   /* Destructive */
-  --destructive: #E5534B;
+  --destructive: #EC625A;
 
   /* Borders & inputs */
-  --border: #2A2A2A;
-  --input: #222222;
+  --border: #2A2926;
+  --input: #0E0E0D;
   --ring: #FF9E42;
 
   /* Legacy variables */
-  --bg-primary: #121212;
-  --bg-secondary: #1A1A1A;
-  --bg-tertiary: #222222;
-  --bg-elevated: #262626;
-  --border-primary: #2A2A2A;
-  --border-accent: #3A3A3A;
-  --text-primary: #F5F4F2;
-  --text-secondary: #9B9B9B;
-  --text-muted: #898989;        /* #727272 was 3.6:1 on a card. Lightest value that clears AA on bg, card AND secondary. */
+  --bg-primary: #0E0E0D;
+  --bg-secondary: #161615;
+  --bg-tertiary: #1F1E1C;
+  --bg-elevated: #1F1E1C;
+  --border-primary: #2A2926;
+  --border-accent: #3B3935;
+  --text-primary: #F4F2EE;
+  --text-secondary: #ABA79F;
+  --text-muted: #8A857D;        /* 5.27:1 on bg, 4.94 on a card */
 
   /* Status colors */
   --success: #4CC38A;
   --success-muted: rgba(76, 195, 138, 0.12);
   --warning: #E8C547;
   --warning-muted: rgba(232, 197, 71, 0.12);
-  --danger: #E5534B;
-  --danger-muted: rgba(229, 83, 75, 0.12);
+  --danger: #EC625A;
+  --danger-muted: rgba(236, 98, 90, 0.12);
   --info: #FF9E42;
   --info-muted: rgba(255, 158, 66, 0.12);
   /* Same binding as light. #727272 cleared 3.0 for the square but only 3.62 on
@@ -180,32 +175,29 @@
   --accent-green-dim: #3AA476;
   --accent-amber: #E8C547;
   --accent-amber-dim: #C7A62E;
-  --accent-red: #E5534B;
+  --accent-red: #EC625A;
   --accent-red-dim: #C43E37;
 
   /* Charts */
   --chart-1: #FF9E42;
-  --chart-2: #9B9B9B;
+  --chart-2: #ABA79F;
   --chart-3: #4CC38A;
-  --chart-4: #E5534B;
-  --chart-5: #F5F4F2;
+  --chart-4: #EC625A;
+  --chart-5: #F4F2EE;
 }
 
 /* Scrollbars read the tokens directly (see SCROLLBAR STYLING below), so there
    is no dark-mode override block. */
 
 @theme inline {
-  /* Radius - Hard corners, one small radius. Every step is flattened to 2px on
-     purpose, so the `!important` neutraliser is gone: rounded-2xl/3xl now show
-     their real radius instead of being silently papered over (R5). */
-  --radius-sm: 2px;
-  --radius-md: 2px;
-  --radius-lg: 2px;
-  --radius-xl: 2px;
-  /* Bare `rounded` reads --radius, not --radius-sm, so flattening the four
-     named steps left the unqualified class at Tailwind's own 4px. That is
-     twice the app's radius on the 58 places that use it. */
-  --radius: 2px;
+  /* Radius: none. Direction B is square, so every named step and the bare
+     `rounded` (which reads --radius, not --radius-sm) are 0. rounded-2xl/3xl
+     and rounded-full keep their own radius so a leftover shows at its call site. */
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius: 0px;
 
   /* Core colors */
   --color-background: var(--background);
@@ -223,6 +215,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-dim: var(--accent-dim);
+  --color-accent-ink: var(--accent-ink);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -278,21 +271,27 @@
   --text-12: 12px;
   --text-12_5: 12.5px;
   --text-13: 13px;
+  --text-13_5: 13.5px;
   --text-14: 14px;
+  --text-14_5: 14.5px;
   --text-15: 15px;
   --text-16: 16px;
+  --text-17: 17px;
   --text-18: 18px;
   --text-20: 20px;
   --text-24: 24px;
+  --text-26: 26px;
   --text-28: 28px;
   --text-32: 32px;
+  --text-34: 34px;
   --text-36: 36px;
   --text-40: 40px;
   --text-44: 44px;
 
-  /* Control heights: the only two the app has (R1) */
-  --height-control-sm: 26px;
-  --height-control: 32px;
+  /* Control heights, direction B: small, standard, and the answer to an ask */
+  --height-control-sm: 32px;
+  --height-control: 40px;
+  --height-control-lg: 44px;
 }
 
 /* ============================================
@@ -313,11 +312,10 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 15px;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-feature-settings: "ss01", "ss02", "cv01";
   }
   /*
    * Body copy tracking. It sits on the shell rather than on `body` because
@@ -329,7 +327,7 @@
    * the class too.
    */
   .app-shell {
-    letter-spacing: 0.01em;
+    letter-spacing: 0;
   }
   /* Tabular nums for all tables and monospace elements */
   td, th, code, pre {
@@ -371,21 +369,18 @@
 }
 
 /* ============================================
-   COOPERLABS SHAPE POLICY
-   Hard corners everywhere; a single 2px radius
-   on interactive controls. Overrides the legacy
-   hardcoded rounded-* classes until each surface
-   is migrated to the shared primitives.
+   SHAPE POLICY, direction B
+   Square everywhere: no radius on controls either.
    ============================================ */
 button, [role="button"] {
-  border-radius: 2px;
+  border-radius: 0;
 }
 
 input, textarea, select {
-  border-radius: 2px;
+  border-radius: 0;
 }
 
-/* No `rounded-*` neutraliser here on purpose: --radius-lg/xl are 2px in the
+/* No `rounded-*` neutraliser here on purpose: --radius-lg/xl are 0 in the
    @theme block, and anything left over (rounded-2xl/3xl, rounded-full on text)
    must stay visible so it can be fixed at the call site rather than hidden. */
 
@@ -500,7 +495,7 @@ input, textarea, select {
   background: var(--primary);
   color: var(--primary-foreground);
   border: none;
-  border-radius: 2px;
+  border-radius: 0;
   transition: all 0.15s ease;
 }
 
@@ -518,8 +513,8 @@ input, textarea, select {
     border: 1px solid var(--border);
     color: var(--foreground);
     font-family: inherit;
-    font-size: 14px;
-    border-radius: 2px;
+    font-size: 15px;
+    border-radius: 0;
     transition: border-color 0.15s ease;
   }
 
@@ -545,7 +540,7 @@ button, a, input, textarea, select {
 .react-grid-item.react-grid-placeholder {
   background: color-mix(in srgb, var(--primary) 8%, transparent) !important;
   border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent) !important;
-  border-radius: 2px !important;
+  border-radius: 0 !important;
   opacity: 1 !important;
 }
 

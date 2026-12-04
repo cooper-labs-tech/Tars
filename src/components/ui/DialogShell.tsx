@@ -9,12 +9,14 @@ import type { ReactNode } from 'react';
  * The two dozen hand-rolled overlays each picked their own scrim, their own
  * radius, a `max-h-[90vh]` that left an empty gutter under short content, and
  * an X in the corner competing with the Cancel button underneath it. The
- * design has one dialog: pinned 90px from the top of the window, centred
+ * design has one dialog: pinned 70px from the top of the window, centred
  * horizontally, exactly as tall as what is in it, and dismissed from the
  * footer.
  *
- * Header, body and footer all sit on the same `bg-card`; the only thing
- * separating them is a 1px border.
+ * Direction B (`Dialog · New agent` in design/modern-a.pen): square, on the
+ * surface, in the strong line, over the scrim; a title of 32 and a sentence of
+ * 16, padding 36/40/32/40, and 26px of air between head, body and foot, with
+ * no rule between them.
  */
 export function DialogShell({
   open = true,
@@ -55,6 +57,8 @@ export function DialogShell({
   }, [open, onClose]);
 
   if (!open) return null;
+  const hasHead = Boolean(title || subtitle);
+  const hasFoot = Boolean(footerLeft || footerRight);
 
   return (
     <div className="fixed inset-0 z-[70] bg-scrim" onClick={onClose}>
@@ -66,24 +70,24 @@ export function DialogShell({
         // scrolls inside the dialog instead of running off the bottom of the
         // window - it is not a fixed height.
         style={{ width }}
-        className={`absolute top-[90px] left-1/2 -translate-x-1/2 max-w-[calc(100vw-48px)] max-h-[calc(100vh-140px)] flex flex-col border border-border bg-card ${className}`}
+        className={`absolute top-[70px] left-1/2 -translate-x-1/2 max-w-[calc(100vw-48px)] max-h-[calc(100vh-120px)] flex flex-col border border-border-accent bg-card ${className}`}
       >
-        {(title || subtitle) && (
-          <div className="px-4 py-3.5 border-b border-border shrink-0 flex items-start justify-between gap-4">
+        {hasHead && (
+          <div className="px-10 pt-9 shrink-0 flex items-start justify-between gap-4">
             <div className="min-w-0">
-              {title && <h2 className="font-serif text-2xl leading-[1.15] text-foreground">{title}</h2>}
+              {title && <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-foreground">{title}</h2>}
               {subtitle && (
-                <p className="mt-0.5 text-[12.5px] leading-[1.4] text-muted-foreground">{subtitle}</p>
+                <p className="mt-2 text-[16px] leading-[1.4] text-text-secondary">{subtitle}</p>
               )}
             </div>
-            {headerRight && <div className="shrink-0 pt-0.5">{headerRight}</div>}
+            {headerRight && <div className="shrink-0">{headerRight}</div>}
           </div>
         )}
-        <div className="min-h-0 overflow-y-auto p-4">{children}</div>
-        {(footerLeft || footerRight) && (
-          <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-border shrink-0">
-            <div className="flex items-center gap-2">{footerLeft}</div>
-            <div className="flex items-center gap-2">{footerRight}</div>
+        <div className={`min-h-0 overflow-y-auto px-10 ${hasHead ? 'pt-[26px]' : 'pt-9'} ${hasFoot ? 'pb-[26px]' : 'pb-8'}`}>{children}</div>
+        {hasFoot && (
+          <div className="flex items-center justify-between gap-3 px-10 pb-8 shrink-0">
+            <div className="flex items-center gap-2.5">{footerLeft}</div>
+            <div className="flex items-center gap-2.5">{footerRight}</div>
           </div>
         )}
       </div>

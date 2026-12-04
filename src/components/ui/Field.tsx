@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes, ReactNode } from 'react';
 
-const BASE = 'px-2 bg-secondary border text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-/** Same 32px as a md Button, so a field and the button beside it share edges. */
-const CONTROL_HEIGHT = 'h-8';
-/** The 26px row used in dense tables, e.g. a team's member grid. */
-const CONTROL_HEIGHT_SM = 'h-[26px]';
+// Direction B: a field is the page's own background in a box of the strong
+// line, its value at 15 (`field` in `B · pieces`, design/modern-a.pen).
+const BASE = 'px-3.5 bg-background border text-[15px] text-foreground placeholder:text-muted-foreground outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
+/** Same 40px as a md Button, so a field and the button beside it share edges. */
+const CONTROL_HEIGHT = 'h-10';
+/** The 32px row used in dense tables, e.g. a team's member grid. */
+const CONTROL_HEIGHT_SM = 'h-8';
 
 /** Fills its column, or the fixed 300px settings control column. One source for both. */
 type Width = 'full' | 'control';
@@ -21,7 +23,7 @@ interface FieldProps {
   width?: Width;
   error?: boolean;
   /**
-   * The 26px row used in dense tables, e.g. a team's member grid. Not called
+   * The 32px row used in dense tables, e.g. a team's member grid. Not called
    * `size` - `<input>` already has a native `size` attribute (a number of
    * characters), and intersecting it with a `'sm' | 'md'` union collapses to
    * `never`.
@@ -44,15 +46,15 @@ const READ_ONLY = 'read-only:enabled:bg-card read-only:enabled:text-text-seconda
 // BASE because the browser owns it, read-only in READ_ONLY; the other three
 // are all border colour.
 const border = (error?: boolean) =>
-  error ? 'border-danger focus:border-danger' : 'border-border focus:border-primary/40';
+  error ? 'border-danger focus:border-danger' : 'border-border-accent focus:border-primary';
 
 export function Label({ children }: { children: ReactNode }) {
-  return <label className="block text-xs font-medium text-foreground mb-1">{children}</label>;
+  return <label className="block text-[13.5px] font-medium text-text-secondary mb-2">{children}</label>;
 }
 
 /** The caption under a field in its error state. Pair with `error` on the field itself. */
 export function FieldError({ children }: { children: ReactNode }) {
-  return <p className="mt-1 text-[11px] text-danger">{children}</p>;
+  return <p className="mt-1.5 text-[12.5px] text-danger">{children}</p>;
 }
 
 export function Input({ className = '', mono, width = 'full', error, compact, ...rest }: InputHTMLAttributes<HTMLInputElement> & FieldProps & { mono?: boolean }) {
@@ -70,14 +72,14 @@ export function PasswordInput({ className = '', width = 'full', error, disabled,
       <input
         type={shown ? 'text' : 'password'}
         disabled={disabled}
-        className={`${BASE} ${READ_ONLY} ${CONTROL_HEIGHT} w-full ${border(error)} font-mono pr-11`}
+        className={`${BASE} ${READ_ONLY} ${CONTROL_HEIGHT} w-full ${border(error)} font-mono pr-14`}
         {...rest}
       />
       <button
         type="button"
         onClick={() => setShown((v) => !v)}
         disabled={disabled}
-        className="absolute right-2 top-1/2 -translate-y-1/2 font-mono text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[11.5px] text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
       >
         {shown ? 'hide' : 'show'}
       </button>
@@ -93,12 +95,12 @@ export function PasswordInput({ className = '', width = 'full', error, disabled,
 export function Select({ className = '', children, width = 'full', error, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & FieldProps) {
   return (
     <span className={`relative block ${WIDTHS[width]} ${className}`}>
-      <select className={`${BASE} ${CONTROL_HEIGHT} w-full ${border(error)} appearance-none pr-7`} {...rest}>{children}</select>
-      <ChevronDown className="w-3 h-3 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <select className={`${BASE} ${CONTROL_HEIGHT} w-full ${border(error)} appearance-none pr-10`} {...rest}>{children}</select>
+      <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
     </span>
   );
 }
 
 export function Textarea({ className = '', width = 'full', error, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldProps) {
-  return <textarea className={`${BASE} ${READ_ONLY} ${WIDTHS[width]} ${border(error)} py-1.5 resize-y ${className}`} {...rest} />;
+  return <textarea className={`${BASE} ${READ_ONLY} ${WIDTHS[width]} ${border(error)} py-2.5 resize-y ${className}`} {...rest} />;
 }
