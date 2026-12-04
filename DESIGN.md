@@ -267,21 +267,24 @@ Fills, and what the light theme has to respect:
 
 ## Typography
 
-The scale, in px: **11.5, 12, 12.5, 13, 13.5, 14.5, 15, 16, 17, 18, 20, 26,
-28, 32, 36, 44.** The older steps (9 to 11, 14, 24, 40) stay in `@theme` while the
+The scale, in px: **11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 18, 20, 26,
+28, 32, 34, 36, 44**, the one `design/modern-a.pen` (#746) draws, and no other. The older steps (9 to 11, 24, 40) stay in `@theme` while the
 screens still using them move to B, screen by screen; nothing new goes under 11.5.
 
 | Size | Family | Where |
 |---|---|---|
 | 44 | ui 600, -3% | Page title (`PageHeader`) |
+| 36 | ui 600, -3% | A thread's title |
 | 36 | display | Splash wordmark |
+| 34 | ui 600, -3% | A phone screen's title (the mobile app) |
 | 32 | ui 600, -3% | Dialog title (`DialogShell`) |
 | 28 | display | Sidebar wordmark |
 | 18 | ui 500 or 600 | A title inside a page: 600 for an ask, 500 for a setting |
 | 17 | ui | The sentence under a page title, in `text-secondary` |
 | 16 | ui | The sentence under a dialog title |
 | 15 | ui | Body default (`body { font-size: 15px; line-height: 1.45 }`), a field's value |
-| 14.5 | ui | A chip, a segmented option |
+| 14.5 | ui | A chip, a segmented option, a chat's title in the sidebar |
+| 14 | ui | Snoozed and Settled, at the sidebar's foot |
 | 13.5 | ui 500 | A standard or ask button, a field's label |
 | 13 | ui 500 | A small button, a section label in `text-muted`, sentence case |
 | 13 | term-mono | Terminal (`xterm` `fontSize: 13`) |
