@@ -11,6 +11,12 @@
 /** Heard by a Projects page already on screen, which then reads its list again. */
 export const PROJECTS_CHANGED = 'tars:projects-changed';
 
+/**
+ * Asked of the sidebar by another Add a project (Home with no agent yet): the sidebar runs its own, so a refusal
+ * is said in the one place B draws it, under its brand row (`B · Home, a folder refused`).
+ */
+export const ADD_PROJECT_REQUEST = 'tars:add-project';
+
 export type AddProjectOutcome =
   | { kind: 'cancelled' }
   | { kind: 'added'; path: string }

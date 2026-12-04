@@ -12,6 +12,9 @@ interface UseAgentDialogTerminalOptions {
   agent: AgentStatus | null;
   isFullscreen: boolean;
   skipHistoricalOutput: boolean;
+  /** Give the terminal the keyboard once it is up. Off for a page that shows it among others (Home): a key typed
+   *  there would go to the agent. A click in the terminal gives it the focus. */
+  focusOnOpen?: boolean;
 }
 
 export function useAgentDialogTerminal({
@@ -19,6 +22,7 @@ export function useAgentDialogTerminal({
   agent,
   isFullscreen,
   skipHistoricalOutput,
+  focusOnOpen = true,
 }: UseAgentDialogTerminalOptions) {
   const [terminalReady, setTerminalReady] = useState(false);
   const [isAtBottom, setIsAtBottom] = useState(true);
@@ -128,7 +132,7 @@ export function useAgentDialogTerminal({
         // window would not have closed it (a lone Escape no longer wakes it,
         // #322). A click in the terminal is how to type there. Frame: `Agent
         // asleep · and how it wakes`.
-        setTimeout(() => { fitAndResize(); if (agent.status !== 'asleep') term.focus(); }, 350);
+        setTimeout(() => { fitAndResize(); if (focusOnOpen && agent.status !== 'asleep') term.focus(); }, 350);
 
         // Keys that reach no terminal (an idle agent has none since #164) are
         // said so in the panel rather than dropped. See keySender.
