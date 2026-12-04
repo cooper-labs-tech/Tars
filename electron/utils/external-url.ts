@@ -1,5 +1,6 @@
 /**
- * What Tars hands the system to open outside it: a web page, and nothing else.
+ * What Tars hands the system to open outside it: a web page, or from a link in the window a mail link, and nothing
+ * else.
  *
  * shell.openExternal gives a URL to whatever the system registered for its scheme: a file: URL opens or runs a local
  * file, and another scheme starts the app that claims it, the rest of the URL as its input. So a URL goes only when it
@@ -8,25 +9,29 @@
  * which can hold a token.
  *
  * Every way out goes through here: the window's channel (app:openExternal, handlers/ipc-handlers.ts), and a link the
- * window follows or a window it opens (core/window-manager.ts hardenWindow).
+ * window follows or a window it opens (core/window-manager.ts hardenWindow). No other file of the main process names
+ * shell's openExternal (__tests__/electron/utils/external-url-one-way.test.ts).
  */
 
 import { shell } from 'electron';
 
-export type WebScheme = 'https:' | 'http:';
+export type WebScheme = 'https:' | 'http:' | 'mailto:';
 
 /** The window's channel: the update's download, so never plain HTTP. */
 export const OPENS_HTTPS: readonly WebScheme[] = ['https:'];
-/** A link in the window (a note's, a report's, the vault's attachments on loopback): a web page either way. */
-export const OPENS_WEB: readonly WebScheme[] = ['https:', 'http:'];
+/**
+ * A link in the window (a note's, a report's, the vault's attachments on loopback): a web page either way, or a mail
+ * link, which the Vault's notes and a report's links draw as links.
+ */
+export const OPENS_WEB: readonly WebScheme[] = ['https:', 'http:', 'mailto:'];
 
 /** The URL to open, as parsed, or why it is not opened. */
 export function externalUrlOf(raw: unknown, schemes: readonly WebScheme[]): { href: string } | { refused: string } {
   if (typeof raw !== 'string') return { refused: 'not a URL' };
   let url: URL;
   try { url = new URL(raw); } catch { return { refused: 'not an absolute URL' }; }
-  // An http: or https: URL parses only with a host.
-  if (!(schemes as readonly string[]).includes(url.protocol)) return { refused: 'not a web page Tars opens' };
+  // An http: or https: URL parses only with a host; a mail link has none.
+  if (!(schemes as readonly string[]).includes(url.protocol)) return { refused: 'not a link Tars opens' };
   if (url.username || url.password) return { refused: 'a user name or a password in it' };
   return { href: url.href };
 }
