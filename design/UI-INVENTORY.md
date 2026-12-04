@@ -49,6 +49,14 @@ plain colours: `B Editorial` (large type, air), `C Dense` (a pro tool: rail, exp
 inspector) and `D Colour` (the orange as fills and blocks), each with Home, a chat at
 work, Settings and the phone's thread in dark, and Home and the phone in light.
 
+JeanBrasse chose `B Editorial` on 2026-12-04, with #719's navigation. It is drawn in full
+below the others, still as a proposal, in 27 frames whose colours are the variables
+`b-*` (dark and light): on the desktop Home, a chat at work, Projects, Kanban, Settings
+(General and Remote access), New agent and the inbox, each dark and light (rows at y 7600
+and 8600); on the phone the chats, a thread at work, an approval and the pairing (y 9700
+and 10650); then its pieces, dark and light, and its notes. They describe no surface the
+app renders until the tokens change in `src/`.
+
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
 custom dashboard boards, the sidebar collapse) is deliberately absent.
