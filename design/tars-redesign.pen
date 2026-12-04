@@ -197178,6 +197178,19 @@
                                       "fontFamily": "$font-ui",
                                       "fontSize": 11,
                                       "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "AvEpI",
+                                      "name": "notice",
+                                      "fill": "$text-muted",
+                                      "textGrowth": "fixed-width",
+                                      "width": 560,
+                                      "content": "Includes code from OpenAI Codex (Apache License 2.0) and Orca (MIT). See NOTICE.",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
                                     }
                                   ]
                                 },
@@ -206482,6 +206495,19 @@
                                       "textGrowth": "fixed-width",
                                       "width": 560,
                                       "content": "1.5.0 · updates come from your fork",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "OX7q8",
+                                      "name": "notice",
+                                      "fill": "$text-muted",
+                                      "textGrowth": "fixed-width",
+                                      "width": 560,
+                                      "content": "Includes code from OpenAI Codex (Apache License 2.0) and Orca (MIT). See NOTICE.",
                                       "lineHeight": 1.4,
                                       "fontFamily": "$font-ui",
                                       "fontSize": 11,

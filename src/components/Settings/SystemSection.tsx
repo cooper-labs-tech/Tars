@@ -209,10 +209,13 @@ export const SystemSection = ({ info }: SystemSectionProps) => {
     <SettingsCard>
       <SettingsRow
         label="Tars"
+        wrap
         description={
           <>
             Version {version}
             {versionLine && <> &middot; {versionLine}</>}
+            {/* The code Tars takes from other projects, which the NOTICE in its resources names with their licences. */}
+            <span className="block">Includes code from OpenAI Codex (Apache License 2.0) and Orca (MIT). See NOTICE.</span>
           </>
         }
         control={updateButton}
