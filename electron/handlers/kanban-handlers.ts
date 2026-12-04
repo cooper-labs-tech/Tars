@@ -140,7 +140,9 @@ export function registerKanbanHandlers(agentOf: AgentLookup): void {
   const backend = sealBackend(PRIVATE_DIR);
   const linear = linearConnection({
     store: { available: () => backend.available(), ...sealedStore(privatePath(LINEAR_TOKENS_FILE), backend) },
-    openUrl: url => { void shell.openExternal(url); },
+    // A failure to open ends the sign-in, saying why (linear-auth.ts). Once #762 is in, this goes through its
+    // openExternalUrl(url, OPENS_HTTPS, 'Linear sign-in'), the one way out of the app.
+    openUrl: url => shell.openExternal(url),
   });
   const channels = { ...kanbanChannels(kanbanProvider, kanbanProviders, agentOf), ...linearChannels(linear) };
   for (const [name, fn] of Object.entries(channels)) {

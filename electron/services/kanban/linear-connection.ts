@@ -17,6 +17,11 @@
  * - A refresh Linear refuses with invalid_grant ends the connection, and the dead tokens are removed; any other failure
  *   (Linear not answering, a 5xx) keeps them, to try again.
  * - A connect that fails changes nothing that was there.
+ * - One connect at a time: a second one while a sign-in is open (a double click) is refused before anything starts,
+ *   so Cancel and Disconnect still reach the open one.
+ * - A refresh belongs to the connection it started under. Connect and Disconnect each start a new one, and a refresh
+ *   that ends after either writes nothing, removes nothing and hands nothing out: a Disconnect stays one, and an old
+ *   grant's invalid_grant cannot remove the tokens a new Connect kept.
  *
  * Not here yet, by #726's plan: the sealed store opening only in Tars's own home and profile, the project links, the
  * claims, the registry, and the E2E of the whole chain.
@@ -62,7 +67,8 @@ function tokensOf(value: string): LinearTokens | null {
 
 export function linearConnection(opts: {
   store: LinearTokenStore;
-  openUrl: (url: string) => void;
+  /** Opens Linear's page in the browser. A throw or a rejection ends the sign-in, saying why. */
+  openUrl: (url: string) => void | Promise<unknown>;
   now?: () => number;
   /** The tests' stand-ins of Linear. No channel sets them. */
   signIn?: { port?: number; tokenUrl?: string; authorizeUrl?: string; timeoutMs?: number };
@@ -70,6 +76,13 @@ export function linearConnection(opts: {
   const now = opts.now ?? Date.now;
   let signIn: ReturnType<typeof startLinearSignIn> | null = null;
   let refreshing: Promise<LinearAccess> | null = null;
+  /** Which connection the tokens on disk belong to: a successful Connect and a Disconnect each start a new one. */
+  let generation = 0;
+
+  function newConnection(): void {
+    generation++;
+    refreshing = null;
+  }
 
   function read(): Read {
     const r = opts.store.read();
@@ -84,11 +97,21 @@ export function linearConnection(opts: {
     return w.ok ? w : { ok: false, why: `Linear's tokens could not be kept sealed: ${w.why}` };
   }
 
+  /** What a refresh that outlived its connection answers: it has written and removed nothing. */
+  function overtaken(): LinearAccess {
+    const r = read();
+    return r.ok && r.tokens
+      ? { ok: false, why: 'Linear was connected again while its token was being refreshed. Ask again.' }
+      : { ok: false, needsSignIn: true, why: 'Linear was disconnected while its token was being refreshed: connect it again.' };
+  }
+
   async function refresh(tokens: LinearTokens): Promise<LinearAccess> {
+    const mine = generation;
     let next: LinearTokens;
     try {
       next = await refreshLinearToken({ clientId: LINEAR_CLIENT_ID, refreshToken: tokens.refreshToken, tokenUrl: opts.signIn?.tokenUrl });
     } catch (err) {
+      if (generation !== mine) return overtaken();
       const why = err instanceof Error ? err.message : String(err);
       if (err instanceof LinearRefused && err.oauthError === 'invalid_grant') {
         opts.store.remove();
@@ -96,6 +119,7 @@ export function linearConnection(opts: {
       }
       return { ok: false, why: `${why} Try again in a moment.` };
     }
+    if (generation !== mine) return overtaken();
     const kept = keep(next);
     if (!kept.ok) {
       // The refresh token sealed on disk is now spent: Linear rotated it.
@@ -116,6 +140,7 @@ export function linearConnection(opts: {
     async connect(): Promise<{ ok: true } | { ok: false; why: string }> {
       const can = opts.store.available();
       if (!can.ok) return { ok: false, why: `Linear cannot be connected: ${can.why}` };
+      if (signIn) return { ok: false, why: 'A Linear sign-in is already open: finish it in the browser, or cancel it.' };
       signIn = startLinearSignIn({
         clientId: LINEAR_CLIENT_ID,
         openUrl: opts.openUrl,
@@ -133,7 +158,9 @@ export function linearConnection(opts: {
       } finally {
         if (signIn === mine) signIn = null;
       }
-      return keep(tokens);
+      const kept = keep(tokens);
+      if (kept.ok) newConnection();
+      return kept;
     },
 
     cancel(): void {
@@ -143,6 +170,7 @@ export function linearConnection(opts: {
     disconnect(): void {
       signIn?.cancel();
       opts.store.remove();
+      newConnection();
     },
 
     /** The access token, refreshed first when it ends within 5 minutes. For Tars's own calls to Linear, never the window. */
@@ -152,8 +180,9 @@ export function linearConnection(opts: {
       if (!r.ok) return Promise.resolve({ ok: false, needsSignIn: true, why: r.why });
       if (!r.tokens) return Promise.resolve({ ok: false, needsSignIn: true, why: 'Linear is not connected to Tars: connect it in Settings, Kanban.' });
       if (r.tokens.expiresAt - now() > REFRESH_MARGIN_MS) return Promise.resolve({ ok: true, token: r.tokens.accessToken });
-      refreshing = refresh(r.tokens).finally(() => { refreshing = null; });
-      return refreshing;
+      const p: Promise<LinearAccess> = refresh(r.tokens).finally(() => { if (refreshing === p) refreshing = null; });
+      refreshing = p;
+      return p;
     },
   };
 }

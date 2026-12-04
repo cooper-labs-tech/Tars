@@ -7,7 +7,11 @@
  * - A callback is taken only with the sign-in's own `state`. Any other is answered 400 and changes nothing: the
  *   sign-in goes on, so another program cannot end it. A program holding the port first would get a code it cannot
  *   use without the verifier, which never leaves Tars but in the exchange.
- * - One sign-in at a time.
+ * - One sign-in at a time, and one answer per sign-in: once a callback with the sign-in's state has been taken, a
+ *   second (the tab reloaded) is told so and spends nothing, since Linear refuses a code used twice and may then
+ *   revoke what it issued for it.
+ * - A browser that does not open (a throw, or a rejection) ends the sign-in at once, saying so, rather than leaving
+ *   it to run out of time with nothing on screen.
  * - The tokens come back to the caller, which keeps them sealed (sealed-store.ts). Nothing here writes them.
  *
  * Whether Linear accepts a public client with PKCE alone is the measurement the Audit asked for (S4): it is made on
@@ -86,7 +90,7 @@ const PAGE = (title: string, line: string) =>
  */
 export function startLinearSignIn(opts: {
   clientId: string;
-  openUrl: (url: string) => void;
+  openUrl: (url: string) => void | Promise<unknown>;
   port?: number;
   tokenUrl?: string;
   authorizeUrl?: string;
@@ -104,6 +108,8 @@ export function startLinearSignIn(opts: {
   let server: http.Server | null = null;
   let timer: NodeJS.Timeout | null = null;
   let finish: (err: Error | null, tokens?: LinearTokens) => void = () => undefined;
+  /** This sign-in's answer has been taken: a second one with its state spends nothing. */
+  let answered = false;
 
   const done = new Promise<LinearTokens>((resolve, reject) => {
     let over = false;
@@ -125,14 +131,20 @@ export function startLinearSignIn(opts: {
         res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' }).end(PAGE('Not this sign-in', 'This answer does not belong to the sign-in Tars opened. Nothing was done.'));
         return;
       }
+      if (answered) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PAGE('Already received', 'Tars already has this answer. You can close this tab.'));
+        return;
+      }
       const error = url.searchParams.get('error');
       if (error) {
+        answered = true;
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PAGE('Linear was not connected', 'You can close this tab.'));
         finish(new Error(error === 'access_denied' ? 'The sign-in was refused in Linear.' : `Linear refused the sign-in: ${error}.`));
         return;
       }
       const code = url.searchParams.get('code');
       if (!code) { res.writeHead(400).end(); return; }
+      answered = true;
       tokenRequest(opts.tokenUrl ?? LINEAR_TOKEN_URL, {
         grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: opts.clientId, code_verifier: verifier,
       }).then(tokens => {
@@ -154,7 +166,9 @@ export function startLinearSignIn(opts: {
         client_id: opts.clientId, redirect_uri: redirectUri, response_type: 'code', scope: SCOPES, state,
         code_challenge: challenge, code_challenge_method: 'S256',
       }).toString();
-      opts.openUrl(authorize.toString());
+      Promise.resolve().then(() => opts.openUrl(authorize.toString())).catch((err: unknown) => {
+        finish(new Error(`The browser did not open Linear's page, so the sign-in ended: ${err instanceof Error ? err.message : String(err)}.`));
+      });
     });
     timer = setTimeout(() => finish(new Error('The Linear sign-in ran out of time. Connect again.')), opts.timeoutMs ?? 5 * 60_000);
   });
