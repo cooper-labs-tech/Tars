@@ -29,7 +29,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * Red on main dc623b59: there is no tars-slot, and no command ever runs.
  * The grant cases (1 to 4, 6 to 8) seed floors every machine meets (MET_FLOORS): on the default ones, 15 GB of free
  * disk and 20 % of free memory, a machine under them held every grant back, and the cases timed out on its disk rather
- * than on the slot. The floor case (5) sets its own floor.
+ * than on the slot. The lease case (7) also sets a ceiling of 1, as case 1 does, so its waiter waits on the ceiling, not
+ * on the 90 s settle window, past which the real disk would decide again. The floor case (5) sets its own disk floor,
+ * and reads the memory one as the owner's default (20 %); the disk default (15 GB) is
+ * __tests__/electron/services/heavy-slot-status.test.ts's F1.
  * The artefact: values.json (the slot's status at each step), screenshots, the app's trace with E2E_TRACE=on.
  */
 
@@ -235,6 +238,8 @@ for (const newInterface of [false, true]) {
       recordValues({ newInterface, waited, started: fs.existsSync(path.join(home, 'started-a')) });
       expect.soft(waited.holders).toEqual([]);
       expect.soft(fs.existsSync(path.join(home, 'started-a')), 'the command ran under the floor').toBe(false);
+      // The floor seeded reaches the window, and the one not seeded is the owner's default.
+      expect.soft(waited.floors).toEqual({ diskGb: 1_000_000, memFreePct: 20 });
     } finally {
       try { const pid = Number(fs.readFileSync(path.join(home, 'slot-a.pid'), 'utf8')); if (alive(pid)) process.kill(pid, 'SIGKILL'); } catch { /* none */ }
       await app.close().catch(() => undefined);
@@ -250,7 +255,7 @@ for (const newInterface of [false, true]) {
     seed(home, newInterface, [
       { id: 't', name: 'Harbor Worker', role: 'worker', project: harbor, cli: turnHolder(home, `pytest -k smoke --token ${token}`) },
       { id: 'w', name: 'Harbor Tester', role: 'worker', project: harbor, cli: standIn(home, 'w', ['--label', 'harbor e2e suite']) },
-    ], MET_FLOORS);
+    ], { heavySlots: 1, ...MET_FLOORS });
     const { app, page } = await launch(home, apiPort(newInterface ? 31352 : 31351), newInterface);
     const status = () => page.evaluate(() => (window as unknown as Api).electronAPI.heavySlot.status());
     const start = (id: string) => page.evaluate(i => (window as unknown as Api).electronAPI.agent.start({ id: i, prompt: '' }), id);
