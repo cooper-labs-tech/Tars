@@ -33,6 +33,15 @@ import type { LinearTokens } from '../../../../electron/services/kanban/linear-a
  * 10. A sealed file that cannot be opened (edited, another account) reads as not connected, silently, or is used.
  * 11. Disconnect leaves the tokens on disk.
  * 12. A connect that fails (refused in Linear, out of time, cancelled) removes or changes the connection there was.
+ * And from the Audit's gate of #761, each reproduced on its bench:
+ * 13. A refresh outlives the connection it started under: a Disconnect while it runs is undone when it writes the new
+ *     pair back (and hands out a token), and an old grant's invalid_grant removes the tokens a new Connect just kept.
+ * 14. A second Connect while one is open (a double click) loses the first sign-in's handle: Cancel and Disconnect no
+ *     longer reach it, and it can still end connected.
+ * 15. The same answer brought back twice (the tab reloaded) spends the code twice: Linear refuses the second, and the
+ *     Connect fails though the first exchange succeeded.
+ * 16. A browser that does not open (no handler for https) is an unhandled rejection in the main process, and the
+ *     sign-in waits its whole 5 minutes with nothing on screen.
  */
 
 const ACCESS = 'lin_oauth_ACCESS_1';
@@ -56,7 +65,8 @@ async function freePort(): Promise<number> {
 }
 
 /** A stand-in of Linear's token endpoint. `answer` decides its reply; every body it got is kept. */
-async function tokenEndpoint(answer: (body: URLSearchParams) => { status: number; json: unknown }): Promise<{ url: string; seen: URLSearchParams[] }> {
+type Answer = { status: number; json: unknown };
+async function tokenEndpoint(answer: (body: URLSearchParams) => Answer | Promise<Answer>): Promise<{ url: string; seen: URLSearchParams[] }> {
   const seen: URLSearchParams[] = [];
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -64,8 +74,7 @@ async function tokenEndpoint(answer: (body: URLSearchParams) => { status: number
     req.on('end', () => {
       const body = new URLSearchParams(raw);
       seen.push(body);
-      const a = answer(body);
-      res.writeHead(a.status, { 'content-type': 'application/json' }).end(JSON.stringify(a.json));
+      void Promise.resolve(answer(body)).then(a => res.writeHead(a.status, { 'content-type': 'application/json' }).end(JSON.stringify(a.json)));
     });
   });
   servers.push(server);
@@ -106,13 +115,27 @@ function kept(s: LinearTokenStore): LinearTokens {
   return JSON.parse(r.value) as LinearTokens;
 }
 
-async function setup(opts: { answer?: (body: URLSearchParams) => { status: number; json: unknown }; s?: LinearTokenStore; now?: () => number; timeoutMs?: number } = {}) {
+/** A gate the stand-in endpoint waits on: `reached` once a request is held, `release` lets it answer. */
+function gate() {
+  let release!: () => void;
+  let reach!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  const reached = new Promise<void>(r => { reach = r; });
+  return { held, reached, release, reach };
+}
+
+/** Waits until `done()` holds, or 2 s. */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise(r => setTimeout(r, 10));
+}
+
+async function setup(opts: { answer?: (body: URLSearchParams) => Answer | Promise<Answer>; s?: LinearTokenStore; now?: () => number; timeoutMs?: number; openUrl?: (url: string) => void | Promise<unknown> } = {}) {
   const token = await tokenEndpoint(opts.answer ?? (() => ({ status: 200, json: TOKENS })));
   const urls: string[] = [];
   const s = opts.s ?? store();
   const conn = linearConnection({
     store: s,
-    openUrl: u => { urls.push(u); },
+    openUrl: opts.openUrl ?? (u => { urls.push(u); }),
     now: opts.now ?? (() => NOW),
     signIn: { port: await freePort(), tokenUrl: token.url, authorizeUrl: 'http://127.0.0.1:9/authorize', timeoutMs: opts.timeoutMs ?? 5_000 },
   });
@@ -309,5 +332,93 @@ describe('12. a connect that fails keeps the connection there was', () => {
     y.conn.cancel();
     expect(await result).toEqual({ ok: false, why: expect.stringContaining('cancelled') });
     expect(kept(x.s)).toEqual(before);
+  });
+});
+
+describe('13. a refresh does not outlive the connection it started under', () => {
+  const NEXT = { ...TOKENS, access_token: 'lin_oauth_ACCESS_2', refresh_token: 'lin_REFRESH_2' };
+
+  it('a Disconnect while the refresh runs stays a disconnect, and the refreshed token is not handed out', async () => {
+    const g = gate();
+    const x = await setup({ answer: async () => { g.reach(); await g.held; return { status: 200, json: NEXT }; } });
+    seal(x.s, { accessToken: ACCESS, refreshToken: REFRESH, expiresAt: NOW, scope: 'read,write' });
+    const got = x.conn.accessToken();
+    await g.reached;
+    x.conn.disconnect();
+    g.release();
+    const r = await got;
+    expect(r).toMatchObject({ ok: false, needsSignIn: true });
+    expect(JSON.stringify(r)).not.toContain('lin_oauth_ACCESS_2');
+    expect(x.s.read()).toEqual({ ok: true, value: null });
+    expect(x.conn.status()).toEqual({ state: 'not-configured' });
+  });
+
+  it('an old grant refused during a new Connect does not remove the tokens that Connect kept', async () => {
+    const g = gate();
+    const x = await setup({
+      answer: async b => {
+        if (b.get('grant_type') === 'authorization_code') return { status: 200, json: { ...TOKENS, access_token: 'lin_oauth_NEW', refresh_token: 'lin_REFRESH_NEW' } };
+        g.reach();
+        await g.held;
+        return { status: 400, json: { error: 'invalid_grant' } };
+      },
+    });
+    seal(x.s, { accessToken: ACCESS, refreshToken: REFRESH, expiresAt: NOW, scope: 'read,write' });
+    const got = x.conn.accessToken();
+    await g.reached;
+    expect(await connect(x)).toEqual({ ok: true });
+    g.release();
+    expect((await got).ok).toBe(false);
+    expect(kept(x.s)).toMatchObject({ accessToken: 'lin_oauth_NEW', refreshToken: 'lin_REFRESH_NEW' });
+    expect(x.conn.status()).toEqual({ state: 'connected', scope: 'read,write' });
+  });
+});
+
+describe('14. one Connect at a time, and Cancel reaches it', () => {
+  it('refuses a second Connect while one is open, and Cancel still ends the first', async () => {
+    const x = await setup({ timeoutMs: 1_500 });
+    const first = x.conn.connect();
+    const url = await opened(x.urls);
+    expect(await x.conn.connect()).toEqual({ ok: false, why: expect.stringContaining('already open') });
+    expect(x.urls).toHaveLength(1);
+    x.conn.cancel();
+    expect(await first).toEqual({ ok: false, why: expect.stringContaining('cancelled') });
+    await expect(comeBack(url, state => `code=CODE&state=${state}`)).rejects.toThrow();
+    expect(x.token.seen).toHaveLength(0);
+    expect(x.conn.status()).toEqual({ state: 'not-configured' });
+  });
+});
+
+describe('15. the same answer brought back twice', () => {
+  it('spends the code once: the second is told it was received, and the Connect succeeds', async () => {
+    const g = gate();
+    const x = await setup({ answer: async () => { g.reach(); await g.held; return { status: 200, json: TOKENS }; } });
+    const result = x.conn.connect();
+    const url = await opened(x.urls);
+    const firstTab = comeBack(url, state => `code=CODE&state=${state}`);
+    await g.reached;
+    let secondDone = false;
+    const secondTab = comeBack(url, state => `code=CODE&state=${state}`).then(s => { secondDone = true; return s; }, () => { secondDone = true; return 0; });
+    await until(() => secondDone || x.token.seen.length > 1);
+    g.release();
+    expect([await firstTab, await secondTab]).toEqual([200, 200]);
+    expect(await result).toEqual({ ok: true });
+    expect(x.token.seen).toHaveLength(1);
+  });
+});
+
+describe('16. a browser that does not open', () => {
+  it.for([
+    ['rejects', () => Promise.reject(new Error('no application to open https'))],
+    ['throws', () => { throw new Error('no application to open https'); }],
+  ] as const)('ends the sign-in at once when opening it %s, saying so, and frees the listener', async ([, openUrl]) => {
+    const x = await setup({ openUrl, timeoutMs: 1_500 });
+    expect(await x.conn.connect()).toEqual({ ok: false, why: expect.stringMatching(/browser did not open.*no application to open https/) });
+    // The sign-in is over: another can start.
+    const y = await setup({ s: x.s });
+    const again = y.conn.connect();
+    await opened(y.urls);
+    y.conn.cancel();
+    expect(await again).toEqual({ ok: false, why: expect.stringContaining('cancelled') });
   });
 });
