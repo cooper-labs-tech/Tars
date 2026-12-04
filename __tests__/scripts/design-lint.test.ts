@@ -353,7 +353,7 @@ describe.concurrent('a lint that could not search', () => {
 
   it('fails when a rule is a pattern grep cannot parse', async ({ expect }) => {
     const root = cleanTree();
-    const script = editedScript(root, 'String.raw`shadow-(sm|md|lg|xl|2xl)`', 'String.raw`shadow-(sm|md|lg|xl|2xl`');
+    const script = editedScript(root, 'String.raw`shadow-(2xs|xs|sm|md|lg|xl|2xl)|', 'String.raw`shadow-(2xs|xs|sm|md|lg|xl|2xl|');
 
     const run = await lint(root, script);
 
