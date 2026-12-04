@@ -105,9 +105,13 @@ export async function answerQuestion(id: string, body: unknown, now = Date.now()
 /** What became of a message, as the phone is told: typed in, waiting behind what holds the field, or its agent started with it. */
 const SENT = { typed: 'typed', held: 'queued', launched: 'started' } as const;
 
-/** A send refused for what the chat or the project is; any other refusal (no slot, no disk, a start that failed) is 503. */
+/**
+ * A send refused for what the chat, its agent or the project is (an agent waiting on a permission or a question
+ * included: the Audit's S1 on 4c); any other refusal (no slot, no disk, a start that failed) is 503.
+ */
 const REFUSED: Record<string, number> = {
   not_found: 404, invalid_request: 400, no_runner: 409, no_orchestrator: 409, runner_mismatch: 409, provider_unsupported: 409,
+  runner_asking: 409,
 };
 
 /**
@@ -115,10 +119,12 @@ const REFUSED: Record<string, number> = {
  * words to a chat (its id, `GET /state`'s `thread`), or to a project (its `projectKey`), which takes them in its inbox
  * chat, Main unless the owner made another the inbox, as "@project" does on Telegram.
  * - They go the window's own way (`sendToChat`, as `chat:send`), after "Message from the user via phone: ", which is
- *   made here and nowhere else, and are recorded as the owner's words, the phone's, once taken (S1).
- * - Typed into the chat's agent, or held behind what holds its field (a dialog, a draft, Tars's last message settling)
- *   and typed once it is free: `queued`. Its agent stopped or asleep is started on its own conversation, in its own
- *   mode: `started`. A chat with no agent yet is given none (S9).
+ *   made here and nowhere else, and are recorded as the owner's words, the phone's, once Tars took them (typed,
+ *   queued or started) (S1).
+ * - Typed into the chat's agent, or held behind what holds its field (such as a draft, or Tars's own previous message
+ *   settling) and typed once it is free: `queued`. Refused while its agent waits on a permission or a question, as the
+ *   window is (409, the reason says to answer it first). Its agent stopped or asleep is started on its own
+ *   conversation, in its own mode: `started`. A chat with no agent yet is given none (S9).
  * - Words are cleaned line by line and refused past 4,096 characters, never cut.
  */
 export async function sendMessage(to: { thread: string } | { project: string }, body: unknown): Promise<Answer> {
@@ -140,8 +146,11 @@ export async function sendMessage(to: { thread: string } | { project: string }, 
   } else {
     const { orchestratorOf, projectName } = await import('../orchestrator-routing');
     const { pickChat } = await import('../chat-addressing');
-    const projectPath = [...new Set([...agents.values()].map((a) => a.projectPath).filter(Boolean))].find((p) => projectKeyOf(p) === to.project);
-    if (!projectPath) return { status: 404, body: { error: 'No project of the fleet has this key.' } };
+    // The fleet's projects and the chats', as the state's rows give their keys: a project whose agents are gone keeps
+    // its chats, and is told it has no orchestrator (the Audit's N3 on 4c).
+    const projects = [...agents.values()].map((a) => a.projectPath).concat(allChats().map((c) => c.projectPath));
+    const projectPath = [...new Set(projects.filter(Boolean))].find((p) => projectKeyOf(p) === to.project);
+    if (!projectPath) return { status: 404, body: { error: 'No project of Tars has this key.' } };
     if (!orchestratorOf(agents, projectPath)) {
       return { status: 409, body: { error: `Project ${projectName(projectPath)} has no orchestrator in Tars: give one of its agents the orchestrator role.` } };
     }

@@ -56,7 +56,9 @@ export type SendAnswer =
 
 export interface SendError {
   error: 'not_found' | 'invalid_request' | 'no_orchestrator' | 'provider_unsupported' | 'disk_full'
-    | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable' | 'no_runner';
+    | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable' | 'no_runner'
+    /** Its runner waits on a permission or a question (dialogOpen): its state, not a failure; the reason says to answer it. */
+    | 'runner_asking';
   reason: string;
   /** chat_limit: the limit, the RAM it comes from, and the chats working. */
   limit?: number;
@@ -353,7 +355,10 @@ async function typeInto(runner: AgentStatus, chat: Chat, text: string, sender?: 
   const terminal = runner.ptyId ? ptyProcesses.get(runner.ptyId) : undefined;
   if (!terminal) return failed('Its terminal ended while the message waited: send it again.');
   if (dialogOpen(runner)) {
-    return failed('Its CLI shows a dialog (a permission or a question), and a typed Enter would answer it: answer the dialog, then send again.');
+    return {
+      error: 'runner_asking',
+      reason: 'Its CLI shows a dialog (a permission or a question), and a typed Enter would answer it: answer the dialog, then send again.',
+    };
   }
   const outcome = writeProgrammaticInput(terminal, text, true, sender
     ? { agentId: runner.id, from: fromOf(sender), sender }

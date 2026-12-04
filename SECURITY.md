@@ -1210,12 +1210,16 @@ Both need the right to write and the act key. Words are cleaned of what does not
 show and refused past 4,096 characters, never cut. They go the window's own way,
 after `Message from the user via phone: `, and are recorded as the owner's words
 with `via: 'phone'`, saying "a message to a chat" or "a message to the project",
-once they went in: these two routes and the answer make both, and nothing else
-does. A message waits behind what holds the agent's field (a dialog, a draft,
-Tars's own previous message settling), and the phone is told `queued`. A chat's
-agent, stopped or asleep, is started on its own conversation, in its own mode;
-a chat with no agent yet is given none from a phone (409): only the window makes
-an agent.
+once Tars took them (typed, queued or started): these two routes and the answer
+make both, and nothing else does. A message waits behind what holds the agent's
+field, such as a draft or Tars's own previous message settling, and the phone is
+told `queued`. While the agent waits on a permission or a question, a message is
+refused, as the window refuses it (409, the reason says to answer it first), and
+nothing is typed: its Enter would answer the dialog. A chat's agent, stopped or
+asleep, is started on its own conversation, in its own mode; a chat with no
+agent yet is given none from a phone (409): only the window makes an agent. A
+project whose agents are gone, its chats kept, is told it has no orchestrator
+(409).
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
