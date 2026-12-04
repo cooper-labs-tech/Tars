@@ -43,11 +43,11 @@ const LONG_WHY = 'command: 3,014 characters, past the 2,000 the window shows';
 
 type Answer = { call: string; decision: string; reason?: string; at: number };
 type Typed = { at: number; text: string };
-type Agent = { id: string; status: string; waitingReason?: string; permissionAsk?: { subject: string; until: string; withheld?: true; withheldWhy?: string } };
+type Agent = { id: string; status: string; waitingReason?: string; permissionAsk?: { subject: string; askedAt: string; until: string; withheld?: true; withheldWhy?: string } };
 type Api = { electronAPI: { agent: {
   start(p: { id: string; prompt: string }): Promise<unknown>;
   list(): Promise<Agent[]>;
-  answerPermission(id: string, decision: 'allow' | 'deny' | 'ask', reason?: string): Promise<{ success: boolean }>;
+  answerPermission(id: string, decision: 'allow' | 'deny' | 'ask', reason: string | undefined, askedAt: string | undefined): Promise<{ success: boolean; error?: string }>;
 } } };
 
 const MARK = 'MARK-REPORT-FROM-O';
@@ -143,7 +143,11 @@ for (const newInterface of [false, true]) {
       await page.evaluate(() => (window as unknown as Api).electronAPI.agent.start({ id: 'o', prompt: '' }));
       await page.evaluate(() => (window as unknown as Api).electronAPI.agent.start({ id: 'w', prompt: '' }));
 
-      const answer = (decision: 'allow' | 'deny' | 'ask') => page.evaluate(d => (window as unknown as Api).electronAPI.agent.answerPermission('w', d), decision);
+      // Each answer names the question its step saw, as the window's do.
+      const answer = (decision: 'allow' | 'deny' | 'ask', seen: Agent | undefined) => page.evaluate(
+        ([d, at]) => (window as unknown as Api).electronAPI.agent.answerPermission('w', d, undefined, at),
+        [decision, seen?.permissionAsk?.askedAt] as const,
+      );
 
       // 1. The shell command: held for the owner, whole, and the owner allows it from the window.
       await expect.poll(async () => (await w())?.permissionAsk?.subject ?? '', { timeout: 30_000 }).toContain('retry-probe/p.yml <<');
@@ -152,7 +156,7 @@ for (const newInterface of [false, true]) {
       expect.soft([shell?.status, shell?.waitingReason]).toEqual(['waiting', 'permission']);
       await page.goto(`${DEV_URL}/`, { waitUntil: 'domcontentloaded' });
       await stepShot(page, newInterface ? 'permission-held-new-interface' : 'permission-held');
-      expect(await answer('allow')).toEqual({ success: true });
+      expect(await answer('allow', shell)).toEqual({ success: true });
       await expect.poll(() => answers().length, { timeout: 15_000 }).toBe(1);
       expect(answers()[0]).toMatchObject({ call: 'toolu_shell', decision: 'allow' });
 
@@ -161,7 +165,7 @@ for (const newInterface of [false, true]) {
       const file = await w();
       keep({ file });
       expect(file?.permissionAsk?.subject).toMatch(/^Write .*retry-probe\/p\.yml$/);
-      expect(await answer('allow'), 'the window allowed content it never showed').toEqual({ success: false });
+      expect(await answer('allow', file), 'the window allowed content it never showed').toEqual({ success: false });
 
       // 3. o's message meanwhile: held, not refused, and not typed while the question stands.
       fs.writeFileSync(path.join(home, 'send-now'), '1');
@@ -204,7 +208,7 @@ for (const newInterface of [false, true]) {
       keep({ long });
       expect.soft(long?.permissionAsk?.subject).toBe('Bash (timeout 600000 ms)');
       await stepShot(page, newInterface ? 'permission-withheld-new-interface' : 'permission-withheld');
-      expect(await answer('allow'), 'the window allowed a command it never showed whole').toEqual({ success: false });
+      expect(await answer('allow', long), 'the window allowed a command it never showed whole').toEqual({ success: false });
       await expect.poll(() => answers().length, { timeout: 90_000 }).toBe(3);
       const longLate = answers()[2];
       keep({ longLate });
