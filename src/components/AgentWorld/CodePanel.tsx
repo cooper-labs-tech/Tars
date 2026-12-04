@@ -518,7 +518,7 @@ export default function CodePanel({ projectPath, className = '' }: CodePanelProp
                             key={i}
                             {...getLineProps({ line })}
                             data-line={i + 1}
-                            className="leading-relaxed hover:bg-white/5"
+                            className="leading-relaxed hover:bg-secondary/50"
                           >
                             <span className="inline-block w-8 text-text-muted/40 select-none text-right pr-3">
                               {i + 1}
