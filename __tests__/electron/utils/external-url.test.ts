@@ -9,7 +9,8 @@ import type { BrowserWindow } from 'electron';
  * F1  a file: URL goes, and the system opens or runs a local file.
  * F2  another scheme goes (an app's own, smb:, ssh:, a settings pane's), and the system starts the app that claims it,
  *     the rest of the URL as its input.
- * F3  javascript:, data:, blob:, about:, chrome: or mailto: goes (no caller opens a mail link).
+ * F3  javascript:, data:, blob:, about: or chrome: goes; or a mail link goes on the update's channel, or does not from a
+ *     link in the window (the Vault's notes and a report's links draw mailto: as a link: a click dropped says nothing).
  * F4  the window's channel (app:openExternal, which opens the update's download) opens an http: URL: a downgrade.
  * F5  a URL with a user name or a password goes, in either list (`https://user:pw@host`, `https://trusted.example@host`).
  * F6  something that is not an absolute URL goes: not a string, empty, a path, a bare host, a scheme alone.
@@ -19,6 +20,7 @@ import type { BrowserWindow } from 'electron';
  * F10 the window's two ways out, a link it follows and a window it opens, skip the check: a file: URL, another
  *     scheme or a URL with a password reaches the system, or a window is let open.
  * F11 the window's web links stop opening: an https: or http: page a note or a report links to.
+ * One way out only: no file of the main process but this one hands the system a URL (external-url-one-way.test.ts).
  */
 
 vi.mock('electron', () => ({
@@ -77,15 +79,20 @@ describe('externalUrlOf: what is refused', () => {
     ]);
   });
 
-  it('F3: script, data, blob, about, chrome and mail links', () => {
+  it('F3: script, data, blob, about and chrome links', () => {
     refusedByBoth([
       'javascript:void(0)',
       'data:text/html,<b>x</b>',
       'blob:https://example.com/3f1c',
       'about:blank',
       'chrome://settings',
-      'mailto:someone@example.com',
     ]);
+  });
+
+  it('F3: a mail link opens from a link in the window, never on the update channel', () => {
+    expect(externalUrlOf('mailto:someone@example.com', OPENS_HTTPS)).toHaveProperty('refused');
+    expect(externalUrlOf('mailto:someone@example.com?subject=a report', OPENS_WEB))
+      .toEqual({ href: 'mailto:someone@example.com?subject=a%20report' });
   });
 
   it('F5: a user name or a password, whatever the scheme allowed', () => {
@@ -184,5 +191,12 @@ describe('hardenWindow: the window\'s two ways out', () => {
     expect(w.open('https://example.com/opened')).toEqual({ action: 'deny' });
     expect(w.open('http://example.com/plain')).toEqual({ action: 'deny' });
     expect(opened()).toEqual(['https://example.com/a%20b', 'http://example.com/followed', 'https://example.com/opened', 'http://example.com/plain']);
+  });
+
+  it('F3: a mail link goes to the system either way, and the window stays', () => {
+    const w = fakeWindow();
+    expect(w.follow('mailto:someone@example.com')).toBe(false);
+    expect(w.open('mailto:other@example.com')).toEqual({ action: 'deny' });
+    expect(opened()).toEqual(['mailto:someone@example.com', 'mailto:other@example.com']);
   });
 });
