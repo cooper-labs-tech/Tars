@@ -3,6 +3,7 @@ import { Button, StatusBadge } from '@/components/ui';
 import { SettingsCard } from './SettingsCard';
 import { SettingsRow } from './SettingsRow';
 import { OrphanFolders } from './OrphanFolders';
+import { noticeUrl } from './constants';
 import type { ClaudeInfo, AppSettings } from './types';
 import type { DiskSpace } from '@/types/electron';
 import { diskLine } from '@/lib/orphan-folders';
@@ -209,10 +210,24 @@ export const SystemSection = ({ info }: SystemSectionProps) => {
     <SettingsCard>
       <SettingsRow
         label="Tars"
+        wrap
         description={
           <>
             Version {version}
             {versionLine && <> &middot; {versionLine}</>}
+            {/* The code Tars takes from other projects is named, with its licences, in the NOTICE of this
+                version; the line names none of them, so it holds as the NOTICE grows. */}
+            <span className="block">
+              Includes code from other projects under their own licences. See{' '}
+              <button
+                type="button"
+                className="text-primary hover:underline"
+                onClick={() => window.electronAPI?.updates?.openExternal(noticeUrl(appVersion))}
+              >
+                NOTICE
+              </button>
+              .
+            </span>
           </>
         }
         control={updateButton}
