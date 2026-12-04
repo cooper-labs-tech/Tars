@@ -93,6 +93,13 @@ describe('shell:reveal', () => {
     expect(asked()).toEqual([{ fn: 'openPath', path: path.join(place, 'project') }]);
   });
 
+  it('R3: a project reached through a link is a folder, and opened', async () => {
+    const link = path.join(place, 'link-to-project');
+    fs.symlinkSync(path.join(place, 'project'), link);
+    expect(await reveal(link)).toEqual({ success: true });
+    expect(asked()).toEqual([{ fn: 'openPath', path: link }]);
+  });
+
   it('R4: nothing that does not exist, nor anything that is no path, reaches the system', async () => {
     for (const p of [path.join(place, 'gone.txt'), '', undefined, null, 42, { path: place }]) {
       expect(await reveal(p), String(p)).toMatchObject({ success: false });
