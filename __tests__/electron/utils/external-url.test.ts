@@ -20,6 +20,8 @@ import type { BrowserWindow } from 'electron';
  * F10 the window's two ways out, a link it follows and a window it opens, skip the check: a file: URL, another
  *     scheme or a URL with a password reaches the system, or a window is let open.
  * F11 the window's web links stop opening: an https: or http: page a note or a report links to.
+ * F12 a mail link hands the mail app more than its addresses, subject, body and copies: a field some mail apps read
+ *     (an attachment, a header) goes with it, or a page's query is cut as a mail link's is.
  * One way out only: no file of the main process but this one hands the system a URL (external-url-one-way.test.ts).
  */
 
@@ -93,6 +95,16 @@ describe('externalUrlOf: what is refused', () => {
     expect(externalUrlOf('mailto:someone@example.com', OPENS_HTTPS)).toHaveProperty('refused');
     expect(externalUrlOf('mailto:someone@example.com?subject=a report', OPENS_WEB))
       .toEqual({ href: 'mailto:someone@example.com?subject=a%20report' });
+  });
+
+  it('F12: a mail link keeps only to, cc, bcc, subject and body, whatever their case', () => {
+    const keep = (raw: string) => externalUrlOf(raw, OPENS_WEB);
+    expect(keep('mailto:a@example.com?subject=hi&attach=%2Fetc%2Fhosts&Body=x%20y&X-Mailer=z&cc=b@example.com&In-Reply-To=%3Cm%3E&bcc=c@example.com&TO=d@example.com#top'))
+      .toEqual({ href: 'mailto:a@example.com?subject=hi&Body=x%20y&cc=b@example.com&bcc=c@example.com&TO=d@example.com' });
+    expect(keep('mailto:a@example.com?attach=/etc/hosts&attachment=x')).toEqual({ href: 'mailto:a@example.com' });
+    expect(keep('mailto:a@example.com?%E0%A4%A=1&subject=s')).toEqual({ href: 'mailto:a@example.com?subject=s' });
+    expect(keep('mailto:?to=a@example.com&subject=s')).toEqual({ href: 'mailto:?to=a@example.com&subject=s' });
+    expect(keep('https://example.com/a?attach=1&x=2#top')).toEqual({ href: 'https://example.com/a?attach=1&x=2#top' });
   });
 
   it('F5: a user name or a password, whatever the scheme allowed', () => {
@@ -197,6 +209,7 @@ describe('hardenWindow: the window\'s two ways out', () => {
     const w = fakeWindow();
     expect(w.follow('mailto:someone@example.com')).toBe(false);
     expect(w.open('mailto:other@example.com')).toEqual({ action: 'deny' });
-    expect(opened()).toEqual(['mailto:someone@example.com', 'mailto:other@example.com']);
+    expect(w.open('mailto:third@example.com?attach=/etc/hosts&subject=s')).toEqual({ action: 'deny' });
+    expect(opened()).toEqual(['mailto:someone@example.com', 'mailto:other@example.com', 'mailto:third@example.com?subject=s']);
   });
 });
