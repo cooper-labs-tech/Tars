@@ -362,11 +362,16 @@ describe('13. a refresh does not outlive the connection it started under', () =>
         await g.held;
         return { status: 400, json: { error: 'invalid_grant' } };
       },
+      // The real clock: the new tokens' end is set on it (linear-auth.ts), and they must not need a refresh here.
+      now: () => Date.now(),
     });
-    seal(x.s, { accessToken: ACCESS, refreshToken: REFRESH, expiresAt: NOW, scope: 'read,write' });
+    seal(x.s, { accessToken: ACCESS, refreshToken: REFRESH, expiresAt: Date.now(), scope: 'read,write' });
     const got = x.conn.accessToken();
     await g.reached;
     expect(await connect(x)).toEqual({ ok: true });
+    // The new connection's token, while the old refresh is still held: not the old refresh's answer.
+    const stillHeld = new Promise(r => setTimeout(() => r('handed the old refresh, still held'), 1_000));
+    expect(await Promise.race([x.conn.accessToken(), stillHeld])).toEqual({ ok: true, token: 'lin_oauth_NEW' });
     g.release();
     expect((await got).ok).toBe(false);
     expect(kept(x.s)).toMatchObject({ accessToken: 'lin_oauth_NEW', refreshToken: 'lin_REFRESH_NEW' });
