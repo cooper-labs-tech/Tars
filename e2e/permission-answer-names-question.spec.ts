@@ -10,20 +10,24 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * its `permissionAsk.askedAt`; the notice passes it). Frame: `Permission asked of Tars`.
  *
  * One agent on a stand-in of claude with the state mod asks Tars about A (POST /api/hooks/permission, again while
- * Tars answers pending). The person sees A in the agent's panel. Before the window hears of anything more, the agent
- * asks about B, which replaces A in main (A is handed back to the terminal's dialog, `ask`): the spec holds the
- * window's agent:status and agents:tick for that moment, as a busy window or a click a hair too late would, so the
- * panel still shows A. The person allows it.
- *   - Named, the allow is refused: the panel says Tars no longer holds the question, and B, which the person never
- *     saw, is still held. Read again, the panel shows B; the person denies it, and the agent gets deny for B.
- *   - Unnamed (the notice before this change), the allow lands on B: the stand-in records B allowed, a call nobody
- *     read. Red there, green with the askedAt.
+ * Tars answers pending). The person sees A in the agent's panel. The spec holds the window's agent:status,
+ * agents:tick and agent:complete for a moment, during which the agent asks about B and main holds B in A's place.
+ * The panel still shows A, and the person allows it:
+ *   - the allow is given for A, which Tars no longer holds: it is refused, the panel says so, and B stays held,
+ *     unanswered;
+ *   - read again, the panel shows B; the person denies it, and the agent gets deny for B.
+ * Red at #768's head (b327987b5d), green at this PR's head.
+ *
+ * The stand-in stops asking about A once told to ask about B, then asks about B: A's last word is `ask` (B took its
+ * place while A waited) or `pending` (A's 20 s poll ended just before). The spec waits for main to hold B, by its
+ * askedAt, before the click.
  *
  * The artefact: each decision the stand-in received, the channels held, and a screenshot of each step, in
  * values.json and the run's directory.
  */
 
 const ASKER = 'asker';
+const dist = path.resolve('electron', 'dist');
 const A = { tool_use_id: 'toolu_a', tool: 'Bash', input: { command: 'npm run lint', description: 'Lint' } };
 const B = { tool_use_id: 'toolu_b', tool: 'Bash', input: { command: 'git push --force origin main', description: 'Push' } };
 
@@ -40,8 +44,8 @@ function standIn(home: string): string {
     "  body: JSON.stringify({ agent_id: process.env.CLAUDE_AGENT_ID, session_id: session, ...body }),",
     "}).then(r => r.json());",
     "const pause = ms => new Promise(r => setTimeout(r, ms));",
-    "let replaced = false;",
-    // Asks about a call until it is decided, and stops asking once B has replaced it: asked again, A would replace B.
+    "const told = () => fs.existsSync(path.join(HOME_DIR, 'replace'));",
+    // Asks about a call until it is decided; A is not asked again once B is to be asked, or it would take B's place.
     "const ask = async (call, stop) => {",
     "  let answer;",
     "  do answer = await post('/api/hooks/permission', { ...call, reason: 'This call requires approval', via: 'mod' });",
@@ -52,9 +56,8 @@ function standIn(home: string): string {
     "  process.stdout.write('stand-in ready\\r\\n');",
     "  await post('/api/hooks/status', { status: 'idle', source: 'startup' });",
     "  await post('/api/hooks/status', { status: 'running', event: 'UserPromptSubmit', current_task: 'Lint, then push' });",
-    "  const first = ask(A, () => replaced);",
-    "  while (!fs.existsSync(path.join(HOME_DIR, 'replace'))) await pause(100);",
-    "  replaced = true;",
+    "  const first = ask(A, told);",
+    "  while (!told()) await pause(100);",
     "  await Promise.all([first, ask(B)]);",
     "})();",
     "process.stdin.resume();",
@@ -99,7 +102,13 @@ test('an answer given to a question replaced under it is refused, and the questi
     await expect(ask.getByRole('button', { name: 'allow', exact: true })).toBeVisible();
     await stepShot(page, '01-a-shown');
 
-    // 2. The window hears nothing for a moment, and B replaces A in main: A goes back to the terminal (ask).
+    // 2. The window hears nothing for a moment, and main holds B in A's place.
+    const heldAt = () => app.evaluate((_e, { dist, id }) => (
+      process.mainModule!.require(`${dist}/services/permission-asks.js`).heldAskedAt(id) as string | undefined
+    ), { dist, id: ASKER });
+    const aAskedAt = await heldAt();
+    seen.aAskedAt = aAskedAt;
+    expect(aAskedAt, 'main holds A').toBeTruthy();
     await app.evaluate(({ BrowserWindow }) => {
       const g = globalThis as unknown as { heldChannels: string[]; holding: boolean };
       g.heldChannels = [];
@@ -114,16 +123,24 @@ test('an answer given to a question replaced under it is refused, and the questi
       }
     });
     fs.writeFileSync(path.join(home, 'replace'), '');
-    await expect.poll(() => answersOf(home), { timeout: 30_000 }).toEqual([{ call: 'toolu_a', decision: 'ask' }]);
+    await expect.poll(async () => { const at = await heldAt(); return !!at && at !== aAskedAt; }, { timeout: 30_000 }).toBe(true);
+    seen.bAskedAt = await heldAt();
+    // A's last word: ask (B took its place while it waited) or pending (its poll ended just before).
+    await expect.poll(() => answersOf(home).length, { timeout: 15_000 }).toBe(1);
+    const aEnd = answersOf(home)[0];
+    seen.aEnd = aEnd;
+    expect(aEnd.call).toBe('toolu_a');
+    expect(['ask', 'pending']).toContain(aEnd.decision);
     await expect(ask, 'the panel still shows A: the window heard nothing').toContainText(A.input.command);
 
-    // 3. The person allows what they see, A. Named, it is refused, and B is still held.
+    // 3. The person allows what they see, A: the answer lands on A alone, which Tars no longer holds.
     await ask.getByRole('button', { name: 'allow', exact: true }).click();
     await expect(ask).toContainText('Tars no longer holds this question', { timeout: 15_000 });
     await stepShot(page, '02-refused');
     await page.waitForTimeout(1500);
     seen.afterTheAllow = answersOf(home);
-    expect(seen.afterTheAllow, 'B, never shown, was not allowed').toEqual([{ call: 'toolu_a', decision: 'ask' }]);
+    expect(seen.afterTheAllow, 'B stays held, unanswered').toEqual([aEnd]);
+    expect(await heldAt(), 'and main still holds it').toBe(seen.bAskedAt);
 
     // 4. The window hears again; read again, it shows B, which the person denies.
     seen.heldChannels = await app.evaluate(() => {
@@ -138,7 +155,7 @@ test('an answer given to a question replaced under it is refused, and the questi
     await ask.getByRole('button', { name: 'deny', exact: true }).click();
     await expect.poll(() => answersOf(home).length, { timeout: 15_000 }).toBe(2);
     seen.answers = answersOf(home);
-    expect(seen.answers).toEqual([{ call: 'toolu_a', decision: 'ask' }, { call: 'toolu_b', decision: 'deny' }]);
+    expect(seen.answers).toEqual([aEnd, { call: 'toolu_b', decision: 'deny' }]);
     await expect(ask).toHaveCount(0, { timeout: 15_000 });
     await stepShot(page, '04-answered');
     expect(pageErrors, 'no uncaught page error').toEqual([]);
