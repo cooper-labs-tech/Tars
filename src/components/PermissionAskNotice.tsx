@@ -100,13 +100,15 @@ export default function PermissionAskNotice({ agent, layout }: {
     update({ phase: 'sending' });
     let taken = false;
     try {
-      const result = await window.electronAPI?.agent?.answerPermission?.(agent.id, decision, reason);
+      // Named by its askedAt, it lands on this question alone: one that has ended under it is refused (#768).
+      const result = await window.electronAPI?.agent?.answerPermission?.(agent.id, decision, reason, askedAt);
       taken = result?.success === true;
     } catch {
       taken = false;
     }
     // Taken: off until the agent's next state takes the line away. Not taken:
-    // the time ran out, the turn ended, or another window answered first.
+    // the time ran out, the turn ended, another window answered first, or
+    // another question replaced this one.
     setKept(prev => (prev.of === askedAt ? { ...prev, phase: taken ? 'sent' : 'late' } : prev));
   };
   const deny = () => answer('deny', state.reason.trim() || undefined);
