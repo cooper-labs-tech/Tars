@@ -11,7 +11,7 @@ import { restartRunnersOf } from '../services/chat-runners';
 import { diskSpace, listOrphanFolders, removeOrphanFolders } from '../services/orphan-folders';
 import { janitorApprove, janitorScan, janitorState, setJanitorProjects } from '../services/disk-janitor';
 import { cloneDependencies, logDependencies } from '../services/worktree-deps';
-import { answerPermission, heldAskedAt, logAnswerNotTaken, type PermissionDecision } from '../services/permission-asks';
+import { answerPermission, heldAskedAt, logAnswerNotTaken, permissionRefusal, type PermissionDecision } from '../services/permission-asks';
 import { noteWaker, publishedWaking, screenWhileAsleep, wakeAgent, wakesOnKey } from '../core/agent-asleep';
 import { publishedWaitingOn } from '../utils/waiting-on';
 import { defaultShell } from '../utils/default-shell';
@@ -1085,13 +1085,19 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
   // It lands only on the question it names, by that question's askedAt
   // (permissionAsk.askedAt): one naming a question that has ended, or none, is
   // refused, saying so and written down, and the agent's question held now
-  // waits to be read.
+  // waits to be read. One its question does not take (an allow of a call not
+  // shown whole, a decision none of the three) is written down too.
   ipcMain.handle('agent:answerPermission', async (_event, id: string, decision: unknown, reason?: unknown, askedAt?: unknown) => {
     const refused = typeof askedAt !== 'string' ? 'it names no question'
       : askedAt !== heldAskedAt(id) ? 'the question it answers has ended' : undefined;
     if (refused) {
       logAnswerNotTaken(id, decision, refused);
       return { success: false, error: refused };
+    }
+    const notTaken = permissionRefusal(id, decision);
+    if (notTaken) {
+      logAnswerNotTaken(id, decision, notTaken);
+      return { success: false };
     }
     // The window hears of it through the question's own event (hooks-routes).
     const answered = answerPermission(id, decision as PermissionDecision, 'the user', typeof reason === 'string' ? reason : undefined);

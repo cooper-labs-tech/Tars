@@ -171,13 +171,27 @@ export function heldAskedAt(agentId: string): string | undefined {
 
 /**
  * An answer from the window that was not taken, written down with why and nothing it said (no reason, no askedAt):
- * what tells later why an allow clicked changed nothing. Only for an agent Tars knows.
+ * what tells later why an allow clicked changed nothing. Only for an agent Tars knows, and as every decision is, by
+ * logPermission.
  */
 export function logAnswerNotTaken(agentId: string, decision: unknown, why: string): void {
   const agent = agents.get(agentId);
   if (!agent) return;
   const answer = decision === 'allow' || decision === 'deny' || decision === 'ask' ? decision : 'answer';
-  retentionLog(`[permission] ${agent.name || agentId} (${agentId}) the user's ${answer} not taken: ${why}`, PERMISSION_LOG);
+  logPermission(agent, agentId, `the user's ${answer}`, 'not taken', 'Tars', why);
+}
+
+/**
+ * Why the agent's question held now does not take this decision, or undefined when it does: what answerPermission
+ * refuses, said for the log.
+ */
+export function permissionRefusal(agentId: string, decision: unknown): string | undefined {
+  if (decision !== 'allow' && decision !== 'deny' && decision !== 'ask') return 'it is not allow, deny or ask';
+  const entry = held.get(agentId);
+  if (!entry) return 'the agent has no question';
+  // Content the window never showed is never allowed from it: refused, or handed back to the dialog.
+  if (decision === 'allow' && entry.withheld) return 'what it asks was not shown whole, so the window may refuse it but not allow it';
+  return undefined;
 }
 /** A decision no ask was waiting for, kept for the next ask of that very call. */
 const kept = new Map<string, { toolUseId: string; fingerprint: string; answer: PermissionAnswer; timer: ReturnType<typeof setTimeout> }>();
@@ -316,11 +330,8 @@ function reasonFor(decision: PermissionDecision, by: string, reason?: string): s
  * `changed`.
  */
 export function answerPermission(agentId: string, decision: PermissionDecision, by: string, reason?: string): boolean {
-  if (decision !== 'allow' && decision !== 'deny' && decision !== 'ask') return false;
   const entry = held.get(agentId);
-  if (!entry) return false;
-  // Content the window never showed is never allowed from it: refused, or handed back to the dialog.
-  if (decision === 'allow' && entry.withheld) return false;
+  if (!entry || permissionRefusal(agentId, decision)) return false;
   const agent = agents.get(agentId);
   if (agent && decision !== 'ask') running(agent);
   const text = reasonFor(decision, by, reason);
