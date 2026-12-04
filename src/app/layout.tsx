@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Roboto_Condensed, Roboto_Mono, Instrument_Serif } from "next/font/google";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 
 // Self-hosted at build time: no render-blocking request to Google at runtime,
 // and the type system still works offline.
-const sans = Roboto_Condensed({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans-loaded", display: "swap" });
-const mono = Roboto_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono-loaded", display: "swap" });
+// Direction B: Geist for the interface, Geist Mono for what a machine writes, the
+// serif for the wordmark only.
+const sans = Geist({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans-loaded", display: "swap" });
+const mono = Geist_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono-loaded", display: "swap" });
 const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif-loaded", display: "swap" });
 import ClientLayout from "@/components/ClientLayout";
 

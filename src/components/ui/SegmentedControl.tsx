@@ -14,10 +14,10 @@ export interface SegmentedOption<T extends string = string> {
  * A row of choices - Hermes/Local, Manual|Auto|Bypass, the effort ladder,
  * Dark|Light|System.
  *
- * Not a joined box. The design draws each option as its own 26px bordered
- * square with 8px of air between them, and marks the selected one with a box
- * (R2b: `bg-secondary` + `border-border-accent`) rather than an orange fill.
- * The accent is reserved for actions, never for "you are here".
+ * Direction B (`segmented` in `B · pieces`, design/modern-a.pen): the options
+ * are words 2px apart, with no outline; the chosen one sits on the raised
+ * surface, a box rather than an orange fill or a rule. The accent is reserved
+ * for actions, never for "you are here".
  */
 export function SegmentedControl<T extends string>({
   options,
@@ -32,11 +32,11 @@ export function SegmentedControl<T extends string>({
   onChange: (value: T) => void;
   ariaLabel?: string;
   className?: string;
-  /** 26px (default) or the 32px used for a header-level switch, e.g. One agent | A team. */
+  /** 36px (default) or the 40px used for a header-level switch, e.g. One agent | A team. */
   size?: 'sm' | 'md';
 }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className={`inline-flex items-center gap-2 ${className}`}>
+    <div role="radiogroup" aria-label={ariaLabel} className={`inline-flex items-center gap-0.5 ${className}`}>
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -48,10 +48,10 @@ export function SegmentedControl<T extends string>({
             title={option.title}
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
-            className={`inline-flex items-center justify-center ${size === 'md' ? 'h-8 px-3 text-sm' : 'h-[26px] px-2.5 text-xs'} border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`inline-flex items-center justify-center ${size === 'md' ? 'h-10' : 'h-9'} px-3.5 text-[14.5px] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               active
-                ? 'bg-secondary border-border-accent text-foreground'
-                : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary'
+                ? 'bg-secondary text-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
             }`}
           >
             {option.label}

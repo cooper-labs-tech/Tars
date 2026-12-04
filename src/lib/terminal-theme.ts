@@ -23,7 +23,7 @@ export const TERMINAL_SURFACE_CLASS = 'bg-term-bg';
 
 /** Fallback stack when `--font-mono` cannot be read (SSR, first paint). */
 export const TERMINAL_FONT_FAMILY =
-  "'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+  "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
 
 /** The token values this module needs, resolved for one theme. */
 interface TerminalTokens {
@@ -145,7 +145,7 @@ export function createXtermTheme(mode: TerminalMode = getTerminalMode()): ITheme
 }
 
 /**
- * Resolved `--font-mono` (Roboto Mono, self-hosted in `layout.tsx`). xterm
+ * Resolved `--font-mono` (Geist Mono, self-hosted in `layout.tsx`). xterm
  * writes this straight into an inline style, so it must be literal.
  */
 export function getTerminalFontFamily(): string {
