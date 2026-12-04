@@ -46,9 +46,9 @@ describe('the defaults of a field', () => {
     expect(all.filter(onFields).length).toBeGreaterThan(0);
   });
 
-  it('sits in the base layer, unchanged: --input, 14px, and the accent border on focus', () => {
+  it('sits in the base layer: --input, 15px (the body size of direction B, #755), and the accent border on focus', () => {
     const inBase = all.filter(r => r.within.includes('@layer base') && onFields(r));
-    const defaults = inBase.find(r => r.selector === 'input, textarea, select' && /font-size: 14px/.test(r.body));
+    const defaults = inBase.find(r => r.selector === 'input, textarea, select' && /font-size: 15px/.test(r.body));
     expect(defaults?.body).toMatch(/background: var\(--input\)/);
     expect(defaults?.body).toMatch(/border: 1px solid var\(--border\)/);
     const focus = inBase.find(r => r.selector === 'input:focus, textarea:focus, select:focus');
