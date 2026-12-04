@@ -210,7 +210,8 @@ describe('6 and 7. a token near its end is refreshed, and the new refresh token 
   it('does not hand out the new token when it could not keep the rotated one', async () => {
     let sealing = true;
     const key = e2eSealBackend(path.join(dir, 'key'));
-    const flaky: SealBackend = { ...key, available: () => (sealing ? { ok: true } : { ok: false, why: 'the keychain went away' }) };
+    // Opens what it sealed, then can no longer seal: the refresh is made, and its tokens cannot be kept.
+    const flaky: SealBackend = { ...key, encrypt: plain => { if (!sealing) throw new Error('the keychain went away'); return key.encrypt(plain); } };
     const x = await setup({ s: store(flaky), answer: () => ({ status: 200, json: { ...TOKENS, access_token: 'lin_oauth_ACCESS_2', refresh_token: 'lin_REFRESH_2' } }) });
     seal(x.s, { accessToken: ACCESS, refreshToken: REFRESH, expiresAt: NOW, scope: 'read,write' });
     sealing = false;
