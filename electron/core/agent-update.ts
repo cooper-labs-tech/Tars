@@ -9,6 +9,7 @@ import { launchSettings, changedLaunchSettings, restartForSettings, type Restart
 import { assignRole, requestedRole } from './agent-role';
 import { planModeRefusal } from '../providers/plan-mode';
 import { skillsProblem } from '../utils/skill-name';
+import { nameProblem } from '../utils/agent-name';
 import { handedFolderProblem } from '../utils/handed-folder';
 import type { AgentStatus, WorktreeConfig, AgentCharacter, AgentProvider, AgentPermissionMode, AgentEffort, AgentRole } from '../types';
 
@@ -120,6 +121,10 @@ export async function updateAgent(params: AgentUpdate, opts: AgentUpdateOptions 
   if (params.skills !== undefined) {
     const skillsWrong = skillsProblem(params.skills);
     if (skillsWrong) return { success: false, error: `Not saved: ${skillsWrong}.` };
+  }
+  if (typeof params.name === 'string') {
+    const nameWrong = nameProblem(params.name);
+    if (nameWrong) return { success: false, error: `Not saved: ${nameWrong}.` };
   }
   const moving = params.projectPath !== undefined && params.projectPath !== agent.projectPath;
   if (moving && !fs.existsSync(params.projectPath!)) {

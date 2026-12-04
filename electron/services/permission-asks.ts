@@ -50,11 +50,17 @@ export function permissionHoldMs(settings: Pick<AppSettings, 'permissionAskMinut
 /** Where every decision is written, with who or what decided: ~/.tars/logs/permissions.log, moved to .1 past 256 KB. */
 export const PERMISSION_LOG = path.join(DATA_DIR, 'logs', 'permissions.log');
 
-/** One line per decision: the agent, the tool, the decision, who decided, and what was asked (masked, one line, cut at 300). */
+/** What would start another line: a control character, or a line or paragraph separator. */
+const NOT_ONE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+
+/**
+ * One line per decision: the agent, the tool, the decision, who decided, and what was asked (masked, cut at 300). The
+ * whole line is put on one line, whatever the name an agent was given or the tool its hook named holds.
+ */
 export function logPermission(agent: { id: string; name?: string } | undefined, agentId: string, tool: string, decision: string, by: string, subject: string): void {
   // Masked: every agent can read the log (the Audit's L3 on #538).
-  const what = redactSecrets(subject).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').slice(0, 300);
-  retentionLog(`[permission] ${agent?.name || agentId} (${agentId}) ${tool} ${decision} by ${by}: ${what}`, PERMISSION_LOG);
+  const what = redactSecrets(subject).replace(NOT_ONE_LINE, ' ').slice(0, 300);
+  retentionLog(`[permission] ${agent?.name || agentId} (${agentId}) ${tool} ${decision} by ${by}: ${what}`.replace(NOT_ONE_LINE, ' '), PERMISSION_LOG);
 }
 /**
  * How long one ask is held before Tars answers `pending`. Measured on 2.1.289

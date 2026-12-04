@@ -27,6 +27,7 @@ import { planModeRefusal } from '../../providers/plan-mode';
 // refused is only what could not start, on the platform Tars runs on (2.0.2).
 import { cliPathProblem } from '../../platform/cli-path';
 import { skillsProblem } from '../../utils/skill-name';
+import { nameProblem } from '../../utils/agent-name';
 import { handedFolderProblem } from '../../utils/handed-folder';
 import { buildFullPath } from '../../utils/path-builder';
 import { toLaunch, withPath, LaunchError, type Launch } from '../../platform';
@@ -1906,10 +1907,7 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
   const update: Omit<AgentUpdate, 'id'> = {};
   if (name !== undefined) {
     if (typeof name !== 'string' || !name.trim()) return { status: 400, error: 'An agent\'s name is a string with at least one character in it.' };
-    // As POST /api/agents refuses it (the Audit's gate of #351).
-    if (/,\s*task\s+t-/i.test(name)) {
-      return { status: 400, error: 'An agent\'s name cannot contain ", task t-": Tars types the task id after the name in the line that says who a message is from.' };
-    }
+    // One line, and no task id (the Audit's gate of #351): core/agent-update.ts refuses it, for the window too.
     update.name = name;
   }
   if (character !== undefined) {
@@ -2485,8 +2483,10 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     // is from: one that carries a task id would read as Tars's own (the Audit's
     // gate of #351; core/task-requests.ts reads the envelope, this keeps the
     // line plain for whoever reads it).
-    if (typeof name === 'string' && /,\s*task\s+t-/i.test(name)) {
-      sendJson({ error: 'An agent\'s name cannot contain ", task t-": Tars types the task id after the name in the line that says who a message is from.' }, 400);
+    // One line too, as every entry keeps it (utils/agent-name.ts).
+    const nameWrong = typeof name === 'string' ? nameProblem(name) : null;
+    if (nameWrong) {
+      sendJson({ error: `Not created: ${nameWrong}.` }, 400);
       return;
     }
 
