@@ -110,6 +110,17 @@ export const SECTIONS: SettingsLeaf[] = SECTION_GROUPS.flatMap(g => g.children);
 /** The privacy policy Cooper Labs publishes, as the repository holds it. */
 export const PRIVACY_POLICY_URL = 'https://github.com/cooper-labs-tech/Tars/blob/main/landing/src/content/privacy.md';
 
+/**
+ * The NOTICE of the version this build is, at its release tag (v2.0.7), so it
+ * names what this build includes and not what a later one does. Before the
+ * version is known, or for anything that is not a plain x.y.z, main's NOTICE:
+ * nothing but a version ever reaches the path.
+ */
+export function noticeUrl(version: string | null | undefined): string {
+  const ref = version && /^\d+\.\d+\.\d+$/.test(version) ? `v${version}` : 'main';
+  return `https://github.com/cooper-labs-tech/Tars/blob/${ref}/NOTICE`;
+}
+
 export const DEFAULT_APP_SETTINGS = {
   notificationsEnabled: true,
   notifyOnWaiting: true,
