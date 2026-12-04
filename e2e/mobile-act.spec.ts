@@ -39,8 +39,21 @@ import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
  *      is told the question was already answered, and nothing more is typed (S13);
  *    - the second is answered on the relay first: the stand-in receives it after "Message from the user via Telegram: ",
  *      and the phone's answer is then 409 (signed, `answered`) with nothing typed (S13).
+ * Asserted, a message (step 4c):
+ * 3. a phone paired to read and write sends messages to Main, whose runner is an orchestrator (a stand-in that keeps
+ *    what Tars types into it and each command line it is started with) working in its own mode, `plan`:
+ *    - the first is typed under "Message from the user via phone: " (200, `typed`); a second, straight after, waits
+ *      behind it (200, `queued`), then goes in after it;
+ *    - empty words and words past 4,096 characters are refused (400), a thread Tars does not have is 404, and a message
+ *      signed by the read key 403, each signed, and none typed;
+ *    - one to the project, by the key the phone read in its state, goes to its inbox, Main;
+ *    - stopped in the window, the orchestrator is started by the next message (200, `started`) on its own
+ *      conversation (`--resume` with its session) and in its own mode (`--permission-mode plan`), the message under
+ *      the phone's line; a chat with no agent yet is refused one (409, S9); the fleet is the one agent before and after;
+ *    - each act's prompt names the act, then the agent or the project, then the words.
  * The artefact: values.json (every status, decision and prompt), the app's trace with E2E_TRACE=on.
- * Red before the code: the door has no act route, so every act is a bare 404 (4a); no route answers a question (4b).
+ * Red before the code: the door has no act route, so every act is a bare 404 (4a); no route answers a question (4b);
+ * no route takes a message (4c).
  */
 
 type Started = { ok: true; code: string; display: string; qr: string } | { ok: false; why: string };
@@ -144,12 +157,14 @@ function asker(home: string): string {
 }
 
 /**
- * A stand-in of an orchestrator's claude: it keeps every byte Tars types into it, as its terminal gets them, and
- * writes the token Tars gave its terminal, which the spec asks the owner with (`/api/user/ask` takes a terminal's own).
+ * A stand-in of an orchestrator's claude: it keeps every byte Tars types into it, as its terminal gets them, writes
+ * the token Tars gave its terminal, which the spec asks the owner with (`/api/user/ask` takes a terminal's own), and
+ * adds the command line each start of it was given to `argv.txt`, one JSON line each.
  */
 function recorder(home: string): string {
   return writeNodeCli(path.join(home, 'recorder.cjs'), [
     "if (process.argv.includes('--version')) { console.log('2.1.289 (Claude Code)'); process.exit(0); }",
+    `require('fs').appendFileSync(${JSON.stringify(path.join(home, 'argv.txt'))}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
     `require('fs').writeFileSync(${JSON.stringify(path.join(home, 'token.txt'))}, process.env.CLAUDE_MGR_API_TOKEN || '');`,
     "if (process.stdin.isTTY) process.stdin.setRawMode(true);",
     `process.stdin.on('data', d => require('fs').appendFileSync(${JSON.stringify(path.join(home, 'received.txt'))}, d));`,
@@ -159,7 +174,12 @@ function recorder(home: string): string {
 }
 
 type Api = { electronAPI: {
-  agent: { start(p: { id: string; prompt: string }): Promise<unknown>; list(): Promise<Array<{ id: string; cliRunning?: boolean }>> };
+  agent: {
+    start(p: { id: string; prompt: string }): Promise<unknown>;
+    stop(id: string): Promise<unknown>;
+    list(): Promise<Array<{ id: string; cliRunning?: boolean }>>;
+  };
+  chat: { create(p: { projectPath: string; title?: string }): Promise<{ id?: string }> };
   appSettings: { save(s: unknown): Promise<unknown> };
   hermes: { relayStatus(): Promise<{ state: string }> };
 } };
@@ -426,6 +446,128 @@ test('a phone answers a question by a choice or in words, the first answer wins 
   } finally {
     await run.app.close();
     await hermes.close();
+    await removeHome(sb.home);
+  }
+});
+
+test('a phone sends a message to a chat and to a project: typed under its line, queued behind the last, a stopped orchestrator started on its own, no agent made', async () => {
+  test.setTimeout(300_000);
+  const sb = sandbox('dorothy-e2e-mobile-act-messages-', 31621);
+  const project = path.join(sb.home, 'projects', 'tars');
+  fs.mkdirSync(project, { recursive: true });
+  // The orchestrator's own mode, which a start by a message keeps.
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([{
+    id: 'orch', name: 'Release Orchestrator', character: 'robot', provider: 'claude', status: 'idle', role: 'orchestrator',
+    permissionMode: 'plan', projectPath: project, skills: [], cliPath: recorder(sb.home),
+    createdAt: '2026-12-04T08:00:00.000Z', lastActivity: '2026-12-04T08:00:00.000Z',
+  }], null, 2));
+  const SESSION = '6f1c0a2e-4b7d-4c1e-9a55-3d2b8e7f1a90';
+  const run = await launch(sb);
+  try {
+    const { app, page } = run;
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(page, a, ['read', 'write']);
+    await page.evaluate(() => (window as unknown as Api).electronAPI.agent.start({ id: 'orch', prompt: '' }));
+    const running = async () => (await page.evaluate(() => (window as unknown as Api).electronAPI.agent.list())).find((x) => x.id === 'orch')?.cliRunning ?? false;
+    await expect.poll(running, { timeout: 30_000 }).toBe(true);
+    const dist = path.resolve('electron', 'dist');
+    await app.evaluate((_e, { dist, session }) => {
+      const req = process.mainModule!.require;
+      const fs = req('fs') as typeof import('fs');
+      const orch = req(`${dist}/core/agent-manager.js`).agents.get('orch');
+      // The stand-in tells Tars nothing: its session registered and at rest, as a Claude Code's at its prompt, with a
+      // conversation of its own on disk, which a start picks up.
+      orch.sessionRegisteredAt = new Date().toISOString();
+      orch.status = 'idle';
+      orch.resumableSessionId = session;
+      const file = req(`${dist}/utils/resume-session.js`).transcriptPath(orch.projectPath, session) as string;
+      fs.mkdirSync(req('path').dirname(file), { recursive: true });
+      fs.writeFileSync(file, '{}\n');
+    }, { dist, session: SESSION });
+    await pastFirstMinute(a);
+
+    const received = () => {
+      const file = path.join(sb.home, 'received.txt');
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    };
+    const starts = () => {
+      const file = path.join(sb.home, 'argv.txt');
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]) : [];
+    };
+    const fleet = async () => (await page.evaluate(() => (window as unknown as Api).electronAPI.agent.list())).map((x) => x.id).sort();
+    type Row = { kind: string; id: string; number?: number; name: string; project: string; projectKey: string; agent?: { name: string } | null };
+    const threads = (await a.request('GET', '/api/mobile/v1/state')).body?.threads as Row[];
+    const main = threads.find((t) => t.kind === 'chat' && t.number === 1)!;
+    const send = (route: string, who: string, text: unknown) =>
+      a.perform(actPrompt('Send', who, typeof text === 'string' ? text : ''), 'POST', route, { text });
+    const said = (r: { status: number; body: unknown; signed: boolean }) => ({ status: r.status, body: r.body, signed: r.signed });
+    const toMain = `/api/mobile/v1/threads/${main.id}/messages`;
+    const orchName = main.agent?.name ?? '';
+
+    // Typed under the phone's line; a second, straight after, waits behind the first, then goes in after it.
+    const first = said(await send(toMain, orchName, 'PHONE-ONE check the build'));
+    const second = said(await send(toMain, orchName, 'PHONE-TWO then tag it'));
+    await expect.poll(() => received().includes('PHONE-TWO then tag it'), { timeout: 30_000 }).toBe(true);
+    const typed = received();
+    // Refused: empty, past the cap, a thread Tars does not have, and signed by the read key.
+    const refused = {
+      empty: said(await send(toMain, orchName, '')),
+      pastCap: said(await send(toMain, orchName, 'x'.repeat(4_097))),
+      unknownThread: said(await send('/api/mobile/v1/threads/no-such-thread/messages', orchName, 'PHONE-NOWHERE')),
+      readKey: said(await a.request('POST', toMain, { body: { text: 'PHONE-READ-KEY' } })),
+    };
+    // To the project, by its key: its inbox, Main.
+    const toProject = said(await send(`/api/mobile/v1/projects/${main.projectKey}/messages`, main.project, 'PHONE-THREE for the project'));
+    await expect.poll(() => received().includes('PHONE-THREE for the project'), { timeout: 30_000 }).toBe(true);
+    sb.keep({ main, first, second, typed, refused, toProject, received: received() });
+    expect(first).toEqual({ status: 200, body: { state: 'typed' }, signed: true });
+    expect(second).toEqual({ status: 200, body: { state: 'queued' }, signed: true });
+    expect(typed.indexOf('PHONE-ONE check the build')).toBeLessThan(typed.indexOf('PHONE-TWO then tag it'));
+    expect(typed.split('Message from the user via phone: ').length - 1).toBe(2);
+    expect(refused.empty).toMatchObject({ status: 400, signed: true });
+    expect(refused.pastCap).toMatchObject({ status: 400, signed: true });
+    expect(refused.unknownThread).toMatchObject({ status: 404, signed: true });
+    expect(refused.readKey).toMatchObject({ status: 403, signed: true });
+    expect(toProject).toMatchObject({ status: 200, signed: true });
+    for (const nope of ['PHONE-NOWHERE', 'PHONE-READ-KEY', 'xxxxxxxxxx']) expect(received()).not.toContain(nope);
+
+    // Stopped, the orchestrator is started by a message on its own conversation and in its own mode; no agent is made.
+    const fleetBefore = await fleet();
+    await page.evaluate(() => (window as unknown as Api).electronAPI.agent.stop('orch'));
+    await expect.poll(running, { timeout: 30_000 }).toBe(false);
+    const startsBefore = starts().length;
+    const woken = said(await send(toMain, orchName, 'PHONE-FOUR wake up'));
+    await expect.poll(() => starts().length, { timeout: 30_000 }).toBe(startsBefore + 1);
+    const relaunch = starts().at(-1)!;
+    await expect.poll(() => `${JSON.stringify(relaunch)}${received()}`.includes('PHONE-FOUR wake up'), { timeout: 30_000 }).toBe(true);
+    // A chat with no agent yet is not given one by a phone.
+    const fresh = await page.evaluate((p) => (window as unknown as Api).electronAPI.chat.create({ projectPath: p, title: 'Fresh' }), project);
+    const noRunner = said(await send(`/api/mobile/v1/threads/${fresh.id}/messages`, 'Fresh', 'PHONE-FIVE hello'));
+    const fleetAfter = await fleet();
+    sb.keep({ woken, relaunch, starts: starts(), fresh, noRunner, fleetBefore, fleetAfter, prompts: a.prompts });
+    expect(woken).toEqual({ status: 200, body: { state: 'started' }, signed: true });
+    expect(relaunch.join(' ')).toContain(`--resume ${SESSION}`);
+    expect(relaunch.join(' ')).toContain('--permission-mode plan');
+    expect(`${relaunch.join(' ')}${received()}`).toMatch(/Message from the user via phone: [\s\S]*PHONE-FOUR wake up/);
+    expect(noRunner).toMatchObject({ status: 409, signed: true });
+    expect(fleetBefore).toEqual(['orch']);
+    expect(fleetAfter).toEqual(['orch']);
+    expect(`${JSON.stringify(starts())}${received()}`).not.toContain('PHONE-FIVE');
+
+    // Each act's prompt names the act, then the agent (or the project), then the words.
+    expect(a.prompts).toEqual([
+      'Send for Release Orchestrator: PHONE-ONE check the build',
+      'Send for Release Orchestrator: PHONE-TWO then tag it',
+      'Send for Release Orchestrator',
+      expect.stringMatching(/^Send for Release Orchestrator: x+\u{2026}$/u),
+      'Send for Release Orchestrator: PHONE-NOWHERE',
+      'Send for tars: PHONE-THREE for the project',
+      'Send for Release Orchestrator: PHONE-FOUR wake up',
+      'Send for Fresh: PHONE-FIVE hello',
+    ]);
+    expect(a.unverified).toEqual([]);
+  } finally {
+    await run.app.close();
     await removeHome(sb.home);
   }
 });
