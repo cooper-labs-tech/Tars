@@ -1745,8 +1745,9 @@ answers with `agent:answerPermission`; nothing else can. Since 2.0.5 (fix-permis
   agent, the tool, the decision, who decided (Tars, the window's person, the delay, the end of the
   session or turn, the quit) and what was asked, a token or a URL's password masked (`redactSecrets`).
   An answer from the window that was not taken is written there too, with why and nothing it said:
-  `the user's allow not taken: the question it answers has ended` is an allow given for a question
-  that had ended before it arrived, the agent asking another since or nothing.
+  `the user's allow not taken by Tars: the question it answers has ended` is an allow given for a
+  question that had ended before it arrived, the agent asking another since or nothing; `...: what it
+  asks was not shown whole, so the window may refuse it but not allow it` an allow of a withheld call.
 - **An orchestrator sees it**: `list_agents` gives a teammate's `waitingReason` and `permissionAsk`
   (the tool, what it runs, why Claude Code asked, since and until when); `get_agent` gives it all. Both
   mask a token or a URL's password in the command; the window, where the owner decides, shows it whole.
