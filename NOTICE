@@ -13,12 +13,13 @@ OpenAI Codex
 https://github.com/openai/codex, version 0.163.0
 Licensed under the Apache License, Version 2.0: licenses/Apache-2.0.txt.
 
-What Tars takes from it: Codex's macOS seatbelt base policy, with its macOS
-platform defaults, up to its read of /Applications, copied verbatim into
-electron/services/load-sandbox-base.ts. Tars changes it where it uses it, in
-electron/services/load-sandbox.ts: the preference reads, audio, power
-management, the app-sandbox extensions, trustd and notifyd are taken out, and
-the firmlink lines' filters are required together.
+What Tars takes from it: Codex's macOS seatbelt policy, its base policy, its
+preferences policy (which Codex adds only when a session reads the whole disk)
+and its read-only platform defaults, then its read of /Applications, copied
+verbatim into electron/services/load-sandbox-base.ts. Tars changes it where it
+uses it, in electron/services/load-sandbox.ts: the preferences policy's rules,
+audio, power management, the app-sandbox extensions, trustd and notifyd are
+taken out, and the firmlink lines' filters are required together.
 
 Codex's NOTICE file, as it is:
 
@@ -35,7 +36,11 @@ https://github.com/stablyai/orca, src/shared/program-status/
 Licensed under the MIT License, below.
 
 What Tars takes from it: the program-status protocol and its OSC scanner,
-ported into electron/services/program-status/ (protocol.ts, osc-scanner.ts).
+ported into electron/services/program-status/ (protocol.ts, osc-scanner.ts);
+their test cases, from src/shared/program-status/*.test.ts, kept as Orca wrote
+them in __tests__/electron/services/program-status/protocol.test.ts; and, in
+osc-scanner.ts, ownRetainedString, reduced from Orca's
+src/shared/text/own-retained-string.ts.
 
 MIT License
 
@@ -58,3 +63,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+========================================================================
+Electron and Chromium
+https://github.com/electron/electron, the version Tars is built with
+Electron is licensed under the MIT License: licenses/Electron-LICENSE, its
+LICENSE file as Electron ships it. Chromium and the projects it includes are
+under their own licences, all listed in licenses/LICENSES.chromium.html, as
+Electron ships it.

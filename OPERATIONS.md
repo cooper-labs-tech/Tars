@@ -632,9 +632,11 @@ electron-builder config lives inline in `package.json` under `"build"`:
   `resources\` beside `Tars.exe` on Windows (`%LOCALAPPDATA%\Programs\tars\resources\` for the
   per-user installer), `resources/` beside the executable on Linux. `NOTICE` names the code taken
   from other projects (Codex's seatbelt policy under the Apache License 2.0, Orca's program-status
-  parser under MIT) with each upstream's own notice; `__tests__/scripts/third-party-notice.test.ts`
-  fails when the build stops carrying it, or when a source file says it was taken from elsewhere and
-  `NOTICE` does not name it
+  parser under MIT) with each upstream's own notice, and Electron's licence and Chromium's, which
+  electron-builder leaves out of the bundle and two more entries copy from
+  `node_modules/electron/dist` into `licenses/`; `__tests__/scripts/third-party-notice.test.ts`
+  fails when the build stops carrying any of them, or when a source file (tests and specs
+  included) says it was taken from elsewhere and `NOTICE` does not name it
 
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the
