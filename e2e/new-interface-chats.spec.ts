@@ -18,8 +18,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * orchestrator. The launch makes each orchestrator's conversation its
  * project's chat #1, Main.
  *
- * The person reads the list: both Mains, under Active, the more recent first,
- * each with its project and number; tars-demo's Main, which has a runner,
+ * The person reads the list, #719's sidebar (direction B, frames `B · …` in
+ * design/modern-a.pen): Pinned, Tars first, then each project under its name,
+ * the more recent project first, each with its Main; tars-demo's Main, which has a runner,
  * opens on its conversation (e2e/new-interface-chat-page.spec.ts reads one).
  * New chat: docs-demo cannot be chosen, it has no orchestrator; a chat
  * "Release notes" made in tars-demo is #2, opens, and its page, with no runner
@@ -30,8 +31,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * then, cannot be deleted while Backend holds Lead's request, and the row says
  * why and names Backend; Triage cannot be deleted, being the inbox. Release
  * notes is deleted: asked first, kept on cancel, gone on delete, and from the
- * file. The filter keeps tars-demo's chats; Projects opens tars-demo's page:
- * its chats by number, its team.
+ * file. Search keeps the chats whose title it finds; the head of tars-demo's
+ * group opens tars-demo's page: its chats by number, its team.
  *
  * The artefact: a screenshot per state and values.json with what each read.
  */
@@ -83,10 +84,14 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     const main = page.getByRole('main');
     const section = (name: string) => sidebar.getByRole('region', { name, exact: true });
     const rows = (name: string) => section(name).locator('[data-chat-row]');
+    const titles = async (name: string) => (await section(name).locator('[data-chat-title]').allInnerTexts()).map(t => t.trim());
+    /** The row whose title is exactly `title`: a row's sub line names its branch, often main, so its text alone is not enough. */
+    const rowOf = (title: string, region?: string) => (region ? section(region) : sidebar).locator('[data-chat-row]')
+      .filter({ has: page.locator('[data-chat-title]', { hasText: new RegExp('^' + title.replace(/[.*+?^$|()[\]{}\\]/g, '\\$&') + '$') }) });
     const texts = async (where: Locator) => (await where.allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
-    /** A row's actions; `which` picks the row when two share a title (two projects' Main). */
-    const actions = async (title: string, which = title) => {
-      const row = sidebar.locator('[data-chat-row]', { hasText: which });
+    /** A row's actions; `region` picks the row when two share a title (two projects' Main). */
+    const actions = async (title: string, region?: string) => {
+      const row = rowOf(title, region);
       await expect(row).toHaveCount(1);
       await row.hover();
       await row.getByRole('button', { name: `Actions for ${title}`, exact: true }).click();
@@ -101,10 +106,15 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
       await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 15_000 });
     };
 
-    // The list, from the records: both Mains under Active, the more recent first.
-    await expect(rows('Active')).toHaveCount(2, { timeout: 90_000 });
-    seen.list = await texts(rows('Active'));
-    expect(seen.list).toEqual(['Main tars-demo #1', 'Main harbor-demo #1']);
+    // The list, from the records: Pinned, Tars first, then each project under its name, the more recent first.
+    await expect(rows('tars-demo')).toHaveCount(1, { timeout: 90_000 });
+    seen.regions = await sidebar.getByRole('region').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+    expect(seen.regions).toEqual(['Pinned', 'tars-demo', 'harbor-demo']);
+    await expect(section('Pinned').getByRole('link', { name: 'Tars, all projects', exact: true })).toBeVisible();
+    seen.list = { 'tars-demo': await titles('tars-demo'), 'harbor-demo': await titles('harbor-demo') };
+    expect(seen.list).toEqual({ 'tars-demo': ['Main'], 'harbor-demo': ['Main'] });
+    // Lead runs tars-demo's Main: its row's line names its CLI, as `B · …`'s sidebar does.
+    await expect(rowOf('Main', 'tars-demo')).toContainText('claude');
     // Main has a runner, Lead: it opens on its conversation (empty here, Lead
     // has written none), its composer open (e2e/new-interface-chat-send.spec.ts sends from it).
     await expect(main.getByRole('heading', { name: 'Main', exact: true })).toBeVisible();
@@ -123,15 +133,15 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     await main.getByRole('button', { name: 'Create chat', exact: true }).click();
     await expect(main.getByRole('heading', { name: 'Release notes', exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(main.getByText('Its conversation starts with your first message')).toBeVisible();
-    const made = sidebar.locator('[data-chat-row]', { hasText: 'Release notes' });
-    await expect(made).toContainText('tars-demo #2');
+    const made = rowOf('Release notes', 'tars-demo');
+    await expect(made).toHaveCount(1);
     await expect(made.getByRole('link')).toHaveAttribute('aria-current', 'page');
     seen.created = onDisk().find(c => c.title === 'Release notes');
     expect(seen.created).toMatchObject({ number: 2, projectPath: tars, titleSource: 'user' });
-    // A row's actions button is a small control, 26 px (DESIGN.md), as its frame draws it.
+    // A row's actions button is a small control, 32 px since direction B (DESIGN.md).
     const dots = await made.getByRole('button', { name: 'Actions for Release notes', exact: true }).boundingBox();
     seen.actionsButton = dots && { width: Math.round(dots.width), height: Math.round(dots.height) };
-    expect(seen.actionsButton).toEqual({ width: 26, height: 26 });
+    expect(seen.actionsButton).toEqual({ width: 32, height: 32 });
     await stepShot(page, '03-created');
 
     // Rename, in place.
@@ -139,7 +149,7 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     const field = sidebar.getByRole('textbox', { name: 'Title of Release notes', exact: true });
     await field.fill('Release notes for 1.9.6');
     await field.press('Enter');
-    await expect(sidebar.locator('[data-chat-row]', { hasText: 'Release notes for 1.9.6' })).toHaveCount(1);
+    await expect(rowOf('Release notes for 1.9.6')).toHaveCount(1);
     expect(onDisk().some(c => c.title === 'Release notes for 1.9.6')).toBe(true);
 
     // Pin.
@@ -152,7 +162,7 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     const menu = await actions('Release notes for 1.9.6');
     await menu.getByRole('menuitem', { name: 'Snooze', exact: true }).click();
     await page.getByRole('menu', { name: 'Snooze until', exact: true }).getByRole('menuitem', { name: 'For an hour', exact: true }).click();
-    await expect(section('Pinned')).toHaveCount(0);
+    await expect(rows('Pinned')).toHaveCount(0);
     const snoozedHead = section('Snoozed').getByRole('button', { name: /Snoozed/ });
     await expect(snoozedHead).toHaveAttribute('aria-expanded', 'false');
     await expect(rows('Snoozed')).toHaveCount(0);
@@ -165,7 +175,7 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     await stepShot(page, '05-snoozed');
 
     // Settle harbor-demo's Main.
-    await (await actions('Main', 'harbor-demo #1')).getByRole('menuitem', { name: 'Settle', exact: true }).click();
+    await (await actions('Main', 'harbor-demo')).getByRole('menuitem', { name: 'Settle', exact: true }).click();
     await expect(section('Settled').getByRole('button', { name: /Settled/ })).toContainText('1');
     seen.settled = onDisk().filter(c => c.settledAt).map(c => `${path.basename(String(c.projectPath))} #${c.number}`);
 
@@ -173,7 +183,7 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     await newChat('tars-demo', 'Triage');
     await (await actions('Triage')).getByRole('menuitem', { name: 'Make it the inbox', exact: true }).click();
     await expect.poll(() => onDisk().find(c => c.title === 'Triage')?.inbox).toBe(true);
-    await (await actions('Main', 'tars-demo #1')).getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await (await actions('Main', 'tars-demo')).getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await sidebar.getByRole('alertdialog').getByRole('button', { name: 'delete', exact: true }).click();
     const refusedWork = sidebar.getByRole('alert');
     await expect(refusedWork).toContainText('This chat has work out at the team');
@@ -198,21 +208,23 @@ test('the chat list from the records: sections, a new chat, rename, pin, snooze,
     seen.deleteAsks = (await ask.innerText()).replace(/\s+/g, ' ').trim();
     await stepShot(page, '08-delete-asks');
     await ask.getByRole('button', { name: 'cancel', exact: true }).click();
-    await expect(sidebar.locator('[data-chat-row]', { hasText: 'Release notes for 1.9.6' })).toHaveCount(1);
+    await expect(rowOf('Release notes for 1.9.6')).toHaveCount(1);
     await (await actions('Release notes for 1.9.6')).getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await sidebar.getByRole('alertdialog').getByRole('button', { name: 'delete', exact: true }).click();
-    await expect(sidebar.locator('[data-chat-row]', { hasText: 'Release notes for 1.9.6' })).toHaveCount(0);
+    await expect(rowOf('Release notes for 1.9.6')).toHaveCount(0);
     expect(onDisk().some(c => String(c.title).startsWith('Release notes'))).toBe(false);
 
-    // The filter keeps tars-demo's chats.
-    await sidebar.getByRole('button', { name: 'Project filter', exact: true }).click();
-    await page.getByRole('menu', { name: 'Project filter', exact: true }).getByRole('menuitem', { name: 'tars-demo', exact: true }).click();
-    seen.filtered = await texts(sidebar.locator('[data-chat-row]'));
-    for (const text of seen.filtered as string[]) expect(text).toContain('tars-demo');
-    await stepShot(page, '09-filter');
+    // Search keeps the chats whose title it finds, Tars aside, and clearing it brings the list back.
+    const search = sidebar.getByRole('searchbox', { name: 'Search chats', exact: true });
+    await search.fill('triage');
+    seen.searched = (await sidebar.locator('[data-chat-row] [data-chat-title]').allInnerTexts()).map(t => t.trim());
+    expect(seen.searched).toEqual(['Triage']);
+    await stepShot(page, '09-search');
+    await search.fill('');
+    await expect(rowOf('Main', 'tars-demo')).toHaveCount(1);
 
-    // Projects: tars-demo's page, its chats by number, its team.
-    await sidebar.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'Projects', exact: true }).click();
+    // A project's page from its group's head: tars-demo's page, its chats by number, its team.
+    await section('tars-demo').getByRole('link', { name: 'tars-demo', exact: true }).click();
     await expect(page).toHaveURL(/\/project\/?\?path=/);
     await expect(main.getByRole('heading', { name: 'tars-demo', exact: true })).toBeVisible({ timeout: 30_000 });
     const chatsPanel = main.getByRole('region', { name: 'Chats in tars-demo', exact: true });

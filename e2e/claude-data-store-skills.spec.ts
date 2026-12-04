@@ -47,8 +47,7 @@ test('claude data store: a skill added since the last read shows when Settings i
     await sidebar.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'Kanban', exact: true }).click();
     await page.waitForURL(/\/kanban/);
     await page.waitForTimeout(11_000);
-    await sidebar.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    await sidebar.getByRole('navigation', { name: 'Main menu' }).getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
     await toSkills();
     await page.waitForTimeout(3_000);

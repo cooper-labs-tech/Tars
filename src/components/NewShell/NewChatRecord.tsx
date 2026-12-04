@@ -46,7 +46,7 @@ export function NewChatRecord({ initialProject }: { initialProject: string | nul
   };
 
   return (
-    <div className="h-[calc(100vh-44px)] flex items-center justify-center">
+    <div className="h-[calc(100vh-92px)] flex items-center justify-center">
       <div className="w-[720px] max-w-full flex flex-col gap-3.5 pb-20">
         <h1 className="font-serif text-[30px] leading-[1.1] text-foreground">New chat</h1>
         <p className="text-[13.5px] leading-[1.5] text-text-secondary">

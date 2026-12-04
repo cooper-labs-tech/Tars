@@ -602,7 +602,7 @@ export default function ChatPage() {
 
   if (!hasApi) {
     return (
-      <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-44px)] flex flex-col">
+      <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-92px)] flex flex-col">
         <PageHeader title="Chat" subtitle="Hermes watches every project and answers for the fleet." />
         <div className="flex-1 flex items-center justify-center">
           <p className="text-sm text-muted-foreground">This page only works inside the Tars desktop app.</p>
@@ -617,7 +617,7 @@ export default function ChatPage() {
     // the page does and moves everything under it. Published here so a test can
     // wait for the probe to land instead of photographing whichever frame it
     // happened to catch.
-    <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-44px)] flex flex-col" data-gateway-state={gatewayState}>
+    <div className="h-[calc(100vh-7rem)] lg:h-[calc(100vh-92px)] flex flex-col" data-gateway-state={gatewayState}>
       <PageHeader
         title="Chat"
         subtitle="Hermes watches every project. Each project has a room where its agents talk to each other and to you."

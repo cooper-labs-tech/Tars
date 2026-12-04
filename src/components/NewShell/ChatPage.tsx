@@ -258,7 +258,7 @@ export function ChatPage({ chat }: { chat: ChatView }) {
   };
 
   return (
-    <div className="-mx-[26px] -mt-[22px] -mb-[22px] h-screen flex flex-col">
+    <div className="-ml-14 -mr-16 -mt-[52px] -mb-10 h-screen flex flex-col">
       <ChatHead chat={record} meta={meta} team={team} />
 
       <div className="flex-1 min-h-0 flex">
@@ -340,7 +340,7 @@ export function ChatPage({ chat }: { chat: ChatView }) {
             What this chat delegates shows here once a task names the chat it came from.
           </p>
           <p className="px-4 py-3 border-t border-border text-[11.5px] leading-[1.45] text-status-idle">
-            Each task runs in its agent&apos;s terminal on the Dashboard. The room shows what this project and Tars say to each other.
+            Each task runs in its agent&apos;s terminal on the Workspace. The room shows what this project and Tars say to each other.
           </p>
         </aside>
       </div>

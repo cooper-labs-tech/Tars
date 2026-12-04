@@ -16,7 +16,7 @@ import { pageShortcutDigit, rendererPlatform } from '@/lib/terminal-keys';
  * the main menu is navigated to, a page of More opens as its card above the page, which does not move.
  */
 const SHORTCUTS: Record<string, { href: string } | { card: MorePageId }> = {
-  '1': { href: '/' },
+  '1': { href: '/' },  // Workspace, the terminals grid
   '2': { card: 'agents' },
   '3': { href: '/kanban' },
   '4': { href: '/crons' },
@@ -29,8 +29,9 @@ const SHORTCUTS: Record<string, { href: string } | { card: MorePageId }> = {
 };
 
 /**
- * The shell, the only one since 2.1.0 (JeanBrasse, 26/11): the sidebar of `Shell · chats · empty`, 240 wide, the
- * page in the main column with the gutters every page is drawn for (`Shell · <page>`), and a page of More as a card
+ * The shell, the only one since 2.1.0 (JeanBrasse, 26/11), in direction B since 2026-12-04 (frames `B · …`,
+ * design/modern-a.pen): #719's sidebar, 264 wide, the page in the main column with B's gutters (52 on top, 64 at
+ * the right, 40 at the foot, 56 at the left), and a page of More, or Settings, as a card
  * above it (`Shell · <page> card`). Going to another page puts the card away. On Windows, WindowsCaption draws the
  * caption band over it (`Shell · Windows caption`).
  */
@@ -65,11 +66,11 @@ export default function NewShell({ children }: { children: ReactNode }) {
   return (
     <>
       {/* The traffic lights' drag strip, the sidebar's width only. */}
-      <div className="window-drag fixed top-0 left-0 h-7 w-[240px] z-[60]" />
+      <div className="window-drag fixed top-0 left-0 h-7 w-[264px] z-[60]" />
       <WindowsCaption />
-      <NewSidebar onOpenPage={setOpen} />
-      <main className="min-h-screen ml-[240px] px-[26px] pb-[22px] pt-[22px]">
-        <DataFolderNotice className="-mx-[26px] -mt-[22px] mb-[22px]" />
+      <NewSidebar onOpenPage={setOpen} openPage={open} />
+      <main className="min-h-screen ml-[264px] pt-[52px] pr-16 pb-10 pl-14">
+        <DataFolderNotice className="-ml-14 -mr-16 -mt-[52px] mb-8" />
         {children}
       </main>
       {page && <PageCard page={page} onClose={close} />}

@@ -185,8 +185,8 @@ test('a message to an idle agent whose panel is mounted goes in, whatever the pa
     await step('theme-toggle', async () => {
       // The theme is Settings, Preferences, Appearance since 2.1.0 (the classic sidebar's toggle went with it): its
       // card opens over the Dashboard, whose terminals stay mounted under it and see both switches.
-      await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: 'More' }).click();
-      await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      // Settings is its own icon at the sidebar's foot since direction B, still a card.
+      await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('navigation', { name: 'Main menu' }).getByRole('button', { name: 'Settings', exact: true }).click();
       const appearance = page.getByRole('dialog', { name: 'Settings' }).getByRole('radiogroup', { name: 'Appearance' });
       await appearance.getByRole('radio', { name: 'Light' }).click(); await sleep(1500);
       await appearance.getByRole('radio', { name: 'Dark' }).click(); await sleep(1500);

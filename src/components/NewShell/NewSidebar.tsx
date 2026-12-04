@@ -1,19 +1,18 @@
 'use client';
 
-import { Fragment, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  ArrowDownToLine, CalendarClock, ChevronDown, ChevronUp, Columns, Ellipsis, FolderKanban,
-  LayoutDashboard, MessageSquare, Plus,
+  ArrowDownToLine, CalendarClock, Ellipsis, FolderPlus, House, LayoutGrid, Search, Settings, SquareKanban, SquarePen, X,
 } from 'lucide-react';
 import { ChatList } from './ChatList';
-import { Brand, BrandMark } from '@/components/Brand';
-import { Button } from '@/components/ui';
+import { BrandGrid } from '@/components/Brand';
 import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
-import { useElectronAgents } from '@/hooks/useElectron';
-import { shellPlaceFor, type ShellPlace } from '@/lib/new-shell';
+import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
+import { settingsButtonAria, shellPlaceFor, slashGoesToSearch, type ShellPlace } from '@/lib/new-shell';
+import { addProject } from '@/lib/add-project';
 import { useStore } from '@/store';
 import { MORE_PAGES, type MorePageId } from './more-pages';
 import { hoverEnd, hoverStart } from '@/lib/prefetch-on-hover';
@@ -24,69 +23,62 @@ const ROUTE_OF: Record<MorePageId, string> = {
   resources: '/resources', brain: '/memory', settings: '/settings', 'whats-new': '/whats-new',
 };
 
-/** The main menu of `Shell · chats · empty`: Chat and Projects, then the three pages kept for now. */
-const MAIN: Array<{ place: ShellPlace; href: string; label: string; icon: typeof MessageSquare }> = [
-  { place: 'chat', href: '/chats', label: 'Chat', icon: MessageSquare },
-  { place: 'projects', href: '/projects', label: 'Projects', icon: FolderKanban },
-  { place: 'dashboard', href: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { place: 'kanban', href: '/kanban', label: 'Kanban', icon: Columns },
+/** The four pages at the foot that open in the main column, in the order of `B · …`'s sidebar; More and Settings follow. */
+const PAGES: Array<{ place: ShellPlace; href: string; label: string; icon: typeof House }> = [
+  { place: 'home', href: '/home', label: 'Home', icon: House },
+  { place: 'workspace', href: '/', label: 'Workspace', icon: LayoutGrid },
+  { place: 'kanban', href: '/kanban', label: 'Kanban', icon: SquareKanban },
   { place: 'schedules', href: '/crons', label: 'Schedules', icon: CalendarClock },
 ];
 
-// The current entry is a box, tinted, with the accent edge the frames draw.
-const rowClass = (current: boolean) =>
-  `flex items-center gap-[10px] h-8 px-2.5 border transition-colors ${
-    current ? 'bg-accent-dim border-primary' : 'border-transparent hover:bg-secondary'
+/** A page icon of the foot: 36 square, the tint with its ink when it is the page on screen (a box, never a rule). */
+const iconBox = (current: boolean) =>
+  `group relative w-9 h-9 flex items-center justify-center transition-colors ${
+    current ? 'bg-accent-dim text-accent-ink' : 'text-text-muted hover:bg-secondary hover:text-foreground'
   }`;
-const iconClass = (current: boolean) => `w-3.5 h-3.5 shrink-0 ${current ? 'text-primary' : 'text-status-idle'}`;
-const labelClass = (current: boolean) => `text-[13px] flex-1 truncate text-left ${current ? 'text-foreground' : 'text-text-secondary'}`;
 
-/** Where the sidebar keeps its project filter, for this window only. */
-const FILTER_KEY = 'tars-chats-filter';
-
-function readFilter(): string | null {
-  try {
-    return localStorage.getItem(FILTER_KEY) || null;
-  } catch {
-    return null;
-  }
+/** Its name, on hover or focus, above it (`tooltip Workspace` in `B · pieces`). */
+function Tip({ label }: { label: string }) {
+  return (
+    <span
+      role="tooltip"
+      className="hidden group-hover:flex group-focus-visible:flex absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 h-7 px-2.5 items-center whitespace-nowrap bg-secondary border border-border-accent text-[13px] text-foreground pointer-events-none z-10"
+    >
+      {label}
+    </span>
+  );
 }
 
 /** The chat list, with the chat the page shows as its current row. */
-function ListOfChats({ filter, onFilter }: { filter: string | null; onFilter: (path: string | null) => void }) {
+function ListOfChats({ query, tarsCurrent }: { query: string; tarsCurrent: boolean }) {
   const selectedId = useSearchParams().get('chat');
-  return <ChatList filter={filter} onFilter={onFilter} selectedId={selectedId} />;
+  return <ChatList query={query} selectedId={selectedId} tarsCurrent={tarsCurrent} />;
 }
 
 /**
- * The new shell's sidebar (`Shell · chats · empty`, `· More open`, `· list, a
- * chat open`). The chats are their records (#361): the list, its project
- * filter, New chat making a chat's record. Nothing is made up of what a chat
- * says: that comes with PR D and E.
+ * The sidebar, #719's (JeanBrasse's choice of 2026-12-04), in direction B: the
+ * `Sidebar` of every `B · …` frame in design/modern-a.pen. The brand with Add a
+ * project and New chat; a search of the chats; the chats themselves, Pinned
+ * with Tars first, then by project, Snoozed and Settled folded at the foot;
+ * then six page icons, each named on hover: Home, Workspace (the terminals
+ * grid), Kanban, Schedules, More and Settings. Projects and the other pages open
+ * from More; More's pages and Settings open as a card above the app.
  */
-export default function NewSidebar({ onOpenPage }: { onOpenPage: (id: MorePageId) => void }) {
+export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: MorePageId) => void; openPage: MorePageId | null }) {
   const place = shellPlaceFor(useAppPathname());
   const whatsNewHasNew = useWhatsNewBadge();
   const { vaultUnreadCount, pendingUpdateVersion, setUpdateBannerDismissed } = useStore();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  // Why Tars refused the last folder picked with Add a project, until closed or the next one.
+  const [refusal, setRefusal] = useState<string | null>(null);
   const moreArea = useRef<HTMLDivElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const [filter, setFilter] = useState<string | null>(null);
-  useEffect(() => setFilter(readFilter()), []);
-  const chooseFilter = (path: string | null) => {
-    setFilter(path);
-    try {
-      if (path) localStorage.setItem(FILTER_KEY, path);
-      else localStorage.removeItem(FILTER_KEY);
-    } catch { /* storage blocked: the filter lasts the page */ }
-    // On a project's page, the filter chooses the project.
-    if (path && place === 'projects') router.push(`/project?path=${encodeURIComponent(path)}`);
-  };
-  // A chat is with a project's orchestrator: with none in any project, New chat has nothing to make (Shell · chats · empty draws it dimmed).
+  const { openFolderDialog } = useElectronFS();
+  // A chat is with a project's orchestrator: with none in any project, New chat has nothing to make.
   const { agents } = useElectronAgents();
   const canMakeChat = agents.some(agent => agent.role === 'orchestrator' && !!agent.projectPath);
-  const hrefOf = (item: (typeof MAIN)[number]) =>
-    item.place === 'projects' && filter ? `/project?path=${encodeURIComponent(filter)}` : item.href;
 
   // A click anywhere else, or Escape, puts the menu away.
   useEffect(() => {
@@ -105,149 +97,198 @@ export default function NewSidebar({ onOpenPage }: { onOpenPage: (id: MorePageId
     };
   }, [moreOpen]);
 
-  const tarsCurrent = place === 'tars';
+  // "/" goes to the search, as the field's hint says, unless the person is typing somewhere already
+  // or a card covers the app, the search behind it.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const el = event.target instanceof HTMLElement ? event.target : null;
+      const target = el && { tagName: el.tagName, isContentEditable: el.isContentEditable, inTerminal: !!el.closest('.xterm') };
+      if (!slashGoesToSearch(event, target, openPage !== null)) return;
+      event.preventDefault();
+      searchField.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openPage]);
+
+  // A folder Tars adds opens Projects, which reads its list again; one it refuses is said here, in its words.
+  const onAddProject = async () => {
+    setRefusal(null);
+    const outcome = await addProject(() => openFolderDialog(), window.electronAPI?.fs?.addCustomProject);
+    if (outcome.kind === 'refused') setRefusal(outcome.reason);
+    else if (outcome.kind === 'added') router.push('/projects');
+  };
+
+  const moreCurrent = place === 'more' || (openPage !== null && openPage !== 'settings');
+  const settings = settingsButtonAria(place, openPage);
 
   return (
-    <aside aria-label="Sidebar" className="fixed left-0 top-0 h-screen w-[240px] bg-card border-r border-border flex flex-col z-50">
-      <div className="window-drag flex items-center h-[54px] px-[18px] shrink-0">
-        <Brand
-          markClassName="w-[13px] h-[13px]"
-          wordmarkClassName="font-serif text-xl text-foreground"
-          markSlotClassName="w-3.5"
-          gapClassName="gap-[10px]"
-        />
-      </div>
-
-      <nav aria-label="Main menu" className="px-2 pt-1 pb-1 space-y-px shrink-0">
-        {MAIN.map((item, index) => {
-          const page = place === item.place;
-          // Tars, all projects is a chat too, the first of Chat's: on /chat the Chat row is boxed beside it, as
-          // `Chat · chats · Tars, all projects` (hongt) draws it, the page itself being Tars's own entry.
-          const section = item.place === 'chat' && place === 'tars';
-          const current = page || section;
-          return (
-            <Fragment key={item.href}>
-              {index === 2 && (
-                <div aria-hidden className="px-2.5 py-1">
-                  <div className="h-px bg-border" />
-                </div>
-              )}
-              <Link href={hrefOf(item)} aria-current={page ? 'page' : section ? 'true' : undefined} className={rowClass(current)}
-                onPointerEnter={() => hoverStart(item.href)} onPointerLeave={hoverEnd}>
-                <item.icon className={iconClass(current)} />
-                <span className={labelClass(current)}>{item.label}</span>
-              </Link>
-            </Fragment>
-          );
-        })}
-      </nav>
-
-      <div className="px-2 pt-2 pb-0.5 shrink-0">
-        <Button
-          className="w-full"
+    <aside aria-label="Sidebar" className="fixed left-0 top-0 h-screen w-[264px] bg-background flex flex-col gap-4 pt-6 px-3 z-50">
+      <div className="window-drag flex items-center gap-3 h-9 pl-3 pr-1 shrink-0">
+        <BrandGrid />
+        <span className="font-serif text-[28px] leading-none text-foreground">Tars</span>
+        <span className="flex-1" />
+        <button
+          type="button"
+          aria-label="Add a project"
+          title="Add a project"
+          onClick={() => { void onAddProject(); }}
+          className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors"
+        >
+          <FolderPlus className="w-[18px] h-[18px]" />
+        </button>
+        <button
+          type="button"
+          aria-label="New chat"
+          title={canMakeChat ? 'New chat' : 'A chat is with the orchestrator of a project, and no project has one yet.'}
           disabled={!canMakeChat}
-          title={canMakeChat ? undefined : 'A chat is with the orchestrator of a project, and no project has one yet.'}
-          onClick={() => router.push(`/chats?new=1${filter ? `&project=${encodeURIComponent(filter)}` : ''}`)}
+          onClick={() => router.push('/chats?new=1')}
+          className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
         >
-          <Plus className="w-3.5 h-3.5" />
-          New chat
-        </Button>
+          <SquarePen className="w-[18px] h-[18px]" />
+        </button>
       </div>
 
-      <div className="px-2 pt-2 shrink-0">
-        <Link
-          href="/chat"
-          aria-label="Tars, all projects"
-          aria-current={tarsCurrent ? 'page' : undefined}
-          className={`flex items-center gap-[10px] px-2.5 py-[7px] border transition-colors ${
-            tarsCurrent ? 'bg-accent-dim border-primary' : 'bg-secondary border-border hover:border-border-accent'
-          }`}
-        >
-          <BrandMark className="w-2.5 h-2.5 shrink-0" />
-          <span className="min-w-0 flex flex-col">
-            <span className="text-[12.5px] leading-[1.4] font-semibold text-foreground">Tars</span>
-            <span className="font-mono text-[10.5px] leading-[1.35] text-status-idle">all projects</span>
-          </span>
-        </Link>
-      </div>
-
-      {/* The list takes the height left, and scrolls in it; without one, it is the gap above the foot. */}
-      <div className="flex-1 min-h-0 flex flex-col">
-        <Suspense fallback={null}>
-          <ListOfChats filter={filter} onFilter={chooseFilter} />
-        </Suspense>
-      </div>
-
-      {/* Only while there is one to install, as in the sidebar before. */}
-      {pendingUpdateVersion && (
-        <div className="px-2 pb-1 shrink-0">
+      {refusal && (
+        <div role="alert" className="flex items-start gap-2.5 py-3 pl-3 pr-1.5 bg-card shrink-0">
+          <span aria-hidden className="mt-[6px] w-[7px] h-[7px] shrink-0 bg-status-error" />
+          <div className="flex-1 min-w-0 flex flex-col gap-0.5 text-[13.5px] leading-[1.45]">
+            <p className="font-medium text-status-error">Not added.</p>
+            <p className="text-text-secondary break-words">{refusal}</p>
+          </div>
           <button
-            onClick={() => setUpdateBannerDismissed(false)}
-            title={`Update to ${pendingUpdateVersion}`}
-            className={`w-full ${rowClass(false)} bg-primary/10 border-primary/30`}
+            type="button"
+            aria-label="Close"
+            onClick={() => setRefusal(null)}
+            className="-mt-1.5 w-8 h-8 shrink-0 flex items-center justify-center text-text-muted hover:text-foreground transition-colors"
           >
-            <ArrowDownToLine className="w-[13px] h-[13px] shrink-0 text-primary" />
-            <span className="text-[13px] text-primary truncate">Update to {pendingUpdateVersion}</span>
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      <div ref={moreArea} className="relative px-2 pt-2 pb-0.5 border-t border-border shrink-0">
-        {moreOpen && (
-          <div
-            role="menu"
-            aria-label="More"
-            className="absolute left-2 bottom-full mb-1.5 w-[224px] p-1 bg-secondary border border-border-accent flex flex-col gap-px"
-          >
-            {MORE_PAGES.map(page => (
-              <Fragment key={page.id}>
-                {page.id === 'settings' && (
-                  <div aria-hidden className="px-2.5 py-1">
-                    <div className="h-px bg-border" />
-                  </div>
-                )}
+      <label className="flex items-center gap-2.5 h-10 px-3 bg-card shrink-0 cursor-text">
+        <Search className="w-4 h-4 text-text-muted shrink-0" />
+        <input
+          ref={searchField}
+          type="search"
+          aria-label="Search chats"
+          placeholder="Search chats"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }}
+          className="flex-1 min-w-0 h-full p-0 bg-transparent border-0 text-[14.5px] text-foreground placeholder:text-text-muted focus:border-0"
+        />
+        {!query && <span aria-hidden className="font-mono text-[11.5px] text-text-muted">/</span>}
+      </label>
+
+      {/* The chats take the height left, and scroll in it. */}
+      <div className="flex-1 min-h-0 flex flex-col">
+        <Suspense fallback={null}>
+          <ListOfChats query={query} tarsCurrent={place === 'tars' && openPage === null} />
+        </Suspense>
+      </div>
+
+      {/* Only while there is one to install. */}
+      {pendingUpdateVersion && (
+        <button
+          onClick={() => setUpdateBannerDismissed(false)}
+          title={`Update to ${pendingUpdateVersion}`}
+          className="flex items-center gap-2.5 h-8 px-3 bg-accent-dim text-accent-ink shrink-0"
+        >
+          <ArrowDownToLine className="w-[15px] h-[15px] shrink-0" />
+          <span className="text-[13.5px] truncate">Update to {pendingUpdateVersion}</span>
+        </button>
+      )}
+
+      <nav aria-label="Main menu" className="flex items-center gap-0.5 h-[60px] border-t border-border shrink-0">
+        {PAGES.map(item => {
+          const current = place === item.place && openPage === null;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-label={item.label}
+              aria-current={current ? 'page' : undefined}
+              className={iconBox(current)}
+              onPointerEnter={() => hoverStart(item.href)}
+              onPointerLeave={hoverEnd}
+            >
+              <item.icon className="w-[18px] h-[18px]" />
+              <Tip label={item.label} />
+            </Link>
+          );
+        })}
+
+        <div ref={moreArea} className="relative">
+          {moreOpen && (
+            <div
+              role="menu"
+              aria-label="More"
+              className="absolute left-0 bottom-full mb-2 w-[232px] p-1 bg-card border border-border-accent flex flex-col gap-px z-20"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onPointerEnter={() => hoverStart('/projects')}
+                onPointerLeave={hoverEnd}
+                onClick={() => { setMoreOpen(false); router.push('/projects'); }}
+                className="flex items-center gap-2.5 h-9 px-3 text-[14.5px] text-text-secondary hover:bg-secondary hover:text-foreground transition-colors"
+              >
+                Projects
+              </button>
+              {MORE_PAGES.filter(page => page.id !== 'settings').map(page => (
                 <button
+                  key={page.id}
                   type="button"
                   role="menuitem"
                   onPointerEnter={() => hoverStart(ROUTE_OF[page.id])}
                   onPointerLeave={hoverEnd}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onOpenPage(page.id);
-                  }}
-                  className="flex items-center gap-[10px] h-8 px-2.5 border border-transparent hover:bg-card transition-colors"
+                  onClick={() => { setMoreOpen(false); onOpenPage(page.id); }}
+                  className="flex items-center gap-2.5 h-9 px-3 text-[14.5px] text-text-secondary hover:bg-secondary hover:text-foreground transition-colors"
                 >
-                  <page.icon className={iconClass(false)} />
-                  <span className={labelClass(false)}>{page.label}</span>
+                  <span className="flex-1 text-left">{page.label}</span>
                   {page.id === 'vault' && vaultUnreadCount > 0 && (
-                    <span className="font-mono text-[10.5px] text-status-idle">{vaultUnreadCount}</span>
+                    <span className="font-mono text-[11.5px] text-text-muted">{vaultUnreadCount}</span>
                   )}
                   {page.id === 'whats-new' && whatsNewHasNew && <span aria-hidden className="w-1.5 h-1.5 bg-primary shrink-0" />}
                 </button>
-              </Fragment>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            aria-label="More"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            aria-current={place === 'more' && openPage === null ? 'page' : undefined}
+            onClick={() => setMoreOpen(open => !open)}
+            className={iconBox(moreCurrent || moreOpen)}
+          >
+            <Ellipsis className="w-[18px] h-[18px]" />
+            {/* Something new came in: What's New has an entry not yet read. */}
+            {whatsNewHasNew && <span aria-hidden className="absolute top-[5px] right-1 w-1.5 h-1.5 bg-primary" />}
+            {!moreOpen && <Tip label="More" />}
+          </button>
+        </div>
+
+        <span className="flex-1" />
+
         <button
           type="button"
-          aria-haspopup="menu"
-          aria-expanded={moreOpen}
-          onClick={() => setMoreOpen(open => !open)}
-          className={`w-full flex items-center gap-[10px] h-8 px-2.5 border transition-colors ${
-            moreOpen ? 'bg-secondary border-border-accent' : 'border-transparent hover:bg-secondary'
-          }`}
+          aria-label="Settings"
+          aria-haspopup="dialog"
+          aria-expanded={settings.expanded}
+          aria-current={settings.current}
+          onPointerEnter={() => hoverStart(ROUTE_OF.settings)}
+          onPointerLeave={hoverEnd}
+          onClick={() => onOpenPage('settings')}
+          className={iconBox(settings.lit)}
         >
-          <Ellipsis className={`w-3.5 h-3.5 shrink-0 ${moreOpen ? 'text-foreground' : 'text-status-idle'}`} />
-          <span className={`text-[13px] flex-1 text-left ${moreOpen ? 'text-foreground' : 'text-text-secondary'}`}>More</span>
-          {whatsNewHasNew && <span aria-hidden className="w-1.5 h-1.5 bg-primary shrink-0" />}
-          {moreOpen ? <ChevronDown className="w-3 h-3 text-status-idle" /> : <ChevronUp className="w-3 h-3 text-status-idle" />}
+          <Settings className="w-[18px] h-[18px]" />
+          <Tip label="Settings" />
         </button>
-      </div>
-
-      <div className="flex items-center gap-2 pl-[18px] pt-3 pb-[14px] shrink-0">
-        <span className="w-1.5 h-1.5 bg-status-running shrink-0" />
-        <span className="font-mono text-[11px] text-status-idle">Connected</span>
-      </div>
+      </nav>
     </aside>
   );
 }

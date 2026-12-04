@@ -72,9 +72,9 @@ spacing:
   scale: [2, 4, 6, 8, 10, 12, 14, 16, 20, 24]
   gutters: [16, 24]
 layout:
-  sidebar-width: 240
+  sidebar-width: 264
   header-padding: [0, 0, 32, 0]   # no fixed height since B
-  content-padding: [24, 24, 24, 24]
+  content-padding: [52, 64, 40, 56]
   pane-gap: 8
   control-height-small: 32
   control-height-standard: 40
@@ -314,21 +314,30 @@ jitters as it updates.
 ## Layout & Spacing
 
 The shell is NewShell, the only one since 2.1.0 (JeanBrasse, 26/11), and it is
-identical on every page: `Shell · Dashboard`, `Shell · Kanban`, `Shell · Schedules`,
-`Shell · Projects` and the `Shell · chats` frames draw it around the main column,
-`Shell · <page> card` around a page of More. The classic shell (a 216 sidebar listing
-every page) is gone; its frames wait in the retired area of `tars-redesign.pen`.
+identical on every page. Since direction B it is the `Sidebar` of every `B · …`
+frame in `design/modern-a.pen`, #719's navigation: the chats on top, the pages as
+icons at the foot. `Shell · <page> card` still draws a page of More. The classic
+shell (a 216 sidebar listing every page) is gone; its frames wait in the retired
+area of `tars-redesign.pen`.
 
-- **Sidebar: 240px, fixed, no collapse** (`NewShell/NewSidebar.tsx`). `surface`
-  fill, `border` on its right edge. From the top: the brand row, 54 tall, `18`
-  from the edge (13px square + 20px serif wordmark), which is also a window drag
-  region; the main menu, `8` in, rows 32 tall: Chat and Projects, a divider, then
-  Dashboard, Kanban and Schedules, the current row a box (`accent-dim` fill,
-  `accent` border); New chat, a standard button the sidebar's width; the fixed
-  entry Tars, all projects; the chat list, which takes the height left and
-  scrolls in it; the update row while there is one to install; More, 32 tall
-  over a `border` rule, its menu opening above it; the connection line (a 6px
-  square and the word `Connected`), `18` in and `14` from the bottom.
+- **Sidebar: 264px, fixed, no collapse** (`NewShell/NewSidebar.tsx`). `bg`
+  fill, no edge: the main column's gutter separates them. Padded `24` on top and
+  `12` on the sides, its parts `16` apart. From the top: the brand row, 36 tall
+  (the 15px mark, the wordmark in Instrument Serif 28, then Add a project and New
+  chat, two 32 icon buttons), which is also a window drag region; Search chats, a
+  40 field on `surface` with its `/` hint, which `/` focuses from anywhere but a
+  field or a terminal; the chats, which take the height left and scroll in it:
+  Pinned, Tars first, then each project under a 36 head (folder icon, its name
+  13.5/600, a link to the project's page, and its count), each chat a 54 row (a
+  7px state square, the title at 14.5, its state word or its age on the right, a
+  mono line under it, indented 17, naming its CLI, model and branch); Snoozed and
+  Settled fold at the foot, 32 rows. The update row while there is one to
+  install. Then the foot, 60 tall over a `border` hairline: Home, Workspace (the
+  terminals grid), Kanban, Schedules and More, a spacer, then Settings, each a 36
+  icon named by a tooltip on hover (28 tall, `raised`, `border-accent` edge, 13
+  text). The current page is a box: the tint under its `accent-ink` icon. More
+  carries a small accent square while What's New has an entry not yet read, and
+  its menu opens above it, Projects first. Settings stays a card.
 - **The drag strip**: 28 tall across the sidebar's width (`window-drag`, the macOS
   traffic lights' column). On Windows, `WindowsCaption` adds its band up to the
   native buttons (32 tall, `Shell · Windows caption`) and makes the page header a
@@ -337,10 +346,12 @@ every page) is gone; its frames wait in the retired area of `tars-redesign.pen`.
   17 in `text-secondary` 10 below it saying what the screen is for, and the
   page's actions aligned to its foot on the right, ending `pb-8` (32). It has no
   fixed height; the top gutter is the main column's.
-- **Main column: margin-left 240, padding 22 top, 26 on the sides, 22 at the
-  bottom** (`ml-[240px] px-[26px] pt-[22px] pb-[22px]`, `NewShell.tsx`). So the
-  left edge of content is x=266: 240 + 26. The window's minimum width is 1200,
-  so the column is never under 960 and there is no mobile layout.
+- **Main column: margin-left 264, padding 52 top, 64 right, 40 bottom, 56 left**
+  (`ml-[264px] pt-[52px] pr-16 pb-10 pl-14`, `NewShell.tsx`). So the left edge
+  of content is x=320: 264 + 56. The window's minimum width is 1200, so the
+  column is never under 816 and there is no mobile layout. A page that fills the
+  window (a chat, the terminals grid) takes its height as `100vh - 92`, the two
+  vertical gutters.
 - **A page of More is a card** above the app (`NewShell/PageCard.tsx`): over the
   `scrim`, `min(1080, viewport - 64)` wide and `viewport - 128` tall, `surface`
   fill, `border-accent` edge. Its head, padded `22` on the left and `14` on the
@@ -355,9 +366,9 @@ every page) is gone; its frames wait in the retired area of `tars-redesign.pen`.
 
 The spacing step is **8**: the terminal grid's gap is 8, and card grids and
 section stacks are multiples of it. Inside a component the steps are 2, 4, 6, 8,
-10, 12, 14, 16, 20, 24. The shell's 26 gutter and 22 top are off the step on
-purpose, the same on every page. The header has no fixed height since B: a 44
-title, 10, a 17 sentence, then 32.
+10, 12, 14, 16, 20, 24. The shell's gutters, 52, 64, 40 and 56, are B's, the same
+on every page. The header has no fixed height since B: a 44 title, 10, a 17
+sentence, then 32.
 
 Control heights are **32 (small)**, **40 (standard)** and **44 (the answer to
 an ask)**; a segmented option is 36, or 40 beside a 40 control. A padding-driven
@@ -568,8 +579,9 @@ progress.
   nav and menu rows, or `surface` + `border` for tabs and segmented cells. The
   label of an active nav item should stay `text-primary`: measured off the frames,
   the active and inactive rows differ only by fill and by `text-primary` vs
-  `text-secondary`. `NewShell/NewSidebar.tsx` reads right: its current row is an
-  `accent-dim` box with an accent edge, under a `text-primary` label, and
+  `text-secondary`. `NewShell/NewSidebar.tsx` reads right: its current page is an
+  `accent-dim` box under an `accent-ink` icon, its current chat the same tint
+  under an `accent-ink` title, and
   `Dropdown` marks its row at `bg-primary/10` with `bg-primary/5` on hover. Never
   an orange label on an accent fill: in light it fails contrast. Orange rules and
   orange labels are AI design slop.

@@ -157,7 +157,7 @@ test('a panel remounted after a long turn, and the agent window, still send the 
     const menu = sidebar.getByRole('navigation', { name: 'Main menu' });
     await menu.getByRole('link', { name: 'Kanban', exact: true }).click();
     await expect(page.locator('.xterm')).toHaveCount(0, { timeout: 15_000 });
-    await menu.getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await menu.getByRole('link', { name: 'Workspace', exact: true }).click();
     const remounted = await screenOf(page, AGENT.name);
     await expect(remounted.locator('.xterm-rows')).toContainText('turn over', { timeout: 30_000 });
     expect(await page.locator('.xterm[data-qa-mounted-before]').count(), 'the panel on screen is a new terminal').toBe(0);

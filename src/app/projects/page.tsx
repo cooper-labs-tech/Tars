@@ -16,6 +16,7 @@ import { wakingLine } from '@/lib/asleep-line';
 import { lastActiveLabel } from '@/lib/last-active';
 import { openPtyHeard, type PtyBacklog } from '@/lib/pty-backlog';
 import { ipcReason } from '@/lib/ipc-error';
+import { PROJECTS_CHANGED } from '@/lib/add-project';
 import type { AgentPermissionMode } from '@/types/agent';
 
 // xterm touches `window` at import time, so the terminal only ever loads in the
@@ -44,12 +45,21 @@ const stripAnsi = (str: string): string => {
 export default function ProjectsPage() {
   const { data, loading, error, refresh } = useClaude();
   const { agents, createAgent, startAgent, wakeAgent, isElectron: hasElectron } = useElectronAgents();
-  const { projects: electronProjects, openFolderDialog } = useElectronFS();
+  const { projects: electronProjects, openFolderDialog, refresh: refreshFolders } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
   const [selectedProject, setSelectedProject] = useState<ClaudeProject | null>(null);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
   const [hiddenProjects, setHiddenProjects] = useState<string[]>([]);
   const [customProjects, setCustomProjects] = useState<CustomProject[]>([]);
+
+  /** The custom projects as the main process keeps them (~/.tars/projects.json), unless the reader has gone. */
+  const readCustomProjects = useCallback(async (gone: () => boolean) => {
+    const list = await window.electronAPI?.fs?.listProjects().catch(() => []);
+    if (gone() || !list) return;
+    setCustomProjects(list.filter(p => p.custom).map(p => ({
+      path: p.path, name: p.name, addedAt: p.lastModified ?? '',
+    })));
+  }, []);
   const [gitBranch, setGitBranch] = useState<string | null>(null);
   const [gitLoading, setGitLoading] = useState(false);
   const [defaultProjectPath, setDefaultProjectPath] = useState<string>('');
@@ -172,14 +182,25 @@ export default function ProjectsPage() {
       } catch (err) {
         console.error('Failed to migrate custom projects:', err);
       }
-      const list = await window.electronAPI?.fs?.listProjects().catch(() => []);
-      if (cancelled || !list) return;
-      setCustomProjects(list.filter(p => p.custom).map(p => ({
-        path: p.path, name: p.name, addedAt: p.lastModified ?? '',
-      })));
+      await readCustomProjects(() => cancelled);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [readCustomProjects]);
+
+  // A folder added from the sidebar while this page is on screen: the route does
+  // not change, so the page is not mounted again, and it reads its list again here.
+  useEffect(() => {
+    let cancelled = false;
+    const reread = () => {
+      void readCustomProjects(() => cancelled);
+      void refreshFolders();
+    };
+    window.addEventListener(PROJECTS_CHANGED, reread);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(PROJECTS_CHANGED, reread);
+    };
+  }, [readCustomProjects, refreshFolders]);
 
   // Add a new project
   const handleAddProject = async () => {

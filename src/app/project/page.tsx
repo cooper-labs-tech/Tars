@@ -51,7 +51,7 @@ function ProjectPageInner() {
   const live = team.filter(agent => !!agent.ptyId).length;
 
   return (
-    <div className="h-[calc(100vh-44px)] flex flex-col">
+    <div className="h-[calc(100vh-92px)] flex flex-col">
       <PageHeader
         title={name}
         subtitle={<span className="font-mono">{team.length} agent{team.length === 1 ? '' : 's'} · {mine.length} chat{mine.length === 1 ? '' : 's'}</span>}
@@ -115,16 +115,16 @@ function ProjectPageInner() {
             ))}
           </section>
 
-          <section aria-label="Dashboard terminals" className="border border-border bg-card">
+          <section aria-label="Workspace terminals" className="border border-border bg-card">
             <div className="flex items-center justify-between px-4 pt-3 pb-2">
-              <PanelCaption>Dashboard terminals</PanelCaption>
+              <PanelCaption>Workspace terminals</PanelCaption>
               <span className="font-mono text-[10.5px] text-status-idle">{live} running</span>
             </div>
             <div className="flex items-center gap-2 px-4 pt-1 pb-3.5">
               <span className="flex-1 text-xs text-text-secondary">One terminal per agent of {name}, live.</span>
               <Link href="/" className="h-[26px] px-2.5 flex items-center gap-1.5 border border-border bg-card text-xs text-text-secondary hover:bg-secondary transition-colors">
                 <LayoutDashboard className="w-3 h-3" />
-                Open the Dashboard
+                Open the Workspace
               </Link>
             </div>
           </section>
