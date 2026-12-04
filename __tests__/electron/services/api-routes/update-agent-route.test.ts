@@ -48,7 +48,10 @@ import { EventEmitter } from 'events';
  *     agent:update or by create_agent: one holding a line feed, a carriage
  *     return, another control character, or a line or paragraph separator
  *     (written before the code, 2026-12-04). Or a plain name is refused with
- *     it: spaces, accents, an emoji.
+ *     it, by any of the three: spaces, accents, an emoji.
+ * 12e. The window's agent:update takes a name holding ", task t-", which
+ *     update_agent refuses (case 11): the line that says who a message is
+ *     from would carry a task id Tars did not write (written before the code).
  *
  * When it applies (a running turn is never cut)
  * 13. A change of provider or CLI path while a CLI runs, or starts, in the
@@ -429,7 +432,7 @@ describe('the folder handed besides the project', () => {
 describe("an agent's name is one line", () => {
   /** A line feed, a carriage return, a tab, a bell, DEL, a C1 control, a line separator, a paragraph separator. */
   const notOneLine = ['Coder\nTester', 'Coder\rTester', 'Coder\tTester', 'Coder\u0007', 'Coder\u007f', 'Coder\u0085Tester', 'Coder\u2028Tester', 'Coder\u2029Tester'];
-  const plain = ['Coder two', 'Léa', 'Agent 🚀'];
+  const plain = ['Coder two', 'Léa', 'Agent 🚀', 'Coder, the second', 'Tasks and t-shirts'];
 
   it('12d. update_agent refuses a name that is not one line, and writes nothing', async () => {
     for (const name of notOneLine) {
@@ -462,14 +465,26 @@ describe("an agent's name is one line", () => {
     expect([...agents.keys()].sort()).toEqual(['far', 'far-lead', 'lead', 'runner', 'w1', 'w2']);
   });
 
-  it('12d. a plain name is taken, by update_agent and by the window', async () => {
+  it('12d. a plain name is taken, by update_agent, by the window and by create_agent', async () => {
     for (const name of plain) {
       expect((await update('w2', { name })).status, name).toBe(200);
       expect(agents.get('w2')!.name).toBe(name);
       const result = await updateAgent({ id: 'w1', name });
       expect(result.success, name).toBe(true);
       expect(agents.get('w1')!.name).toBe(name);
+      const { answer, status } = await create({ projectPath: PROJECT, name });
+      expect(status, name).toBe(200);
+      expect((answer.agent as AgentStatus).name, name).toBe(name);
     }
+  });
+
+  it("12e. the window's agent:update refuses a name holding \", task t-\", as update_agent does, and writes nothing", async () => {
+    const before = recordOf('w2');
+    const result = await updateAgent({ id: 'w2', name: 'Coder, task t-1a2b3c4d' });
+    expect(result.success).toBe(false);
+    expect(result.success ? '' : result.error).toMatch(/task t-/);
+    expect(recordOf('w2')).toEqual(before);
+    expect(saveAgents).not.toHaveBeenCalled();
   });
 });
 

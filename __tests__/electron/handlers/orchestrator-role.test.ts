@@ -610,6 +610,8 @@ describe("a chat's runner, from the window (the Audit's M1 and M2 on #379)", () 
  * 1. agent:create makes an agent whose name holds a line feed, a carriage return, another control character or a line
  *    separator, or makes its terminal before it refuses.
  * 2. Over-correction: a plain name (an accent, an emoji, spaces) is refused, or a create with no name is.
+ * 3. agent:create makes an agent whose name holds ", task t-", which create_agent refuses: the line that says who a
+ *    message is from would carry a task id Tars did not write.
  */
 describe("an agent's name is one line, from the window's agent:create too", () => {
   it('1. agent:create refuses a name that is not one line, and makes no agent', async () => {
@@ -623,7 +625,15 @@ describe("an agent's name is one line, from the window's agent:create too", () =
   });
 
   it('2. takes a plain name, and a create with none', async () => {
-    expect((await create({ name: 'Léa 🚀 two' })).name).toBe('Léa 🚀 two');
+    for (const name of ['Léa', 'Agent 🚀', 'Léa 🚀 two', 'Sly, the second']) expect((await create({ name })).name, name).toBe(name);
     expect((await create({})).name).toMatch(/^Agent /);
+  });
+
+  it('3. agent:create refuses a name holding ", task t-", as create_agent does, and makes no agent', async () => {
+    const before = agents.size;
+    const terminals = spawned.length;
+    await expect(create({ name: 'Sly, task t-1a2b3c4d' })).rejects.toThrow(/task t-/);
+    expect(agents.size).toBe(before);
+    expect(spawned.length).toBe(terminals);
   });
 });
