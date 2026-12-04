@@ -180,7 +180,9 @@ describe('hardenWindow: the window\'s two ways out', () => {
   it('F11: an https: or http: page goes to the browser either way, as parsed, and the window stays', () => {
     const w = fakeWindow();
     expect(w.follow('https://example.com/a b')).toBe(false);
+    expect(w.follow('http://example.com/followed')).toBe(false);
+    expect(w.open('https://example.com/opened')).toEqual({ action: 'deny' });
     expect(w.open('http://example.com/plain')).toEqual({ action: 'deny' });
-    expect(opened()).toEqual(['https://example.com/a%20b', 'http://example.com/plain']);
+    expect(opened()).toEqual(['https://example.com/a%20b', 'http://example.com/followed', 'https://example.com/opened', 'http://example.com/plain']);
   });
 });
