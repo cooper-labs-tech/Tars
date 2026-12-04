@@ -35,7 +35,7 @@ import { DEV_URL, apiPort } from './ports.mjs';
 /** The launch splash, over the page on every document load until its checks answer (4 s at most). */
 const SPLASH = 'div.fixed.inset-0.z-\\[200\\]';
 const MAIN = ['Chat', 'Projects', 'Dashboard', 'Kanban', 'Schedules'];
-const MORE = ['Agents', 'Review', 'Logs', 'Vault', 'Extensions', 'Usage', 'Resources', 'Brain', 'Settings', "What's New"];
+const MORE = ['Inbox', 'Agents', 'Review', 'Logs', 'Vault', 'Extensions', 'Usage', 'Resources', 'Brain', 'Settings', "What's New"];
 
 test('with the new interface on, the shell of the frames: the main menu, Tars first, no made-up chats, More and its pages as cards; turned off, the shell before', async () => {
   test.setTimeout(300_000);
@@ -80,7 +80,7 @@ test('with the new interface on, the shell of the frames: the main menu, Tars fi
     seen.chatsEmpty = (await main.innerText()).replace(/\s+/g, ' ').trim();
     await stepShot(page, '01-chats-empty');
 
-    // More and its ten pages.
+    // More and its eleven pages, the owner's inbox first.
     const moreButton = sidebar.getByRole('button', { name: 'More' });
     await moreButton.click();
     const more = page.getByRole('menu', { name: 'More' });
