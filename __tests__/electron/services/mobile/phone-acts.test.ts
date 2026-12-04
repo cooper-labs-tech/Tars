@@ -10,12 +10,15 @@
  *  3. (S2 on 3c, and the orchestrator's decision of 2026-12-04 for `cut`) An allow of an ask a phone marks `hidden`
  *     (what it shows is not exactly what runs), `withheld` (Tars could not show it whole) or `cut` (the phone was shown
  *     part of it) is taken: such an ask may be declined from a phone, never allowed; or its decline is refused; or the
- *     403 does not say which of the three it was.
+ *     403 does not say which of the three it was; or (the Audit's N2 on #753) an ask whose subject alone was cut, while
+ *     the field it is (a Bash command) reached the phone whole, is refused all the same; or one whose subject is more
+ *     than a field (a command and its timeout) and was cut is not.
  *  4. A decision a phone may not make is taken: `ask` (back to the terminal's dialog, where nobody may answer), an
  *     "always" rule, or anything else, rather than 400 with nothing changed.
  *  5. A body that is not an object, or a field missing or of the wrong type, throws or is taken, rather than 400.
  *  6. The agent and permissions.log are not told who answered: the decision does not name the phone
- *     (`phone "<name>"`), or names it with characters that do not show.
+ *     (`phone "<name>"`), or names it with characters that do not show, or with a double quote that ends the name
+ *     early (the Audit's N1 on #753).
  *  7. A decline's reason reaches the agent with characters that do not show, on several lines, or past 200 characters.
  *  8. An answer taken is not said: the phone is not told 200 with what was done, or the agent does not go on with it.
  */
@@ -45,9 +48,9 @@ function agent(id = 'a1'): AgentStatus {
 }
 
 /** The mod asks about a call: held for the window, as hooks-routes holds it. The promise is what the agent gets. */
-function hold(a: AgentStatus, toolUseId: string, command: string, more: { withheld?: boolean } = {}) {
-  const fields = { command };
-  const decided = holdPermissionAsk(a, { tool: 'Bash', toolUseId, fields, waitingOn: undefined, ...more }, () => {}, LONG, LONG);
+function hold(a: AgentStatus, toolUseId: string, command: string, more: { withheld?: boolean; timeout?: string } = {}) {
+  const fields: Record<string, string> = { command, ...(more.timeout ? { timeout: more.timeout } : {}) };
+  const decided = holdPermissionAsk(a, { tool: 'Bash', toolUseId, fields, waitingOn: undefined, ...(more.withheld ? { withheld: true } : {}) }, () => {}, LONG, LONG);
   return { decided, toolUseId, handle: askHandle(questionFingerprint('Bash', fields)) };
 }
 
@@ -116,8 +119,10 @@ describe('a phone\'s answer to a held ask', () => {
     expect(heldIds()).toEqual(['toolu_3']);
     expect(answerAsk(PHONE, 'a1', body(withheld, 'deny')).status).toBe(200);
     expect(await withheld.decided).toMatchObject({ decision: 'deny' });
-    // A command past what a phone shows of an ask's subject (500 characters): the phone read part of it.
-    const cut = hold(a, 'toolu_4', `npm run e2e -- ${'--grep case '.repeat(50)}`);
+    // A command with a timeout: its subject is more than the command, and past what a phone shows of it (500
+    // characters), so the phone read part of it. (A field past 2,000 never reaches a phone: the hook sends that call to
+    // the terminal's dialog, ASKED_FIELD_CAP.)
+    const cut = hold(a, 'toolu_4', `npm run e2e -- ${'--grep case '.repeat(50)}`, { timeout: '600000' });
     expect(allow(cut)).toEqual(refused('cut'));
     expect(heldIds()).toEqual(['toolu_4']);
     expect(answerAsk(PHONE, 'a1', body(cut, 'deny')).status).toBe(200);
@@ -125,6 +130,10 @@ describe('a phone\'s answer to a held ask', () => {
     // Each 403 gives its reason in words too: the two for hidden alike, the three reasons apart.
     expect(said[0]).toBe(said[1]);
     expect(new Set(said).size).toBe(3);
+    // A command past the subject's 500 characters but within a field's 2,000: the phone read it whole, as the command.
+    const long = hold(a, 'toolu_5', `npm run e2e -- ${'--grep case '.repeat(50)}`);
+    expect(answerAsk(PHONE, 'a1', body(long, 'allow'))).toEqual({ status: 200, body: { state: 'allowed' } });
+    expect(await long.decided).toMatchObject({ decision: 'allow' });
   });
 
   it('4. takes no decision but allow or deny: 400, and the ask stays', () => {
@@ -151,6 +160,11 @@ describe('a phone\'s answer to a held ask', () => {
     const log = fs.readFileSync(PERMISSION_LOG, 'utf8');
     expect(log).toContain('allow by phone "Phone B"');
     expect(log).not.toMatch(/[\u{200b}\u{202e}]/u);
+    // A double quote in the name never ends it early.
+    const quoted = hold(agent(), 'toolu_2', 'npm run lint');
+    expect(answerAsk({ id: 'd3', name: 'A" B' }, 'a1', body(quoted, 'deny')).status).toBe(200);
+    expect(await quoted.decided).toMatchObject({ reason: 'phone "A\' B" refused it in Tars' });
+    expect(fs.readFileSync(PERMISSION_LOG, 'utf8')).toContain('deny by phone "A\' B": npm run lint');
   });
 
   it('7. passes a decline\'s reason on one line, cleaned and cut', async () => {

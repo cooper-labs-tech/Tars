@@ -5,6 +5,7 @@ import * as path from 'path';
 import { launchSandboxed, recordValues, removeHome, writeNodeCli } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { FakePhone, actPrompt } from './fake-phone.mjs';
+import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
 
 /**
  * What a paired phone does (reports/mobile/PLAN.md section 6, PR 4; the Audit's M5 and S13 on the plan, S2 on #750's
@@ -22,12 +23,22 @@ import { FakePhone, actPrompt } from './fake-phone.mjs';
  *      stays held (M5); the window declines the fourth first, and the phone's allow of it is then 409 (S13);
  *    - the fifth holds a character that does not show: the phone reads it marked `hidden`, its allow is refused (403,
  *      saying why), its decline taken;
- *    - the sixth is longer than a phone shows of an ask: read `cut`, its allow refused (403, saying why), its decline
- *      taken (the orchestrator's decision of 2026-12-04);
+ *    - the sixth, a command with a timeout, has a subject longer than a phone shows of it: read `cut`, its allow
+ *      refused (403, saying why), its decline taken (the orchestrator's decision of 2026-12-04);
  *    permissions.log names the phone for its four answers; each act's prompt names its act and the agent first.
  *    Each part's assertions come as soon as it is done, and values.json is written before them.
+ *
+ * Asserted, a question (step 4b):
+ * 2. an orchestrator (a stand-in that keeps every byte Tars types into it) asks the owner two questions (`/api/user/ask`
+ *    with its own token), each sent to the stand-in relay and read by the phone (`GET /questions`):
+ *    - the first has two choices: a choice out of range, words past 4,096 characters, and neither given are each
+ *      refused (400, signed) with the question still open (N6); then the phone answers it by its second choice, and the
+ *      stand-in receives "Message from the user via phone: " and "Choice 2: Prod"; the owner's late reply on the relay
+ *      is told the question was already answered, and nothing more is typed (S13);
+ *    - the second is answered on the relay first: the stand-in receives it after "Message from the user via Telegram: ",
+ *      and the phone's answer is then 409 (signed, `answered`) with nothing typed (S13).
  * The artefact: values.json (every status, decision and prompt), the app's trace with E2E_TRACE=on.
- * Red before the code: the door has no act route, so every act is a bare 404.
+ * Red before the code: the door has no act route, so every act is a bare 404 (4a); no route answers a question (4b).
  */
 
 type Started = { ok: true; code: string; display: string; qr: string } | { ok: false; why: string };
@@ -84,7 +95,9 @@ const CALLS = [
   { id: 'toolu_c', command: 'npm run build', overlap: true },
   { id: 'toolu_d', command: 'npm run release' },
   { id: 'toolu_e', command: `npm test${ZW}` },
-  { id: 'toolu_f', command: `npm run e2e -- ${'--grep case '.repeat(50)}` },
+  // With a timeout, its subject is more than the command, and past what a phone shows of it (500 characters). A field
+  // past 2,000 would never reach the phone: Tars sends that call to the terminal's dialog.
+  { id: 'toolu_f', command: `npm run e2e -- ${'--grep case '.repeat(50)}`, timeout: '600000' },
 ];
 
 /**
@@ -115,7 +128,8 @@ function asker(home: string): string {
     "    const c = CALLS[i];",
     "    const asking = (async () => {",
     "      let answer;",
-    "      do answer = await hook('/api/hooks/permission', { tool: 'Bash', input: { command: c.command }, tool_use_id: c.id });",
+    "      const input = c.timeout ? { command: c.command, timeout: c.timeout } : { command: c.command };",
+    "      do answer = await hook('/api/hooks/permission', { tool: 'Bash', input, tool_use_id: c.id });",
     "      while (answer.decision === 'pending');",
     "      fs.writeFileSync(path.join(HOME, 'answer-' + i + '.json'), JSON.stringify(answer));",
     "    })();",
@@ -126,6 +140,27 @@ function asker(home: string): string {
     '',
   ].join('\n'));
 }
+
+/**
+ * A stand-in of an orchestrator's claude: it keeps every byte Tars types into it, as its terminal gets them, and
+ * writes the token Tars gave its terminal, which the spec asks the owner with (`/api/user/ask` takes a terminal's own).
+ */
+function recorder(home: string): string {
+  return writeNodeCli(path.join(home, 'recorder.cjs'), [
+    "if (process.argv.includes('--version')) { console.log('2.1.289 (Claude Code)'); process.exit(0); }",
+    `require('fs').writeFileSync(${JSON.stringify(path.join(home, 'token.txt'))}, process.env.CLAUDE_MGR_API_TOKEN || '');`,
+    "if (process.stdin.isTTY) process.stdin.setRawMode(true);",
+    `process.stdin.on('data', d => require('fs').appendFileSync(${JSON.stringify(path.join(home, 'received.txt'))}, d));`,
+    "process.stdout.write('recorder ready\\r\\n');",
+    '',
+  ].join('\n'));
+}
+
+type Api = { electronAPI: {
+  agent: { start(p: { id: string; prompt: string }): Promise<unknown>; list(): Promise<Array<{ id: string; cliRunning?: boolean }>> };
+  appSettings: { save(s: unknown): Promise<unknown> };
+  hermes: { relayStatus(): Promise<{ state: string }> };
+} };
 
 test('a phone allows once or declines the ask held for an agent, and only the one it read', async () => {
   test.setTimeout(300_000);
@@ -267,6 +302,118 @@ test('a phone allows once or declines the ask held for an agent, and only the on
     expect(a.unverified).toEqual([]);
   } finally {
     await run.app.close();
+    await removeHome(sb.home);
+  }
+});
+
+test('a phone answers a question by a choice or in words, the first answer wins against the relay, a malformed one is refused', async () => {
+  test.setTimeout(300_000);
+  const sb = sandbox('dorothy-e2e-mobile-act-questions-', 31611);
+  const project = path.join(sb.home, 'projects', 'tars');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([{
+    id: 'orch', name: 'Release Orchestrator', character: 'robot', provider: 'claude', status: 'idle', role: 'orchestrator',
+    projectPath: project, skills: [], cliPath: recorder(sb.home),
+    createdAt: '2026-12-04T08:00:00.000Z', lastActivity: '2026-12-04T08:00:00.000Z',
+  }], null, 2));
+  const hermes = await startFakeRelay('e2e-hermes-token');
+  const run = await launch(sb);
+  try {
+    const { app, page } = run;
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(page, a, ['read', 'answer']);
+    await page.evaluate(() => (window as unknown as Api).electronAPI.agent.start({ id: 'orch', prompt: '' }));
+    const running = async () => (await page.evaluate(() => (window as unknown as Api).electronAPI.agent.list())).find((x) => x.id === 'orch')?.cliRunning ?? false;
+    await expect.poll(running, { timeout: 30_000 }).toBe(true);
+    const tokenFile = path.join(sb.home, 'token.txt');
+    await expect.poll(() => (fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, 'utf8') : ''), { timeout: 30_000 }).not.toBe('');
+    const token = fs.readFileSync(tokenFile, 'utf8');
+    const dist = path.resolve('electron', 'dist');
+    await app.evaluate((_e, { dist, port, secret }) => {
+      const req = process.mainModule!.require;
+      req(`${dist}/services/hermes-config.js`).writeHermesConnection({ mode: 'local', localPort: port, authMode: 'token', token: secret });
+      // The stand-in tells Tars nothing: its session registered and at rest, as a Claude Code's at its prompt.
+      const orch = req(`${dist}/core/agent-manager.js`).agents.get('orch');
+      orch.sessionRegisteredAt = new Date().toISOString();
+      orch.status = 'idle';
+    }, { dist, port: hermes.port, secret: hermes.token });
+    await page.evaluate(() => (window as unknown as Api).electronAPI.appSettings.save({ hermesRelayEnabled: true }));
+    await expect.poll(async () => (await page.evaluate(() => (window as unknown as Api).electronAPI.hermes.relayStatus())).state, { timeout: 30_000 }).toBe('ready');
+    await pastFirstMinute(a);
+
+    const received = () => {
+      const file = path.join(sb.home, 'received.txt');
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    };
+    const ask = (body: unknown) => fetch(`${sb.url}/api/user/ask`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, body: await r.json() as unknown }));
+    type Question = { id: string; question: string; agent: { name: string }; options?: Array<{ index: number; label: string }> };
+    const open = async () => ((await a.request('GET', '/api/mobile/v1/questions')).body?.questions ?? []) as Question[];
+    const sentQuestions = () => hermes.sends.filter((s) => s.kind === 'question');
+    const toldAnswered = () => hermes.sends.filter((s) => /already answered/.test(s.text)).map((s) => s.text);
+    const answer = (q: Question, body: unknown) => a.perform(actPrompt('Answer', q.agent.name, q.question), 'POST', `/api/mobile/v1/questions/${q.id}/answer`, body);
+    const said = (r: { status: number; body: unknown; signed: boolean }) => ({ status: r.status, body: r.body, signed: r.signed });
+
+    // The first question, with choices: the malformed answers refused, then its second choice taken.
+    const askedFirst = await ask({ question: 'Ship 2.0.7 tonight?', options: [{ label: 'Staging', line: 'the safe one' }, { label: 'Prod' }] });
+    sb.keep({ askedFirst });
+    expect(askedFirst.status).toBe(200);
+    await expect.poll(async () => (await open()).length, { timeout: 30_000 }).toBe(1);
+    const [first] = await open();
+    await expect.poll(() => sentQuestions().length, { timeout: 30_000 }).toBe(1);
+    const refused = {
+      outOfRange: said(await answer(first, { choice: 2 })),
+      pastCap: said(await answer(first, { text: 'x'.repeat(4_097) })),
+      neither: said(await answer(first, {})),
+    };
+    const openAfterRefusals = (await open()).map((q) => q.id);
+    const chosen = said(await answer(first, { choice: 1 }));
+    await expect.poll(() => received().includes('Choice 2: Prod'), { timeout: 30_000 }).toBe(true);
+    const afterChoice = received();
+    const openAfterChoice = await open();
+    sb.keep({ first: { asked: askedFirst, read: first, refused, openAfterRefusals, chosen, received: afterChoice, openAfterChoice } });
+    expect(first.options?.map((o) => [o.index, o.label])).toEqual([[0, 'Staging'], [1, 'Prod']]);
+    for (const r of Object.values(refused)) expect(r).toMatchObject({ status: 400, signed: true });
+    expect(openAfterRefusals).toEqual([first.id]);
+    expect(chosen).toEqual({ status: 200, body: { state: 'answered' }, signed: true });
+    expect(afterChoice).toContain('Message from the user via phone: ');
+    expect(afterChoice).toContain('Answer to the question you asked at ');
+    expect(afterChoice).not.toContain('via Telegram');
+    expect(openAfterChoice).toEqual([]);
+
+    // The owner replies to it on Telegram too, late: told it was answered, nothing typed.
+    hermes.reply({ messageId: sentQuestions()[0].messageId }, 'RELAY-LATE yes');
+    await expect.poll(() => toldAnswered().length, { timeout: 30_000 }).toBe(1);
+    const afterLateRelay = received();
+    sb.keep({ lateRelay: { told: toldAnswered(), received: afterLateRelay } });
+    expect(afterLateRelay).not.toContain('RELAY-LATE');
+
+    // The second question, answered on the relay first: the phone's answer is then 409, nothing typed.
+    const askedSecond = await ask({ question: 'Merge #753 now?' });
+    sb.keep({ askedSecond });
+    expect(askedSecond.status).toBe(200);
+    await expect.poll(async () => (await open()).length, { timeout: 30_000 }).toBe(1);
+    const [second] = await open();
+    await expect.poll(() => sentQuestions().length, { timeout: 30_000 }).toBe(2);
+    hermes.reply({ messageId: sentQuestions()[1].messageId }, 'RELAY-FIRST not yet');
+    await expect.poll(() => received().includes('RELAY-FIRST not yet'), { timeout: 30_000 }).toBe(true);
+    const late = said(await answer(second, { text: 'PHONE-LATE yes' }));
+    const afterLatePhone = received();
+    sb.keep({ second: { asked: askedSecond, read: second, late, received: afterLatePhone }, prompts: a.prompts });
+    expect(afterLatePhone).toContain('Message from the user via Telegram: ');
+    expect(late).toMatchObject({ status: 409, signed: true, body: { state: 'answered' } });
+    expect(afterLatePhone).not.toContain('PHONE-LATE');
+
+    // Each act's prompt names the act, then the agent, then the question.
+    expect(a.prompts).toEqual([
+      ...Array(4).fill('Answer for Release Orchestrator: Ship 2.0.7 tonight?'),
+      'Answer for Release Orchestrator: Merge #753 now?',
+    ]);
+    expect(a.unverified).toEqual([]);
+  } finally {
+    await run.app.close();
+    await hermes.close();
     await removeHome(sb.home);
   }
 });
