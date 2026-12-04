@@ -27,6 +27,7 @@ import { planModeRefusal } from '../../providers/plan-mode';
 // refused is only what could not start, on the platform Tars runs on (2.0.2).
 import { cliPathProblem } from '../../platform/cli-path';
 import { skillsProblem } from '../../utils/skill-name';
+import { nameProblem } from '../../utils/agent-name';
 import { handedFolderProblem } from '../../utils/handed-folder';
 import { buildFullPath } from '../../utils/path-builder';
 import { toLaunch, withPath, LaunchError, type Launch } from '../../platform';
@@ -2487,6 +2488,12 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     // line plain for whoever reads it).
     if (typeof name === 'string' && /,\s*task\s+t-/i.test(name)) {
       sendJson({ error: 'An agent\'s name cannot contain ", task t-": Tars types the task id after the name in the line that says who a message is from.' }, 400);
+      return;
+    }
+    // One line, as update_agent and the window keep it (utils/agent-name.ts).
+    const nameWrong = typeof name === 'string' ? nameProblem(name) : null;
+    if (nameWrong) {
+      sendJson({ error: `Not created: ${nameWrong}.` }, 400);
       return;
     }
 
