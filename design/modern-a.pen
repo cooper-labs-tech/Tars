@@ -161707,7 +161707,7 @@
                 {
                   "type": "frame",
                   "id": "RDgbl",
-                  "name": "chat Orchestrator",
+                  "name": "chat Main",
                   "width": "fill_container",
                   "height": 54,
                   "layout": "vertical",
@@ -162730,7 +162730,7 @@
                         {
                           "type": "frame",
                           "id": "h4q5z",
-                          "name": "mark Orchestrator",
+                          "name": "mark Main",
                           "width": 15,
                           "height": 15,
                           "layout": "none",
@@ -162902,7 +162902,7 @@
                           "id": "VdBmA",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Orchestrator",
+                          "content": "Main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -164392,7 +164392,7 @@
                 {
                   "type": "frame",
                   "id": "bnVER",
-                  "name": "chat Orchestrator",
+                  "name": "chat Main",
                   "width": "fill_container",
                   "height": 54,
                   "layout": "vertical",
@@ -165415,7 +165415,7 @@
                         {
                           "type": "frame",
                           "id": "m1XSZ",
-                          "name": "mark Orchestrator",
+                          "name": "mark Main",
                           "width": 15,
                           "height": 15,
                           "layout": "none",
@@ -165587,7 +165587,7 @@
                           "id": "twViu",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Orchestrator",
+                          "content": "Main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -167077,7 +167077,7 @@
                 {
                   "type": "frame",
                   "id": "J1ra52",
-                  "name": "chat Orchestrator",
+                  "name": "chat Main",
                   "width": "fill_container",
                   "height": 54,
                   "layout": "vertical",
@@ -168102,7 +168102,7 @@
                     {
                       "type": "frame",
                       "id": "wmipS",
-                      "name": "agent Orchestrator",
+                      "name": "agent Main",
                       "width": "fill_container",
                       "stroke": "$b-line",
                       "strokeWidth": {
@@ -168126,7 +168126,7 @@
                             {
                               "type": "frame",
                               "id": "d89xK",
-                              "name": "mark Orchestrator",
+                              "name": "mark Main",
                               "width": 15,
                               "height": 15,
                               "layout": "none",
@@ -168298,7 +168298,7 @@
                               "id": "OkcrN",
                               "name": "t",
                               "fill": "$b-text",
-                              "content": "Orchestrator",
+                              "content": "Main",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 16,
@@ -169672,7 +169672,7 @@
                 {
                   "type": "frame",
                   "id": "v9Iean",
-                  "name": "chat Orchestrator",
+                  "name": "chat Main",
                   "width": "fill_container",
                   "height": 54,
                   "layout": "vertical",
@@ -170697,7 +170697,7 @@
                     {
                       "type": "frame",
                       "id": "yh9C9",
-                      "name": "agent Orchestrator",
+                      "name": "agent Main",
                       "width": "fill_container",
                       "stroke": "$b-line",
                       "strokeWidth": {
@@ -170721,7 +170721,7 @@
                             {
                               "type": "frame",
                               "id": "H8DHY",
-                              "name": "mark Orchestrator",
+                              "name": "mark Main",
                               "width": 15,
                               "height": 15,
                               "layout": "none",
@@ -170893,7 +170893,7 @@
                               "id": "Dzvap",
                               "name": "t",
                               "fill": "$b-text",
-                              "content": "Orchestrator",
+                              "content": "Main",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 16,
