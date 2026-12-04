@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   agentLine, ageOf, callCaption, countWord, dateLine, homeAgents, homeLabel, homeProject, homeView, stateOf, subOf,
-  withheldLines, CALL_LINES,
+  withheldLines,
   type HomeAgent,
 } from '../../src/lib/home';
 
@@ -54,6 +54,12 @@ import {
  *     they never scrolled to; or a short one says it;
  * 20. a withheld call shows Decline alone and nothing says why, when the state
  *     mod gave no reason.
+ *
+ * After the Audit's delta on #766 (S2):
+ * 21. the caption counts line breaks, but the block wraps: a call of one line
+ *     and 1,200 characters scrolls with nothing saying so. Whether the block
+ *     overflows, as measured, decides; the count only says how many lines;
+ * 22. a single line is said "1 lines".
  */
 
 const NOW = new Date(2026, 11, 4, 11, 0, 0); // Friday 4 December 2026, 11:00 local
@@ -280,12 +286,16 @@ describe('ageOf', () => {
 });
 
 describe('callCaption', () => {
-  it('19. said only when the call is longer than its block', () => {
-    expect(CALL_LINES).toBe(8);
-    expect(callCaption(1)).toBe('');
-    expect(callCaption(CALL_LINES)).toBe('');
-    expect(callCaption(CALL_LINES + 1)).toBe('9 lines. The call scrolls here; the answers stay.');
-    expect(callCaption(38)).toBe('38 lines. The call scrolls here; the answers stay.');
+  it('19, 21. said exactly when the block overflows, whatever the count of lines', () => {
+    expect(callCaption(1, false)).toBe('');
+    expect(callCaption(8, false)).toBe('');
+    expect(callCaption(9, true)).toBe('9 lines. The call scrolls here; the answers stay.');
+    expect(callCaption(38, true)).toBe('38 lines. The call scrolls here; the answers stay.');
+    expect(callCaption(3, true)).toBe('3 lines. The call scrolls here; the answers stay.');
+  });
+
+  it('22. one line, said in the singular', () => {
+    expect(callCaption(1, true)).toBe('1 line. The call scrolls here; the answers stay.');
   });
 });
 
