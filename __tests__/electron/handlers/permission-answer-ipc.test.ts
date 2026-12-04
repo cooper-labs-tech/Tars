@@ -13,9 +13,23 @@
  *    CLI that is being ended, and a later answer taken for a gone session.
  * 4. The quit leaves the questions held: a request open while the app exits.
  *
+ * And for an answer to land only on the question it was given for, written before the code (2026-12-04). The
+ * window names the question by its own `askedAt` (AgentStatus.permissionAsk), which it already holds:
+ * 5. An answer naming a question Tars no longer holds is taken for the question held now, the agent's next one: it
+ *    must be refused, saying why, and the question held now stays held, the agent still waiting on it.
+ * 6. An answer naming a question that ended, with no question held since, is not told apart from one with nothing to
+ *    answer: it must say why too.
+ * 7. An answer naming the question held does not land.
+ * 8. Two questions asked within the same millisecond share an askedAt, so an answer naming the first lands on the
+ *    second.
+ * 9. Something that is not a question's askedAt (a number, null, an empty string) is taken as naming none.
+ * 10. The channel drops what the answer names: the preload does not pass it on, or the renderer's type has no place
+ *     for it or for why it was refused.
+ * 11. An answer naming no question no longer lands on the question held, before the window's answers name theirs.
+ *
  * The handlers are the real ones; the question is held as the route holds it.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -46,7 +60,9 @@ const handlers = new Map<string, Handler>();
 import { registerIpcHandlers, type IpcHandlerDependencies } from '../../../electron/handlers/ipc-handlers';
 import { agents } from '../../../electron/core/agent-manager';
 import { ptyProcesses } from '../../../electron/core/pty-manager';
-import { holdPermissionAsk, resetPermissionAsks, type PermissionAnswer, type PermissionPending } from '../../../electron/services/permission-asks';
+import {
+  dropPermissionAsks, endPermissionAsks, holdPermissionAsk, resetPermissionAsks, type PermissionAnswer, type PermissionPending,
+} from '../../../electron/services/permission-asks';
 import type { AgentStatus, AppSettings } from '../../../electron/types';
 
 fs.mkdirSync(tmpHome, { recursive: true });
@@ -75,6 +91,14 @@ function held(): { agent: AgentStatus; answer: Promise<PermissionAnswer | Permis
   return { agent, answer };
 }
 
+/** Whether it has settled once what is already due has run. */
+async function settled<T>(p: Promise<T>): Promise<boolean> {
+  let done = false;
+  void p.then(() => { done = true; });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  return done;
+}
+
 beforeEach(() => {
   agents.clear();
   resetPermissionAsks();
@@ -98,11 +122,94 @@ describe("the window's answer", () => {
     expect(await handlers.get('agent:answerPermission')!({}, 'a1', 'allow')).toEqual({ success: false });
   });
 
-  it('1. is in the preload and typed for the renderer', () => {
+  it('1, 10. is in the preload and typed for the renderer, with the question it answers and why it was refused', () => {
     const preload = fs.readFileSync(path.join(ROOT, 'electron/preload.ts'), 'utf8');
     const types = fs.readFileSync(path.join(ROOT, 'src/types/electron.d.ts'), 'utf8');
-    expect(preload).toMatch(/answerPermission: \(id: string, decision: 'allow' \| 'deny' \| 'ask', reason\?: string\) =>\s*ipcRenderer\.invoke\('agent:answerPermission', id, decision, reason\)/);
-    expect(types).toContain("answerPermission: (id: string, decision: 'allow' | 'deny' | 'ask', reason?: string) => Promise<{ success: boolean }>;");
+    expect(preload).toMatch(/answerPermission: \(id: string, decision: 'allow' \| 'deny' \| 'ask', reason\?: string, askedAt\?: string\) =>\s*ipcRenderer\.invoke\('agent:answerPermission', id, decision, reason, askedAt\)/);
+    expect(types).toContain("answerPermission: (id: string, decision: 'allow' | 'deny' | 'ask', reason?: string, askedAt?: string) => Promise<{ success: boolean; error?: string }>;");
+  });
+});
+
+describe('an answer lands only on the question it was given for', () => {
+  const answer = (...args: unknown[]) => handlers.get('agent:answerPermission')!({}, 'a1', ...args);
+  /** The agent asks again, about another call: the question held is now that one. */
+  const next = (agent: AgentStatus) => holdPermissionAsk(agent, { tool: 'Bash', toolUseId: 'toolu_2', fields: { command: 'git push --force' }, waitingOn: { kind: 'permission', text: 'git push --force' } }, () => undefined);
+  const ended = { success: false, error: 'the question it answers has ended' };
+
+  // The questions left held end, their waits with them.
+  afterEach(() => { endPermissionAsks(); vi.useRealTimers(); });
+
+  it('5. naming a question that ended is refused, saying why, and the next question stays held', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { agent, answer: first } = held();
+    const shown = agent.permissionAsk!.askedAt;
+    vi.setSystemTime(Date.now() + 1_000);
+    const second = next(agent);
+    expect(await first).toEqual({ decision: 'ask' });
+    expect(agent.permissionAsk!.askedAt).not.toBe(shown);
+
+    expect(await answer('allow', undefined, shown)).toEqual(ended);
+    expect(await answer('deny', 'no', shown)).toEqual(ended);
+    expect(agent).toMatchObject({ status: 'waiting', waitingReason: 'permission', permissionAsk: { subject: 'git push --force' } });
+    expect(await settled(second)).toBe(false);
+  });
+
+  it('6. naming a question that ended, with none held since, says why', async () => {
+    const { agent, answer: first } = held();
+    const shown = agent.permissionAsk!.askedAt;
+    dropPermissionAsks('a1');
+    expect(await first).toEqual({ decision: 'ask' });
+    expect(await answer('allow', undefined, shown)).toEqual(ended);
+  });
+
+  it('7. naming the question held lands on it: an allow, a deny with its reason, a hand back', async () => {
+    for (const [decision, reason, decided] of [
+      ['allow', undefined, { decision: 'allow', reason: 'the user allowed it in Tars' }],
+      ['deny', 'not on main', { decision: 'deny', reason: 'the user refused it in Tars: not on main' }],
+      ['ask', undefined, { decision: 'ask' }],
+    ] as const) {
+      const { agent, answer: pending } = held();
+      expect(await answer(decision, reason, agent.permissionAsk!.askedAt), decision).toEqual({ success: true });
+      expect(await pending, decision).toMatchObject(decided);
+    }
+  });
+
+  it('5, 7. the question asked after one that ended is answered by its own askedAt', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { agent } = held();
+    const shown = agent.permissionAsk!.askedAt;
+    vi.setSystemTime(Date.now() + 1_000);
+    const second = next(agent);
+    expect(await answer('allow', undefined, shown)).toEqual(ended);
+    expect(await answer('allow', undefined, agent.permissionAsk!.askedAt)).toEqual({ success: true });
+    expect(await second).toMatchObject({ decision: 'allow' });
+  });
+
+  it('8. two questions asked within the same millisecond are told apart', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T10:00:00.000Z'));
+    const { agent } = held();
+    const shown = agent.permissionAsk!.askedAt;
+    const second = next(agent);
+    expect(agent.permissionAsk!.askedAt).not.toBe(shown);
+    expect(await answer('allow', undefined, shown)).toEqual(ended);
+    expect(await settled(second)).toBe(false);
+    expect(agent.status).toBe('waiting');
+  });
+
+  it('9. what is not a question\'s askedAt names none held, and is refused', async () => {
+    const { agent, answer: pending } = held();
+    for (const askedAt of [null, 0, Date.parse(agent.permissionAsk!.askedAt), '', { askedAt: agent.permissionAsk!.askedAt }]) {
+      expect(await answer('allow', undefined, askedAt), String(askedAt)).toEqual(ended);
+    }
+    expect(await settled(pending)).toBe(false);
+    expect(agent.status).toBe('waiting');
+  });
+
+  it('11. naming none still lands on the question held, until the window\'s answers name theirs', async () => {
+    const { answer: pending } = held();
+    expect(await answer('allow')).toEqual({ success: true });
+    expect(await pending).toMatchObject({ decision: 'allow' });
   });
 });
 
