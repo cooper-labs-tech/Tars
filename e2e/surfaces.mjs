@@ -37,6 +37,11 @@ export const PAGES = [
   // records), without ?path=: the first project by name. With the switch off,
   // as `chats`; e2e/new-interface-chats.spec.ts walks it with the switch on.
   { name: 'project', route: '/project' },
+  // The owner's inbox (Shell · chats · Inbox card), a page of the new shell's
+  // More, here on its own route with the switch off, as `chats`: the seed has
+  // no inbox, so it shows "Nothing for you yet". e2e/new-interface-inbox.spec.ts
+  // opens it from More with the switch on, fed by Tars and an orchestrator.
+  { name: 'inbox', route: '/inbox' },
   { name: 'agents', route: '/agents' },
   { name: 'kanban', route: '/kanban' },
   { name: 'vault', route: '/vault' },
