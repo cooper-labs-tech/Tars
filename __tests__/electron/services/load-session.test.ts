@@ -50,6 +50,9 @@ import { isValidBranchName, resolveWorktreePath } from '../../../electron/utils/
  *     http://127.0.0.1:<its port>) when its arrival has one, keeps the owner's own proxy (with or without a password)
  *     in either case, or sends Tars's API and the endpoint proxy, on 127.0.0.1, through it (NO_PROXY). (The Audit's I-3
  *     on #739, written before the code:) or Node's own fetch is not told to take it (NODE_USE_ENV_PROXY=1).
+ *  8. (The sandbox plan's C5, written before the code.) A load terminal's environment does not say it is a load
+ *     session's (TARS_LOAD_SESSION=1, core/load-sandbox-env.ts), so a caller that builds it for an agent the fleet
+ *     does not know as a load agent opens it unsandboxed; or a step's says it (a step is no terminal).
  */
 
 let dir: string | undefined;
@@ -130,7 +133,10 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
       DOROTHY_AGENT_ID: 'a-1', CLAUDE_AGENT_ID: 'a-1', CLAUDE_PROJECT_PATH: '/work/atlas', CLAUDE_PROVIDER: 'qwen-code',
       QWEN_CODE_SYSTEM_SETTINGS_PATH: '/home/someone/.tars/qwen-code/a-1.json', OPENAI_BASE_URL: 'http://127.0.0.1:31417/v1', OPENAI_MODEL: 'open-coder-1',
       HOME: home, GH_CONFIG_DIR: path.join(home, '.config', 'gh'), ...git,
+      // 8: it says it is a load session's: it opens in its arrival's sandbox or not at all.
+      TARS_LOAD_SESSION: '1',
     });
+    expect(stepEnv(OWNER, home).TARS_LOAD_SESSION).toBeUndefined();
   });
 
   it('3: the same git, gh and home rules as a step\'s; a step gets nothing of a provider and CI=1', () => {

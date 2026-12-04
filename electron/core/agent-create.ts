@@ -31,7 +31,8 @@ export interface AgentCreateConfig {
   load?: boolean;
 }
 
-export type AgentCreator = (config: AgentCreateConfig) => Promise<AgentStatus & { ptyId: string }>;
+/** The agent made, with its terminal's id; none for a load agent, whose terminal opens at its arrival's launch. */
+export type AgentCreator = (config: AgentCreateConfig) => Promise<AgentStatus & { ptyId?: string }>;
 
 let creator: AgentCreator | null = null;
 
@@ -41,7 +42,7 @@ export function registerAgentCreator(fn: AgentCreator): void {
 }
 
 /** Creates an agent through the registered creation, or throws when Tars has not registered it yet. */
-export function createAgent(config: AgentCreateConfig): Promise<AgentStatus & { ptyId: string }> {
+export function createAgent(config: AgentCreateConfig): Promise<AgentStatus & { ptyId?: string }> {
   if (!creator) return Promise.reject(new Error('Tars cannot create an agent yet: its handlers are not registered'));
   return creator(config);
 }

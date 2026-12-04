@@ -534,7 +534,27 @@ The trace of a load session records the hash of its starting context (`outcome.l
 instruction files its CLI loads at every start (codex's `AGENTS.md`, qwen-code's `QWEN.md`, pi's, opencode's). Two
 sessions of the same task share it. Each file is named relative to the root its CLI reads it from (`~/.qwen/QWEN.md`
 under the session's home, `$CODEX_HOME/AGENTS.md`), never by an absolute path; the upload masks any other to its
-file name (`<path>/AGENTS.md`). A load agent in bypass can still read or write any file on purpose (SECURITY.md).
+file name (`<path>/AGENTS.md`). Its sandbox (below) keeps a load agent in bypass from the owner's files; what it does
+not hold is in SECURITY.md.
+
+**The sandbox** (`services/load-sandbox.ts`, `core/load-sandbox-env.ts`). Every process of an arrival runs in a sandbox
+made for it: each setup line and its test (`runStep`, which takes the arrival's wrap and starts nothing without one),
+and its load agent's terminal, decided in `spawnAgentPty` from the agent's record or from the mark its environment
+carries (`TARS_LOAD_SESSION=1`), whoever starts it. On macOS it is `sandbox-exec` with a profile passed on its command
+line: Codex's base policy (`load-sandbox-base.ts`, vendored verbatim, Apache License 2.0) less the owner's preferences,
+audio, power management, the app sandbox's extensions, trustd and notifyd, its firmlink rules made strict; then the
+arrival's own rules:
+- reads: its worktree, its home, its temporary folder and its toolchain (the folders on its PATH, its CLI's package,
+  node's prefix, a script's interpreter, the hooks folder, a Homebrew prefix's `Cellar` and `opt`); of the project's
+  `.git`, what its git needs, from the record Tars took at `worktree add`, with the files its config includes;
+- writes: its worktree, its home, its temporary folder and its git index;
+- the network: TCP to its egress proxy, the endpoint proxy and Tars's API, one rule each, and nothing else.
+Windows and Linux refuse an arrival, saying why ("Load windows run in a sandbox, which Tars has on macOS"): a setup line
+refused ends the arrival in error, a test refused is `not_run` (`no_sandbox`), and no terminal opens. Linux's sandbox
+(bubblewrap) is the build's next step. A load agent's creation opens no terminal: its first is its arrival's, at its
+launch, and its launch file goes in its own temporary folder, which its sandbox reads. A test build may open an E2E
+spec's own folders to it (`DOROTHY_E2E_LOAD_SANDBOX_OPEN`, never in a packaged build): exactly the absolute paths named,
+never the root, the owner's home or a parent of it.
 
 **Setup, test, tags and stops** (`services/load-engine.ts`, `services/load-steps.ts`). A task's setup lines and its
 test_cmd come from the approved snapshot only, and run unattended in its worktree (standard input closed, through the
@@ -548,7 +568,7 @@ the owner's, no credential from git, no push) and `CI=1`:
 - **The test** runs after the session: it waits for the slot up to the task's time cap (`test.slotWaitMs`, apart from
   the session's `sessionMs`), then runs with that cap: `passed`, `failed` (its exit code, or `atCap` with its tree
   killed), or `not_run`, reason `none` (no test_cmd), `heavy_slot` (the slot not free within the cap: never a failure,
-  and the window goes on) or `stopped`.
+  and the window goes on), `no_sandbox` (its sandbox refused it) or `stopped`.
 - **The diff stat** is the session's own: between the worktree's tree after the setup and at the session's end
   (`git add -A`, `git write-tree`, `git diff --shortstat`), so the setup's files and the ignored ones do not count.
   Tars's git there never follows the worktree's `.git`, which the session can rewrite: it names the admin folder git

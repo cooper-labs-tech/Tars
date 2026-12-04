@@ -5,7 +5,7 @@ import { spawnPty } from './pty-spawn';
 import { managedCliEnv } from '../providers/cli-provider';
 import { mintAgentToken, revokeTerminalToken, tarsInstanceId } from './agent-tokens';
 import { API_PORT } from '../constants';
-import { rememberTerminalOwner, terminalExited } from './pty-manager';
+import { rememberTerminalOwner, setLaunchFolder, terminalExited } from './pty-manager';
 import { attachTerminalMirror, panelSizeOf } from './terminal-mirror';
 import { accountEnvFor, withAccountEnv } from './account-env';
 import { refuseWhileQuitting } from './quit-state';
@@ -19,6 +19,8 @@ import { noteCodexLaunch } from '../services/codex-sessions';
 import { piSessionWatch } from '../services/pi-sessions';
 import { ensureCodexProjectTrusted } from '../providers/codex-cli';
 import { slotEnv } from '../services/heavy-slot-cli';
+import { loadSandboxWrap } from './load-sandbox-env';
+import { LoadSandboxRefused, NO_SANDBOX } from '../services/load-sandbox';
 
 export { setAccountEnvResolver } from './account-env';
 /** Moved to electron/platform/shell.ts; re-exported for the callers that import it from here. */
@@ -135,6 +137,11 @@ export function spawnAgentPty(opts: {
   refuseWhileQuitting('agent terminal');
   // Nor on a nearly full disk (core/disk-space.ts), whoever calls.
   refuseOnFullDisk();
+  // A load arrival's terminal opens in its sandbox or not at all (core/load-sandbox-env.ts), before a token is minted
+  // for a terminal that will not exist.
+  const sandbox = loadSandboxWrap(opts.env.CLAUDE_AGENT_ID, opts.env);
+  if (sandbox && typeof opts.args === 'string') throw new LoadSandboxRefused(NO_SANDBOX);
+  const run = sandbox ? sandbox(opts.shell, opts.args as string[]) : { file: opts.shell, args: opts.args };
   // Whose process this is. Set by the callers through getPtyEnvVars, and read
   // back here rather than taken as a parameter so that a caller cannot spawn
   // an agent pty with one identity in the environment and another in the
@@ -159,7 +166,7 @@ export function spawnAgentPty(opts: {
   delete env.CLAUDE_PID;
 
   const spawnedAt = Date.now();
-  const spawned = spawnPty(opts.shell, opts.args, {
+  const spawned = spawnPty(run.file, run.args, {
     name: TERMINAL_NAME,
     cols: size.cols,
     rows: size.rows,
@@ -219,6 +226,11 @@ export function spawnAgentPty(opts: {
   // one function that spawns an agent's terminal, and a caller that has to
   // remember is a caller that will not.
   if (agentId) rememberTerminalOwner(spawned, agentId);
+  // A sandboxed terminal's launch files go in its own temporary folder, which its sandbox reads (core/pty-manager.ts).
+  if (sandbox && agentId) {
+    const own = agentTmpEnvOrNone(agentId).TMPDIR;
+    if (own) setLaunchFolder(spawned, own);
+  }
   // codex reports no turn through a hook: its session log does, and the one
   // this terminal's codex begins is the agent's (services/codex-sessions.ts).
   if (agentId && opts.binaryName === 'codex') codexLaunching(agentId, opts.cwd, opts.env.CODEX_HOME);

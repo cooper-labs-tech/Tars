@@ -83,7 +83,11 @@ process.exit(1);
   try {
     app = await launchSandboxed(electron, home, {
       // A minute of the load clocks is 5 s: the proposals are read every 5 s.
-      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000' },
+      env: {
+        NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000',
+        // The fake CLIs, their modules and their logs, opened to the arrivals' sandbox (a test build's only).
+        DOROTHY_E2E_LOAD_SANDBOX_OPEN: [path.join(home, 'bin'), codexLog, piLog, path.resolve('e2e')].join(path.delimiter),
+      },
     });
     const appLog = test.info().outputPath('app.log');
     app.process().stdout?.on('data', (d) => fs.appendFileSync(appLog, d));

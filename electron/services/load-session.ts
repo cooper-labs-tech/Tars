@@ -8,6 +8,7 @@ import { tarsMcpServerNames } from './mcp-roles';
 import { TMP_ROOT, shortIdOf } from './agent-tmp';
 import { piSessionDir } from './pi-sessions';
 import { DATA_DIR } from '../constants';
+import { LOAD_SESSION_MARK } from '../core/load-sandbox-env';
 
 /**
  * What a load task's session is given (trace feature C3, part 2): the branch of its worktree, the environment that
@@ -302,9 +303,9 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
  * - git reads no system config (GIT_CONFIG_NOSYSTEM: Xcode's names the keychain's helper, osxkeychain, measured on
  *   01/12), uses no credential helper (an empty `credential.helper` after any other: a `.gitconfig` a session writes
  *   in its home included), prompts for nothing, and pushes nothing (the push block above).
- * It is a guard against the use of a login by default, not a sandbox: a process of the owner's user can still read
- * the account's files, ssh's keys (ssh finds its folder from the account, not from HOME) and its login keychain on
- * purpose (SECURITY.md).
+ * It is a guard against the use of a login by default: what holds against a process that drops it on purpose (reads
+ * the account's files, ssh's keys, which ssh finds from the account and not from HOME, or its login keychain) is the
+ * arrival's sandbox (load-sandbox.ts, SECURITY.md).
  */
 const KEPT = new Set(['PATH', 'LANG', 'LANGUAGE', 'TERM', 'COLORTERM', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']);
 /** Windows' own, which its programs need to run (compared in capitals: Windows' names are in any case). */
@@ -421,6 +422,8 @@ export function loadTerminalEnv(provider: string, o: {
     ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform),
     ...opencodeLoadEnv(provider, fromProvider, { instructionFiles: o.instructionFiles }),
     ...egressEnv(o.egressPort),
+    // A load session's: it opens in its arrival's sandbox or not at all, whoever spawns it (core/load-sandbox-env.ts).
+    [LOAD_SESSION_MARK]: '1',
   };
 }
 

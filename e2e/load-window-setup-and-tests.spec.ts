@@ -98,6 +98,9 @@ process.exit(1);
         CLAUDE_MGR_API_TOKEN: 'planted-load-token',
         // And what the owner's own shell hands Tars (the Audit's I-1 on #697): no step may see them either.
         GH_TOKEN: 'planted-gh-token', GITHUB_TOKEN: 'planted-github-token', NPM_TOKEN: 'planted-npm-token', SSH_AUTH_SOCK: path.join(home, 'planted-agent.sock'),
+        // The spec's own files, opened to the arrival's sandbox (a test build's only): where the setup line writes the
+        // environment it saw, the fake CLI, its module and its log.
+        DOROTHY_E2E_LOAD_SANDBOX_OPEN: [setupEnv, path.join(home, 'bin'), fakeLog, path.resolve('e2e')].join(path.delimiter),
       },
     });
     const appLog = test.info().outputPath('app.log');

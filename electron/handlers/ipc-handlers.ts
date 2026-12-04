@@ -71,7 +71,7 @@ import { oneReadingAtATime } from '../core/one-reading-at-a-time';
 import { consumeResumeSessionId, resolveResumeSessionId, spendResume } from '../utils/resume-session';
 import { registerAgentLauncher, launchAgent, launchBegins, launchAbandoned, sessionStarting, type AgentLauncher } from '../core/agent-launch';
 import { registerAgentCreator, type AgentCreateConfig, type AgentCreator } from '../core/agent-create';
-import { firstInstructionSha256, loadTerminalEnv, loadSessionHome, loadStartPlaces, makeLoadHome, startContextOf } from '../services/load-session';
+import { firstInstructionSha256, loadSessionHome, loadStartPlaces, startContextOf } from '../services/load-session';
 import { noTerminalAnswer } from '../core/no-terminal';
 import { orchestratorMoved } from '../core/chat-identity';
 import { launchSettings, restartForSettings, noteLaunch, restartAgent, pendingRestarts } from '../core/agent-restart';
@@ -418,36 +418,37 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     // bypass/auto-mode agents never see the first-launch trust prompt.
     ensureProjectTrusted(cwd);
 
-    let ptyProcess: pty.IPty;
-    try {
-      // Through spawnAgentPty: this is an agent's pty, so it needs what Tars
-      // imposes on one. Found while fixing the local switch, and it is the
-      // same hole: getPtyEnvVars puts CLAUDE_AGENT_ID in here, so an agent
-      // created in a sandbox posted its hooks to 31415 under a real id.
-      ptyProcess = spawnAgentPty({
-        binaryName: agentProvider.binaryName,
-        shell,
-        args: shellArgv,
-        runsCommand: false,
-        cols: 120,
-        rows: 30,
-        cwd,
-        // A load agent's terminal (services/load-session.ts): Tars's own environment by an allowlist, no login of the
-        // owner's, a HOME of its own (no task runs in this one: its agent's folder), no push.
-        env: config.load === true
-          ? loadTerminalEnv(agentProvider.id, { inherited: withPath(cleanEnv, fullPath, process.platform), providerEnv: providerEnvVars, home: makeLoadHome(loadSessionHome({ id }), { fresh: false, cli: agentProvider.id }) })
-          : { ...withPath(cleanEnv, fullPath, process.platform), ...providerEnvVars },
-      });
-      // The keys this shell's environment carries, for the start that reuses it (core/agent-manager.ts).
-      notePtyKeys(ptyProcess, { provider: config.provider, model: config.model } as AgentStatus, currentSettings);
-      console.log(`PTY created successfully for agent ${id}, PID: ${ptyProcess.pid}`);
-    } catch (err) {
-      console.error(`Failed to create PTY for agent ${id}:`, err);
-      throw err;
+    // A load agent opens no terminal here. Its first is its arrival's, spawned at its launch once the arrival is
+    // prepared, in its sandbox (services/load-sandbox.ts): one opened now would have neither its sandbox nor its egress
+    // proxy, and that launch would type its CLI into it (core/load-sandbox-env.ts refuses it anyway).
+    let ptyProcess: pty.IPty | undefined;
+    let ptyId: string | undefined;
+    if (config.load !== true) {
+      try {
+        // Through spawnAgentPty: this is an agent's pty, so it needs what Tars
+        // imposes on one. Found while fixing the local switch, and it is the
+        // same hole: getPtyEnvVars puts CLAUDE_AGENT_ID in here, so an agent
+        // created in a sandbox posted its hooks to 31415 under a real id.
+        ptyProcess = spawnAgentPty({
+          binaryName: agentProvider.binaryName,
+          shell,
+          args: shellArgv,
+          runsCommand: false,
+          cols: 120,
+          rows: 30,
+          cwd,
+          env: { ...withPath(cleanEnv, fullPath, process.platform), ...providerEnvVars },
+        });
+        // The keys this shell's environment carries, for the start that reuses it (core/agent-manager.ts).
+        notePtyKeys(ptyProcess, { provider: config.provider, model: config.model } as AgentStatus, currentSettings);
+        console.log(`PTY created successfully for agent ${id}, PID: ${ptyProcess.pid}`);
+      } catch (err) {
+        console.error(`Failed to create PTY for agent ${id}:`, err);
+        throw err;
+      }
+      ptyId = uuidv4();
+      ptyProcesses.set(ptyId, ptyProcess);
     }
-
-    const ptyId = uuidv4();
-    ptyProcesses.set(ptyId, ptyProcess);
 
     // Validate secondary project path if provided
     let secondaryProjectPath: string | undefined;
@@ -498,6 +499,12 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     orchestratorMoved();
     for (const other of demoted) restartForSettings(other.id, ['orchestrator']);
 
+    if (ptyProcess && ptyId) wireCreatedTerminal(id, ptyId, ptyProcess);
+    return { ...status, ptyId };
+  };
+
+  /** What the terminal a creation opened does with its output and its exit (none for a load agent's creation). */
+  function wireCreatedTerminal(id: string, ptyId: string, ptyProcess: pty.IPty): void {
     // Forward PTY output to renderer
     // Guard: skip if this PTY was replaced (e.g. local provider recreates PTY in agent:start)
     ptyProcess.onData((data) => {
@@ -540,9 +547,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       ptyProcesses.delete(ptyId);
       scheduleTick();
     });
-
-    return { ...status, ptyId };
-  };
+  }
   registerAgentCreator(createInTerminal);
   // The window's form never makes a load agent: only the load window does (services/load-agents.ts).
   ipcMain.handle('agent:create', (_event, config: AgentCreateConfig) => createInTerminal({ ...config, load: undefined }));

@@ -2,7 +2,11 @@ import { app, ipcMain, Notification, powerMonitor, type BrowserWindow, type IpcM
 import { execFile, spawn } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
-import { DATA_DIR, privatePath } from '../constants';
+import { API_PORT, DATA_DIR, ENDPOINT_PROXY_PORT, privatePath } from '../constants';
+import { setLoadSandboxResolver } from '../core/load-sandbox-env';
+import { arrivalOf, sandboxedCommand, testOpenOf, toolchainReads, LoadSandboxRefused, type ArrivalGit, type LoadArrival as SandboxArrival } from '../services/load-sandbox';
+import { getProvider } from '../providers';
+import { getHooksPath } from '../utils/hooks-path';
 import type { AgentProvider, AgentStatus, AppSettings } from '../types';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { createAgent } from '../core/agent-create';
@@ -18,12 +22,12 @@ import type { SlotAsk } from '../services/heavy-slot';
 import { diskFreeGb } from '../services/health/machine';
 import { endpointsOf } from '../services/inference-endpoints';
 import { updateRun } from '../services/load-run-record';
-import { safeGit } from '../utils/safe-git';
+import { safeGit, safeGitSync } from '../utils/safe-git';
 import { buildFullPath } from '../utils/path-builder';
 import { liveTraceOf, traceSettingsOf, traceStore, traceUploader } from '../services/traces-runtime';
-import { emptyAgentTmp } from '../services/agent-tmp';
+import { agentTmpEnv, emptyAgentTmp, shortIdOf, TMP_ROOT } from '../services/agent-tmp';
 import { createLoadWindow, type LoadWindow, type LoadWindowDeps } from '../services/load-window';
-import { gitCredentialKeys } from '../services/load-git-credentials';
+import { gitConfigIncludes, gitCredentialKeys } from '../services/load-git-credentials';
 import { checkGrant, readGrants, writeGrant, LOAD_GRANTS_FILE } from '../services/load-grants';
 import { readStanding } from '../services/load-standing';
 import { createProposalFeed } from '../services/load-proposal-feed';
@@ -169,7 +173,48 @@ export function startLoadWatch(): () => void {
   return () => { clearInterval(timer); clearInterval(feedTimer); powerMonitor.removeListener('resume', onResume); };
 }
 
+/**
+ * The folders a test build opens to every arrival's sandbox, read and written: an E2E spec's fake CLI, its logs and
+ * its probes (DOROTHY_E2E_LOAD_SANDBOX_OPEN, under DOROTHY_E2E). Never a packaged build's.
+ */
+function testOpen(): string[] {
+  return testOpenOf({ packaged: app.isPackaged, e2e: process.env.DOROTHY_E2E, value: process.env.DOROTHY_E2E_LOAD_SANDBOX_OPEN, ownerHome: os.homedir() });
+}
+
+/** git, synchronous, for the includes of a config (load-git-credentials.ts): through safe-git, no program of the repository's. */
+const gitSyncIn = (cwd: string) => (args: string[]) => safeGitSync(cwd, args, { encoding: 'utf8', timeout: 10_000 });
+
+/**
+ * An arrival as its sandbox reads it (services/load-sandbox.ts): its worktree and home, the agent's own temporary
+ * folder, its git as Tars recorded it with the files its config includes, its toolchain (its PATH, its CLI, the hooks
+ * its CLI runs, the files its CLI is told to read) and its three ports.
+ */
+function arrivalFor(o: { worktree: string; agentId: string; git: ArrivalGit; egressPort: number; pathVar: string; binaries: string[]; files?: string[] }): SandboxArrival {
+  const includes = gitConfigIncludes([path.join(o.git.commonDir, 'config'), path.join(o.git.adminDir, 'config.worktree')], gitSyncIn(o.git.commonDir));
+  const reads = [
+    ...toolchainReads({ path: o.pathVar, binaries: o.binaries, ownerHome: os.homedir(), project: path.dirname(o.git.commonDir) }),
+    getHooksPath(), ...(o.files ?? []),
+  ];
+  return arrivalOf({
+    worktree: o.worktree, home: loadHomeOf(o.worktree), tmp: path.join(TMP_ROOT, shortIdOf(o.agentId)), git: o.git, includes, reads,
+    ports: { egress: o.egressPort, endpoint: ENDPOINT_PROXY_PORT, api: API_PORT }, open: testOpen(),
+  });
+}
+
 export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindow; dispose(): void } {
+  // A load agent's terminal opens in its arrival's sandbox or not at all (core/load-sandbox-env.ts, asked by
+  // spawnAgentPty whoever starts it): its record's worktree, egress port and git, set by prepare.
+  setLoadSandboxResolver((agentId, env) => {
+    const a = deps.agents.get(agentId);
+    if (!a || a.load !== true) return null;
+    return (file, args) => {
+      if (!a.worktreePath || !a.loadGit || a.loadEgressPort === undefined) throw new LoadSandboxRefused(`${a.name ?? a.id}: a load agent's terminal opens for an arrival only`);
+      const binary = a.cliPath || getProvider(a.provider).resolveBinaryPath(deps.getAppSettings());
+      // qwen-code's settings, which Tars writes for the agent (services/qwen-code.ts) and names in its environment.
+      const files = env.QWEN_CODE_SYSTEM_SETTINGS_PATH ? [env.QWEN_CODE_SYSTEM_SETTINGS_PATH] : [];
+      return sandboxedCommand(arrivalFor({ worktree: a.worktreePath, agentId: a.id, git: a.loadGit, egressPort: a.loadEgressPort, pathVar: env.PATH ?? '', binaries: [binary], files }), file, args);
+    };
+  });
   const dirs = deps.dirs ?? {
     pools: path.join(DATA_DIR, 'load-pools'), runs: path.join(DATA_DIR, 'load-runs'), grants: LOAD_GRANTS_FILE, approved: privatePath('load-approved.json'),
     standing: privatePath('load-standing.json'), refused: privatePath('load-refused.json'), feed: privatePath('load-proposal-feed.json'),
@@ -304,13 +349,15 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       if (o.instructionFiles) delete a.loadInstructionFiles; else a.loadInstructionFiles = false;
       // Its arrival's egress proxy: its terminal's network, read at its spawn (core/agent-manager.ts).
       a.loadEgressPort = o.egressPort;
+      // Its arrival's git as Tars recorded it: what its terminal's sandbox reads of the project's .git.
+      a.loadGit = o.git;
       save();
       emptyAgentTmp(agentId);
     },
     release: (agentId) => {
       const a = deps.agents.get(agentId);
-      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined || a.loadEgressPort !== undefined)) {
-        delete a.worktreePath; delete a.loadInstructionFiles; delete a.loadEgressPort; save();
+      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined || a.loadEgressPort !== undefined || a.loadGit)) {
+        delete a.worktreePath; delete a.loadInstructionFiles; delete a.loadEgressPort; delete a.loadGit; save();
       }
     },
     // Each arrival's own egress proxy (C4): its task's hosts on 443, nothing else.
@@ -349,8 +396,17 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     },
     minuteMs: loadMinuteMs(),
     slot: loadSlot(),
-    // A setup line or a test_cmd: Tars's environment, its PATH completed, without its tokens (services/load-steps.ts).
-    runStep: ({ home, egressPort, ...o }) => runStep({ ...o, env: stepEnv({ ...process.env, PATH: buildFullPath() }, home, egressPort) }),
+    // A setup line or a test_cmd: Tars's environment, its PATH completed, without its tokens (services/load-steps.ts),
+    // its TMPDIR the agent's own folder (emptied at prepare), in its arrival's sandbox (services/load-sandbox.ts): a
+    // refusal starts nothing and ends the arrival.
+    runStep: ({ home, egressPort, agentId, git, ...o }) => {
+      const env: Record<string, string> = { ...stepEnv({ ...process.env, PATH: buildFullPath() }, home, egressPort), TMPDIR: agentTmpEnv(agentId).TMPDIR };
+      const wrap = (file: string, args: string[]) => {
+        if (egressPort === undefined) throw new LoadSandboxRefused('a step runs behind its arrival\'s egress proxy, and it has none');
+        return sandboxedCommand(arrivalFor({ worktree: o.cwd, agentId, git, egressPort, pathVar: env.PATH ?? '', binaries: [] }), file, args);
+      };
+      return runStep({ ...o, env, wrap });
+    },
     freeDiskGb: () => diskFreeGb(os.homedir()),
     // The floor every heavy run of the machine waits behind (services/heavy-slot-runtime.ts): 15 GB unless set.
     diskFloorGb: () => Number(deps.getAppSettings().heavySlotMinDiskGb ?? 15),
@@ -422,6 +478,7 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
   return {
     window,
     dispose: () => {
+      setLoadSandboxResolver(undefined);
       if (tellWindow === tell) tellWindow = undefined;
       readProposals = undefined;
       for (const channel of ['load:approval', 'load:pool', 'load:windows', 'load:approve', 'load:withdraw', 'load:stop', 'load:projects', 'load:grant']) ipcMain.removeHandler(channel);

@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { gitCredentialKeys, includeTarget } from '../../../electron/services/load-git-credentials';
+import { gitCredentialKeys, includeTarget, gitConfigIncludes } from '../../../electron/services/load-git-credentials';
 import { safeGit } from '../../../electron/utils/safe-git';
 
 /**
@@ -434,5 +434,36 @@ describe('gitCredentialKeys', () => {
     const posix = { platform: 'darwin' as const, home: '/Users/someone', user: 'someone' };
     expect(includeTarget('~/x.inc', '/work/atlas/.git/config', posix)).toBe('/Users/someone/x.inc');
     expect(() => includeTarget('~\\x.inc', '/work/atlas/.git/config', posix)).toThrow();
+  });
+});
+
+/**
+ * The files git applies as includes of an arrival's config (the sandbox plan's C1 and gap 3, written before the code):
+ * its sandbox reads the project's `config` and those files alone, and git stops on an include it is refused to read.
+ *  K25. An include.path relative to its file, an includeIf's whatever its condition, one from `~/`, one a found file
+ *       includes in turn, or one whose file is not there (git looks it up, so the sandbox must let it see the file is
+ *       not there) is missing from the list; a cycle does not end.
+ *  K26. An include Tars cannot resolve as git does (git's `%(prefix)/`) is passed over: it must throw.
+ */
+describe.skipIf(process.platform === 'win32')('the includes an arrival\'s sandbox reads (K25, K26)', () => {
+  let root: string;
+  beforeEach(() => { root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'incl-'))); });
+  afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+  const run = (args: string[]) => execFileSync('git', args, { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } });
+  const write = (f: string, body: string) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); return f; };
+
+  it('K25: relative, conditional, from home and nested, a missing one too, and a cycle ends', () => {
+    const home = path.join(root, 'home');
+    const config = write(path.join(root, 'proj', '.git', 'config'), '[include]\n\tpath = ../shared.inc\n\tpath = ../missing.inc\n[includeIf "gitdir:/nowhere/"]\n\tpath = ~/cond.inc\n');
+    const shared = write(path.join(root, 'proj', 'shared.inc'), '[include]\n\tpath = nested.inc\n');
+    const nested = write(path.join(root, 'proj', 'nested.inc'), '[include]\n\tpath = shared.inc\n');
+    const cond = write(path.join(home, 'cond.inc'), '[user]\n\tname = x\n');
+    const got = gitConfigIncludes([config, path.join(root, 'proj', '.git', 'worktrees', 't-1', 'config.worktree')], run, { home, user: os.userInfo().username });
+    expect([...got].sort()).toEqual([shared, path.join(root, 'proj', 'missing.inc'), cond, nested].sort());
+  });
+
+  it('K26: an include from git\'s prefix throws', () => {
+    const config = write(path.join(root, 'proj', '.git', 'config'), '[include]\n\tpath = %(prefix)/etc/x.inc\n');
+    expect(() => gitConfigIncludes([config], run)).toThrow();
   });
 });
