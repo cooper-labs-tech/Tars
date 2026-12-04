@@ -1,0 +1,94 @@
+Tars
+Copyright (c) 2025 Claude Manager Contributors
+Copyright (c) 2026 Cooper Labs
+Licensed under the MIT License: LICENSE.
+
+Tars includes code taken from the projects below. Each part keeps its own
+licence. Where an upstream has a NOTICE file of its own, its text is kept here
+as it is. In a packaged Tars, this file, LICENSE and the licenses/ folder sit
+in the app's resources folder.
+
+========================================================================
+OpenAI Codex
+https://github.com/openai/codex, version 0.163.0
+Licensed under the Apache License, Version 2.0: licenses/Apache-2.0.txt.
+
+What Tars takes from it: Codex's macOS seatbelt policy, its base policy, its
+preferences policy (which Codex adds only when a session reads the whole disk)
+and its read-only platform defaults, then its read of /Applications, copied
+verbatim into electron/services/load-sandbox-base.ts. Tars changes it where it
+uses it, in electron/services/load-sandbox.ts: the preferences policy's rules,
+audio, power management, the app-sandbox extensions, trustd and notifyd are
+taken out, and the firmlink lines' filters are required together.
+
+Codex's NOTICE file, as it is:
+
+OpenAI Codex
+Copyright 2025 OpenAI
+
+This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
+Copyright (c) 2016-2022 Florian Dehau
+Copyright (c) 2023-2025 The Ratatui Developers
+
+========================================================================
+Orca
+https://github.com/stablyai/orca, src/shared/program-status/
+Licensed under the MIT License, below.
+
+What Tars takes from it: the program-status protocol and its OSC scanner,
+ported into electron/services/program-status/ (protocol.ts, osc-scanner.ts);
+their test cases, from src/shared/program-status/*.test.ts, kept as Orca wrote
+them in __tests__/electron/services/program-status/protocol.test.ts; and, in
+osc-scanner.ts, ownRetainedString, reduced from Orca's
+src/shared/text/own-retained-string.ts.
+
+MIT License
+
+Copyright (c) 2026 Lovecast Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========================================================================
+Fonts
+The window's fonts, which Tars downloads from Google Fonts when it is built
+and serves from inside the app. Each file keeps its copyright and the address
+of its licence; the licences' texts are in licenses/.
+
+Roboto Condensed: Copyright 2011 Google Inc. All Rights Reserved.
+  Apache License, Version 2.0: licenses/Apache-2.0.txt.
+Roboto Mono: Copyright 2015 The Roboto Mono Project Authors
+  (https://github.com/googlefonts/robotomono).
+  SIL Open Font License, Version 1.1: licenses/OFL-1.1.txt.
+Instrument Serif: Copyright 2022 The Instrument Serif Project Authors
+  (https://github.com/Instrument/instrument-serif).
+  SIL Open Font License, Version 1.1: licenses/OFL-1.1.txt.
+Geist: Copyright 2024 The Geist Project Authors
+  (https://github.com/vercel/geist-font).
+  SIL Open Font License, Version 1.1: licenses/OFL-1.1.txt.
+Geist Mono: Copyright 2024 The Geist Project Authors
+  (https://github.com/vercel/geist-font).
+  SIL Open Font License, Version 1.1: licenses/OFL-1.1.txt.
+
+========================================================================
+Electron and Chromium
+https://github.com/electron/electron, the version Tars is built with
+Electron is licensed under the MIT License: licenses/Electron-LICENSE, its
+LICENSE file as Electron ships it. Chromium and the projects it includes are
+under their own licences, all listed in licenses/LICENSES.chromium.html, as
+Electron ships it.
