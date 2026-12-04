@@ -157,12 +157,27 @@ export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNu
 /** One question per agent: a turn makes one tool call at a time ask. */
 const held = new Map<string, Held>();
 
-/** The last question's askedAt, in ms: each one is later, so an askedAt names one question alone. */
+/**
+ * The last question's askedAt, in ms: each one is later, so an askedAt names one question alone. After the system's
+ * clock goes back, a question's askedAt (and its until) stays ahead of the clock until it catches up: the window then
+ * shows them late by the jump, while the delay's timer still ends the question on time.
+ */
 let lastAskedMs = 0;
 
 /** When the agent's question held now was asked (its permissionAsk.askedAt), or undefined when none is held. */
 export function heldAskedAt(agentId: string): string | undefined {
   return held.get(agentId)?.askedAt;
+}
+
+/**
+ * An answer from the window that was not taken, written down with why and nothing it said (no reason, no askedAt):
+ * what tells later why an allow clicked changed nothing. Only for an agent Tars knows.
+ */
+export function logAnswerNotTaken(agentId: string, decision: unknown, why: string): void {
+  const agent = agents.get(agentId);
+  if (!agent) return;
+  const answer = decision === 'allow' || decision === 'deny' || decision === 'ask' ? decision : 'answer';
+  retentionLog(`[permission] ${agent.name || agentId} (${agentId}) the user's ${answer} not taken: ${why}`, PERMISSION_LOG);
 }
 /** A decision no ask was waiting for, kept for the next ask of that very call. */
 const kept = new Map<string, { toolUseId: string; fingerprint: string; answer: PermissionAnswer; timer: ReturnType<typeof setTimeout> }>();
