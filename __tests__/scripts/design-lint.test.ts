@@ -24,6 +24,17 @@ import { makeUnreadable } from '../setup/file-access';
  * newest four: mauve, olive, mist, taupe) passed as if it were a token. Every
  * family the installed Tailwind defines must turn it red, read from Tailwind's
  * own theme, so one Tailwind adds later fails here first.
+ *
+ * And the rest of the Audit's suggestion on #763, which no file used yet:
+ *  - the palette rule read only text-, bg- and border-, so a raw shade on a
+ *    ring, a fill, a divide, an outline, one border side, a placeholder or a
+ *    gradient's stops (from-, via-, to-) passed;
+ *  - "no gradients" read only bg-gradient, Tailwind 3's name: Tailwind 4's
+ *    bg-linear-*, bg-radial and bg-conic passed;
+ *  - "no drop shadows" read sm to 2xl: the bare shadow, shadow-xs and
+ *    shadow-2xs passed.
+ * Each is planted below and must turn its rule red, and what only looks like
+ * one (shadow-none, a shadowRoot, a box-shadow, a word ending in "to") must not.
  */
 
 const SCRIPT = path.join(__dirname, '../../scripts/design-lint.mjs');
@@ -151,6 +162,29 @@ describe.concurrent('what the lint reads', () => {
     ['no raw tailwind palette', 'tsx', planted.tsx.line('text-slate-400')],
     ['no raw tailwind palette', 'ts', planted.ts.line('bg-green-500/15')],
     ['no raw tailwind palette', 'css', planted.css.line('border-red-600')],
+    ['no drop shadows', 'tsx', planted.tsx.line('rounded shadow')],
+    ['no drop shadows', 'ts', planted.ts.line('shadow-xs')],
+    ['no drop shadows', 'css', planted.css.line('shadow-2xs')],
+    ['no gradients', 'tsx', planted.tsx.line('bg-linear-to-r')],
+    ['no gradients', 'tsx', planted.tsx.line('bg-linear-45')],
+    ['no gradients', 'ts', planted.ts.line('bg-radial')],
+    ['no gradients', 'css', planted.css.line('bg-conic')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('ring-red-500')],
+    ['no raw tailwind palette', 'ts', planted.ts.line('fill-sky-400')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('divide-stone-200')],
+    ['no raw tailwind palette', 'css', planted.css.line('outline-zinc-700')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-t-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-r-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-b-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-l-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-x-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-y-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-s-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('border-e-red-500')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('placeholder-neutral-400')],
+    ['no raw tailwind palette', 'tsx', planted.tsx.line('from-rose-500')],
+    ['no raw tailwind palette', 'ts', planted.ts.line('via-pink-500')],
+    ['no raw tailwind palette', 'css', planted.css.line('to-orange-500')],
     ['no hardcoded hex colour', 'tsx', "export const Planted = () => <div style={{ color: '#fff' }} />;"],
     ['no hardcoded hex colour', 'tsx', planted.tsx.line('bg-[#1a1a1a]')],
     ['no hardcoded hex colour', 'ts', "export const planted = { background: '#F3F1EE', text: '#1E1E1E' };"],
@@ -229,6 +263,21 @@ describe.concurrent('what the lint reads', () => {
 
     expect(run.output).toContain('✗ no hardcoded hex colour\n    src/components/Notes.tsx:1:');
     expect(run.status).toBe(1);
+  });
+
+  it('reads what only looks like a shadow, a gradient or a stop as what it is', async ({ expect }) => {
+    const root = cleanTree();
+    write(root, 'src/components/LookAlikes.tsx', [
+      "export const flat = 'shadow-none bg-card';",
+      'export const host = (el: Element) => el.shadowRoot;',
+      "export const onto = 'onto-red-500 photo-blue-200';",
+    ].join('\n') + '\n');
+    write(root, 'src/app/look-alikes.css', '.a { box-shadow: none; }\n');
+
+    const run = await lint(root);
+
+    expect(run.output).not.toContain('✗');
+    expect(run.status).toBe(0);
   });
 
   it('reads an HTML entity and a number of no colour length as what they are', async ({ expect }) => {
