@@ -145,7 +145,9 @@ describe('the third-party NOTICE', () => {
       return m ? m[1].split(',').map(s => s.trim().split(/\s+as\s+/)[0].replace(/_/g, ' ')).filter(Boolean) : [];
     });
     expect(families.length, 'the scan finds the app\'s fonts (src/app/layout.tsx)').toBeGreaterThan(0);
-    expect(families.filter(f => !notice().includes(f))).toEqual([]);
+    // Its own line, "Family: copyright": a name inside another's copyright ("The Instrument Serif Project Authors") is
+    // no line of its own.
+    expect(families.filter(f => !new RegExp(`^${f}: `, 'm').test(notice()))).toEqual([]);
   });
 
   it('10. a font under the SIL Open Font License comes with the licence\'s whole text', () => {
