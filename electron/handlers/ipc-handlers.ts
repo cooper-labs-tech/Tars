@@ -2848,9 +2848,16 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
     }
   });
 
-  ipcMain.handle('shell:reveal', async (_event, { path: target }: { path: string }) => {
-    if (!target || !fs.existsSync(target)) return { success: false, error: 'no such path' };
+  // "Reveal" shows a file in its folder and opens a folder, as vault:project-file:show does: opening a file hands it
+  // to its default application.
+  ipcMain.handle('shell:reveal', async (_event, { path: target }: { path: unknown }) => {
+    const found = typeof target === 'string' && target ? fs.statSync(target, { throwIfNoEntry: false }) : undefined;
+    if (!found || typeof target !== 'string') return { success: false, error: 'no such path' };
     const { shell } = await import('electron');
+    if (!found.isDirectory()) {
+      shell.showItemInFolder(target);
+      return { success: true };
+    }
     const error = await shell.openPath(target);
     return error ? { success: false, error } : { success: true };
   });
