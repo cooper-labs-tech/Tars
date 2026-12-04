@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-04',
+    updates: [
+      'Tars runs on Electron 45.6.1, with Chromium 156 and Node 24.23.0, which carries the Node security fixes of 11 November, where 2.0.6 ran on Electron 44.10.0. Measured on macOS only: it has not been run on Windows or Linux yet.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
