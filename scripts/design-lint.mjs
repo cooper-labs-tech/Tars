@@ -39,11 +39,23 @@ const SOURCES = ['.ts', '.tsx', '.css'];
 let exempt = String.raw`^src/components/ui/`;   // the shared primitives: the one place raw appearance is defined
 exempt += String.raw`|^src/app/icon\.tsx:`;     // drawn by next/og into an image, where no stylesheet or token reaches
 
-// Two more for the hex rule alone, since a colour has to be written out
-// somewhere, and a number is not always a colour.
+// A line of a .ts or .tsx file that is a comment: it paints nothing.
+const commentLine = String.raw`|^src/[^:]*\.tsx?:[0-9]+:[[:space:]]*(//|\*([[:space:]]|$))`;
+
+// Two more for the hex rule, since a colour has to be written out somewhere,
+// and a number is not always a colour.
 let hexExempt = exempt;
-hexExempt += String.raw`|^src/app/globals\.css:`;                                     // the token system: where every hex the app uses is named once
-hexExempt += String.raw`|^src/[^:]*\.tsx?:[0-9]+:[[:space:]]*(//|\*([[:space:]]|$))`;  // a comment paints nothing, and "React #418" is an error number
+hexExempt += String.raw`|^src/app/globals\.css:`;  // the token system: where every hex the app uses is named once
+hexExempt += commentLine;                          // and "React #418" is an error number
+
+// One more for the shadow rule: "shadow" is also a word, and a comment that says it paints nothing.
+const shadowExempt = exempt + commentLine;
+
+// Every colour family of Tailwind 4.3's theme (__tests__/scripts/design-lint.test.ts reads them from it).
+const FAMILIES = 'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe';
+// Every prefix Tailwind 4.3 gives a colour: the sides and the block sides of a border, the rings, the
+// shadows, a gradient's stops.
+const COLOURED = 'text|bg|border|border-[trblxyse]|border-b[se]|ring|ring-offset|inset-ring|fill|stroke|divide|outline|placeholder|accent|caret|decoration|shadow|inset-shadow|drop-shadow|text-shadow|from|via|to';
 
 /** The three POSIX classes the patterns use, as grep reads them here: ASCII. */
 const CLASSES = { alnum: '0-9A-Za-z', xdigit: '0-9A-Fa-f', space: ' \\t\\n\\v\\f\\r' };
@@ -169,15 +181,15 @@ function main() {
   };
 
   check('no inline border-radius', String.raw`style=\{\{ *borderRadius`);
-  // Every size, the bare one included; not shadow-none, a shadowRoot or a box-shadow.
-  check('no drop shadows', String.raw`shadow-(2xs|xs|sm|md|lg|xl|2xl)|(^|[^-[:alnum:]_])shadow([^-[:alnum:]_]|$)`);
-  // Tailwind 3's name, and Tailwind 4's three.
-  check('no gradients', String.raw`bg-(gradient|linear|radial|conic)([^[:alnum:]_]|$)`);
+  // Every size, the bare shadow and drop-shadow included; not shadow-none, a shadowRoot or a box-shadow.
+  check('no drop shadows', String.raw`shadow-(2xs|xs|sm|md|lg|xl|2xl)|(^|[^-[:alnum:]_])(drop-)?shadow([^-[:alnum:]_]|$)`, shadowExempt);
+  // Tailwind 3's name, Tailwind 4's three, and a gradient written out (bg-[linear-gradient(...)], a stylesheet's).
+  check('no gradients', String.raw`bg-(gradient|linear|radial|conic)([^[:alnum:]_]|$)|(linear|radial|conic)-gradient\(`);
   check('no decorative ping', String.raw`animate-ping`);
-  // Every colour family of Tailwind 4.3's theme (__tests__/scripts/design-lint.test.ts reads them from it),
-  // on every prefix that takes a colour: a border side, a ring, a fill, a gradient's stops. The prefix
-  // stands on its own, so a word that only ends like one ("onto") is not read as one.
-  check('no raw tailwind palette', String.raw`(^|[^-[:alnum:]_])(text|bg|border|border-[trblxyse]|ring|fill|divide|outline|placeholder|from|via|to)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)-[0-9]`);
+  // A shade of any family on any prefix that takes a colour, the prefix standing on its own so a word that
+  // only ends like one ("onto") is not read as one; and the same shade as a variable, var(--color-stone-200)
+  // or text-(--color-red-500).
+  check('no raw tailwind palette', String.raw`(^|[^-[:alnum:]_])(${COLOURED})-(${FAMILIES})-[0-9]|--color-(${FAMILIES})-[0-9]`);
   // Three, four, six or eight hex digits standing on their own: #fff, #1a1a1aff,
   // and the same inside a class, a style or a stylesheet. Not &#8226;, which is an
   // HTML entity, and not #12345, which is no colour at all.
