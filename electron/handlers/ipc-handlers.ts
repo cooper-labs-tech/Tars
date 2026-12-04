@@ -11,7 +11,7 @@ import { restartRunnersOf } from '../services/chat-runners';
 import { diskSpace, listOrphanFolders, removeOrphanFolders } from '../services/orphan-folders';
 import { janitorApprove, janitorScan, janitorState, setJanitorProjects } from '../services/disk-janitor';
 import { cloneDependencies, logDependencies } from '../services/worktree-deps';
-import { answerPermission, type PermissionDecision } from '../services/permission-asks';
+import { answerPermission, heldAskedAt, type PermissionDecision } from '../services/permission-asks';
 import { noteWaker, publishedWaking, screenWhileAsleep, wakeAgent, wakesOnKey } from '../core/agent-asleep';
 import { publishedWaitingOn } from '../utils/waiting-on';
 import { defaultShell } from '../utils/default-shell';
@@ -1082,7 +1082,12 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
   // The window's answer to a permission question the state mod asked Tars
   // (services/permission-asks.ts): allow or deny decide the call, ask hands it
   // back to the terminal's dialog. Given as the user: the model reads it.
-  ipcMain.handle('agent:answerPermission', async (_event, id: string, decision: unknown, reason?: unknown) => {
+  // It lands only on the question it names, by that question's askedAt
+  // (permissionAsk.askedAt): one that has ended is refused, saying so, and the
+  // agent's question held now waits to be read. Naming none, it is taken for
+  // the question held, until the window's answers all name theirs.
+  ipcMain.handle('agent:answerPermission', async (_event, id: string, decision: unknown, reason?: unknown, askedAt?: unknown) => {
+    if (askedAt !== undefined && askedAt !== heldAskedAt(id)) return { success: false, error: 'the question it answers has ended' };
     // The window hears of it through the question's own event (hooks-routes).
     const answered = answerPermission(id, decision as PermissionDecision, 'the user', typeof reason === 'string' ? reason : undefined);
     return { success: answered };
