@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { createHash } from 'crypto';
 import type { AgentStatus } from '../../types';
 import type { Chat } from '../chats';
 import type { NumberedItem } from '../chat-history';
@@ -19,6 +20,9 @@ import { phoneText } from './phone-reads';
  *   made of the first words of a conversation.
  * - A thread's items are `chat:history`'s, paged 100 at a time (200 at most), each text cleaned line by line, masked
  *   and cut at 8,000 characters, saying so.
+ * - Each row carries its project's key, by which the phone sends the project a message
+ *   (`POST /projects/:key/messages`, phone-acts.ts): the same for every row of a project, never its path, and of
+ *   characters a URL's path takes as they are, whatever the folder's name holds.
  */
 
 export const STATE_CUTS = { name: 64, title: 120, model: 64, item: 8_000 } as const;
@@ -27,6 +31,8 @@ export const HISTORY_LIMIT_MAX = 200;
 
 const line = (s: string, max: number) => phoneText(s, max, false).text;
 const project = (projectPath: string) => line(path.basename(projectPath) || projectPath, STATE_CUTS.name);
+/** A project's key: 16 hex characters of its path's SHA-256. */
+export const projectKeyOf = (projectPath: string): string => createHash('sha256').update(projectPath).digest('hex').slice(0, 16);
 const time = (s: string | null | undefined) => {
   const t = s ? Date.parse(s) : NaN;
   return Number.isFinite(t) ? t : 0;
@@ -60,6 +66,7 @@ export function stateForPhone(input: StateInput) {
       name: line(chat.title, STATE_CUTS.title),
       number: chat.number,
       project: project(chat.projectPath),
+      projectKey: projectKeyOf(chat.projectPath),
       agent: runner ? { id: runner.id, name: line(runner.name || runner.id, STATE_CUTS.name) } : null,
       provider: runner?.provider ?? null,
       model: runner?.model ? line(runner.model, STATE_CUTS.model) : null,
@@ -79,6 +86,7 @@ export function stateForPhone(input: StateInput) {
       thread: null,
       name: line(a.name || a.id, STATE_CUTS.name),
       project: project(a.projectPath),
+      projectKey: projectKeyOf(a.projectPath),
       role: a.role === 'orchestrator' ? 'orchestrator' as const : 'worker' as const,
       provider: a.provider ?? null,
       model: a.model ? line(a.model, STATE_CUTS.model) : null,

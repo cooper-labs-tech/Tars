@@ -4,6 +4,9 @@ import { answerPermission, heldAsks } from '../permission-asks';
 import { askHandle, asksForPhone, phoneText, PHONE_CUTS } from './phone-reads';
 import { linesWithoutHidden, withoutHidden } from '../../utils/reveal';
 import { answerUserQuestion } from '../user-questions';
+import { ownerWords } from '../owner-words';
+import { projectKeyOf } from './phone-state';
+import type { Chat } from '../chats';
 
 /**
  * What a paired phone does, each act signed by its act key, the one that asks for Face ID at each use
@@ -63,7 +66,10 @@ export function answerAsk(phone: Phone, agentId: string, body: unknown): Answer 
   return { status: 200, body: { state: decision === 'allow' ? 'allowed' : 'declined' } };
 }
 
-/** The most an answer in words holds: what Telegram takes in one message. Never cut: the owner's words go in whole. */
+/**
+ * The most the owner's words hold, in an answer or a message from a phone: what Telegram takes in one message. Never
+ * cut: the owner's words go in whole.
+ */
 const ANSWER_MAX = 4_096;
 
 /**
@@ -94,4 +100,58 @@ export async function answerQuestion(id: string, body: unknown, now = Date.now()
   if (done.state === 'closed') return { status: 409, body: { state: done.question.state, error: done.why } };
   if (done.state === 'refused') return bad(done.why);
   return { status: 503, body: { state: 'open', error: done.why } };
+}
+
+/** What became of a message, as the phone is told: typed in, waiting behind what holds the field, or its agent started with it. */
+const SENT = { typed: 'typed', held: 'queued', launched: 'started' } as const;
+
+/** A send refused for what the chat or the project is; any other refusal (no slot, no disk, a start that failed) is 503. */
+const REFUSED: Record<string, number> = {
+  not_found: 404, invalid_request: 400, no_runner: 409, no_orchestrator: 409, runner_mismatch: 409, provider_unsupported: 409,
+};
+
+/**
+ * `POST /api/mobile/v1/threads/:id/messages` and `POST /api/mobile/v1/projects/:key/messages` `{ text }`: the owner's
+ * words to a chat (its id, `GET /state`'s `thread`), or to a project (its `projectKey`), which takes them in its inbox
+ * chat, Main unless the owner made another the inbox, as "@project" does on Telegram.
+ * - They go the window's own way (`sendToChat`, as `chat:send`), after "Message from the user via phone: ", which is
+ *   made here and nowhere else, and are recorded as the owner's words, the phone's, once taken (S1).
+ * - Typed into the chat's agent, or held behind what holds its field (a dialog, a draft, Tars's last message settling)
+ *   and typed once it is free: `queued`. Its agent stopped or asleep is started on its own conversation, in its own
+ *   mode: `started`. A chat with no agent yet is given none (S9).
+ * - Words are cleaned line by line and refused past 4,096 characters, never cut.
+ */
+export async function sendMessage(to: { thread: string } | { project: string }, body: unknown): Promise<Answer> {
+  if (!isObject(body)) return bad('A message is an object: its text.');
+  const { text } = body;
+  if (typeof text !== 'string') return bad('A message is text.');
+  if (text.length > ANSWER_MAX) return bad(`A message is at most ${ANSWER_MAX} characters: Tars never cuts the owner's words.`);
+  const words = linesWithoutHidden(text).text.trim();
+  if (!words) return bad('A message says something.');
+
+  // Loaded here, as user-questions.ts loads them: the chats bring most of the main process with them.
+  const { allChats, chatById, sendToChat } = await import('../chat-runners');
+  let chat: Chat | undefined;
+  let about: string;
+  if ('thread' in to) {
+    chat = chatById(to.thread);
+    if (!chat) return { status: 404, body: { error: 'No thread has this id.' } };
+    about = 'a message to a chat';
+  } else {
+    const { orchestratorOf, projectName } = await import('../orchestrator-routing');
+    const { pickChat } = await import('../chat-addressing');
+    const projectPath = [...new Set([...agents.values()].map((a) => a.projectPath).filter(Boolean))].find((p) => projectKeyOf(p) === to.project);
+    if (!projectPath) return { status: 404, body: { error: 'No project of the fleet has this key.' } };
+    if (!orchestratorOf(agents, projectPath)) {
+      return { status: 409, body: { error: `Project ${projectName(projectPath)} has no orchestrator in Tars: give one of its agents the orchestrator role.` } };
+    }
+    const inbox = pickChat(allChats(), projectPath, null);
+    if (inbox.kind !== 'chat') return { status: 503, body: { error: 'The project\'s chats are not loaded yet: send it again in a moment.' } };
+    chat = inbox.chat;
+    about = 'a message to the project';
+  }
+  const sent = await sendToChat(chat.id, words, { sender: { kind: 'user', via: 'phone' }, noNewRunner: true });
+  if ('error' in sent) return { status: REFUSED[sent.error] ?? 503, body: { error: sent.reason } };
+  ownerWords.record({ text: words, via: 'phone', projectPath: chat.projectPath, chatId: chat.id, about });
+  return { status: 200, body: { state: SENT[sent.how] } };
 }

@@ -1202,6 +1202,21 @@ on the relay or the phone: the question is marked answered before anything is
 awaited, so a second answer is a 409 on the phone, or told on Telegram that it
 was already answered.
 
+`POST /api/mobile/v1/threads/:id/messages` sends the owner's words to a chat,
+and `POST /api/mobile/v1/projects/:key/messages` to a project, by the key each
+of its rows carries in the state (16 hex characters of its path's SHA-256, never
+the path), into its inbox chat: Main, unless the owner made another the inbox.
+Both need the right to write and the act key. Words are cleaned of what does not
+show and refused past 4,096 characters, never cut. They go the window's own way,
+after `Message from the user via phone: `, and are recorded as the owner's words
+with `via: 'phone'`, saying "a message to a chat" or "a message to the project",
+once they went in: these two routes and the answer make both, and nothing else
+does. A message waits behind what holds the agent's field (a dialog, a draft,
+Tars's own previous message settling), and the phone is told `queued`. A chat's
+agent, stopped or asleep, is started on its own conversation, in its own mode;
+a chat with no agent yet is given none from a phone (409): only the window makes
+an agent.
+
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
 #726, which refuses a file edited since it sealed it. A file written in clear

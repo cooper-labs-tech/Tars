@@ -10,7 +10,7 @@ import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
 import { ownerInbox } from '../owner-inbox';
-import { answerAsk, answerQuestion } from './phone-acts';
+import { answerAsk, answerQuestion, sendMessage } from './phone-acts';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -111,6 +111,18 @@ const ROUTES: Route[] = [
     // here (S13); typed in under the phone's own line (S1). By the act key.
     method: 'POST', path: /^\/api\/mobile\/v1\/questions\/([A-Za-z0-9_-]{1,64})\/answer$/, need: 'act', right: 'answer',
     run: (_device, { param, body }) => answerQuestion(param ?? '', body),
+  },
+  {
+    // A message to a chat, typed in under the phone's own line (S1), queued behind what holds the field, its agent
+    // started on its own conversation when stopped or asleep, and never one made for it (S9). By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/threads\/([A-Za-z0-9_-]{1,64})\/messages$/, need: 'act', right: 'write',
+    run: (_device, { param, body }) => sendMessage({ thread: param ?? '' }, body),
+  },
+  {
+    // The same to a project, by the key its rows carry (`GET /state`), into its inbox chat, Main unless the owner made
+    // another the inbox, as "@project" on Telegram. By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/projects\/([0-9a-f]{16})\/messages$/, need: 'act', right: 'write',
+    run: (_device, { param, body }) => sendMessage({ project: param ?? '' }, body),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
