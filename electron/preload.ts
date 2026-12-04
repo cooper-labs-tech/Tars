@@ -511,6 +511,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setAgent: (params: { id: string; agentId: string | null }) => ipcRenderer.invoke('kanban:setAgent', params),
     comment: (params: { id: string; body: string }) => ipcRenderer.invoke('kanban:comment', params),
     removeCard: (params: { id: string }) => ipcRenderer.invoke('kanban:removeCard', params),
+    // Linear's connection: Tars's own app, the PKCE sign-in in the browser. Each answers a state, never a token.
+    linearStatus: () => ipcRenderer.invoke('kanban:linearStatus', {}),
+    linearConnect: () => ipcRenderer.invoke('kanban:linearConnect', {}),
+    linearCancel: () => ipcRenderer.invoke('kanban:linearCancel', {}),
+    linearDisconnect: () => ipcRenderer.invoke('kanban:linearDisconnect', {}),
   },
 
   // SocialData (Twitter/X)

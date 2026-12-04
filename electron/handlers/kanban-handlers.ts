@@ -1,5 +1,8 @@
-import { ipcMain } from 'electron';
+import { ipcMain, shell } from 'electron';
 import { kanbanProvider, kanbanProviders } from '../services/kanban';
+import { linearConnection, LINEAR_TOKENS_FILE, type LinearConnection, type LinearStatus } from '../services/kanban/linear-connection';
+import { sealedStore, sealBackend } from '../services/sealed-store';
+import { PRIVATE_DIR, privatePath } from '../constants';
 import type { KanbanCard, KanbanProvider, KanbanReply } from '../services/kanban/provider';
 import { samePath } from '../platform/path-compare';
 import { underTaskLock } from '../services/kanban-board';
@@ -116,8 +119,31 @@ export function kanbanChannels(
   }]));
 }
 
+/**
+ * Linear's connection, for the window's Connect (linear-connection.ts). Each answers with the connection's state and
+ * never a token. None reads the window's arguments: the client id, Linear's URLs and the port are Tars's own.
+ */
+export function linearChannels(conn: LinearConnection): Record<string, Channel> {
+  const state = (s: LinearStatus): KanbanReply<LinearStatus> => ({ ok: true, value: s });
+  return {
+    'kanban:linearStatus': async () => state(conn.status()),
+    'kanban:linearConnect': async () => {
+      const r = await conn.connect();
+      return r.ok ? state(conn.status()) : { ok: false, status: 409, error: r.why };
+    },
+    'kanban:linearCancel': async () => { conn.cancel(); return state(conn.status()); },
+    'kanban:linearDisconnect': async () => { conn.disconnect(); return state(conn.status()); },
+  };
+}
+
 export function registerKanbanHandlers(agentOf: AgentLookup): void {
-  for (const [name, fn] of Object.entries(kanbanChannels(kanbanProvider, kanbanProviders, agentOf))) {
+  const backend = sealBackend(PRIVATE_DIR);
+  const linear = linearConnection({
+    store: { available: () => backend.available(), ...sealedStore(privatePath(LINEAR_TOKENS_FILE), backend) },
+    openUrl: url => { void shell.openExternal(url); },
+  });
+  const channels = { ...kanbanChannels(kanbanProvider, kanbanProviders, agentOf), ...linearChannels(linear) };
+  for (const [name, fn] of Object.entries(channels)) {
     ipcMain.handle(name, (_event, args: unknown) => fn(args));
   }
 }

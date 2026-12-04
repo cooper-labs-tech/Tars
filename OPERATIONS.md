@@ -2133,8 +2133,8 @@ claim does. On Hermes, clearing a Tars card's assignee, or moving one with no la
 `ready` or `blocked`, puts it on the Tars lane: the window never leaves a Tars card where the
 dispatcher could take it. Giving one to a Hermes profile stays the owner's choice.
 
-Linear's provider is built, not yet offered (`linear-provider.ts`, `linear-auth.ts`; it waits for
-the client id of Tars's Linear app): a team is a board linked to one Tars project, its workflow
+Linear's provider is built, not yet offered (`linear-provider.ts`, `linear-auth.ts`): a team is a
+board linked to one Tars project, its workflow
 states the columns. Its agents' rules (`label-rules.ts`, for every board with no dispatcher) give a
 card to an agent with a `tars:<agent id>` label that Tars writes, adds and removes one at a time,
 and records in its claim book (`fileClaimBook`, in `~/.tars-private` once Linear is offered); the
@@ -2150,6 +2150,17 @@ the fuses PR is in and the eight paths of the sealed store's own PR are measured
 alone narrow it, they do not make it one); until then it is not counted as one. On Windows (DPAPI) and Linux
 (an unlocked libsecret keyring) it is no boundary against an agent that sets out to read it: any
 process of the user opens it with no prompt.
+
+Linear connects through Tars's own Linear app (`kanban/linear-connection.ts`): its client id is in
+the code, public as an app's id is, with no secret anywhere; its one callback is
+`http://127.0.0.1:47833/oauth/linear/callback`. The window's four channels (`kanban:linearStatus`,
+`kanban:linearConnect`, `kanban:linearCancel`, `kanban:linearDisconnect`) answer a state, never a
+token, and read nothing the window sends. Connect refuses before the browser opens when nothing can
+seal. The tokens live in `~/.tars-private/linear-tokens.sealed`; an access token with less than 5
+minutes left is refreshed first, the rotated refresh token sealed before the new access token is
+used, one refresh at a time. Linear's `invalid_grant` ends the connection and removes the file; any
+other failure keeps it. No page calls these channels yet: the Connect button is the window's, and
+offering Linear waits for the fuses PR and the owner's check on a signed build.
 
 The agents' kanban tools (`mcp-kanban`: `create_task`, `list_tasks`, `get_task`, `assign_task`,
 `update_task_progress`, `mark_task_done`, `move_task`, `delete_task`) work on the Hermes board,

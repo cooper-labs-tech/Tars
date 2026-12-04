@@ -2,6 +2,12 @@
 /** The last error report's answer (errorReports:last). */
 /** A kanban answer (electron/services/kanban/provider.ts KanbanReply). */
 export type KanbanReply<T> = { ok: true; value: T } | { ok: false; status: number; error: string; needsSignIn?: boolean };
+
+/** Linear's connection (electron/services/kanban/linear-connection.ts LinearStatus). */
+export type LinearConnectionState =
+  | { state: 'connected'; scope: string }
+  | { state: 'not-configured' }
+  | { state: 'unusable'; why: string };
 export type KanbanProviderId = 'hermes' | 'linear' | 'github' | 'gitlab' | 'jira' | 'plane' | 'trello';
 export interface KanbanColumnInfo {
   id: string;
@@ -2242,6 +2248,12 @@ export interface ElectronAPI {
     setAgent: (params: { id: string; agentId: string | null }) => Promise<KanbanReply<KanbanCardInfo>>;
     comment: (params: { id: string; body: string }) => Promise<KanbanReply<{ id: string }>>;
     removeCard: (params: { id: string }) => Promise<KanbanReply<{ id: string }>>;
+    /** Linear's connection (Tars's own Linear app, PKCE). Each answers the state, never a token. */
+    linearStatus: () => Promise<KanbanReply<LinearConnectionState>>;
+    /** Opens Linear's consent page in the browser and resolves once the sign-in ends: connected, or why not. */
+    linearConnect: () => Promise<KanbanReply<LinearConnectionState>>;
+    linearCancel: () => Promise<KanbanReply<LinearConnectionState>>;
+    linearDisconnect: () => Promise<KanbanReply<LinearConnectionState>>;
   };
 
   // SocialData (Twitter/X)

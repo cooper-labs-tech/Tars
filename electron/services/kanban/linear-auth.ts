@@ -33,6 +33,13 @@ export interface LinearTokens {
   scope: string;
 }
 
+/** Linear's token endpoint answered with a refusal. `oauthError` is its OAuth error code (`invalid_grant`...), if any. */
+export class LinearRefused extends Error {
+  constructor(message: string, readonly oauthError: string | null) {
+    super(message);
+  }
+}
+
 let signingIn = false;
 
 function tokensOf(json: unknown, now: number): LinearTokens {
@@ -60,7 +67,7 @@ async function tokenRequest(tokenUrl: string, form: Record<string, string>): Pro
   const json = await res.json().catch(() => null) as { error?: unknown; error_description?: unknown } | null;
   if (!res.ok) {
     const why = [json?.error, json?.error_description].filter(v => typeof v === 'string' && v).join(': ') || `HTTP ${res.status}`;
-    throw new Error(`Linear refused: ${why}.`);
+    throw new LinearRefused(`Linear refused: ${why}.`, typeof json?.error === 'string' ? json.error : null);
   }
   return tokensOf(json, Date.now());
 }
