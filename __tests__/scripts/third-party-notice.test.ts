@@ -18,6 +18,9 @@ import * as path from 'path';
  *     folder: code vendored later goes unattributed.
  *  5. NOTICE names a part under the Apache License, and licenses/Apache-2.0.txt is missing or is not the licence's
  *     whole text.
+ *  And how 4 itself failed, found on #741's Codex file before the PR opened: its header wraps "Licensed under the
+ *  Apache" onto two lines, so a scan line by line never saw it; and "electron/services/" read as its folder named,
+ *  though it only began another path in NOTICE. Either way an unnamed file passed.
  */
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -59,12 +62,17 @@ describe('the third-party NOTICE', () => {
 
   it('4. every source file taken from another project is named in NOTICE, or its folder is', () => {
     const vendored = SCANNED.flatMap(sourceFiles).filter(f => {
-      const head = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').slice(0, 12).join('\n');
+      // A header's sentence wraps ("Licensed under the Apache\n * License"): read its lines as one, comment marks dropped.
+      const head = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').slice(0, 12)
+        .map(l => l.replace(/^\s*(\/\*\*?|\*\/?|\/\/|#)?\s*/, '')).join(' ');
       return VENDORED.test(head);
     });
     expect(vendored.length, 'the scan finds the files it is meant to (program-status, ported from Orca)').toBeGreaterThan(0);
     const text = notice();
-    const unnamed = vendored.filter(f => !text.includes(f) && !text.includes(`${path.posix.dirname(f)}/`));
+    // A path counts as named when it stands whole: "electron/services/" inside "electron/services/load-sandbox.ts"
+    // names neither the folder nor anything else in it. A full stop after a path ends the sentence, not the path.
+    const names = (p: string): boolean => new RegExp(`${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-]|\\.\\w)`).test(text);
+    const unnamed = vendored.filter(f => !names(f) && !names(`${path.posix.dirname(f)}/`));
     expect(unnamed).toEqual([]);
   });
 
