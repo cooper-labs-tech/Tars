@@ -50,6 +50,12 @@ vi.mock('react', async (importOriginal) => ({
  *     call shown whole, show the reason and the rule that asked under the
  *     call, each only when it was given, and the call stays above them;
  *     neither shows as an empty row.
+ *
+ * The question an answer names (#768, #769), the failures listed before the cases 4, 5 and 10 above were
+ * extended to the askedAt and this one was written:
+ * 12. an answer names no question, or another one than the question on screen when it was given: the line names
+ *     the ask it shows (its askedAt), and a click handled by a line drawn for an earlier question names that one,
+ *     which main then refuses, never the question shown since.
  */
 
 type Tick = (items: AgentTickItem[]) => void;
@@ -186,11 +192,11 @@ describe('the line answers the question Tars holds', () => {
         expect(textOf(view.result as never)).toContain('npm run build && npm test');
         expect(buttons(view.result).map(b => b.text)).toEqual(['allow', 'deny', 'ask in terminal']);
         button(view.result, 'allow').props.onClick!();
-        expect(answer).toHaveBeenCalledWith('a1', 'allow', undefined);
+        expect(answer).toHaveBeenCalledWith('a1', 'allow', undefined, ASK.askedAt);
 
         const other = open(() => asking({ id: 'a2' }));
         button(other.result, 'ask in terminal').props.onClick!();
-        expect(answer).toHaveBeenLastCalledWith('a2', 'ask', undefined);
+        expect(answer).toHaveBeenLastCalledWith('a2', 'ask', undefined, ASK.askedAt);
       });
 
       it('deny asks for a reason first: Enter sends it, spaces are none, Esc goes back without answering (5)', () => {
@@ -209,14 +215,25 @@ describe('the line answers the question Tars holds', () => {
         button(view.result, 'deny').props.onClick!();
         field(view.result)!.onChange({ target: { value: '   ' } });
         button(view.result, 'deny').props.onClick!();
-        expect(answer).toHaveBeenLastCalledWith('a1', 'deny', undefined);
+        expect(answer).toHaveBeenLastCalledWith('a1', 'deny', undefined, ASK.askedAt);
 
         a = asking({ permissionAsk: { ...ASK, askedAt: '2026-10-05T12:04:00.000Z' } });
         view.rerender();
         button(view.result, 'deny').props.onClick!();
         field(view.result)!.onChange({ target: { value: '  use the cached build  ' } });
         field(view.result)!.onKeyDown(key('Enter'));
-        expect(answer).toHaveBeenLastCalledWith('a1', 'deny', 'use the cached build');
+        expect(answer).toHaveBeenLastCalledWith('a1', 'deny', 'use the cached build', '2026-10-05T12:04:00.000Z');
+      });
+
+      it('an answer names the question it was drawn for, a handler kept from before a new question included (12)', () => {
+        let a = asking();
+        const view = open(() => a);
+        const allowDrawnForTheFirst = button(view.result, 'allow').props.onClick!;
+        a = asking({ permissionAsk: { ...ASK, askedAt: '2026-10-05T12:07:00.000Z' } });
+        view.rerender();
+        fit(view);
+        allowDrawnForTheFirst();
+        expect(answer).toHaveBeenLastCalledWith('a1', 'allow', undefined, ASK.askedAt);
       });
 
       it('the field takes no more than main keeps (9)', () => {
@@ -292,7 +309,7 @@ describe('the line answers the question Tars holds', () => {
       expect(textOf(view.result as never)).toContain(LONG);
       expect(buttons(view.result).map(b => b.text)).toEqual(['allow', 'deny', 'ask in terminal']);
       button(view.result, 'allow').props.onClick!();
-      expect(answer).toHaveBeenCalledWith('a1', 'allow', undefined);
+      expect(answer).toHaveBeenCalledWith('a1', 'allow', undefined, ASK.askedAt);
     });
 
     it('the window shows it whole, and offers allow', () => {
