@@ -18,6 +18,12 @@ import { makeUnreadable } from '../setup/file-access';
  * The lint is scripts/design-lint.mjs, the Node port of the grep script it
  * replaced, run by the node running these tests: the same checks, lines and
  * exit codes, on every platform, with no bash or grep to find.
+ *
+ * And a way the palette rule failed, from the Audit's gate of #755: it listed
+ * 11 of Tailwind's 26 colour families, so `bg-stone-200` (or neutral, or the
+ * newest four: mauve, olive, mist, taupe) passed as if it were a token. Every
+ * family the installed Tailwind defines must turn it red, read from Tailwind's
+ * own theme, so one Tailwind adds later fails here first.
  */
 
 const SCRIPT = path.join(__dirname, '../../scripts/design-lint.mjs');
@@ -157,6 +163,23 @@ describe.concurrent('what the lint reads', () => {
 
     expect(run.output).toContain(`✗ ${rule}\n    ${planted[kind].file}:2:`);
     expect(run.output.match(/✗/g)).toHaveLength(1);
+    expect(run.status).toBe(1);
+  });
+
+  /** Every colour family the installed Tailwind defines, from its own theme: `--color-<family>-50`. */
+  const FAMILIES = [...fs.readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8').matchAll(/--color-([a-z]+)-50:/g)].map(m => m[1]);
+
+  it('reads every colour family from Tailwind\'s own theme', () => {
+    expect(FAMILIES).toEqual(expect.arrayContaining(['red', 'stone', 'neutral', 'zinc', 'slate', 'gray']));
+  });
+
+  it.for(FAMILIES)('turns the raw palette red on bg-%s-200', async (family, { expect }) => {
+    const root = cleanTree();
+    write(root, planted.tsx.file, `// planted\n${planted.tsx.line(`bg-${family}-200`)}\n`);
+
+    const run = await lint(root);
+
+    expect(run.output).toContain(`✗ no raw tailwind palette\n    ${planted.tsx.file}:2:`);
     expect(run.status).toBe(1);
   });
 
