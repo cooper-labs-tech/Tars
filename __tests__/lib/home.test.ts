@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  agentLine, ageOf, countWord, dateLine, homeAgents, homeLabel, homeProject, homeView, stateOf, subOf,
+  agentLine, ageOf, callCaption, countWord, dateLine, homeAgents, homeLabel, homeProject, homeView, stateOf, subOf,
+  withheldLines, CALL_LINES,
   type HomeAgent,
 } from '../../src/lib/home';
 
@@ -43,6 +44,16 @@ import {
  *     for yesterday), or a time that does not parse prints "NaN";
  * 16. a claude agent is named by its provider rather than its model, or
  *     another CLI by a model it does not show.
+ *
+ * After the Audit of #766 (S1, N1, N3; frames `B · Home, a long call` and
+ * `B · Home, a call withheld`, and the busy frames by name):
+ * 17. a time reads "09:40" where the frames write "9:40";
+ * 18. the asking agent's row repeats the banner ("Asks to run a command.")
+ *     where the agent said in its own words what it wants;
+ * 19. a call longer than its block does not say so, so the person allows what
+ *     they never scrolled to; or a short one says it;
+ * 20. a withheld call shows Decline alone and nothing says why, when the state
+ *     mod gave no reason.
  */
 
 const NOW = new Date(2026, 11, 4, 11, 0, 0); // Friday 4 December 2026, 11:00 local
@@ -210,7 +221,9 @@ describe('stateOf', () => {
 describe('agentLine', () => {
   it('13. asleep: since when, and how it wakes', () => {
     expect(agentLine(agent({ status: 'asleep', asleepSince: new Date(2026, 11, 4, 9, 40).toISOString() }), NOW))
-      .toBe('Asleep since 09:40. It wakes when it is given a task.');
+      .toBe('Asleep since 9:40. It wakes when it is given a task.');
+    expect(agentLine(agent({ status: 'asleep', asleepSince: new Date(2026, 11, 4, 14, 5).toISOString() }), NOW))
+      .toBe('Asleep since 14:05. It wakes when it is given a task.');
     expect(agentLine(agent({ status: 'asleep' }), NOW)).toBe('Asleep. It wakes when it is given a task.');
   });
 
@@ -222,6 +235,14 @@ describe('agentLine', () => {
     expect(agentLine(agent({ status: 'running', checkpoint, taskBanner: { task: newTask, waiting: [] } }), NOW)).toBe('Write the release notes');
     expect(agentLine(agent({ status: 'running', currentTask: 'Fix the inbox' }), NOW)).toBe('Fix the inbox');
     expect(agentLine(agent({ status: 'running' }), NOW)).toBe('At work.');
+  });
+
+  it('18. asks: in its own words when it said them since its task began', () => {
+    const task = { ref: 't-1', from: 'Main', startedAt: minutesAgo(20), firstLine: 'The empty inbox' };
+    const said = { line: 'Wants to run the inbox e2e before it reports.', at: minutesAgo(2) };
+    expect(agentLine(agent({ status: 'waiting', permissionAsk: ask(1), checkpoint: said, taskBanner: { task, waiting: [] } }), NOW)).toBe(said.line);
+    const stale = { line: 'Shipped the last task.', at: minutesAgo(60) };
+    expect(agentLine(agent({ status: 'waiting', permissionAsk: ask(1), checkpoint: stale, taskBanner: { task, waiting: [] } }), NOW)).toBe('Asks to run a command.');
   });
 
   it('asks: what it asks to do, or that its terminal holds the question', () => {
@@ -255,6 +276,26 @@ describe('ageOf', () => {
     expect(ageOf(new Date(2026, 11, 3, 9, 0).toISOString(), NOW)).toBe('yesterday');
     expect(ageOf(new Date(2026, 11, 1, 9, 0).toISOString(), NOW)).toBe('3d ago');
     expect(ageOf('nope', NOW)).toBe('');
+  });
+});
+
+describe('callCaption', () => {
+  it('19. said only when the call is longer than its block', () => {
+    expect(CALL_LINES).toBe(8);
+    expect(callCaption(1)).toBe('');
+    expect(callCaption(CALL_LINES)).toBe('');
+    expect(callCaption(CALL_LINES + 1)).toBe('9 lines. The call scrolls here; the answers stay.');
+    expect(callCaption(38)).toBe('38 lines. The call scrolls here; the answers stay.');
+  });
+});
+
+describe('withheldLines', () => {
+  it('20. why it was withheld, or that it was, and why there is no Allow once', () => {
+    const sentence = 'Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its terminal.';
+    expect(withheldLines({ withheld: true, withheldWhy: 'content: 3,014 characters, past the 2,000 the window shows' }))
+      .toEqual(['content: 3,014 characters, past the 2,000 the window shows', sentence]);
+    expect(withheldLines({ withheld: true })).toEqual(['content withheld', sentence]);
+    expect(withheldLines({})).toEqual([]);
   });
 });
 
