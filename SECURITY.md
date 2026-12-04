@@ -966,13 +966,15 @@ and what the Hermes relay brings from the owner's Telegram chat (a
 reply to a report or a message, "@project text", the answer to an `ask_user`
 question). That last rests on Hermes's own configuration, which Tars cannot
 check: whatever its plugin delivers for that chat is taken as the owner's.
+And the answer to an `ask_user` question from the owner's paired phone, taken
+only from an act its act key signed (§ 9).
 Slack and Discord are not the owner: anyone in the channel writes
 there. Keys typed by hand into a terminal are not recorded either: Tars cannot
 tell where such a message starts or ends.
 
 **What it is.** Tars records each of those messages when it receives it: an
 id (`ow-` and 12 hex characters), its text as received, when, how
-(`window` or `Telegram`), the project it was addressed to, the chat that
+(`window`, `Telegram` or `phone`), the project it was addressed to, the chat that
 received it when one did, what it was (an answer to a question, a reply to a
 report or to a message, a message to the project) and, for an answer, the
 question with who asked it and when. In memory only:
@@ -1183,6 +1185,17 @@ three. A phone answers allow or deny only: never "always", never back
 to the terminal's dialog. The agent and `permissions.log` read which phone
 answered, by its name, cleaned; a reason reaches the agent on one line, cleaned
 and cut at 200 characters.
+
+`POST /api/mobile/v1/questions/:id/answer` answers a question an agent put to
+the owner: by one of its choices, named by the index the phone read, or in
+words, one or the other. Words are cleaned of what does not show and refused
+past 4,096 characters, never cut. The answer goes in after `Message from the
+user via phone: `, a choice as its number and label, and is recorded as the
+owner's words with `via: 'phone'` (§ 8): that route makes both, and nothing
+else does (a test reads the main process for any other). The first answer wins,
+on the relay or the phone: the question is marked answered before anything is
+awaited, so a second answer is a 409 on the phone, or told on Telegram that it
+was already answered.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of

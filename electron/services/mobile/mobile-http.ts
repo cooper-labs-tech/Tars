@@ -10,7 +10,7 @@ import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
 import { ownerInbox } from '../owner-inbox';
-import { answerAsk } from './phone-acts';
+import { answerAsk, answerQuestion } from './phone-acts';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -105,6 +105,12 @@ const ROUTES: Route[] = [
     // Allow once or decline the ask held for an agent, the one the phone read (phone-acts.ts: M5, S13), by the act key.
     method: 'POST', path: /^\/api\/mobile\/v1\/asks\/([A-Za-z0-9_-]{1,64})$/, need: 'act', right: 'answer',
     run: (device, { param, body }) => answerAsk(device, param ?? '', body),
+  },
+  {
+    // Answer a question put to the owner, by a choice's index or in words (N6); the first answer wins, on the relay or
+    // here (S13); typed in under the phone's own line (S1). By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/questions\/([A-Za-z0-9_-]{1,64})\/answer$/, need: 'act', right: 'answer',
+    run: (_device, { param, body }) => answerQuestion(param ?? '', body),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).

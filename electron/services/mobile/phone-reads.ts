@@ -106,7 +106,10 @@ export function asksForPhone(rows: AskRow[], now: number) {
     const ask = agent?.permissionAsk;
     if (!agent || !ask) return [];
     const subject = text(ask.subject, PHONE_CUTS.subject, true);
-    let wasCut = subject.cut;
+    // A subject that is one of the fields (a Bash command alone) is read whole there unless that field is cut: its own
+    // cut hides nothing (the Audit's N2 on #753). A subject made of more (a path after the tool, words after a command)
+    // marks the ask when cut.
+    let wasCut = subject.cut && !Object.values(ask.fields).includes(ask.subject);
     let hidden = subject.changed;
     const seen = new Set<string>();
     const entries: Array<[string, string]> = [];
