@@ -585,6 +585,11 @@ mv src/app/_api_backup src/app/api                # always, once next build has 
 mv src/app/_icon_backup.tsx src/app/icon.tsx
 ```
 
+After a build that passed, with the routes still aside, it takes the export's module graph for the
+third-party list: `ELECTRON_BUILD=1 next analyze --output --snapshot tars-third-party`, then
+`next analyze export` of that snapshot into `build/third-party/renderer-graph.jsonl` (through a
+`.part` file; a failed run fails the command and leaves none). See "Full build" below.
+
 `next.config.ts` switches to `output: 'export'` when `ELECTRON_BUILD=1`, and a static export
 cannot contain route handlers or a dynamic `icon.tsx`: hence the move-and-restore dance. The
 script puts them back even on failure or on Ctrl+C, and exits with next build's code. A
@@ -632,6 +637,23 @@ electron-builder config lives inline in `package.json` under `"build"`:
   `node_modules/electron/dist` into `licenses/`; `__tests__/scripts/third-party-notice.test.ts`
   fails when the build stops carrying any of them, or when a source file (tests and specs
   included) says it was taken from elsewhere and `NOTICE` does not name it
+- `afterPack` (`scripts/third-party/after-pack.mjs`): writes `licenses/third-party.txt` into the
+  resources folder before the app is signed, the npm packages and fonts the package ships, each
+  with its licence's whole text and its copyright (`scripts/third-party/licences.mjs`). Generated
+  from what each part bundled or packed, never by hand:
+  - the renderer: the modules of the chunks `out/` ships, from Turbopack's module graph, which
+    `build:renderer` takes right after the export (`next analyze --output`, then `next analyze
+    export` into `build/third-party/renderer-graph.jsonl`). A chunk of `out/` the graph does not
+    list stops the pack: the graph is another build's;
+  - each MCP server: its bundle's esbuild metafile, `mcp-*/dist/meta.json`;
+  - the main process: the packages `app.asar` holds;
+  - the fonts: the export's `@font-face` rules and their woff2 name tables (the copyright, and the
+    licence's URL; the licence's text comes from `licenses/`).
+
+  A copyleft or unknown licence stops the pack, every one listed at once. A decision on one goes
+  into `scripts/third-party/reviewed.json`, for that package, version and licence only; the
+  decisions are the owner's. A package with no licence file gets its licence's standard text
+  from `licenses/` (`MIT.txt`), and one whose licence has no text there stops the pack too
 
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the

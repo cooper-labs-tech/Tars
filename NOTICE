@@ -92,3 +92,11 @@ Electron is licensed under the MIT License: licenses/Electron-LICENSE, its
 LICENSE file as Electron ships it. Chromium and the projects it includes are
 under their own licences, all listed in licenses/LICENSES.chromium.html, as
 Electron ships it.
+
+========================================================================
+npm packages and fonts (generated)
+The npm packages the window's code, the MCP servers' bundles and the main
+process ship, and the fonts the window serves, are listed in
+licenses/third-party.txt, each with its licence's whole text and its
+copyright. It is generated each time the app is packaged, from what each part
+bundled or packed (scripts/third-party/), so it lists what that package holds.
