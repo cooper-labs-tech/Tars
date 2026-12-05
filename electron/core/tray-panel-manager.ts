@@ -1,7 +1,7 @@
 import { BrowserWindow, screen } from 'electron';
 import { hardenWindow, isDevBuild, resolveDevUrl } from './window-manager';
 import * as path from 'path';
-import { isClickThatClosedPanel, isWindowsShell, trayPanelPosition } from '../platform/desktop-shell';
+import { isClickThatClosedPanel, isWindowsShell, LAUNCH_COLOURS, trayPanelPosition } from '../platform/desktop-shell';
 
 let trayPanel: BrowserWindow | null = null;
 /** When the panel last hid because it lost the focus: a click on the icon does that first. */
@@ -27,10 +27,10 @@ export function createTrayPanel(): BrowserWindow {
     fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    // Matches --background in the dark theme, which is the launch default.
-    // This was the retired cream (#F0E8D5), so the tray panel flashed a light
+    // The dark theme's background, the launch default (LAUNCH_COLOURS). This
+    // was the retired cream (#F0E8D5), so the tray panel flashed a light
     // rectangle before the renderer painted over it.
-    backgroundColor: '#121212',
+    backgroundColor: LAUNCH_COLOURS.background,
     hasShadow: true,
     roundedCorners: true,
     webPreferences: {
