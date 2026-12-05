@@ -145,14 +145,15 @@ test('a permission claude would ask in its dialog is asked of Tars, and the wind
     await sleep(45_000);
     const stillHeld = await state('allow');
     fact('allow after 45 s', stillHeld);
-    const allowAnswer = await page.evaluate(() => window.electronAPI.agent.answerPermission('allow', 'allow'));
+    // Each answer names the question it was given for, as the window's do.
+    const allowAnswer = await page.evaluate(at => window.electronAPI.agent.answerPermission('allow', 'allow', undefined, at), stillHeld.permissionAsk.askedAt);
     await waitFor(async () => { const s = await state('allow'); return s.status === 'idle' && (s.output ?? '').startsWith('tool said'); }, 120_000, 'allow turn ends');
     const allowEnd = await state('allow');
     fact('allow end', allowEnd);
 
     // Deny, with a reason the model reads.
     const denyAsked = await asked('deny', 'beta');
-    const denyAnswer = await page.evaluate(() => window.electronAPI.agent.answerPermission('deny', 'deny', 'not in this sandbox'));
+    const denyAnswer = await page.evaluate(at => window.electronAPI.agent.answerPermission('deny', 'deny', 'not in this sandbox', at), denyAsked.permissionAsk.askedAt);
     await waitFor(async () => { const s = await state('deny'); return s.status === 'idle' && (s.output ?? '').startsWith('tool said'); }, 120_000, 'deny turn ends');
     const denyEnd = await state('deny');
     fact('deny end', denyEnd);
