@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * T3. A message reaches the model without the line Tars typed before it, or with a sender rebuilt from its text.
  * T4. A message not typed yet reads as typed, or the model cannot tell a dialog held it.
  * T5. An empty inbox reads as an error, or as nothing at all.
+ * T6. A message's id is not shown: lesson_record cites the correction by it (the lessons, PR 1).
  */
 
 vi.mock('../../mcp-orchestrator/src/utils/api.js', () => ({
@@ -71,6 +72,14 @@ describe('inbox_read', () => {
     expect(second.split('\n')[0]).toBe('Message from Tars: ');
     expect(second).toContain('not typed yet: held by a dialog in your terminal');
     expect(second).toContain('read before');
+  });
+
+  it('T6: each message\'s id is on its status line, after the message', async () => {
+    mockApiRequest = vi.fn(async () => ({
+      messages: [{ id: 'in-mio1x2-3', header: 'Message from agent "Audit" ("audit"): ', text: 'Check the PR first.', state: 'typed', createdAt: '2026-12-01T12:00:00.000Z' }],
+    }));
+    const out = (await (await loadInboxRead())!.run()).content[0].text;
+    expect(out.split('\n')).toEqual(['Message from agent "Audit" ("audit"): ', 'Check the PR first.', '[typed into your terminal, 2026-12-01T12:00:00.000Z, id in-mio1x2-3]']);
   });
 
   it('T5: an empty inbox says it holds nothing, as an answer, not an error', async () => {
