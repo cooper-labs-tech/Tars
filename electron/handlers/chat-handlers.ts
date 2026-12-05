@@ -122,8 +122,13 @@ export function registerChatHandlers(deps: {
 
   // Main is the project's persistent orchestrator: when the role moves to
   // another agent, Main's record moves with it, its sessions kept as history
-  // (the orchestrator's decision of 2026-10-13). Logged, each one.
+  // (the orchestrator's decision of 2026-10-13). Logged, each one. A project
+  // that gets its first orchestrator gets its Main here, as it is named, not
+  // only at the launch and on a window's chat:list, so a phone or the relay
+  // finds its inbox with no window open (the orchestrator's call of 2026-12-05).
+  // ensureMains keeps a Main the owner deleted deleted.
   const followTheOrchestrators = (): void => {
+    for (const made of store.ensureMains(orchestrators())) tellChat(made.id);
     for (const moved of store.followOrchestrators(orchestrators())) {
       const name = (id: string | null) => (id ? agents.get(id)?.name || id : 'nobody');
       console.log(`[chats] Main of ${moved.projectPath} follows the project's orchestrator: ${name(moved.from)} to ${name(moved.to)}`);
