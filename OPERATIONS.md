@@ -180,7 +180,7 @@ Logs land in `~/Tars-sandbox/tars.log`.
 
 ```bash
 npm run lint            # eslint (flat config, eslint.config.mjs)
-npm run lint:design     # design guardrail, see below
+npm run lint:design     # design guardrail and token coherence, see below
 ```
 
 ---
@@ -448,10 +448,10 @@ that number is non-zero.
 ### Design lint: `npm run lint:design`
 
 ```bash
-node scripts/design-lint.mjs
+node scripts/design-lint.mjs && node scripts/design-coherence.mjs
 ```
 
-Reads the `.ts`, `.tsx` and `.css` files under `src/`, excluding `src/components/ui/` and
+The guardrail first. It reads the `.ts`, `.tsx` and `.css` files under `src/`, excluding `src/components/ui/` and
 `src/app/icon.tsx`, for six banned patterns. Exits 1 on any hit:
 
 | check | pattern |
@@ -483,6 +483,25 @@ of raw palette in `src/components/KanbanBoard/constants.ts` and `src/lib/provide
 lot: the Kanban table was dead code, the provider colours and marks moved into
 `src/components/ui/`, the terminal theme reads the tokens, and the `theme-color` tag was
 removed after measuring that nothing in the app listens for it.
+
+Then the coherence check, `scripts/design-coherence.mjs`. The design keeps its colour tokens in
+three copies, and it fails when they drift apart, on any name or value, in dark or light, in either
+direction:
+- DESIGN.md: its front matter, and its Colors table, which names each token's CSS variables;
+- `src/app/globals.css`: `:root` for light and `.dark` for dark, then `@theme`, read as the page
+  reads them, with `var()` chains followed to the colour they end on;
+- the `b-*` colour variables of `design/modern-a.pen`.
+
+The `.pen` names its variables differently (`b-line` is `border`, `b-ok` is `status-running`), so
+the pairing is the `PAIRS` list in the script, and a token or a `b-*` colour without a pair is
+reported. The same colour spelt two ways is the same: case, `` `#000000` @ 70% ``, `#000000B3`,
+`rgba()`. It prints every difference and exits 1 on any. It exits 2 when a copy cannot be read or
+is not what it should be: a missing file, a `.pen` that is not JSON, a table value that is not a
+colour, a stylesheet without `:root` or `.dark`. It compares colours only, not the type scale,
+spacing or radii.
+
+Measured on 06/12 against direction B's copies: the `.pen` agreed on its 17 `b-*` colours, and
+DESIGN.md and `globals.css` differed in 22 places, listed in #780.
 
 ### Private names: `npm run check:names`
 
