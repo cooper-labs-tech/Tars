@@ -67,7 +67,7 @@ There is no `.env` file and there never will be one. Every secret (bot tokens, p
 The variables the code actually reads:
 
 ```
-NODE_ENV              # 'development' → load DOROTHY_DEV_URL + open DevTools; otherwise app://-/index.html
+NODE_ENV              # 'development' → load DOROTHY_DEV_URL + open DevTools; otherwise app://-/home/index.html
 DOROTHY_DEV_URL       # override the dev renderer URL (default http://localhost:3000; e2e uses :3100)
 DOROTHY_API_PORT      # override the local API port (default 31415; sandbox 31499, e2e 31498)
 DOROTHY_E2E           # '1' suppresses DevTools so screenshots are clean

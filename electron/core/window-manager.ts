@@ -66,6 +66,23 @@ export function resolveDevUrl(raw: string | undefined = process.env.DOROTHY_DEV_
 }
 
 /**
+ * The window's first page: Home (the owner's choice of 2026-12-06, direction
+ * B). `/` stays the Workspace. A DOROTHY_DEV_URL that resolveDevUrl honours is
+ * loaded as given: the specs point it at their own dev server and reach the
+ * Workspace with goto(DEV_URL + '/'), and usage-speed.bench opens /usage with
+ * it. One it ignores leaves the window on Home. The choice is made here, never
+ * by a redirect in the renderer, which cannot tell a launch from a spec's goto.
+ * resolveDevUrl itself stays the dev server's origin: the tray panel adds
+ * /tray-panel to it.
+ */
+export function launchUrl(raw: string | undefined = process.env.DOROTHY_DEV_URL): string {
+  if (!isDevBuild()) return 'app://-/home/index.html';
+  // resolveDevUrl answers `raw` itself only when it honours it.
+  const devUrl = resolveDevUrl(raw);
+  return devUrl === raw ? devUrl : `${DEFAULT_DEV_URL}/home`;
+}
+
+/**
  * Get the main window instance
  */
 export function getMainWindow(): BrowserWindow | null {
@@ -153,17 +170,17 @@ export function createWindow() {
 
   hardenWindow(mainWindow);
 
-  // Load the Next.js app. The mode comes from the build, never from NODE_ENV -
-  // see isDevBuild().
+  // Load the Next.js app, on Home (launchUrl). The mode comes from the build,
+  // never from NODE_ENV - see isDevBuild().
   if (isDevBuild()) {
-    mainWindow.loadURL(resolveDevUrl());
+    mainWindow.loadURL(launchUrl());
     if (!process.env.DOROTHY_E2E) {
       mainWindow.webContents.openDevTools();
     }
   } else {
     // In production, use the custom app:// protocol to properly serve static files
     // This fixes issues with absolute paths like /logo.png not resolving correctly
-    mainWindow.loadURL('app://-/index.html');
+    mainWindow.loadURL(launchUrl());
   }
 
   mainWindow.on('closed', () => {
