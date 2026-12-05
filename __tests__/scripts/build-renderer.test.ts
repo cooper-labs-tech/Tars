@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { nextBuild } from '../../scripts/build-renderer.mjs';
+import { nextBuild, nextGraph, GRAPH_FILE } from '../../scripts/build-renderer.mjs';
 
 /**
  * scripts/build-renderer.mjs: `npm run build:renderer`. It replaces a
@@ -36,6 +36,13 @@ import { nextBuild } from '../../scripts/build-renderer.mjs';
  *     into or overwritten: the shell version put src/app/api inside it. This
  *     one stops, touches nothing, and says how to recover;
  * 11. a restore that failed reported as a success.
+ *  And, for the third-party list (scripts/third-party/), which reads the renderer's packages from its module graph:
+ * 12. the graph (build/third-party/renderer-graph.jsonl) is another build's than the export's: taken before it, without
+ *     ELECTRON_BUILD=1, or with the routes back in place; or an earlier build's graph left where a failed one wrote none;
+ * 13. a failed next build followed by the graph anyway, a failed graph run reported as a success, or its partial
+ *     output left as the graph;
+ * 14. the graph taken by another next, or with other arguments than `analyze --output --snapshot <name>`, then
+ *     `analyze export --snapshot <name>` into the file.
  */
 
 const SCRIPT = path.join(__dirname, '../../scripts/build-renderer.mjs');
@@ -66,10 +73,24 @@ else if (mode === 'deaf') { process.on('SIGINT', () => {}); process.on('SIGBREAK
 else process.exit(Number(mode));
 `;
 
+/** The fake next analyze: records what it found and when, then passes or fails; its export prints a graph. */
+const FAKE_ANALYZE = `
+const fs = require('fs');
+const at = p => fs.existsSync(p);
+fs.appendFileSync(process.env.FAKE_SAW + '.graph', JSON.stringify({
+  api: at('src/app/api'), electronBuild: process.env.ELECTRON_BUILD, argv: process.argv.slice(2), builtBefore: at(process.env.FAKE_SAW),
+}) + '\\n');
+if (process.argv[3] === 'export') {
+  process.stdout.write('{"type":"meta","schema_version":1}\\n');
+  process.exit(Number(process.env.FAKE_EXPORT_EXIT || 0));
+}
+process.exit(Number(process.env.FAKE_ANALYZE_EXIT || 0));
+`;
+
 interface Checkout { root: string; saw: string; run: string; ready: string }
 
 /** A checkout laid out as the build finds it, and the script that runs the build on it. */
-function checkout({ icon = true, api = true, mode = '0' } = {}): Checkout {
+function checkout({ icon = true, api = true, mode = '0', graph = null as null | { analyzeExit?: number; exportExit?: number } } = {}): Checkout {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-build-renderer-'));
   made.push(dir);
   const root = path.join(dir, 'checkout');
@@ -84,13 +105,20 @@ function checkout({ icon = true, api = true, mode = '0' } = {}): Checkout {
   put('out/index.html', 'an earlier export');
   const fake = path.join(dir, 'fake-next.cjs');
   fs.writeFileSync(fake, FAKE_NEXT);
+  const fakeAnalyze = path.join(dir, 'fake-analyze.cjs');
+  fs.writeFileSync(fakeAnalyze, FAKE_ANALYZE);
+  const graphOption = graph
+    ? `{ analyze: { command: process.execPath, args: [${JSON.stringify(fakeAnalyze)}, 'analyze', '--output', '--snapshot', 'x'] }, export: { command: process.execPath, args: [${JSON.stringify(fakeAnalyze)}, 'analyze', 'export', '--snapshot', 'x'] } }`
+    : 'null';
   const saw = path.join(dir, 'saw.json');
   const run = path.join(dir, 'run.mjs');
   fs.writeFileSync(run, [
     `process.env.FAKE_SAW = ${JSON.stringify(saw)};`,
     `process.env.FAKE_MODE = ${JSON.stringify(mode)};`,
+    `process.env.FAKE_ANALYZE_EXIT = ${JSON.stringify(String(graph?.analyzeExit ?? 0))};`,
+    `process.env.FAKE_EXPORT_EXIT = ${JSON.stringify(String(graph?.exportExit ?? 0))};`,
     `const { main } = await import(${JSON.stringify(pathToFileURL(SCRIPT).href)});`,
-    `await main({ build: { command: process.execPath, args: [${JSON.stringify(fake)}, 'build'] } });`,
+    `await main({ build: { command: process.execPath, args: [${JSON.stringify(fake)}, 'build'] }, graph: ${graphOption} });`,
   ].join('\n'));
   return { root, saw, run, ready: `${saw}.ready` };
 }
@@ -249,6 +277,54 @@ describe.concurrent('npm run build:renderer', { timeout: 60_000 }, () => {
     } finally {
       try { process.kill(pid()); } catch { /* gone, as it should be */ }
     }
+  });
+});
+
+describe('the renderer\'s module graph, for the third-party list', { timeout: 60_000 }, () => {
+  const graphRuns = (c: Checkout) => fs.readFileSync(`${c.saw}.graph`, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  const graphFile = (c: Checkout) => at(c, GRAPH_FILE);
+
+  it('12. is taken right after the build, as the build was, and written to its file', async () => {
+    const c = checkout({ graph: {} });
+    const result = await run(c);
+    expect(result.status).toBe(0);
+    expect(graphRuns(c)).toEqual([
+      { api: false, electronBuild: '1', argv: ['analyze', '--output', '--snapshot', 'x'], builtBefore: true },
+      { api: false, electronBuild: '1', argv: ['analyze', 'export', '--snapshot', 'x'], builtBefore: true },
+    ]);
+    expect(fs.readFileSync(graphFile(c), 'utf8')).toBe('{"type":"meta","schema_version":1}\n');
+    expectPutBack(c);
+  });
+
+  it('12 and 13. after a failed build: no graph taken, and an earlier one removed', async () => {
+    const c = checkout({ mode: '1', graph: {} });
+    fs.mkdirSync(path.dirname(graphFile(c)), { recursive: true });
+    fs.writeFileSync(graphFile(c), 'an earlier build\'s graph');
+    const result = await run(c);
+    expect(result.status).toBe(1);
+    expect(fs.existsSync(`${c.saw}.graph`)).toBe(false);
+    expect(fs.existsSync(graphFile(c))).toBe(false);
+    expectPutBack(c);
+  });
+
+  it.for([
+    [{ analyzeExit: 2 }, 2],
+    [{ exportExit: 3 }, 3],
+  ] as const)('13. a graph run that fails (%o) fails the command with its code, and leaves no graph', async ([graph, code]) => {
+    const c = checkout({ graph });
+    const result = await run(c);
+    expect(result.status).toBe(code);
+    expect(fs.existsSync(graphFile(c))).toBe(false);
+    expect(fs.existsSync(`${graphFile(c)}.part`)).toBe(false);
+    expectPutBack(c);
+  });
+
+  it('14. by default is this checkout\'s next: analyze --output --snapshot, then analyze export of that snapshot', () => {
+    const { command, args } = nextBuild();
+    const g = nextGraph();
+    expect(g.analyze).toEqual({ command, args: [args[0], 'analyze', '--output', '--snapshot', 'tars-third-party'] });
+    expect(g.export).toEqual({ command, args: [args[0], 'analyze', 'export', '--snapshot', 'tars-third-party'] });
+    expect(GRAPH_FILE).toBe(path.join('build', 'third-party', 'renderer-graph.jsonl'));
   });
 });
 
