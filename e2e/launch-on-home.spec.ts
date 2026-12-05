@@ -13,8 +13,12 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * The main process picks the window's first page, so that is where this reads
  * it. DOROTHY_DEV_URL, when set, is loaded as given, as every other spec relies
  * on; this one leaves it unset in its first test, so the window takes the app's
- * own launch page, and reads the address the main process gave it, whatever
- * answers there (nothing serves the default dev port in a test run).
+ * own launch page, and reads the address the main process gave it. That page
+ * is on the default dev server, port 3000, where a developer's
+ * `npm run electron:dev` or an agent's `next dev` may be answering: the test
+ * preloads e2e/block-dev-port.cjs, which cancels every request to port 3000
+ * before the app's code runs, so nothing from there renders in the sandbox,
+ * and the window keeps the address it was given.
  *
  * What can fail, written before the code:
  * 1. the window opens on `/`, the Workspace, as before 06/12 (red on #774's
@@ -48,8 +52,10 @@ test('the window opens on Home at launch, its address /home, as the main process
   test.setTimeout(120_000);
   const home = emptyHome('dorothy-e2e-launch-home-');
   // No DOROTHY_DEV_URL: the app's own launch page (the fixture passes none of the runner's on).
+  // Port 3000 blocked from the first request on, whatever serves it on this machine.
+  const block = `--require ${JSON.stringify(path.resolve('e2e/block-dev-port.cjs'))}`;
   const app = await launchSandboxed(electron, home, {
-    env: { NODE_ENV: 'development', DOROTHY_API_PORT: apiPort(31586), DOROTHY_E2E: '1' },
+    env: { NODE_ENV: 'development', DOROTHY_API_PORT: apiPort(31586), DOROTHY_E2E: '1', NODE_OPTIONS: block },
   });
   try {
     await app.firstWindow();
@@ -61,8 +67,12 @@ test('the window opens on Home at launch, its address /home, as the main process
     // 1, 2: the address the main process loaded, read once it has one (a failed load keeps it).
     await expect.poll(address, { timeout: 30_000 }).toMatch(/^http:\/\/localhost:\d+\//);
     const launched = await address();
-    recordValues({ launched });
+    const blocked = await app.evaluate(() => (globalThis as { __blockedDevPort?: string[] }).__blockedDevPort ?? null);
+    recordValues({ launched, blocked });
     expect(new URL(launched).pathname, 'the launch page is Home').toMatch(/^\/home\/?$/);
+    // The page was asked for and never loaded: nothing serving port 3000 rendered in the sandbox.
+    expect(blocked, 'the port 3000 block was armed').not.toBeNull();
+    expect(blocked, 'the launch page request was cancelled').toContain(launched);
   } finally {
     await app.close().catch(() => {});
     await removeHome(home);
