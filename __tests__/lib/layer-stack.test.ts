@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { closeTopLayer, openLayer, openLayerCount, topLayerIs, trapTarget, type LayerKey } from '../../src/lib/layer-stack';
+import { closeTopLayer, openLayer, openLayerCount, pickOpener, topLayerIs, trapTarget, type LayerKey } from '../../src/lib/layer-stack';
 
 /**
  * The layers over the app: every dialog (`ui/DialogShell`, twenty of them) and
@@ -29,6 +29,19 @@ import { closeTopLayer, openLayer, openLayerCount, topLayerIs, trapTarget, type 
  * 13. a dialog with no control lets Tab leave it;
  * 14. Tab between two controls inside is taken over (the browser's own order
  *     must stand), or moves the wrong way.
+ *
+ * Focus back on close (board 2: a page of More's card, like a dialog, returns
+ * focus to what opened it):
+ * 15. focus does not come back to the opener when the top layer closes;
+ * 16. a layer closed under another (out of order) pulls focus out of the top;
+ * 17. an opener no longer in the document is focused;
+ * 18. a layer opened from a menu item (the More menu's Agents, gone once the
+ *     menu closes) returns focus nowhere, instead of to what had focus before
+ *     the menu (More itself);
+ * 19. with focus nowhere at open (a shortcut pressed from the page), focus is
+ *     sent back to some control used long before;
+ * 20. a control focused at open is not the opener (the menu's trigger wins
+ *     over the control the user was actually on).
  *
  * What only the real window can show (focus moved in on open, back to what
  * opened it on close, the dialog named by its title) is driven by
@@ -170,5 +183,53 @@ describe('Tab stays inside the top layer', () => {
     expect(trapTarget(4, 2, false)).toBeNull();
     expect(trapTarget(4, 3, true)).toBeNull();
     expect(trapTarget(4, 1, true)).toBeNull();
+  });
+});
+
+describe('Focus goes back to what opened the layer', () => {
+  const control = (log: string[], name: string, isConnected = true) =>
+    ({ isConnected, focus: () => { log.push(name); } });
+
+  it('focuses the opener when the top layer closes (15)', () => {
+    const log: string[] = [];
+    const close = openLayer({ element: () => null, onClose: () => {}, opener: control(log, 'Templates') });
+    close();
+    expect(log).toEqual(['Templates']);
+  });
+
+  it('leaves focus in the top layer when one under it closes (16)', () => {
+    const log: string[] = [];
+    const closeCard = openLayer({ element: () => null, onClose: () => {}, opener: control(log, 'More') });
+    const closeDialog = openLayer({ element: () => null, onClose: () => {}, opener: control(log, 'Templates') });
+    opened.push(closeDialog);
+    closeCard();
+    expect(log).toEqual([]);
+  });
+
+  it('focuses no opener that has left the document (17)', () => {
+    const log: string[] = [];
+    const close = openLayer({ element: () => null, onClose: () => {}, opener: control(log, 'Agents item', false) });
+    close();
+    expect(log).toEqual([]);
+  });
+
+  it('takes what had focus before the menu when a menu item opened the layer (18)', () => {
+    const more = { name: 'More' };
+    const item = { name: 'Agents item' };
+    expect(pickOpener(item, 'menu', true, more)).toBe(more);
+    // The item already gone when the layer opens: focus is on the body, the last focus was in the menu.
+    expect(pickOpener(null, 'none', true, more)).toBe(more);
+  });
+
+  it('returns focus nowhere when focus was nowhere and not in a menu (19)', () => {
+    const old = { name: 'a control used long before' };
+    expect(pickOpener(null, 'none', false, old)).toBeNull();
+  });
+
+  it('takes the control focused at open (20)', () => {
+    const templates = { name: 'Templates' };
+    const more = { name: 'More' };
+    expect(pickOpener(templates, 'control', false, more)).toBe(templates);
+    expect(pickOpener(templates, 'control', true, more)).toBe(templates);
   });
 });

@@ -20,13 +20,15 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 1. a dialog has no name a screen reader reads (`aria-labelledby` missing or
  *    pointing nowhere): `getByRole('dialog', { name })` finds nothing;
  * 2. focus stays on the page under the dialog when it opens;
- * 3. Tab, or Shift+Tab, walks out of the top dialog onto the layer under it
- *    or the page;
+ * 3. Tab, or Shift+Tab, walks out of the top layer (a dialog, or the card once
+ *    nothing is over it) onto the layer under it or the page;
  * 4. Escape closes every layer at once, or the bottom one;
  * 5. after Escape, focus is lost (on the body) instead of back on the control
  *    that opened the dialog;
  * 6. once the top dialog has closed, Escape no longer closes the next one;
- * 7. a page error on the way.
+ * 7. a page error on the way;
+ * 8. the card, closed, leaves focus nowhere: the More menu item that opened
+ *    it went with the menu, and focus must be back on More (board 2).
  * Red on #774's 3690e9d3ed at 1: the dialogs have no name. The artefact:
  * values.json (the layer focus was in after each key, and what held it), and
  * a screenshot at each layer.
@@ -136,10 +138,17 @@ test('stacked dialogs by keyboard: focus moves in, stays in, comes back, and Esc
     seen.afterSecondEscape = back2;
     expect(back2.dialog).toBe('Agents');
     expect(back2.what).toBe('Templates');
+    // 3, for the card: the top layer again, Tab and Shift+Tab stay in it.
+    seen.cardTab = await walk('Agents', 30, 'Tab');
+    seen.cardShiftTab = await walk('Agents', 30, 'Shift+Tab');
 
-    // And the last one closes the card.
+    // 8. The card closes on the last Escape, and focus is back on More: its menu item is gone with the menu.
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
+    const back3 = await focusIn(page);
+    seen.afterThirdEscape = back3;
+    expect(back3.dialog).toBeNull();
+    expect(back3.what).toBe('More');
     await stepShot(page, '04-all-closed');
 
     // 7.
