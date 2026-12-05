@@ -14,6 +14,7 @@ import {
   Zap,
   MessagesSquare,
   Users,
+  Smartphone,
 } from 'lucide-react';
 import { SlackIcon } from './SlackIcon';
 import { TasmaniaIcon } from './TasmaniaIcon';
@@ -76,6 +77,7 @@ export const SECTION_GROUPS: SettingsGroup[] = [
     label: 'Integrations',
     icon: Plug,
     children: [
+      { id: 'remote-access', label: 'Remote access', description: 'Your phone reaches Tars: pair it, choose what it may do, revoke it.', icon: Smartphone },
       { id: 'telegram', label: 'Telegram', description: 'Reach your agents from a Telegram chat.', icon: Send },
       { id: 'slack', label: 'Slack', description: 'Reach your agents from a Slack workspace.', icon: SlackIcon },
       { id: 'discord', label: 'Discord', description: 'Same commands, in your server.', icon: MessagesSquare },
