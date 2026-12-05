@@ -5,7 +5,7 @@ import type { AgentStatus } from '../../types';
 import { agentInbox } from '../agent-inbox';
 import { checkLessonText, normaliseLessonText } from '../lesson-text';
 import type { LessonInput } from '../lessons';
-import { lessonsStore, refuseLesson } from '../lessons-runtime';
+import { ensureLessonsKey, lessonsStore, refuseLesson } from '../lessons-runtime';
 import { ownerWords } from '../owner-words';
 import type { RouteApp, RouteRequest } from './types';
 
@@ -136,7 +136,7 @@ function check(req: RouteRequest): { input: LessonInput } | Refusal {
 const STATUS: Record<string, number> = { lesson_refused: 422, lesson_correction_used: 409, lesson_known: 409, lesson_limit: 429, lesson_unavailable: 503 };
 
 export function registerLessonsRoutes(app: RouteApp): void {
-  app.post('/api/lessons', (req, sendJson) => {
+  app.post('/api/lessons', async (req, sendJson) => {
     const checked = check(req);
     if ('code' in checked) {
       const { status, ...body } = checked;
@@ -144,6 +144,8 @@ export function registerLessonsRoutes(app: RouteApp): void {
       return;
     }
     const caller = agents.get(req.callerAgentId!)!;
+    // The first lesson ever recorded makes the key; the store refuses to keep one unsigned.
+    if (!lessonsStore().keyed()) await ensureLessonsKey(true);
     const r = lessonsStore().record(checked.input);
     if (!r.ok) {
       if (r.code === 'lesson_refused' || r.code === 'lesson_correction_used') refuseLesson({ agent: caller, code: r.code, detail: r.detail, raw: checked.input.text });

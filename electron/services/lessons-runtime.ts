@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { app } from 'electron';
 import { privatePath } from '../constants';
+import { LESSONS_KEY_FILE, loadLessonsKey } from './lessons-key';
 import { agents } from '../core/agent-manager';
-import { hasOrchestratorPowers } from '../core/agent-role';
 import type { AgentStatus } from '../types';
 import { createLessons, type Lessons } from './lessons';
 import { maskForWindow, type NameLists } from './lesson-text';
@@ -13,9 +14,24 @@ import { maskForWindow, type NameLists } from './lesson-text';
  */
 
 let key: Buffer | undefined;
-/** The tripwire's key, once services/lessons-key.ts has unsealed it; until then nothing is given or recorded. */
-export function setLessonsKey(next: Buffer | undefined): void {
-  key = next;
+let loading: Promise<void> | undefined;
+/**
+ * The tripwire's key (services/lessons-key.ts); until it is in hand nothing is given or recorded. Made only when the
+ * first lesson is recorded (`make`), so an install that never learns one never touches the system's store; unsealed at
+ * start when it was made before. Once per run: a key that did not unseal is not asked for again until the next start.
+ *
+ * A test build only (DOROTHY_E2E, never packaged) takes its key from DOROTHY_E2E_LESSONS_KEY, 64 hex digits, so that an
+ * E2E run never writes into the account's real keychain.
+ */
+export function ensureLessonsKey(make: boolean, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (key) return Promise.resolve();
+  const testKey = env.DOROTHY_E2E === '1' && !app.isPackaged ? env.DOROTHY_E2E_LESSONS_KEY : undefined;
+  if (testKey && /^[0-9a-f]{64}$/i.test(testKey)) {
+    key = Buffer.from(testKey, 'hex');
+    return Promise.resolve();
+  }
+  if (!make && !loading && !fs.existsSync(LESSONS_KEY_FILE())) return Promise.resolve();
+  return (loading ??= loadLessonsKey().then((k) => { key = k; }));
 }
 
 /** One name per line, `#` opening a comment: the list scripts/check-private-names.mjs reads too. */
@@ -103,6 +119,11 @@ export const LESSON_PROCEDURE = 'When the owner or a reviewer of this project co
 
 /** What an agent's guide section gains (services/agent-guide.ts): its lessons, then how to draw one. */
 export function lessonsGuide(agent: AgentStatus): string {
-  const section = lessonsStore().sectionFor({ id: agent.id, role: hasOrchestratorPowers(agent) ? 'orchestrator' : 'worker', projectPath: agent.projectPath });
+  const section = lessonsStore().sectionFor({ id: agent.id, projectPath: agent.projectPath });
   return [section, LESSON_PROCEDURE].filter(Boolean).join('\n');
+}
+
+/** Written now, at quit, when this run used the lessons at all. */
+export function flushLessons(): void {
+  store?.flush();
 }
