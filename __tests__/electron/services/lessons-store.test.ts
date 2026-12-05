@@ -51,7 +51,7 @@ function input(over: Partial<LessonInput> = {}): LessonInput {
     ...over,
   };
 }
-const worker = (projectPath = A, id = 'w2') => ({ id, role: 'worker' as const, projectPath });
+const worker = (projectPath = A, id = 'w2') => ({ id, projectPath });
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-lessons-'));
@@ -141,7 +141,7 @@ describe('L4, L5. where a lesson applies', () => {
     s.setCorrectors(A, ['audit']);
     s.record(input());
     s.record(input({ source: 'owner', correctedBy: { kind: 'owner', via: 'window' }, text: 'Answer the owner in French, and keep the code in English.' }));
-    expect(s.forAgent({ id: 'audit', role: 'worker', projectPath: A }).active.map(l => l.source)).toEqual(['owner']);
+    expect(s.forAgent({ id: 'audit', projectPath: A }).active.map(l => l.source)).toEqual(['owner']);
     expect(s.forAgent(worker(A)).active.map(l => l.source).sort()).toEqual(['owner', 'reviewer']);
   });
 });
