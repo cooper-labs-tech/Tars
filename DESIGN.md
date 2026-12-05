@@ -21,7 +21,7 @@ colors:
     status-running: "#4CC38A"
     status-waiting: "#E8C547"
     status-error: "#EC625A"
-    status-idle: "{text-muted}"
+    status-idle: "#8A857D"
   light:
     bg: "#FBFAF7"
     surface: "#F3F0EA"
@@ -40,7 +40,7 @@ colors:
     status-running: "#187734"
     status-waiting: "#8D5E00"
     status-error: "#C9212D"
-    status-idle: "{text-muted}"
+    status-idle: "#6B665E"
 typography:
   families:
     ui: Geist
@@ -217,28 +217,37 @@ and the frame in the same pull request (see "Keeping this file true").
 
 `src/app/globals.css` defines them: light on `:root`, dark on `.dark`, exported
 to Tailwind through `@theme inline`. The `b-*` variable is the name the frames
-use.
+use. The table repeats the front matter's values so it reads on its own, and the
+colours are the one place a value is written twice: `scripts/design-coherence.mjs`
+(`npm run lint:design`) fails when the front matter, this table, `globals.css` and
+the `.pen` differ in any name or value, in either theme.
 
-| Token | `.pen` | CSS variable(s) | Tailwind | Used for |
-|---|---|---|---|---|
-| `bg` | `b-bg` | `--background`, `--bg-primary`, `--input` | `bg-background` | The page, a field's fill |
-| `surface` | `b-surface` | `--card`, `--popover`, `--bg-secondary`, `--bg-elevated` | `bg-card` | Cards, menus, dialogs, the composer, a terminal's head |
-| `surface-raised` | `b-raised` | `--secondary`, `--muted`, `--bg-tertiary` | `bg-secondary` | The chosen segment, an off toggle, hover |
-| `term-bg` | `b-term` | `--term-bg` | `bg-term-bg` | A terminal, a command to approve |
-| `border` | `b-line` | `--border`, `--border-primary` | `border-border` | Hairlines |
-| `border-strong` | `b-line-strong` | `--border-accent` | `border-border-accent` | Outline buttons, fields, dialogs, the scrollbar thumb |
-| `text-primary` | `b-text` | `--foreground`, `--text-primary` | `text-foreground` | Titles, values, active labels |
-| `text-secondary` | `b-text-2` | `--muted-foreground`, `--text-secondary` | `text-text-secondary` | The sentence under a title, inactive labels, a step |
-| `text-muted` | `b-text-3` | `--text-muted` | `text-text-muted` | Meta, times, section labels |
-| `accent` | `b-accent` | `--primary`, `--accent`, `--ring`, `--info` | `bg-primary` | The mark, the primary button, the focus ring |
-| `accent-tint` | `b-accent-tint` | `--accent-dim` | `bg-accent-dim` | The current page or chat, an ask, a chosen chip: opaque |
-| `accent-ink` | `b-accent-ink` | `--accent-ink` | `text-accent-ink` | Text and icons on the tint, a link in a block |
-| `on-accent` | `b-on-accent` | `--primary-foreground`, `--knob` | `text-primary-foreground` | Text on an accent fill, the on toggle's knob |
-| `scrim` | `b-scrim` | `--scrim` | `bg-scrim` | Behind a dialog or a card of More |
-| `status-running` | `b-ok` | `--success` | `text-success` | Agent working |
-| `status-waiting` | `b-wait` | `--warning` | `text-warning` | Agent asking, waiting |
-| `status-error` | `b-err` | `--danger`, `--destructive` | `text-danger` | Agent failed, a destructive action |
-| `status-idle` | `b-text-3` | `--status-idle` | `text-text-muted` | Agent spawned, idle or stopped |
+Every colour `globals.css` defines is a row's CSS variable, and nothing else. An
+older name kept for the screens that still use it reads its token through `var()`
+(`--bg-elevated` is the surface, `--accent-green`, `--accent-amber` and `--accent-red`
+are the three states), so it cannot drift. A new colour is a new row, a new `b-*`
+variable drawn in the `.pen` first, and a pairing in the script.
+
+| Token | Dark | Light | `.pen` | CSS variable(s) | Tailwind | Used for |
+|---|---|---|---|---|---|---|
+| `bg` | `#0E0E0D` | `#FBFAF7` | `b-bg` | `--background`, `--bg-primary`, `--input` | `bg-background` | The page, a field's fill |
+| `surface` | `#161615` | `#F3F0EA` | `b-surface` | `--card`, `--popover`, `--bg-secondary`, `--bg-elevated` | `bg-card` | Cards, menus, dialogs, the composer, a terminal's head |
+| `surface-raised` | `#1F1E1C` | `#EAE6DE` | `b-raised` | `--secondary`, `--muted`, `--bg-tertiary` | `bg-secondary` | The chosen segment, an off toggle, hover |
+| `term-bg` | `#0A0A09` | `#F3F0EA` | `b-term` | `--term-bg` | `bg-term-bg` | A terminal, a command to approve |
+| `border` | `#2A2926` | `#E3DED5` | `b-line` | `--border`, `--border-primary` | `border-border` | Hairlines |
+| `border-strong` | `#3B3935` | `#CBC4B8` | `b-line-strong` | `--border-accent` | `border-border-accent` | Outline buttons, fields, dialogs, the scrollbar thumb |
+| `text-primary` | `#F4F2EE` | `#171614` | `b-text` | `--foreground`, `--text-primary` | `text-foreground` | Titles, values, active labels |
+| `text-secondary` | `#ABA79F` | `#55514A` | `b-text-2` | `--muted-foreground`, `--text-secondary` | `text-text-secondary` | The sentence under a title, inactive labels, a step |
+| `text-muted` | `#8A857D` | `#6B665E` | `b-text-3` | `--text-muted` | `text-text-muted` | Meta, times, section labels |
+| `accent` | `#FF9E42` | `#C76A0E` | `b-accent` | `--primary`, `--accent`, `--ring`, `--info` | `bg-primary` | The mark, the primary button, the focus ring |
+| `accent-tint` | `#2A1C0F` | `#F8EBDC` | `b-accent-tint` | `--accent-dim` | `bg-accent-dim` | The current page or chat, an ask, a chosen chip: opaque |
+| `accent-ink` | `#FFB066` | `#8F4C06` | `b-accent-ink` | `--accent-ink` | `text-accent-ink` | Text and icons on the tint, a link in a block |
+| `on-accent` | `#141210` | `#171614` | `b-on-accent` | `--primary-foreground`, `--knob` | `text-primary-foreground` | Text on an accent fill, the on toggle's knob |
+| `scrim` | `#000000` @ 70% | `#171614` @ 40% | `b-scrim` | `--scrim` | `bg-scrim` | Behind a dialog or a card of More |
+| `status-running` | `#4CC38A` | `#187734` | `b-ok` | `--success`, `--accent-green` | `text-success` | Agent working |
+| `status-waiting` | `#E8C547` | `#8D5E00` | `b-wait` | `--warning`, `--accent-amber` | `text-warning` | Agent asking, waiting |
+| `status-error` | `#EC625A` | `#C9212D` | `b-err` | `--danger`, `--destructive`, `--accent-red` | `text-danger` | Agent failed, a destructive action |
+| `status-idle` | `#8A857D` | `#6B665E` | `b-text-3` | `--status-idle` | `text-text-muted` | Agent spawned, idle or stopped |
 
 The accent is the same orange in both themes' roles; the tint is opaque, so text
 on it measures the same over any background.
