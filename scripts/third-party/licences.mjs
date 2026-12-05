@@ -1,0 +1,358 @@
+/**
+ * The list of the third-party code a packaged Tars ships beyond NOTICE's hand-written parts: the npm packages each
+ * part bundled or packed, and the fonts the renderer's export serves. Generated at build from what was built, never
+ * written by hand (the follow-up #754 named):
+ *
+ * - The renderer: the modules of the chunks its export ships, from Turbopack's own module graph (`next analyze
+ *   export`, written by scripts/build-renderer.mjs right after the build), checked chunk by chunk against out/.
+ * - Each MCP server: the node_modules inputs of its bundle's esbuild metafile (MCP_METAFILE).
+ * - The main process: the packages electron-builder packed into app.asar, read by its afterPack hook
+ *   (scripts/third-party/after-pack.cjs), which writes the list into the resources folder's licenses/.
+ * - The fonts: each @font-face of the export's stylesheets, its woff2's name table (its copyright, and its licence's
+ *   URL: the files carry no licence text), the licence's text from licenses/.
+ *
+ * Each package's licence and notice files go in whole, with its copyright lines; a package that ships no licence file
+ * gets its declared licence's standard text from licenses/, said so. A copyleft or unknown licence stops the build,
+ * every one listed at once for review, unless scripts/third-party/reviewed.json records a decision for that package at
+ * that version and that licence. Nothing in it depends on the run: sorted, no date.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+export class ThirdPartyRefused extends Error {
+  constructor(message) { super(message); this.name = 'ThirdPartyRefused'; }
+}
+const refuse = message => { throw new ThirdPartyRefused(message); };
+
+/** The list's file name, in the resources folder's licenses/. */
+export const LIST_NAME = 'third-party.txt';
+/** Where each MCP server's build writes its esbuild metafile, relative to its folder. */
+export const MCP_METAFILE = 'dist/meta.json';
+
+const posix = p => String(p).replace(/\\/g, '/');
+
+/** The folder of the package a module's file belongs to (the last node_modules on its path), or null for Tars's own. */
+export function packageDir(file) {
+  const segs = posix(file).replace(/^\[project\]\//, '').split('/');
+  const at = segs.lastIndexOf('node_modules');
+  if (at < 0 || at + 1 >= segs.length) return null;
+  const scoped = segs[at + 1].startsWith('@');
+  if (scoped && at + 2 >= segs.length) return null;
+  return segs.slice(0, at + (scoped ? 3 : 2)).join('/');
+}
+
+const sortedUnique = items => [...new Set(items)].sort();
+
+/** An MCP bundle's packages: its metafile's node_modules inputs, relative to the project (its folder is `mcpDir`). */
+export function packagesFromMetafile(meta, mcpDir) {
+  const dirs = Object.keys(meta?.inputs ?? {}).map(packageDir).filter(Boolean);
+  return sortedUnique(dirs.map(d => path.posix.normalize(`${posix(mcpDir)}/${d}`)));
+}
+
+/** The main process's packages: the package roots app.asar holds (a package.json right under a node_modules name). */
+export function packagesFromAsar(files) {
+  const dirs = [];
+  for (const f of files) {
+    const p = posix(f).replace(/^\/+/, '');
+    if (!p.endsWith('/package.json')) continue;
+    const dir = p.slice(0, -'/package.json'.length);
+    if (packageDir(`${dir}/x`) === dir) dirs.push(dir);
+  }
+  return sortedUnique(dirs);
+}
+
+/**
+ * The renderer's packages: the modules of the chunks the export ships (`shipped`, their file names), from `next
+ * analyze export`'s JSON Lines. A shipped chunk the graph does not list means the graph is not the export's.
+ */
+export function packagesFromGraph(jsonl, shipped) {
+  const paths = new Map();
+  const outputs = new Map();
+  for (const line of String(jsonl).split('\n')) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    if (r.type === 'module') paths.set(r.ident, r.path);
+    else if (r.type === 'output') {
+      const name = path.posix.basename(posix(r.filename));
+      outputs.set(name, [...(outputs.get(name) ?? []), ...r.modules]);
+    }
+  }
+  if (paths.size === 0) refuse('the renderer\'s module graph holds no module: it is not a graph `next analyze export` wrote');
+  if (shipped.length === 0) refuse('the export ships no chunk: there is nothing to read the renderer\'s packages from');
+  const missing = shipped.filter(c => !outputs.has(c));
+  if (missing.length) refuse(`the renderer's module graph does not list ${missing.length} chunk(s) the export ships (${missing.slice(0, 5).join(', ')}): it is not the graph of this export's build`);
+  const dirs = [];
+  for (const c of shipped) {
+    for (const ident of outputs.get(c)) dirs.push(packageDir(paths.get(ident) ?? ident.replace(/ \[.*$/, '')));
+  }
+  return sortedUnique(dirs.filter(Boolean));
+}
+
+/** Licences that ask for attribution and their text, and no more. */
+const PERMISSIVE = new Set(['MIT', 'MIT-0', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Apache-2.0', 'Unlicense', 'CC0-1.0', 'BlueOak-1.0.0', 'Python-2.0', 'Zlib', 'CC-BY-3.0', 'CC-BY-4.0', 'BSL-1.0', 'X11']);
+const COPYLEFT = /^(A?GPL|LGPL|MPL|EPL|CDDL|EUPL|OSL|CPL|CC-BY-SA|CC-BY-NC-SA)-/i;
+const RANK = { permissive: 0, copyleft: 1, unknown: 2 };
+
+function leaf(id) {
+  const plain = id.replace(/\+$/, '');
+  if (PERMISSIVE.has(plain)) return { verdict: 'permissive', chosen: plain };
+  if (COPYLEFT.test(plain)) return { verdict: 'copyleft', chosen: plain };
+  return { verdict: 'unknown', chosen: plain };
+}
+
+/**
+ * An SPDX expression judged: `A OR B` is the better of the two (its permissive alternative), `A AND B` the worse,
+ * `A WITH exception` is A's. Anything that does not parse is unknown.
+ */
+export function classify(expr) {
+  const tokens = String(expr ?? '').match(/\(|\)|[^\s()]+/g) ?? [];
+  let i = 0;
+  const atom = () => {
+    const t = tokens[i++];
+    if (t === undefined || t === ')' || /^(AND|OR|WITH)$/.test(t)) throw new Error('bad');
+    if (t === '(') {
+      const v = or();
+      if (tokens[i++] !== ')') throw new Error('bad');
+      return v;
+    }
+    const v = leaf(t);
+    if (tokens[i] === 'WITH') { i++; if (!tokens[i++]) throw new Error('bad'); }
+    return v;
+  };
+  const and = () => {
+    let v = atom();
+    while (tokens[i] === 'AND') { i++; const w = atom(); v = RANK[w.verdict] > RANK[v.verdict] ? w : { ...v, chosen: v.verdict === 'permissive' && w.verdict === 'permissive' ? null : v.chosen }; }
+    return v;
+  };
+  const or = () => {
+    let v = and();
+    while (tokens[i] === 'OR') { i++; const w = and(); if (RANK[w.verdict] < RANK[v.verdict]) v = w; }
+    return v;
+  };
+  try {
+    if (tokens.length === 0) return { verdict: 'unknown', chosen: null };
+    const v = or();
+    if (i !== tokens.length) throw new Error('bad');
+    return v;
+  } catch {
+    return { verdict: 'unknown', chosen: null };
+  }
+}
+
+/** The licence a package.json declares, as an SPDX expression: its license field, or its legacy licenses array. */
+export function declaredLicence(json) {
+  const type = l => (typeof l === 'string' ? l : l?.type ?? '');
+  if (json.license) return type(json.license);
+  if (Array.isArray(json.licenses) && json.licenses.length) {
+    const ids = json.licenses.map(type).filter(Boolean);
+    return ids.length > 1 ? `(${ids.join(' OR ')})` : ids[0] ?? '';
+  }
+  return '';
+}
+
+const LICENCE_FILE = /^((un)?licen[cs]e|copying)([-._].*)?$/i;
+const NOTICE_FILE = /^notice([-._].*)?$/i;
+
+/** The copyright lines of a set of files, never a template's or prose's (the rule of cliproxy's notice). */
+function copyrights(files) {
+  const lines = new Set();
+  for (const f of files) {
+    for (const raw of f.text.split('\n')) {
+      const line = raw.trim();
+      const stated = /^copyright\s*(\(c\)|©)|^copyright\s+\d{4}/i.test(line) || /(\(c\)|©)\s*\d{4}/i.test(line);
+      if (stated && !/\[yyyy\]|\{yyyy\}|<year>/i.test(line)) lines.add(line);
+    }
+  }
+  return [...lines];
+}
+
+const author = a => (typeof a === 'string' ? a : a?.name ? `${a.name}${a.email ? ` <${a.email}>` : ''}` : '');
+
+const RULE = '='.repeat(72);
+const TITLE = /^=== (.+) ===$/;
+
+/** A section's title line, under a rule of 72 "=": marked, so that no licence's own text can make one. */
+export function sectionTitleLine(title) {
+  return `=== ${title} ===`;
+}
+
+/** The titles of a list's sections, in order. */
+export function sectionTitles(text) {
+  return text.split('\n').map(l => TITLE.exec(l)?.[1]).filter(Boolean);
+}
+
+const ending = text => (text.endsWith('\n') ? text : `${text}\n`);
+const body = files => (files.length === 1 ? ending(files[0].text) : files.map(f => `--- ${f.name}\n${ending(f.text)}`).join('\n'));
+
+/** What a font's licence URL (its woff2's name ID 14) names, and the text licenses/ holds for it. */
+const FONT_LICENCES = [
+  [/^https?:\/\/(openfontlicense\.org|scripts\.sil\.org\/OFL)\b/i, 'OFL-1.1'],
+  [/^https?:\/\/www\.apache\.org\/licenses\/LICENSE-2\.0\b/i, 'Apache-2.0'],
+];
+
+/** A WOFF2's name table records (platform 3), by name ID: 0 its copyright, 1 its family, 13 and 14 its licence. */
+export function woff2Names(buf) {
+  if (buf.toString('latin1', 0, 4) !== 'wOF2') refuse('not a WOFF2 file');
+  const count = buf.readUInt16BE(12);
+  const compressed = buf.readUInt32BE(20);
+  let at = 48;
+  const b128 = () => {
+    let v = 0;
+    for (let k = 0; k < 5; k++) {
+      const b = buf[at++];
+      v = (v * 128) + (b & 0x7f);
+      if (!(b & 0x80)) return v;
+    }
+    refuse('a WOFF2 table directory that does not parse');
+  };
+  const tables = [];
+  for (let k = 0; k < count; k++) {
+    const flags = buf[at++];
+    let tag = flags & 63;
+    if (tag === 63) { tag = buf.toString('latin1', at, at + 4); at += 4; }
+    const version = flags >> 6;
+    const length = b128();
+    const transformed = tag === 10 || tag === 11 ? version === 0 : version !== 0;
+    tables.push({ tag, length: transformed ? b128() : length });
+  }
+  const data = zlib.brotliDecompressSync(buf.subarray(at, at + compressed));
+  let offset = 0;
+  let name = null;
+  for (const t of tables) {
+    if (t.tag === 5 || t.tag === 'name') name = data.subarray(offset, offset + t.length);
+    offset += t.length;
+  }
+  const out = {};
+  if (!name) return out;
+  const records = name.readUInt16BE(2);
+  const strings = name.readUInt16BE(4);
+  for (let r = 0; r < records; r++) {
+    const p = 6 + 12 * r;
+    const id = name.readUInt16BE(p + 6);
+    if (name.readUInt16BE(p) !== 3 || ![0, 1, 13, 14].includes(id) || id in out) continue;
+    const s = Buffer.from(name.subarray(strings + name.readUInt16BE(p + 10), strings + name.readUInt16BE(p + 10) + name.readUInt16BE(p + 8)));
+    out[id] = s.swap16().toString('utf16le');
+  }
+  return out;
+}
+
+function walk(dir, ext) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? walk(p, ext) : e.name.endsWith(ext) ? [p] : [];
+  });
+}
+
+/** The fonts the export serves: each @font-face of its stylesheets, read from its woff2, by family. */
+export function fontsFromExport(outDir) {
+  const families = new Map();
+  for (const css of walk(path.join(outDir, '_next', 'static'), '.css').sort()) {
+    for (const m of fs.readFileSync(css, 'utf8').matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+      const family = /font-family:\s*([^;]+)/.exec(m[1])?.[1].trim().replace(/^['"]|['"]$/g, '');
+      if (!family) continue;
+      for (const u of m[1].matchAll(/url\(\s*['"]?([^)'"]+\.woff2)['"]?\s*\)/g)) {
+        const file = path.resolve(path.dirname(css), u[1]);
+        if (!families.has(family)) families.set(family, new Set());
+        families.get(family).add(file);
+      }
+    }
+  }
+  return [...families.keys()].sort().map(family => {
+    const files = [...families.get(family)].sort();
+    const copyright = new Set();
+    let licence = null;
+    for (const file of files) {
+      const names = woff2Names(fs.readFileSync(file));
+      if (!names[0]) refuse(`${family}: ${path.basename(file)} states no copyright (its name table has no ID 0)`);
+      copyright.add(names[0]);
+      const url = names[14] ?? '';
+      const found = FONT_LICENCES.find(([re]) => re.test(url));
+      if (!found) refuse(`${family}: ${path.basename(file)}'s licence URL ${url || '(none)'} is not one the list knows the text of`);
+      licence = found[1];
+    }
+    return { family, files: files.map(f => path.basename(f)), copyright: [...copyright].join(' | '), licence };
+  });
+}
+
+/** The folder of the resources where the list goes, for electron-builder's afterPack context. */
+export function listPath({ appOutDir, electronPlatformName, productFilename }) {
+  const resources = electronPlatformName === 'darwin' || electronPlatformName === 'mas'
+    ? path.join(appOutDir, `${productFilename}.app`, 'Contents', 'Resources')
+    : path.join(appOutDir, 'resources');
+  return path.join(resources, 'licenses', LIST_NAME);
+}
+
+/**
+ * The list: every package each part ships (`parts`: a label and its package folders, relative to `root`), once per
+ * name and version, then the fonts. Refused, with every problem listed, when a licence is copyleft or unknown and not
+ * reviewed, when a package ships no licence text and licenses/ has no standard text for its licence, or when a carried
+ * text could make a section of its own.
+ */
+export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir }) {
+  const problems = [];
+  const packages = new Map();
+  for (const part of parts) {
+    for (const dir of part.dirs) {
+      const file = path.join(root, dir, 'package.json');
+      if (!fs.existsSync(file)) { problems.push(`${dir} (shipped by ${part.label}) holds no package.json`); continue; }
+      const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const key = `${json.name} ${json.version}`;
+      const entry = packages.get(key) ?? { name: json.name, version: json.version, json, dirs: [], parts: new Set() };
+      entry.dirs.push(dir);
+      entry.parts.add(part.label);
+      packages.set(key, entry);
+    }
+  }
+  const byName = (a, b) => (a.name === b.name ? a.version.localeCompare(b.version, 'en', { numeric: true }) : a.name < b.name ? -1 : 1);
+  const sections = [];
+  for (const p of [...packages.values()].sort(byName)) {
+    const named = `${p.name} ${p.version}`;
+    const shippedBy = [...p.parts].sort().join(', ');
+    const dir = path.join(root, p.dirs.sort()[0]);
+    const licence = declaredLicence(p.json);
+    const { verdict, chosen } = classify(licence);
+    const review = reviewed.find(r => r.package === p.name && r.version === p.version && r.licence === licence);
+    if (verdict !== 'permissive' && !review) problems.push(`${named}: ${licence || '(no licence declared)'} (${verdict}), shipped by ${shippedBy}`);
+    const names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
+    const read = name => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8') });
+    // "SEE LICENSE IN <file>": the package names its licence's file itself.
+    const namedFile = /^SEE LICEN[CS]E IN (.+)$/i.exec(licence)?.[1].trim();
+    const own = names.filter(n => LICENCE_FILE.test(n) || n === namedFile);
+    let files = [...own, ...names.filter(n => NOTICE_FILE.test(n) && !own.includes(n))].map(read);
+    const head = [`Shipped by: ${shippedBy}`, `Licence: ${licence || '(none declared)'}`, `Source: https://www.npmjs.com/package/${p.name}/v/${p.version}`];
+    const found = copyrights(files);
+    if (own.length === 0) {
+      const standard = chosen && path.join(licencesDir, `${chosen}.txt`);
+      if (!standard || !fs.existsSync(standard)) {
+        problems.push(`${named}: ships no licence file, and licenses/ has no standard text for ${chosen ?? (licence || 'its licence')}`);
+        continue;
+      }
+      head.push(`${p.name} ships no licence file: the ${chosen} License's standard text follows (licenses/${chosen}.txt).`);
+      files = [{ name: `licenses/${chosen}.txt`, text: fs.readFileSync(standard, 'utf8') }, ...files];
+    }
+    const by = author(p.json.author);
+    head.push(...(found.length ? found.map(c => `Copyright: ${c}`) : [by ? `Copyright: not stated in its files; author (package.json): ${by}` : 'Copyright: not stated']));
+    if (review) head.push(`Reviewed: ${review.decision}`);
+    const forged = files.find(f => f.text.split('\n').some(l => TITLE.test(l)));
+    if (forged) { problems.push(`${named}: its ${forged.name} holds a line of the form of the list's section titles, which would make a section of its own`); continue; }
+    sections.push(`${RULE}\n${sectionTitleLine(named)}\n${head.join('\n')}\n\n${body(files)}`);
+  }
+  for (const f of [...fonts].sort((a, b) => (a.family < b.family ? -1 : 1))) {
+    const text = path.join(licencesDir, `${f.licence}.txt`);
+    if (!fs.existsSync(text)) { problems.push(`Font ${f.family}: licenses/ has no text for ${f.licence}`); continue; }
+    sections.push(`${RULE}\n${sectionTitleLine(`Font: ${f.family}`)}\nServed by: the renderer (${f.files.join(', ')})\nLicence: ${f.licence}\nCopyright: ${f.copyright}\n\n${ending(fs.readFileSync(text, 'utf8'))}`);
+  }
+  if (problems.length) refuse(`the third-party list is refused, for review (scripts/third-party/reviewed.json records a decision):\n- ${problems.join('\n- ')}`);
+  const intro = [
+    'Tars: third-party software in this package',
+    '',
+    `The ${packages.size} npm packages the renderer's export, the MCP servers' bundles and the main process ship, and the`,
+    `${fonts.length} font families the renderer serves, each with its licence and copyright. Generated when the package`,
+    'is built, from what each part bundled or packed (scripts/third-party/). NOTICE, beside the licenses/ folder,',
+    'names the rest.',
+    '',
+  ].join('\n');
+  return [intro, ...sections].join('\n');
+}

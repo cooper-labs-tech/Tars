@@ -39,6 +39,7 @@
     "directories": {
       "output": "release"
     },
+    "afterPack": "./scripts/third-party/after-pack.mjs",
     "files": [
       "electron/dist/**/*",
       "electron/resources/**/*",

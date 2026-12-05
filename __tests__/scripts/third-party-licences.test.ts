@@ -341,7 +341,7 @@ describe('9, 10 and 11. the list itself', () => {
 describe('12. the list reaches the package', () => {
   it('electron-builder runs the hook that writes it, which is in the tree', () => {
     const build = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).build as { afterPack?: string };
-    expect(build.afterPack).toBe('scripts/third-party/after-pack.cjs');
+    expect(build.afterPack).toBe('./scripts/third-party/after-pack.mjs');
     expect(fs.existsSync(path.join(ROOT, build.afterPack!))).toBe(true);
   });
 
@@ -352,7 +352,11 @@ describe('12. the list reaches the package', () => {
   });
 
   it('each MCP bundle is built with its metafile, which the list reads', () => {
-    for (const m of fs.readdirSync(ROOT).filter(d => /^mcp-/.test(d) && fs.existsSync(path.join(ROOT, d, 'package.json')))) {
+    // mcp-shared has no build of its own: the six servers' bundles take it in.
+    const bundled = fs.readdirSync(ROOT).filter(d => /^mcp-/.test(d) && fs.existsSync(path.join(ROOT, d, 'package.json')))
+      .filter(d => (JSON.parse(fs.readFileSync(path.join(ROOT, d, 'package.json'), 'utf8')).scripts ?? {}).build);
+    expect(bundled.length).toBe(6);
+    for (const m of bundled) {
       const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, m, 'package.json'), 'utf8')).scripts as Record<string, string>;
       expect(scripts.build, m).toContain(`--metafile=${tp.MCP_METAFILE}`);
     }

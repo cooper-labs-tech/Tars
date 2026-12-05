@@ -1,0 +1,4 @@
+{
+  "about": "Decisions on the copyleft or unknown licences the third-party list (scripts/third-party/licences.mjs) stops the build on. Each holds for that package, at that version, under that licence: a new version or licence is listed for review again. The decisions are the owner's.",
+  "reviewed": []
+}
