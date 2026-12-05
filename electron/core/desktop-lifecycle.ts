@@ -4,9 +4,9 @@ import { registerDesktopShellHandlers } from '../handlers/desktop-shell-handlers
 
 /**
  * The Windows app lifecycle: a close that hides to the tray, no application
- * menu, the end of the Windows session; darwin and linux keep Electron's
- * defaults there (the application menu, a close that closes). And one
- * instance per profile, on every platform.
+ * menu, the end of the Windows session; darwin and linux keep a close that
+ * closes (macOS has Tars's own menu, core/app-menu.ts). And one instance per
+ * profile, on every platform.
  */
 
 /** Set by before-quit: from then on a close is a close, never a hide. */
