@@ -46,7 +46,7 @@ typography:
     ui: Geist
     mono: Geist Mono
     display: Instrument Serif
-  scale: [11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 18, 20, 26, 28, 32, 34, 36, 44]
+  scale: [11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 18, 20, 22, 26, 28, 32, 34, 36, 44]
   roles:
     page-title:      { family: ui,      size: 44,   weight: 600, leading: 1.1, tracking: -3% }
     thread-title:    { family: ui,      size: 36,   weight: 600, leading: 1.1, tracking: -3% }
@@ -54,7 +54,10 @@ typography:
     dialog-title:    { family: ui,      size: 32,   weight: 600, leading: 1.1, tracking: -3% }
     splash-wordmark: { family: display, size: 36 }
     wordmark:        { family: display, size: 28 }
+    section-title:   { family: ui,      size: 22,   weight: 600, leading: 1.25 }
+    card-name:       { family: display, size: 22,   leading: 1.15 }
     ask-title:       { family: ui,      size: 18,   weight: 600, leading: 1.45 }
+    thread-ask-title: { family: ui,     size: 17,   weight: 600, leading: 1.45 }
     setting-title:   { family: ui,      size: 18,   weight: 500, leading: 1.45 }
     page-subtitle:   { family: ui,      size: 17,   weight: 400, leading: 1.4 }
     dialog-subtitle: { family: ui,      size: 16,   weight: 400, leading: 1.4 }
@@ -132,7 +135,8 @@ components:
     background: "{accent-tint}"
     padding-home: [24, 28]
     padding-thread: [22, 24]
-    title: "{ask-title} in {accent-ink}"
+    title-home: "{ask-title} in {accent-ink}"
+    title-thread: "{thread-ask-title} in {accent-ink}"
     call: "{call}, at most 160 tall, scrolls"
     answers: "button lg: Allow once (primary), Decline (secondary)"
   terminal-pane:
@@ -300,9 +304,12 @@ Fills, and what each theme has to respect:
 
 ## Typography
 
-The scale in the front matter is the one `design/modern-a.pen` draws, and no
-other. `@theme` still carries older steps (9 to 11, 24, 40) while the screens
-using them move to B; nothing new goes under 11.5 or off the scale. Each role:
+The scale in the front matter is the one the `B · …` frames of
+`design/modern-a.pen` draw, and no other. The `B Editorial · …` frames beside them
+are the direction's study, from before it was chosen, not its specification: their
+15.5 and 16.5 are not steps. `@theme` and a few screens not yet in B still carry
+older steps (9 to 11, 24, 30, 40), which move to B with their screens; nothing new
+goes under 11.5 or off the scale. Each role:
 
 | Role | Where |
 |---|---|
@@ -311,7 +318,10 @@ using them move to B; nothing new goes under 11.5 or off the scale. Each role:
 | `phone-title` | A phone screen's title (the mobile app's frames) |
 | `dialog-title` | A dialog's title (`ui/DialogShell`) |
 | `splash-wordmark`, `wordmark` | The splash, the sidebar's brand row |
-| `ask-title` | An ask's heading: "Asks to run a command" |
+| `section-title` | A heading inside a page's column: a new chat's "Its conversation starts with your first message" |
+| `card-name` | A card of More's name, in its head (`NewShell/PageCard.tsx`) |
+| `ask-title` | Home's ask, its agent named in it: "Frontend asks to run a command" |
+| `thread-ask-title` | An ask at the end of a thread, its agent named above it: "Asks to run a command" |
 | `setting-title` | A setting's title inside a page |
 | `page-subtitle` | The sentence under a page title, in `text-secondary` |
 | `dialog-subtitle` | The sentence under a dialog title |
@@ -371,7 +381,7 @@ retired area of `tars-redesign.pen`; never draw on them.
   right; 32 below it before the content. It has no fixed height.
 - **A page of More is a card** above the app (`NewShell/PageCard.tsx`): over the
   `scrim`, sized and drawn as `page-card`. Its head, padded 22 on the left and 14
-  elsewhere, carries the page's icon, its name in 22 serif, `esc` and a 26 close
+  elsewhere, carries the page's icon, its name in `card-name`, `esc` and a 26 close
   square; its body scrolls, padded 18, 26, 22, and its page drops the title the
   head repeats (`ui/CardTitle`).
 - **Status bar** at the foot of the terminals grid
