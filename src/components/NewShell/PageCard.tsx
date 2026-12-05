@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { CardTitleContext } from '@/components/ui/CardTitle';
+import { openLayer } from '@/lib/layer-stack';
 import type { MorePage } from './more-pages';
 
 /**
@@ -11,19 +12,20 @@ import type { MorePage } from './more-pages';
  * the scrim and its route does not move; the card's head carries the page's
  * icon and name, Escape, the cross or a click on the scrim closes it. The page
  * inside is the one its own route shows, unchanged, but for a header that
- * would only repeat the card's name (ui/CardTitle).
+ * would only repeat the card's name (ui/CardTitle). It is a layer
+ * (`lib/layer-stack`), as a dialog is: a dialog opened over it takes Escape and
+ * Tab first, and Escape closes the card only once nothing is over it.
  */
 export function PageCard({ page, onClose }: { page: MorePage; onClose: () => void }) {
   const card = useRef<HTMLDivElement>(null);
 
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+
   useEffect(() => {
     card.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return openLayer({ element: () => card.current, onClose: () => close.current() });
+  }, []);
 
   const Icon = page.icon;
   const Page = page.Page;

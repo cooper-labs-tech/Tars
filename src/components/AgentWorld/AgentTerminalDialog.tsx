@@ -233,6 +233,7 @@ export default function AgentTerminalDialog({
   return (
     <DialogShell
       onClose={onClose}
+      label={agent.name || 'Agent'}
       width={860}
       className="[&_button:not(:disabled)]:cursor-pointer"
     >
