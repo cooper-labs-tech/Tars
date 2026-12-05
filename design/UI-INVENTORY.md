@@ -57,8 +57,9 @@ it off (JeanBrasse, 12/10). Off, the app draws exactly as before. On:
 | Surface | Frames |
 |---|---|
 | The new shell: main menu (Chat, Projects, then Dashboard, Kanban and Schedules), New chat, the fixed first entry Tars, all projects (today's room, /chat), the chat list, More at the foot | `tars-redesign.pen`: Shell · chats · empty, Shell · chats · list, a chat open |
-| More open: Agents, Review, Logs, Vault, Extensions, Usage, Resources, Brain, Settings, What's New | `tars-redesign.pen`: Shell · chats · More open |
+| More open: Inbox, Agents, Review, Logs, Vault, Extensions, Usage, Resources, Brain, Settings, What's New | `tars-redesign.pen`: Shell · chats · More open |
 | A page of More, opened as a card above the app, over a scrim, the page under it not moving | `tars-redesign.pen`: Shell · chats · Settings card |
+| Inbox, a page of More (`/inbox`, listed with the pages below): what Tars and the orchestrators send the owner, newest first, read from the owner's inbox; each item with its sender, Tars or the agent by name, apart from its text, its project, kind and time; the text as text, a question's choices as rows; a text cut says so; "Nothing for you yet" before the first | `tars-redesign.pen`: Shell · chats · Inbox card, Inbox · states (each with its light copy), Inbox · notes |
 | Tars, all projects: the current Chat page, unchanged, in the new shell | `chat-redesign-a.pen`: Chat · chats · Tars, all projects |
 | The chat list, read from the chats' records (#361): Pinned, Active, Working, Snoozed and Settled, the last two folded; each row with its title, project and number, and its runner's state; the project filter; "No chats yet" before a project has an orchestrator | `tars-redesign.pen`: Shell · chats · list, a chat open, Shell · chats · empty |
 | A chat's actions, behind the dots on its row: pin, rename in place, snooze until a chosen time, settle, make it the project's inbox, delete. Delete asks first; a refusal says why in the store's words and names the work out; a deletion that leaves its runner's worktree on disk, or its uncommitted work on a wip/ branch, says what stays and where above the list until ok puts it away | `tars-redesign.pen`: Shell · chats · a chat's actions · states |
@@ -69,6 +70,7 @@ it off (JeanBrasse, 12/10). Off, the app draws exactly as before. On:
 | A project's page, `/project` (listed with the pages below): its chats by number, Main named as its inbox, its team with what each agent is on, its Dashboard terminals and its room | `tars-redesign.pen`: Shell · chats · project page, from the records |
 
 The specs that walk them with the switch on are `e2e/new-interface-shell.spec.ts`,
+`e2e/new-interface-inbox.spec.ts`,
 `e2e/new-interface-chats.spec.ts`, `e2e/new-interface-chat-page.spec.ts` and
 `e2e/new-interface-chat-send.spec.ts`.
 
@@ -87,7 +89,7 @@ shows: Chats · shell · notes, Chats · the list from the records · notes, Cha
 page from the transcripts · notes, and Chats · chat page · notes, which also says how
 the room relates to the chats and what follows the Backend's v2.2.
 
-## Pages (18)
+## Pages (19)
 
 | Route | Name | Frame |
 |---|---|---|
@@ -107,6 +109,7 @@ the room relates to the chats and what follows the Backend's v2.2.
 | `/resources` | Resources (this computer: the heavy-run slot and its queue, what each agent and project holds, the disk janitor; ?view= names the view) | Resources (2.0.5) · heavy runs, · agents and projects, · disk (each with its light copy and at the narrowest window), · heavy runs · states, · agents and projects · states, · disk · states (each with its light copy), · notes; since 2.0.6, the machine's terminals as a fifth figure of Heavy runs, in main's words: Resources (2.0.6) · heavy runs, terminals left (its light copy, the narrowest window), · terminals left · states (and its light copy) |
 | `/memory` | Brain (Projects / Agents / Backends) | Brain · Projects, Brain · Agents, Brain · Backends; a project's row naming the older copy of its memory: Brain · Projects · a row with an older copy · states (and its light copy); fifty agents and a thousand memory files fitted to the canvas, a project's memory one box, with the zoom controls: Brain · Agents · fifty agents, fitted; a project opened, the list of its memory files and one of them open: Brain · Agents · a project's memory files, Brain · Agents · a project's memory file, open (panel); since 2.0.6, a project's MEMORY.md close to or past what Claude Code reads, in guard.notice's words on its row and above the file: Brain · Projects · MEMORY.md past what Claude Code reads (2.0.6) · states (and its light copy) |
 | `/whats-new` | What's new | What's new · dark |
+| `/inbox` | Inbox (the new shell's, a page of More: what Tars and the orchestrators send the owner) | Shell · chats · Inbox card, Inbox · states (each with its light copy) |
 | `/settings` | Settings | see below |
 | `/tray-panel` | Tray panel (menu-bar popover) | Tray panel |
 

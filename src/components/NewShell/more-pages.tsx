@@ -2,12 +2,12 @@
 
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
-import { Archive, BarChart2, Bot, Brain, FileDiff, Gauge, Gift, Puzzle, ScrollText, Settings } from 'lucide-react';
+import { Archive, BarChart2, Bot, Brain, FileDiff, Gauge, Gift, Inbox, Puzzle, ScrollText, Settings } from 'lucide-react';
 import { LoadingPanel } from '@/components/ui';
 
 const loading = () => <LoadingPanel what="Opening the page" />;
 
-export type MorePageId = 'agents' | 'review' | 'logs' | 'vault' | 'extensions' | 'usage' | 'resources' | 'brain' | 'settings' | 'whats-new';
+export type MorePageId = 'inbox' | 'agents' | 'review' | 'logs' | 'vault' | 'extensions' | 'usage' | 'resources' | 'brain' | 'settings' | 'whats-new';
 
 export interface MorePage {
   id: MorePageId;
@@ -19,9 +19,11 @@ export interface MorePage {
 
 /**
  * The pages of More, in the order of `Shell · chats · More open`. Each opens as
- * a card above the app; Settings starts a group of its own, after a rule.
+ * a card above the app; Settings starts a group of its own, after a rule. The
+ * owner's inbox comes first (`Shell · chats · Inbox card`).
  */
 export const MORE_PAGES: MorePage[] = [
+  { id: 'inbox', label: 'Inbox', icon: Inbox, Page: dynamic(() => import('@/app/inbox/page'), { ssr: false, loading }) },
   { id: 'agents', label: 'Agents', icon: Bot, Page: dynamic(() => import('@/app/agents/page'), { ssr: false, loading }) },
   { id: 'review', label: 'Review', icon: FileDiff, Page: dynamic(() => import('@/app/review/page'), { ssr: false, loading }) },
   { id: 'logs', label: 'Logs', icon: ScrollText, Page: dynamic(() => import('@/app/logs/page'), { ssr: false, loading }) },

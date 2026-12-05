@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-04',
+    updates: [
+      'With the new interface, More opens your inbox: what Tars and your orchestrators send you, newest first, the list your phone reads. Each message says who sent it, Tars or the agent by name, apart from its text, with its project and time; a question shows its choices. More counts what came since you last opened it.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

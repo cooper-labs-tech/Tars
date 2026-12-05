@@ -12,6 +12,7 @@ import { Brand, BrandMark } from '@/components/Brand';
 import { Button } from '@/components/ui';
 import { useWhatsNewBadge } from '@/components/Sidebar';
 import { useAppPathname } from '@/hooks/useAppPathname';
+import { useInboxUnseen } from '@/hooks/useOwnerInbox';
 import { useElectronAgents } from '@/hooks/useElectron';
 import { shellPlaceFor, type ShellPlace } from '@/lib/new-shell';
 import { useStore } from '@/store';
@@ -60,6 +61,7 @@ function ListOfChats({ filter, onFilter }: { filter: string | null; onFilter: (p
 export default function NewSidebar({ onOpenPage }: { onOpenPage: (id: MorePageId) => void }) {
   const place = shellPlaceFor(useAppPathname());
   const whatsNewHasNew = useWhatsNewBadge();
+  const inboxUnseen = useInboxUnseen();
   const { vaultUnreadCount, pendingUpdateVersion, setUpdateBannerDismissed } = useStore();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreArea = useRef<HTMLDivElement>(null);
@@ -205,6 +207,9 @@ export default function NewSidebar({ onOpenPage }: { onOpenPage: (id: MorePageId
                 >
                   <page.icon className={iconClass(false)} />
                   <span className={labelClass(false)}>{page.label}</span>
+                  {page.id === 'inbox' && inboxUnseen > 0 && (
+                    <span className="font-mono text-[10.5px] text-foreground">{inboxUnseen}</span>
+                  )}
                   {page.id === 'vault' && vaultUnreadCount > 0 && (
                     <span className="font-mono text-[10.5px] text-status-idle">{vaultUnreadCount}</span>
                   )}
