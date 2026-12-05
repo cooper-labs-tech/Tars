@@ -13,11 +13,7 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * The real app on a sandbox HOME, and the real orchestrator MCP server (mcp-orchestrator/dist/bundle.js) run with
  * the identity Tars hands agent o1 (a token of its own, its id, its project, Tars's instance), spoken to over stdio
  * as Claude Code speaks to it. Settings name a recording stand-in as codex's CLI; a second stand-in is a CLI of
- * the agent's own choosing. Both record their argv and stay up, as a CLI would, except when Tars asks codex's two
- * questions outside the terminal (`--help` for its flags, `login status`): there they end at once with no answer,
- * which Tars reads as it read their silence until its 10 s ran out (no flags known, sign-in unknown). Measured on
- * 2026-12-06: left up, those two outlived every run whose app quit within the 10 s, reparented to launchd, 20 of
- * them since 2026-12-03.
+ * the agent's own choosing. Both record their argv and stay up, as a CLI would.
  *
  * Asserted:
  * 1. create_agent makes a codex agent with its model, effort and permission mode, and agents.json keeps them;
@@ -41,7 +37,6 @@ test('an agent makes and starts an agent on any provider and any CLI through its
     const file = path.join(bin, name);
     fs.writeFileSync(file, `#!${process.execPath}
 require('fs').appendFileSync(${JSON.stringify(launchesFile)}, JSON.stringify({ bin: ${JSON.stringify(name)}, argv: process.argv.slice(2), cwd: process.cwd(), agent: process.env.CLAUDE_AGENT_ID || null }) + '\\n');
-if (process.argv[2] === '--help' || process.argv[2] === 'login') process.exit(2);
 process.stdout.write('${name} ready\\r\\n');
 setInterval(() => {}, 1 << 30);
 `, { mode: 0o755 });
