@@ -123,10 +123,14 @@ every edge", is the reference):
   lists.
 - [ ] Contrast: AA for every text against what it sits on, measured, in both
   themes (`DESIGN.md`, "Contrast, measured").
-- [ ] The minimum window, 1200 by 800, and a large one: nothing clipped,
-  nothing overlapping.
+- [ ] The minimum window (`window-minimum` in the front matter) and a large one:
+  nothing clipped, nothing overlapping.
 - [ ] Words: what Tars actually knows. Never a figure or a word the data does not
   carry.
+- [ ] The three platforms, macOS, Windows and Linux: the window controls and the
+  drag region (the traffic lights, `WindowsCaption`), the scrollbars, a long path
+  with either separator, and the self-hosted fonts, which must render the same on
+  each.
 
 ## The same pull request
 
@@ -136,18 +140,28 @@ every edge", is the reference):
   request.
 - A new surface: drawn first, then a row in `design/UI-INVENTORY.md` and an entry
   in `e2e/surfaces.mjs`, then built.
-- Every user-visible change also carries its changelog line
-  (`src/data/changelog.ts`) and the docs it falsified (CLAUDE.md, Workflow
-  Rule 1).
+- Every user-visible change also carries, in the same pull request (CLAUDE.md,
+  Workflow Rule 1): its changelog line (`src/data/changelog.ts`) with the version
+  bump in `package.json`, the docs it falsified, and new `screenshots/` when a
+  surface changed, taken from the real app, never by hand.
 - No em or en dash in anything a user reads, this repository's documents
   included (`node scripts/check-dashes.mjs`).
 
 ## Before you push
 
 ```bash
-npm run lint:design     # radius, shadow, gradient, raw palette, hex
-node scripts/check-dashes.mjs
 npx tsc --noEmit
+npm run lint            # eslint
+npm run lint:design     # radius, shadow, gradient, raw palette, hex
+npm run check:names     # no private name
+node scripts/check-dashes.mjs
+npm run e2e:guard       # when a surface was added
 ```
 
 And look at the pixels: export the frame, photograph the screen, both themes.
+
+**Every picture you push is read, pixel by pixel, before the push**: a frame's
+export, a screenshot, a board. A grep never sees what an image shows. Read each
+one against the confidentiality list and the names of the seed it was taken on,
+and push none that shows a real name, a private project, a path of this machine
+or anything else on that list.
