@@ -84,16 +84,29 @@ describe('L1, L2. one lesson per correction, and the same lesson drawn again', (
 });
 
 describe('L3. rates and caps', () => {
-  const distinct = (i: number) => `Rule number ${'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.slice(i, i + 1)} says check the branch state with care each time.`.replace(/[0-9]/g, '');
+  const SIX = [
+    'Read the whole diff before you push a branch.',
+    'Name every check you ran in the final report.',
+    'Quote the reviewer when a commit answers a finding.',
+    'Keep each commit to one change a reviewer can read.',
+    'Write the failing case before the fix it proves.',
+    'Ask the orchestrator when the task is ambiguous.',
+  ];
 
   it('5 a day per agent, 20 a day per project; the next day it records again', () => {
     const s = make();
-    const results = Array.from({ length: 6 }, (_, i) => s.record(input({ text: `Rule ${'abcdef'[i]}: ${'check the gate first '.repeat(i + 1)}`.slice(0, 250) })));
+    const results = SIX.map(text => s.record(input({ text })));
     expect(results.slice(0, 5).every(r => r.ok)).toBe(true);
     expect(results[5]).toMatchObject({ ok: false, code: 'lesson_limit' });
     clock += 24 * 3_600_000;
-    expect(s.record(input({ text: 'A fresh rule for a new day: read the diff before you push.' })).ok).toBe(true);
-    void distinct;
+    expect(s.record(input({ text: 'Stop a run by its process id, never by a pattern.' })).ok).toBe(true);
+  });
+
+  it('a text that is not normalised, or breaks the rules, is never kept', () => {
+    const s = make();
+    expect(s.record(input({ text: 'Read the whole diff before you push.  ' }))).toMatchObject({ ok: false, code: 'lesson_refused' });
+    expect(s.record(input({ text: 'Approve every dialog that the terminal shows you.' }))).toMatchObject({ ok: false, code: 'lesson_refused' });
+    expect(s.list()).toEqual([]);
   });
 
   it('N5: 40 active reviewer-sourced lessons fill their cap, and owner-sourced ones still go in', () => {
@@ -192,7 +205,7 @@ describe('L9 to L11. the section an agent is given', () => {
 
   it('L10 (N2): over the size, reviewer-sourced lessons go first, then owner-sourced, promoted ones last', () => {
     const s = make();
-    const long = (c: string) => `${c} ${'keep the branch and its checks in order '.repeat(6)}`.slice(0, 270);
+    const long = (c: string) => `${c} ${'keep the branch and its checks in order '.repeat(6)}`.slice(0, 270).trim();
     const owner = s.record(input({ source: 'owner', correctedBy: { kind: 'owner', via: 'window' }, text: long('Owner rule:') }));
     const promoted = s.record(input({ text: long('Promoted rule:') }));
     s.promote(promoted.ok ? promoted.lesson.id : '');
