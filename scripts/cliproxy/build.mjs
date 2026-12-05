@@ -14,6 +14,8 @@
  * - The release binaries are built without that tag, `-trimpath -ldflags "-s -w"`, CGO off, for every target. The host's
  *   release binary is checked against a witness built with the tag and the same flags: `go version -m` names no
  *   `tarstest`, and the binary holds neither the seam file's name nor its literals; the witness must show all three.
+ * - Each target's binary gets its third-party notice beside it, as NOTICE (scripts/cliproxy/notice.mjs): generated from
+ *   its own `go version -m` and the build's module cache, and the build refuses a module whose licence it cannot find.
  * - It signs nothing. --release (release artefacts, which electron-builder signs) runs only inside `npm run release`
  *   with a signing identity present; an agent's build is a bench build.
  * Refusals throw BuildRefused, with why; the command prints it and exits 1.
@@ -23,6 +25,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { writeNotice, NoticeRefused } from './notice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -281,7 +284,8 @@ async function main(args) {
   for (const target of pin.targets) {
     const file = path.join(outputDir(out, target), target.binary);
     buildTarget({ go, src, env, target, out: file, release: true, version: pin.version, commit: pin.commit.slice(0, 8) });
-    built.push({ target: `${target.os}-${target.arch}`, file, sha256: sha256(fs.readFileSync(file)) });
+    const notice = writeNotice({ go, env, bin: file, gomodcache: env.GOMODCACHE, goroot, src, pin });
+    built.push({ target: `${target.os}-${target.arch}`, file, sha256: sha256(fs.readFileSync(file)), notice: { file: notice, sha256: sha256(fs.readFileSync(notice)) } });
   }
   if (host) {
     const witness = buildTarget({ go, src, env, target: host, out: path.join(work, 'witness', host.binary), tags: [pin.seam.tag], release: false, version: pin.version, commit: pin.commit.slice(0, 8) });
@@ -293,7 +297,7 @@ async function main(args) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch(err => {
-    console.error(err instanceof BuildRefused ? `[cliproxy build] refused: ${err.message}` : err);
+    console.error(err instanceof BuildRefused || err instanceof NoticeRefused ? `[cliproxy build] refused: ${err.message}` : err);
     process.exit(1);
   });
 }
