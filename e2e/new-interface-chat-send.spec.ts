@@ -250,7 +250,8 @@ test("a chat's page sends: Main and a new chat start with the words written ther
     await expect(limit).toHaveCount(0);
     await expect(field).toHaveValue('');
     await expect.poll(async () => (await chats()).find((c) => c.id === docsChat.id)?.title, { timeout: 30_000 }).toBe('Write the docs.');
-    await expect(main.getByRole('heading', { name: 'Write the docs.' })).toBeVisible({ timeout: 30_000 });
+    // Its runner heads the page now, the title its first message gave it under the name (`B · Chats, a thread at work`).
+    await expect(main.locator('[data-chat-head]')).toContainText('Write the docs.', { timeout: 30_000 });
     await stepShot(page, '05-docs-started');
 
     // Lead's held turn ends: the message typed during it reaches it after.
