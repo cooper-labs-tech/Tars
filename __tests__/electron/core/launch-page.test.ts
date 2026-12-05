@@ -17,6 +17,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  *    instead of the page a run with none opens on.
  * 6. The dev server's address moves with the page: resolveDevUrl answers /home, and the tray panel, which adds
  *    /tray-panel to it, loads /home/tray-panel.
+ *
+ * And from the Audit's N2 on #779 (2026-12-06), older than it and made visible by it:
+ * 7. A DOROTHY_DEV_URL with a path (a spec's /home, usage-speed.bench's /usage) puts the tray panel under that path,
+ *    /home/tray-panel, instead of the dev server's own /tray-panel.
  */
 
 const state = vi.hoisted(() => ({ isPackaged: true, loaded: [] as string[] }));
@@ -113,5 +117,20 @@ describe('the page the window opens on', () => {
     const { createTrayPanel } = await import('../../../electron/core/tray-panel-manager');
     createTrayPanel();
     expect(state.loaded.at(-1)).toBe('http://localhost:3000/tray-panel');
+  });
+
+  it('7. a DOROTHY_DEV_URL with a path leaves the tray panel at its server\'s own /tray-panel', async () => {
+    state.isPackaged = false;
+    for (const [given, tray] of [
+      ['http://localhost:3100/home', 'http://localhost:3100/tray-panel'],
+      ['http://127.0.0.1:3100/usage/', 'http://127.0.0.1:3100/tray-panel'],
+      ['http://localhost:3100/', 'http://localhost:3100/tray-panel'],
+    ]) {
+      vi.resetModules();
+      process.env.DOROTHY_DEV_URL = given;
+      const { createTrayPanel } = await import('../../../electron/core/tray-panel-manager');
+      createTrayPanel();
+      expect(state.loaded.at(-1)).toBe(tray);
+    }
   });
 });
