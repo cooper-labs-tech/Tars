@@ -386,6 +386,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   app: {
     getVersion: () => ipcRenderer.invoke('app:getVersion'),
     dataDir: () => ipcRenderer.invoke('app:dataDir'),
+    /** The page the main process opens (the macOS menu's Settings, core/app-menu.ts): '/settings'. */
+    onOpenPage: (callback: (page: string) => void) => {
+      const listener = (_: unknown, page: string) => callback(page);
+      ipcRenderer.on('app:open-page', listener);
+      return () => ipcRenderer.removeListener('app:open-page', listener);
+    },
   },
 
   usage: {

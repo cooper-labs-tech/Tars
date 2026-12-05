@@ -1817,6 +1817,11 @@ export interface ElectronAPI {
     getVersion: () => Promise<{ version: string }>;
     /** The data folder this run uses; `notice` when two folders stood at ~/.tars and ~/.dorothy, for the window to say. */
     dataDir: () => Promise<{ dir: string; did: 'moved' | 'already' | 'kept-old' | 'both' | 'none'; notice?: string }>;
+    /**
+     * The page the main process asks the window to open, for the router to push: the macOS menu's Settings
+     * (Cmd+,) sends '/settings' (core/app-menu.ts). Returns the unsubscribe.
+     */
+    onOpenPage: (callback: (page: string) => void) => () => void;
   };
 
   /**

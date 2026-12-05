@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'On macOS, Tars has a menu of its own. Settings opens from it or with Cmd+comma, Edit keeps copy and paste in every field and terminal, View zooms and goes full screen, and Help opens Tars on GitHub or a new issue there. Reload and the developer tools are gone from it, and Cmd+R no longer reloads the window over your terminals.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
