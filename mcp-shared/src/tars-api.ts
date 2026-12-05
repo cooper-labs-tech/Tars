@@ -191,7 +191,6 @@ export async function apiRequest(
 
   try {
     const response = await fetch(url, options);
-    const data = await response.json();
 
     // Tars answered: the status and the body go with the error, so that a
     // caller can tell an answer (a refusal, "no run started") from a request
@@ -201,8 +200,18 @@ export async function apiRequest(
     // still queued, in delegate_task) can say it was lost with a restart.
     // Said with the reason a route wrote for the agent when it gave one, else
     // its code, else its status (a body that is null or not an object too): a
-    // tool that does not catch it answers with this message.
+    // tool that does not catch it answers with this message. A refusal that is
+    // not JSON (a proxy's page, an empty body) is said as mcp-kanban says it.
     if (!response.ok) {
+      const sent = await response.text();
+      let data: unknown;
+      try {
+        data = JSON.parse(sent);
+      } catch {
+        throw Object.assign(new Error(`Tars answered ${response.status} with no JSON${sent ? `: ${sent.slice(0, 200)}` : ""}`), {
+          status: response.status, ...(anotherTars ? { anotherTars: true } : {}),
+        });
+      }
       const { error, reason } = (data !== null && typeof data === "object" ? data : {}) as { error?: unknown; reason?: unknown };
       const said = typeof reason === "string" && reason ? reason : typeof error === "string" && error ? error : `API error: ${response.status}`;
       throw Object.assign(new Error(said), {
@@ -210,7 +219,7 @@ export async function apiRequest(
       });
     }
 
-    return data;
+    return await response.json();
   } catch (err) {
     // Said as mcp-kanban says it, with the wait that ran out: fetch's own
     // "This operation was aborted" named neither. Still an AbortError, the name
