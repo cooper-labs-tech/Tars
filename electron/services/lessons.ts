@@ -165,8 +165,8 @@ export function createLessons(deps: LessonsDeps) {
       const refused = 'refusal' in n ? n.refusal : n.text !== input.text ? { rule: 'not_plain_ascii', detail: 'not in its normalised form' } : checkLessonText(n.text, deps.names());
       if (refused) return { ok: false, code: 'lesson_refused', detail: `${refused.rule}: ${refused.detail}` };
       const t = now();
-      const used = lessons.find(l => l.correction.ref === input.correction.ref || l.seenAgain.some(s => s.ref === input.correction.ref));
-      if (used) return { ok: false, code: 'lesson_correction_used', detail: 'A lesson was already drawn from this correction.', lessonId: used.id };
+      const used = this.drawnFrom(input.correction.ref);
+      if (used) return { ok: false, code: 'lesson_correction_used', detail: 'A lesson was already drawn from this correction.', lessonId: used };
       const same = lessons.find(l => l.state === 'active' && (l.scope === 'global' || l.projectPath === input.projectPath) && sameLesson(l.text, input.text));
       if (same && trusted(same, key)) {
         same.seenAgain.push({ at: iso(), ref: input.correction.ref, by: input.correctedBy.agentName || input.correctedBy.kind });
@@ -257,6 +257,14 @@ export function createLessons(deps: LessonsDeps) {
         ...kept.map(label),
         ...withdrawn.slice(-20).map(l => `Withdrawn by the owner, do not follow: ${l.text}`),
       ].join('\n');
+    },
+    /** The lesson drawn from that correction, first or again, if one was: one lesson per correction (S1). */
+    drawnFrom(ref: string): string | undefined {
+      return lessons.find(l => l.correction.ref === ref || l.seenAgain.some(s => s.ref === ref))?.id;
+    },
+    /** The names the content rules refuse today (the private list, the fleet's). */
+    names(): NameLists {
+      return deps.names();
     },
     list(): Lesson[] {
       return lessons.map(l => ({ ...l, seenAgain: [...l.seenAgain] }));
