@@ -48,7 +48,10 @@ export function createTrayPanel(): BrowserWindow {
   // Audit's table on a3d7c125 (#4): a shipped build launched from a shell with
   // NODE_ENV=development loaded whatever answered on localhost:3000.
   if (isDevBuild()) {
-    trayPanel.loadURL(`${resolveDevUrl().replace(/\/+$/, '')}/tray-panel`);
+    // The dev server's own /tray-panel, whatever page DOROTHY_DEV_URL names
+    // for the main window (a spec's /home, usage-speed.bench's /usage).
+    // resolveDevUrl answers a URL that parses: the default, or one it checked.
+    trayPanel.loadURL(`${new URL(resolveDevUrl()).origin}/tray-panel`);
   } else {
     trayPanel.loadURL('app://-/tray-panel/index.html');
   }
