@@ -42,6 +42,15 @@ vi.mock('electron', () => ({ app: electronApp }));
  *     way, so a forged event with a plain title hands its payload on.
  * 12. The note is marked given before the orchestrator has it (the same gate): found mid-turn, it waits in memory and
  *     a quit of Tars loses it while the list says given; it must stay owed on disk and go at the next rest, once.
+ * Written on 2026-12-06, before their code, for a paired phone's answer (reports/mobile/PLAN.md PR 4, step 4d; the
+ * Audit's S13: one answer wins, on whichever channel):
+ * 13. "oui" from a phone does not hand the task on as "oui" on Telegram does, or sends something on the relay; or a
+ *     later answer on Telegram changes the decision.
+ * 14. A phone's answer to a request decided on Telegram changes the decision, or is not refused with what it was.
+ * 15. A phone's answer while a "non" from Telegram waits for the board to archive the task decides too (the task both
+ *     archived and handed on), rather than being refused as an answer already being decided.
+ * 16. A phone's answer neither "oui" nor "non" decides something, or asks again on the relay, rather than being refused
+ *     with the request still open.
  *
  * Sentry is a real HTTP server on the loopback, Hermes's board the fake of fixtures/fake-hermes.ts, the plugin a real
  * HTTP stand-in (fixtures/fake-tars-relay.ts) behind the real relay channel; the real triage is loaded again to play
@@ -398,6 +407,70 @@ describe('anything else', () => {
     expect(taskOf().status).toBe('scheduled');
     expect(told).toHaveLength(1);
     expect(notices().at(-1)).toMatch(/TARS-1[\s\S]*already[\s\S]*changes nothing/);
+  });
+});
+
+describe("a phone's answer (S13: the first answer wins, on whichever channel)", () => {
+  const ID = '4001';
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 400 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  };
+
+  it('13. "oui" from a phone hands the task on, sends nothing on the relay, and a later "non" on Telegram changes nothing', async () => {
+    await triage.triageOnce(deps());
+    const sends = plugin.sends.length;
+
+    expect(await triage.answerGoAheadFromPhone(ID, 'Oui.', now)).toMatchObject({ ok: true, state: 'released', said: expect.stringMatching(/TARS-1/) });
+    expect(told).toEqual([expect.objectContaining({ project: PROJECT })]);
+    expect(plugin.sends).toHaveLength(sends);
+
+    await reply('non');
+    expect(taskOf().status).toBe('scheduled');
+    expect(told).toHaveLength(1);
+    expect(notices().at(-1)).toMatch(/TARS-1[\s\S]*already[\s\S]*changes nothing/);
+  });
+
+  it('14. answered "non" on Telegram first: the phone is refused with what it was, nothing changed', async () => {
+    await triage.triageOnce(deps());
+    await reply('non');
+    expect(taskOf().status).toBe('archived');
+
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: false, refused: 'decided', state: 'archived' });
+    expect(taskOf().status).toBe('archived');
+    expect(told).toEqual([]);
+  });
+
+  it('15. a phone\'s "oui" while a "non" from Telegram waits for the board is refused, and the task is archived only', async () => {
+    await triage.triageOnce(deps());
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let archiving = false;
+    const update = board.update.bind(board);
+    board.update = async (id: string, patch: Record<string, unknown>) => {
+      archiving = true;
+      await held;
+      return update(id, patch);
+    };
+
+    const telegram = reply('non');
+    await until(() => archiving);
+    expect(archiving).toBe(true);
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: false, refused: 'deciding' });
+    release();
+    await telegram;
+
+    expect(taskOf().status).toBe('archived');
+    expect(told).toEqual([]);
+  });
+
+  it('16. neither "oui" nor "non" from a phone decides nothing and asks nothing again, and the request stays open', async () => {
+    await triage.triageOnce(deps());
+
+    expect(await triage.answerGoAheadFromPhone(ID, 'peut-être', now)).toMatchObject({ ok: false, refused: 'neither' });
+    expect(asks()).toHaveLength(1);
+    expect(told).toEqual([]);
+    expect(taskOf().status).toBe('scheduled');
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: true, state: 'released' });
   });
 });
 
