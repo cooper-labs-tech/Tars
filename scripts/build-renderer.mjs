@@ -29,6 +29,13 @@
  *   - a restore that fails is reported and fails the build. The shell's mv
  *     nested the folder or failed silently, and exited 0.
  *
+ * Right after a build that passed, with the routes and the icon still aside, it
+ * takes the renderer's module graph from Turbopack (`next analyze --output`, then
+ * `next analyze export` into build/third-party/renderer-graph.jsonl): the
+ * third-party list (scripts/third-party/) reads the export's packages there. A
+ * failed build takes none, an earlier one is removed first, and a failed graph
+ * run fails the command and leaves no file.
+ *
  * Tested in __tests__/scripts/build-renderer.test.ts.
  */
 
@@ -73,12 +80,25 @@ export function nextBuild() {
   return { command: process.execPath, args: [path.join(path.dirname(manifest), typeof bin === 'string' ? bin : bin.next), 'build'] };
 }
 
+/** Where the renderer's module graph goes, from the checkout's root. */
+export const GRAPH_FILE = path.join('build', 'third-party', 'renderer-graph.jsonl');
+
+/** The graph by default: this checkout's next, `analyze --output` of a named snapshot, then its export. */
+export function nextGraph() {
+  const { command, args: [bin] } = nextBuild();
+  const snapshot = 'tars-third-party';
+  return {
+    analyze: { command, args: [bin, 'analyze', '--output', '--snapshot', snapshot] },
+    export: { command, args: [bin, 'analyze', 'export', '--snapshot', snapshot] },
+  };
+}
+
 /**
  * Moves the routes and the icon aside, runs `build` in `root` with
  * ELECTRON_BUILD=1, and puts them back. Resolves to how the build ended,
  * `{ code, signal }`, as a child process reports it.
  */
-export async function buildRenderer({ root = process.cwd(), build = nextBuild(), platform = process.platform } = {}) {
+export async function buildRenderer({ root = process.cwd(), build = nextBuild(), graph = null, platform = process.platform } = {}) {
   const at = file => path.join(root, file);
   let child;
 
@@ -106,7 +126,7 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
   let result;
   try {
     result = await (async () => {
-      for (const dir of ['.next', 'out']) fs.rmSync(at(dir), { recursive: true, force: true });
+      for (const dir of ['.next', 'out', GRAPH_FILE, `${GRAPH_FILE}.part`]) fs.rmSync(at(dir), { recursive: true, force: true });
       for (const { to } of ASIDE) {
         if (fs.existsSync(at(to))) {
           log(`${to} already exists: a build was stopped before it could put it back. Nothing was moved. ${RECOVER}.`);
@@ -122,15 +142,35 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
         fs.renameSync(at(from), at(to));
         moved.push({ from, to });
       }
-      if (interrupted) return { code: null, signal: interrupted };
-      return new Promise(resolve => {
-        child = spawn(build.command, build.args, { cwd: root, stdio: 'inherit', env: { ...process.env, ELECTRON_BUILD: '1' } });
+      // One step at a time, as the build itself: with ELECTRON_BUILD=1, in the checkout, a signal passed on.
+      const step = (name, { command, args }, stdout) => new Promise(resolve => {
+        if (interrupted) { resolve({ code: null, signal: interrupted }); return; }
+        child = spawn(command, args, { cwd: root, stdio: ['inherit', stdout ?? 'inherit', 'inherit'], env: { ...process.env, ELECTRON_BUILD: '1' } });
         child.once('error', err => {
-          log(`could not start next build: ${err.message}`);
+          log(`could not start ${name}: ${err.message}`);
           resolve({ code: 1, signal: null });
         });
         child.once('close', (code, signal) => resolve({ code, signal }));
       });
+      const built = await step('next build', build);
+      if (!graph || built.code !== 0 || built.signal) return built;
+      const analyzed = await step('next analyze', graph.analyze);
+      if (analyzed.code !== 0 || analyzed.signal) return analyzed;
+      // Into a .part file, renamed once the export has passed: a partial graph is never left as the graph.
+      fs.mkdirSync(path.dirname(at(GRAPH_FILE)), { recursive: true });
+      const fd = fs.openSync(at(`${GRAPH_FILE}.part`), 'w');
+      let exported;
+      try {
+        exported = await step('next analyze export', graph.export, fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (exported.code !== 0 || exported.signal) {
+        fs.rmSync(at(`${GRAPH_FILE}.part`), { force: true });
+        return exported;
+      }
+      fs.renameSync(at(`${GRAPH_FILE}.part`), at(GRAPH_FILE));
+      return exported;
     })();
   } catch (err) {
     log(err.message);
@@ -152,7 +192,7 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
 }
 
 /** The command: exits as next build did, or dies of the signal that stopped it, as the shell did. */
-export async function main(options) {
+export async function main(options = { graph: nextGraph() }) {
   const { code, signal } = await buildRenderer(options);
   if (signal) {
     process.exitCode = 128 + (constants.signals[signal] ?? 0);
