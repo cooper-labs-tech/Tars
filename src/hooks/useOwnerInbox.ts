@@ -8,13 +8,18 @@ import { unseenCount } from '@/lib/owner-inbox';
  * The owner's inbox (the mobile plan's S12), on #750's IPC: `inbox.list()`, newest first, read again at each
  * `inbox.onChanged`. Only the last read lands, so a slow answer never puts an older list over a newer one. Without the
  * channel (a Tars before it), `has` is false and the list stays empty.
+ *
+ * `has` is null until mounted: the server renders the page with no window, and the window's first render must be the
+ * same, or React throws the hydrated tree away (QA's D2 on #752). So the channel is looked for in the effect only.
  */
-export function useOwnerInbox() {
-  const api = typeof window === 'undefined' ? undefined : window.electronAPI?.inbox;
+export function useOwnerInbox(): { has: boolean | null; items: OwnerInboxItem[] | null; error: string | null } {
+  const [has, setHas] = useState<boolean | null>(null);
   const [items, setItems] = useState<OwnerInboxItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const api = window.electronAPI?.inbox;
+    setHas(Boolean(api));
     if (!api) return;
     let live = true;
     let asked = 0;
@@ -28,9 +33,9 @@ export function useOwnerInbox() {
     read();
     const off = api.onChanged(read);
     return () => { live = false; off(); };
-  }, [api]);
+  }, []);
 
-  return { has: Boolean(api), items, error };
+  return { has, items, error };
 }
 
 /** Where this window keeps the time of the newest item the owner has seen in the inbox. */

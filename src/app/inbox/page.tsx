@@ -77,7 +77,8 @@ function Item({ item }: { item: OwnerInboxItem }) {
 export default function InboxPage() {
   const inbox = useOwnerInbox();
   // Without the channel (a Tars before it) there is nothing to read: an empty inbox, never a read that never ends.
-  const items = inbox.has ? inbox.items : NONE;
+  // Until the window has looked (`has` null, the server's render and the window's first), the page is reading.
+  const items = inbox.has === false ? NONE : inbox.items;
   const error = inbox.error;
 
   // What the owner sees is seen: More's count starts after it.
