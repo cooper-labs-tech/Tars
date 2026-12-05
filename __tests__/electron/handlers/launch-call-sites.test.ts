@@ -147,7 +147,8 @@ vi.mock('child_process', async (importOriginal) => {
     process.nextTick(() => {
       let out: string;
       try { out = answer([file, ...args].join(' ')); } catch (e) { child.emit('error', e); return; }
-      child.stdout.emit('data', out);
+      // Bytes, as a real child's pipe gives them (execCli joins them as Buffers).
+      child.stdout.emit('data', Buffer.from(out));
       child.emit('close', 0, null);
     });
     return child;
@@ -794,8 +795,10 @@ describe('2-6. on win32', () => {
     expect(mcp.configured).toBe(true);
     expect(version).toEqual({ success: true, output: '2.1.301 (Claude Code)' });
     expect(children.calls.filter(c => c.fn === 'exec' || c.fn === 'execSync')).toEqual([]);
+    // tasmania:getMcpStatus's `claude mcp list` goes through execCli, which spawns it.
     expect(children.calls.filter(c => c.fn === 'spawn').map(c => [c.file, c.args, c.options?.shell])).toEqual([
       [CLAUDE_EXE, ['--version'], undefined],
+      [CLAUDE_EXE, ['mcp', 'list'], undefined],
       [X86_CLAUDE, ['--version'], undefined],
     ]);
     // None opens a console window: Tars is a GUI program, claude a console one.

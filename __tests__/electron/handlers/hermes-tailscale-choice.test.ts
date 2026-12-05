@@ -38,15 +38,15 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); } },
   app: { get isPackaged() { return packaged.value; } },
 }));
-vi.mock('child_process', async importOriginal => ({
-  ...(await importOriginal<typeof import('child_process')>()),
-  execFile: (file: string, args: string[], _opts: unknown, cb: (err: Error | null, out?: { stdout: string; stderr: string }) => void) => {
+// The page asks tailscale through execCli (providers/cli-exec.ts), which ends it at its timeout and at the quit.
+vi.mock('../../../electron/providers/cli-exec', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../electron/providers/cli-exec')>()),
+  execCli: async (file: string, args: string[]) => {
     ran.push(`${file} ${args.join(' ')}`);
     if (file === '/sandbox/fake-tailscale' && args[0] === 'status') {
-      cb(null, { stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'tars-sandbox.example.ts.net.', TailscaleIPs: ['100.64.0.1'] } }), stderr: '' });
-      return;
+      return { stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'tars-sandbox.example.ts.net.', TailscaleIPs: ['100.64.0.1'] } }), stderr: '' };
     }
-    cb(Object.assign(new Error('not installed'), { code: 'ENOENT' }));
+    throw Object.assign(new Error('not installed'), { code: 'ENOENT' });
   },
 }));
 
