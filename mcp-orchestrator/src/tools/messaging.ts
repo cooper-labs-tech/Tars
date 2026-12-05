@@ -15,7 +15,7 @@ function inboxText(messages: InboxMessage[]): string {
   const how = (m: InboxMessage) => (m.state === "typed" ? "typed into your terminal"
     : m.state === "held" ? `not typed yet: held by ${m.heldBy === "dialog" ? "a dialog in your terminal" : "something in your terminal's field"}`
       : m.state === "waiting" ? "not typed yet" : m.state);
-  return messages.map((m) => `${m.header}\n${m.text}\n[${how(m)}, ${m.createdAt}${m.readBefore ? ", read before" : ""}]`).join("\n\n");
+  return messages.map((m) => `${m.header}\n${m.text}\n[${how(m)}, ${m.createdAt}${m.readBefore ? ", read before" : ""}, id ${m.id}]`).join("\n\n");
 }
 
 const sent = (to: string, message: string) =>
