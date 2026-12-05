@@ -1,0 +1,104 @@
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+/**
+ * What an agent reads when Tars refuses a call: apiRequest (mcp-shared/src/tars-api.ts), which every tool of
+ * mcp-orchestrator and mcp-memory calls Tars with. A route that refuses says why for the agent, in `reason`, beside a
+ * code in `error` (`{ error: 'chats_read_off', reason: "The project's chats do not read one another: ..." }`,
+ * chat-read-routes.ts; the task routes the same). A tool that does not catch the refusal answers with the error's
+ * message (mcp-shared/src/tools.ts, failed).
+ *
+ * How this can fail, written before the code (2026-12-05):
+ * 1. A refusal that gives its reason reaches the agent as its bare code: chat_list answers "Error listing the
+ *    project's chats: chats_read_off", and the sentence Tars wrote for the agent is lost.
+ * 2. A refusal with a code and no reason loses its code, said as "API error: <status>" instead.
+ * 3. A refusal with neither does not say its status.
+ * 4. A reason that is not text, or is empty, is said in place of the code.
+ * 5. The status and the whole body stop going with the error: a caller that reads the code (`body.error`),
+ *    `body.reason`, `body.code` or the status (messaging.ts, agents.ts) loses it.
+ *
+ * A real server on a free port stands in for Tars, and chat_list is the real tool, calling the real apiRequest.
+ */
+
+const REASON = "The project's chats do not read one another: the user has not turned it on (Settings, Agents).";
+
+const answers: Record<string, [number, unknown]> = {
+  '/api/chats/list': [403, { error: 'chats_read_off', reason: REASON }],
+  '/api/reasoned': [409, { error: 'not_your_task', reason: 'Only the agent that asked for this task may cancel it.', code: 'x1' }],
+  '/api/coded': [404, { error: 'Agent not found' }],
+  '/api/bare': [500, {}],
+  '/api/empty-reason': [403, { error: 'worker_may_not_update', reason: '' }],
+  '/api/object-reason': [403, { error: 'other_project', reason: { why: 'elsewhere' } }],
+};
+
+let tars: http.Server;
+let origin: string;
+const before = { url: process.env.CLAUDE_MGR_API_URL, chats: process.env.TARS_CHATS_READ };
+
+beforeAll(async () => {
+  tars = http.createServer((req, res) => {
+    const [status, body] = answers[req.url ?? ''] ?? [200, { ok: true }];
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise<void>(resolve => tars.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(tars.address() as AddressInfo).port}`;
+  // tars-api reads both when it loads: each test loads a fresh copy pointed at this server.
+  process.env.CLAUDE_MGR_API_URL = origin;
+  process.env.TARS_CHATS_READ = '1';
+});
+
+afterAll(async () => {
+  tars.closeAllConnections();
+  await new Promise(resolve => tars.close(resolve));
+  for (const [key, value] of [['CLAUDE_MGR_API_URL', before.url], ['TARS_CHATS_READ', before.chats]] as const) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+/** The error a call to `path` threw. */
+async function refusal(path: string): Promise<Error & { status?: number; body?: Record<string, unknown> }> {
+  vi.resetModules();
+  const { apiRequest } = await import('../../mcp-shared/src/tars-api');
+  return apiRequest(path, 'GET').then(
+    value => { throw new Error(`answered: ${JSON.stringify(value)}`); },
+    (err: Error) => err,
+  );
+}
+
+describe('a refusal from Tars, as the agent reads it', () => {
+  it('1. says the reason Tars gave, not its bare code, through chat_list itself', async () => {
+    vi.resetModules();
+    const { registerChatTools } = await import('../../mcp-orchestrator/src/tools/chats.js');
+    const tools = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>>();
+    registerChatTools({ tool: (name: string, _d: unknown, _s: unknown, run: never) => { tools.set(name, run); } } as never);
+    const answer = await tools.get('chat_list')!({});
+    expect(answer.content[0].text).toBe(`Error listing the project's chats: ${REASON}`);
+    expect(answer.isError).toBe(true);
+  });
+
+  it('1. says the reason for any route that gives one', async () => {
+    expect((await refusal('/api/reasoned')).message).toBe('Only the agent that asked for this task may cancel it.');
+  });
+
+  it('2. says the code when there is no reason', async () => {
+    expect((await refusal('/api/coded')).message).toBe('Agent not found');
+  });
+
+  it('3. says the status when there is neither', async () => {
+    expect((await refusal('/api/bare')).message).toBe('API error: 500');
+  });
+
+  it('4. says the code when the reason is empty or not text', async () => {
+    expect((await refusal('/api/empty-reason')).message).toBe('worker_may_not_update');
+    expect((await refusal('/api/object-reason')).message).toBe('other_project');
+  });
+
+  it('5. keeps the status and the whole body on the error', async () => {
+    const err = await refusal('/api/reasoned');
+    expect(err.status).toBe(409);
+    expect(err.body).toEqual({ error: 'not_your_task', reason: 'Only the agent that asked for this task may cancel it.', code: 'x1' });
+  });
+});
