@@ -297,6 +297,16 @@ describe('10 and 11. beside each target\'s binary', () => {
     expect(win).toContain('github.com/inconshreveable/mousetrap v1.1.0');
   });
 
+  it('is in what extraResources copies from that folder to cliproxy/, beside the binary', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8')) as { build: { extraResources: Array<{ from: string; to: string; filter?: string[] }> } };
+    const entry = pkg.build.extraResources.find(e => e.from.startsWith('build/cliproxy/'));
+    expect(entry, 'an extraResources entry for the proxy').toBeDefined();
+    for (const t of targets) {
+      expect(entry!.from.replace('${os}', t.os).replace('${arch}', t.arch)).toBe(build.outputDir('build/cliproxy', t));
+      expect(entry!.filter ?? ['**/*'], 'the packaged folder\'s filter').toContain(notice.NOTICE_NAME);
+    }
+  });
+
   it('refuses a binary go version -m cannot read, and writes nothing', () => {
     const dir = fresh('unreadable');
     const bin = path.join(dir, 'cli-proxy-api');
