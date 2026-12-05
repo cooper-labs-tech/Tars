@@ -896,7 +896,9 @@ const AGENT_TOOLS: Tool[] = [
         if (data.queuedRun) return text(`Cancelled task ${taskId}: it was waiting its turn on ${data.worker?.name || "its agent"}, and never started.`);
         return text(`Cancelled task ${taskId}: it never went into ${data.worker?.name ? `${data.worker.name}'s` : "its agent's"} terminal.`);
       } catch (err) {
-        const why = CANCEL_REFUSALS[(err as Error).message];
+        // By the refusal's code: the message is the route's own sentence (apiRequest).
+        const code = (err as { body?: { error?: unknown } | null }).body?.error;
+        const why = typeof code === "string" && Object.hasOwn(CANCEL_REFUSALS, code) ? CANCEL_REFUSALS[code] : undefined;
         if (why) return problem(`Task ${taskId} was not cancelled: ${why}.`);
         throw err;
       }

@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-05',
+    updates: [
+      'When Tars refuses a call an agent makes to one of its tools, the agent now reads why, in the sentence Tars wrote for it, instead of a bare code such as "chats_read_off"; a refusal that is not JSON reads "Tars answered 502 with no JSON" with its first 200 characters.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
