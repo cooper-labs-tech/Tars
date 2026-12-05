@@ -17,6 +17,9 @@
  *     second, whatever the count of changes in between; a change of another kind is not held back by it.
  *  7. The stream is not `text/event-stream`, or may be cached or sniffed.
  *  8. The heartbeat that keeps a quiet stream open carries content: it is a comment line, nothing else.
+ *  9. (safeStorage's async calls, the Audit's section 3 on Electron 45; written before the code, on 2026-12-06.) A
+ *     phone's standing is read from the registry asynchronously: an open or a check that does not wait for it takes
+ *     the pending answer for "live", so a revoked, unpaired or lapsed phone keeps its stream, or opens one.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -43,7 +46,8 @@ function harness() {
   const timers: Array<{ at: number; fn: () => void; done: boolean }> = [];
   const live = new Set<string>(['dv_a', 'dv_b']);
   const ev = mobileEvents({
-    live: (id) => live.has(id),
+    // The registry answers after a wait (item 9).
+    live: async (id) => { await new Promise((r) => setTimeout(r, 1)); return live.has(id); },
     after: (ms, fn) => { const timer = { at: t + ms, fn, done: false }; timers.push(timer); return () => { timer.done = true; }; },
   });
   const advance = (ms: number) => {
@@ -57,9 +61,9 @@ describe('the phones\' event stream', () => {
   let h: ReturnType<typeof harness>;
   beforeEach(() => { h = harness(); });
 
-  it('1. only the names of what changed are written, never content', () => {
+  it('1. only the names of what changed are written, never content', async () => {
     const a = new Sink();
-    h.ev.open('dv_a', a);
+    await h.ev.open('dv_a', a);
     for (const what of ['state', 'asks', 'questions', 'inbox', 'thread 6f1c2a9e-3b4d-4e5f-8a9b-0c1d2e3f4a5b']) {
       expect(h.ev.announce(what), what).toBe(true);
     }
@@ -69,27 +73,27 @@ describe('the phones\' event stream', () => {
     expect(a.events()).toEqual(['data: state', 'data: asks', 'data: questions', 'data: inbox', 'data: thread 6f1c2a9e-3b4d-4e5f-8a9b-0c1d2e3f4a5b']);
   });
 
-  it('2, 3. a revoke is announced to every open stream, then the revoked phone\'s stream closes', () => {
+  it('2, 3. a revoke is announced to every open stream, then the revoked phone\'s stream closes', async () => {
     const a = new Sink();
     const b = new Sink();
-    h.ev.open('dv_a', a);
-    h.ev.open('dv_b', b);
+    await h.ev.open('dv_a', a);
+    await h.ev.open('dv_b', b);
     h.live.delete('dv_b');
     h.ev.announce('state');
-    h.ev.check();
+    await h.ev.check();
     expect(a.events()).toEqual(['data: state']);
     expect(a.ended).toBe(false);
     expect(b.ended).toBe(true);
     expect(h.ev.count()).toBe(1);
   });
 
-  it('3. a lapse is seen on a tick, and "forget all" closes every stream', () => {
+  it('3. a lapse is seen on a tick, and "forget all" closes every stream', async () => {
     const a = new Sink();
     const b = new Sink();
-    h.ev.open('dv_a', a);
-    h.ev.open('dv_b', b);
+    await h.ev.open('dv_a', a);
+    await h.ev.open('dv_b', b);
     h.live.delete('dv_a');
-    h.ev.tick();
+    await h.ev.tick();
     expect(a.ended).toBe(true);
     expect(b.ended).toBe(false);
     h.ev.closeAll();
@@ -97,32 +101,34 @@ describe('the phones\' event stream', () => {
     expect(h.ev.count()).toBe(0);
   });
 
-  it('3. a phone no longer live cannot open a stream', () => {
+  it('3. a phone no longer live cannot open a stream', async () => {
     const c = new Sink();
-    h.ev.open('dv_gone', c);
+    await h.ev.open('dv_gone', c);
     expect(c.ended).toBe(true);
+    expect(c.status).toBe(0);
     expect(h.ev.count()).toBe(0);
   });
 
-  it('4. a stream the phone left is written no more, and not counted', () => {
+  it('4. a stream the phone left is written no more, and not counted', async () => {
     const a = new Sink();
-    h.ev.open('dv_a', a);
+    await h.ev.open('dv_a', a);
     a.drop();
     expect(h.ev.count()).toBe(0);
-    expect(() => { h.ev.announce('asks'); h.ev.tick(); }).not.toThrow();
+    h.ev.announce('asks');
+    await expect(h.ev.tick()).resolves.toBeUndefined();
     expect(a.events()).toEqual([]);
   });
 
-  it('5. past 2 streams for one phone, the oldest closes', () => {
+  it('5. past 2 streams for one phone, the oldest closes', async () => {
     const s = [new Sink(), new Sink(), new Sink()];
-    for (const x of s) h.ev.open('dv_a', x);
+    for (const x of s) await h.ev.open('dv_a', x);
     expect(s.map((x) => x.ended)).toEqual([true, false, false]);
     expect(h.ev.count()).toBe(2);
   });
 
-  it('6. a burst of one change is one event now and one at the end of the second; another change is not held back', () => {
+  it('6. a burst of one change is one event now and one at the end of the second; another change is not held back', async () => {
     const a = new Sink();
-    h.ev.open('dv_a', a);
+    await h.ev.open('dv_a', a);
     for (let i = 0; i < 20; i++) h.ev.announce('state');
     h.ev.announce('asks');
     expect(a.events()).toEqual(['data: state', 'data: asks']);
@@ -134,14 +140,14 @@ describe('the phones\' event stream', () => {
     expect(a.events()).toEqual(['data: state', 'data: asks', 'data: state', 'data: state']);
   });
 
-  it('7, 8. an event stream, never cached nor sniffed, whose heartbeat is a comment', () => {
+  it('7, 8. an event stream, never cached nor sniffed, whose heartbeat is a comment', async () => {
     const a = new Sink();
-    h.ev.open('dv_a', a);
+    await h.ev.open('dv_a', a);
     expect(a.status).toBe(200);
     expect(a.headers['Content-Type']).toBe('text/event-stream');
     expect(a.headers['Cache-Control']).toBe('no-store');
     expect(a.headers['X-Content-Type-Options']).toBe('nosniff');
-    h.ev.tick();
+    await h.ev.tick();
     expect(a.written.length).toBeGreaterThan(0);
     for (const line of a.written.split('\n').filter(Boolean)) expect(line.startsWith(':'), line).toBe(true);
     expect(a.events()).toEqual([]);

@@ -40,6 +40,15 @@
  *     Android (N13). It is a 400 that ends nothing.
  * 20. The pairing window lasts longer than 5 minutes, or the E2E knob that shortens it is read by a packaged build
  *     (N10).
+ *
+ * Added for safeStorage's async calls (the Audit's section 3 on Electron 45), before their code, on 2026-12-06. The
+ * registry answers after a wait, and the window may change while it waits:
+ * 21. An approval given twice at once (a double click) pairs the phone twice.
+ * 22. A pairing that ends while its phone is being added (the owner refuses it, a new window replaces it, its time
+ *     runs out) still leaves that phone paired: the window says it ended, the registry keeps a phone nobody approved.
+ *     The phone is unpaired again, the approval says why, and the phone's wait says how the window ended.
+ * 23. A registry the system's store cannot open for now (a locked keychain) refuses a pairing with words that send the
+ *     owner to "Forget all phones", which would drop every phone for a store that only needs unlocking.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -83,10 +92,18 @@ function revealBody(p: Phone, code: string, answer: { macKey: string; nm: string
   };
 }
 
-function harness(opts: { active?: number } = {}) {
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * A pairing window over a stand-in registry that answers after a wait, as the sealed one does. `gate.hold` keeps the
+ * next pairing's add waiting until `gate.release()`.
+ */
+function harness(opts: { active?: number; refused?: { why: string; temporary?: true } } = {}) {
   let t = 1_000_000;
   const mac = keyPair();
   const added: Array<Omit<MobileDevice, 'id' | 'pairedAt' | 'lastSeenAt'>> = [];
+  const unpaired: string[] = [];
+  const gate = { hold: false, held: false, release: () => {} };
   const deps: PairingDeps = {
     now: () => t,
     randomBytes: (n) => crypto.randomBytes(n),
@@ -95,14 +112,26 @@ function harness(opts: { active?: number } = {}) {
     version: '9.9.9',
     limit: () => 'the limit words',
     registry: {
-      active: () => ({ ok: true, devices: Array.from({ length: opts.active ?? 0 }, (_, i) => ({ id: `d${i}` }) as MobileDevice) }),
-      macKey: () => ({ ok: true, privateKey: mac.privateKey, point: pointOf(mac.publicKey) }),
-      add: (d) => { added.push(d); return { ok: true, device: { ...d, id: `dv${added.length}`, pairedAt: t, lastSeenAt: t } as MobileDevice }; },
-      revoke: () => ({ ok: true }),
+      active: async () => {
+        await pause(1);
+        if (opts.refused) return { ok: false, ...opts.refused };
+        return { ok: true, devices: Array.from({ length: opts.active ?? 0 }, (_, i) => ({ id: `d${i}` }) as MobileDevice) };
+      },
+      macKey: async () => { await pause(1); return { ok: true, privateKey: mac.privateKey, point: pointOf(mac.publicKey), revocations: 0 }; },
+      add: async (d) => {
+        await pause(1);
+        if (gate.hold) {
+          gate.held = true;
+          await new Promise<void>((r) => { gate.release = r; });
+        }
+        added.push(d);
+        return { ok: true, device: { ...d, id: `dv${added.length}`, pairedAt: t, lastSeenAt: t } as MobileDevice };
+      },
+      unpair: async (id) => { unpaired.push(id); return { ok: true }; },
     },
   };
   const w = new PairingWindows(deps);
-  return { w, mac, added, tick: (ms: number) => { t += ms; } };
+  return { w, mac, added, unpaired, gate, tick: (ms: number) => { t += ms; } };
 }
 
 const commitBody = (p: Phone, code: string) => ({ step: 'commit', code, commitment: b64u.encode(p.C), name: p.name, platform: p.platform });
@@ -139,9 +168,9 @@ describe('the pairing crypto', () => {
     }
   });
 
-  it('16. k names the key the Mac answers with', () => {
+  it('16. k names the key the Mac answers with', async () => {
     const { w, mac } = harness();
-    const started = w.start(['read']);
+    const started = await w.start(['read']);
     if (!started.ok) throw new Error(started.why);
     const k = new URL(started.qr.replace('tars://', 'https://')).searchParams.get('k');
     expect(k).toBe(macKeyFingerprint(pointOf(mac.publicKey)));
@@ -155,34 +184,34 @@ describe('the pairing window', () => {
   let h: ReturnType<typeof harness>;
   beforeEach(() => { h = harness(); });
 
-  const opened = (rights: MobileRight[] = ['read', 'write', 'answer']) => {
-    const s = h.w.start(rights);
+  const opened = async (rights: MobileRight[] = ['read', 'write', 'answer']) => {
+    const s = await h.w.start(rights);
     if (!s.ok) throw new Error(s.why);
     return s;
   };
 
-  it('4. a window opens only with rights among read, write and answer, and not past 3 phones', () => {
-    for (const bad of [[], ['read', 'shell'], 'read', null]) expect(h.w.start(bad).ok, JSON.stringify(bad)).toBe(false);
+  it('4. a window opens only with rights among read, write and answer, and not past 3 phones', async () => {
+    for (const bad of [[], ['read', 'shell'], 'read', null]) expect((await h.w.start(bad)).ok, JSON.stringify(bad)).toBe(false);
     const full = harness({ active: 3 });
-    const refused = full.w.start(['read']);
+    const refused = await full.w.start(['read']);
     expect(refused.ok).toBe(false);
-    expect(opened(['read', 'answer']).code).toHaveLength(12);
+    expect((await opened(['read', 'answer'])).code).toHaveLength(12);
   });
 
-  it('5. the route says 404 with no window, after it ended and past its time', () => {
+  it('5. the route says 404 with no window, after it ended and past its time', async () => {
     const p = phone();
     expect(h.w.commit(commitBody(p, newPairCode())).status).toBe(404);
-    const s = opened();
+    const s = await opened();
     h.tick(5 * 60_000 + 1);
     expect(h.w.commit(commitBody(p, s.code)).status).toBe(404);
     expect(h.w.status().ended).toBe('expired');
-    const again = opened();
+    const again = await opened();
     h.w.refuse();
     expect(h.w.commit(commitBody(p, again.code)).status).toBe(404);
   });
 
-  it('6. a wrong code is counted, the fifth ends the window, a malformed body is not counted', () => {
-    const s = opened();
+  it('6. a wrong code is counted, the fifth ends the window, a malformed body is not counted', async () => {
+    const s = await opened();
     const p = phone();
     expect(h.w.commit({ ...commitBody(p, s.code), commitment: 'short' }).status).toBe(400);
     expect(h.w.status().wrongCodes).toBe(0);
@@ -195,8 +224,8 @@ describe('the pairing window', () => {
     expect(h.w.commit(commitBody(p, s.code)).status).toBe(404);
   });
 
-  it('7, 8. the code is spent on its commitment; a second commitment refuses both and ends the window', () => {
-    const s = opened();
+  it('7, 8. the code is spent on its commitment; a second commitment refuses both and ends the window', async () => {
+    const s = await opened();
     const a = phone('A');
     const b = phone('B');
     const first = h.w.commit(commitBody(a, s.code));
@@ -207,12 +236,12 @@ describe('the pairing window', () => {
     expect(h.w.reveal(reveal).status).toBe(404);
     const answered = first.body as { macKey: string; nm: string };
     const onA = comparisonCode({ macKey: b64u.decode(answered.macKey, 65)!, readKey: a.readKey, actKey: a.actKey, nm: b64u.decode(answered.nm, 32)!, np: a.np, code: s.code });
-    expect(h.w.approve(onA).ok).toBe(false);
+    expect((await h.w.approve(onA)).ok).toBe(false);
     expect(h.added).toHaveLength(0);
   });
 
-  it('9. the reveal goes under its transaction id; an unknown id says 404 and ends nothing', () => {
-    const s = opened();
+  it('9. the reveal goes under its transaction id; an unknown id says 404 and ends nothing', async () => {
+    const s = await opened();
     const p = phone();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     expect(b64u.decode(answer.txid, 16)).not.toBeNull();
@@ -221,8 +250,8 @@ describe('the pairing window', () => {
     expect(h.w.reveal(revealBody(p, s.code, answer)).status).toBe(200);
   });
 
-  it('10. a reveal that does not match the commitment is refused and ends the window', () => {
-    const s = opened();
+  it('10. a reveal that does not match the commitment is refused and ends the window', async () => {
+    const s = await opened();
     const p = phone();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     const other = phone();
@@ -231,11 +260,11 @@ describe('the pairing window', () => {
     expect(h.w.status().ended).toBe('reveal-mismatch');
   });
 
-  it('10. keys changed after the Mac\'s nonce, the reveal well signed by them, still do not match the commitment', () => {
+  it('10. keys changed after the Mac\'s nonce, the reveal well signed by them, still do not match the commitment', async () => {
     // M8's adaptive case: the commitment fixed one set of keys, the reveal brings another, signed by its own act key
     // over a transcript that names the first commitment. Only the commitment check refuses it (mutant M3 survived the
     // case above, whose signature was already wrong).
-    const s = opened();
+    const s = await opened();
     const p = phone();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     const later = { ...phone(), C: p.C };
@@ -243,10 +272,10 @@ describe('the pairing window', () => {
     expect(h.w.status().ended).toBe('reveal-mismatch');
   });
 
-  it('11. a reveal must be signed by the act key over the whole transcript', () => {
+  it('11. a reveal must be signed by the act key over the whole transcript', async () => {
     for (const bad of ['read-key', 'other-name']) {
       const hh = harness();
-      const s = hh.w.start(['read']);
+      const s = await hh.w.start(['read']);
       if (!s.ok) throw new Error(s.why);
       const p = phone();
       const answer = hh.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
@@ -258,8 +287,8 @@ describe('the pairing window', () => {
     }
   });
 
-  it('12. a stand-in in the middle gets different codes on the two screens', () => {
-    const s = opened();
+  it('12. a stand-in in the middle gets different codes on the two screens', async () => {
+    const s = await opened();
     const owner = phone('Owner');
     // The stand-in commits to the Mac with keys of its own, before it can see the phone's nonce.
     const middle = phone('Owner');
@@ -278,7 +307,7 @@ describe('the pairing window', () => {
   });
 
   it('13, 14. only the owner\'s approval pairs, with the window\'s rights, and the wait ends with it', async () => {
-    const s = opened(['write', 'answer']);
+    const s = await opened(['write', 'answer']);
     const p = phone();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     expect(h.w.reveal(revealBody(p, s.code, answer)).status).toBe(200);
@@ -288,7 +317,7 @@ describe('the pairing window', () => {
     const early = await h.w.wait({ step: 'wait', txid: answer.txid }, 10);
     expect(early.body).toEqual({ state: 'pending' });
     const waiting = h.w.wait({ step: 'wait', txid: answer.txid }, 5_000);
-    const approved = h.w.approve(mine);
+    const approved = await h.w.approve(mine);
     expect(approved.ok).toBe(true);
     expect((await waiting).body).toMatchObject({ state: 'approved', deviceId: 'dv1' });
     expect(h.added[0]).toMatchObject({ name: 'iPhone', platform: 'ios', rights: ['write', 'answer'], pushToken: APNS_TOKEN });
@@ -297,7 +326,7 @@ describe('the pairing window', () => {
   });
 
   it('13. a refused pairing pairs nothing, and its wait says so', async () => {
-    const s = opened();
+    const s = await opened();
     const p = phone();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     h.w.reveal(revealBody(p, s.code, answer));
@@ -305,72 +334,119 @@ describe('the pairing window', () => {
     const waiting = h.w.wait({ step: 'wait', txid: answer.txid }, 5_000);
     h.w.refuse();
     expect((await waiting).body).toEqual({ state: 'refused' });
-    expect(h.w.approve(shown).ok).toBe(false);
+    expect((await h.w.approve(shown)).ok).toBe(false);
     expect(h.added).toHaveLength(0);
   });
 
-  it('15. the status says why the window ended', () => {
-    opened();
+  it('15. the status says why the window ended', async () => {
+    await opened();
     h.w.refuse();
     expect(h.w.status()).toMatchObject({ open: false, ended: 'refused' });
-    const s = opened();
+    const s = await opened();
     expect(h.w.status()).toMatchObject({ open: true, wrongCodes: 0 });
     expect(h.w.status().expiresAt).toBeGreaterThan(0);
     expect(s.limit).toBe('the limit words');
   });
 
   /** A window with one phone revealed and waiting: its answer and what the window shows. */
-  const revealed = (p = phone(), body?: (answer: { macKey: string; nm: string; txid: string }, code: string) => Record<string, unknown>) => {
-    const s = opened();
+  const revealed = async (p = phone(), body?: (answer: { macKey: string; nm: string; txid: string }, code: string) => Record<string, unknown>) => {
+    const s = await opened();
     const answer = h.w.commit(commitBody(p, s.code)).body as { macKey: string; nm: string; txid: string };
     const r = h.w.reveal(body ? body(answer, s.code) : revealBody(p, s.code, answer));
     return { s, answer, r };
   };
 
-  it('17. the approval names the comparison code the owner saw; another one pairs nothing', () => {
-    const { r } = revealed();
+  it('17. the approval names the comparison code the owner saw; another one pairs nothing', async () => {
+    const { r } = await revealed();
     expect(r.status).toBe(200);
     const shown = h.w.status().pending!.comparison;
     const other = `${PAIR_ALPHABET[(PAIR_ALPHABET.indexOf(shown[0]) + 1) % 32]}${shown.slice(1)}`;
     for (const wrong of [undefined, '', other, shown.replace('-', ''), 42]) {
-      const refused = h.w.approve(wrong);
+      const refused = await h.w.approve(wrong);
       expect(refused.ok, String(wrong)).toBe(false);
       if (!refused.ok) expect(refused.why).toMatch(/code/);
     }
     expect(h.added).toHaveLength(0);
     expect(h.w.status().phase).toBe('pending');
-    expect(h.w.approve(shown).ok).toBe(true);
+    expect((await h.w.approve(shown)).ok).toBe(true);
     expect(h.added).toHaveLength(1);
   });
 
-  it('18. the name is shown and kept without the characters that do not show; the reveal is checked as sent', () => {
-    const { r } = revealed(phone(`Pho${cp(0x200b)}ne${cp(0x202e)} A${cp(0x07)}`));
+  it('18. the name is shown and kept without the characters that do not show; the reveal is checked as sent', async () => {
+    const { r } = await revealed(phone(`Pho${cp(0x200b)}ne${cp(0x202e)} A${cp(0x07)}`));
     expect(r.status).toBe(200);
     const pending = h.w.status().pending!;
     expect(pending.name).toBe('Phone A');
-    expect(h.w.approve(pending.comparison).ok).toBe(true);
+    expect((await h.w.approve(pending.comparison)).ok).toBe(true);
     expect(h.added[0].name).toBe('Phone A');
     const coder = `${cp(0x1f469, 0x200d, 0x1f4bb)} Dev`;
-    const emoji = revealed(phone(coder));
+    const emoji = await revealed(phone(coder));
     expect(emoji.r.status).toBe(200);
     expect(h.w.status().pending?.name).toBe(coder);
-    const s = opened();
+    const s = await opened();
     const hidden = h.w.commit(commitBody(phone(cp(0x202e, 0x200b, 0x2066)), s.code));
     expect(hidden.status).toBe(400);
     expect(h.w.status()).toMatchObject({ open: true, wrongCodes: 0 });
   });
 
-  it('19. a push token outside its store\'s alphabet is a 400 at the reveal, and ends nothing', () => {
+  it('19. a push token outside its store\'s alphabet is a 400 at the reveal, and ends nothing', async () => {
     const p = phone();
-    const { s, answer, r } = revealed(p, (a, code) => revealBody(p, code, a, { pushToken: 'tok-1' }));
+    const { s, answer, r } = await revealed(p, (a, code) => revealBody(p, code, a, { pushToken: 'tok-1' }));
     expect(r.status).toBe(400);
     expect(h.w.status()).toMatchObject({ open: true, phase: 'committed' });
     expect(h.w.reveal(revealBody(p, s.code, answer)).status).toBe(200);
     const pixel = phone('Pixel', 'android');
     const fcm = `fXk3:APA91b${'Qz_-9'.repeat(28)}`;
-    expect(revealed(pixel, (a, code) => revealBody(pixel, code, a, { pushToken: fcm })).r.status).toBe(200);
+    expect((await revealed(pixel, (a, code) => revealBody(pixel, code, a, { pushToken: fcm }))).r.status).toBe(200);
     const other = phone('Pixel', 'android');
-    expect(revealed(other, (a, code) => revealBody(other, code, a, { pushToken: `${fcm} x` })).r.status).toBe(400);
+    expect((await revealed(other, (a, code) => revealBody(other, code, a, { pushToken: `${fcm} x` }))).r.status).toBe(400);
+  });
+
+  it('21. an approval given twice at once pairs the phone once', async () => {
+    const { r } = await revealed();
+    expect(r.status).toBe(200);
+    const shown = h.w.status().pending!.comparison;
+    const both = await Promise.all([h.w.approve(shown), h.w.approve(shown)]);
+    expect(both.map((x) => x.ok).sort()).toEqual([false, true]);
+    expect(h.added).toHaveLength(1);
+    expect(h.unpaired).toEqual([]);
+  });
+
+  it('22. a pairing that ends while its phone is added pairs nothing: the phone is unpaired, and the wait says how it ended', async () => {
+    for (const ending of ['refused', 'replaced', 'expired'] as const) {
+      h = harness();
+      const { answer, r } = await revealed();
+      expect(r.status).toBe(200);
+      const shown = h.w.status().pending!.comparison;
+      const waiting = h.w.wait({ step: 'wait', txid: answer.txid }, 5_000);
+      h.gate.hold = true;
+      const approving = h.w.approve(shown);
+      for (let i = 0; i < 200 && !h.gate.held; i++) await pause(5);
+      expect(h.gate.held, ending).toBe(true);
+      if (ending === 'refused') h.w.refuse();
+      if (ending === 'replaced') await opened();
+      if (ending === 'expired') {
+        h.tick(5 * 60_000 + 1);
+        h.w.status();
+      }
+      h.gate.release();
+      const done = await approving;
+      expect(done.ok, ending).toBe(false);
+      if (!done.ok) expect(done.why, ending).toMatch(/ended/);
+      expect(h.added, ending).toHaveLength(1);
+      expect(h.unpaired, ending).toEqual(['dv1']);
+      expect((await waiting).body, ending).toEqual({ state: ending === 'refused' ? 'refused' : 'ended' });
+    }
+  });
+
+  it('23. a store that cannot open the registry for now refuses a pairing without pointing to "Forget all phones"', async () => {
+    const locked = harness({ refused: { why: 'mobile-devices.sealed cannot be opened right now: unlock the store, then try again.', temporary: true } });
+    const now = await locked.w.start(['read']);
+    expect(now.ok).toBe(false);
+    if (!now.ok) expect(now.why).not.toMatch(/Forget all phones/);
+    const older = harness({ refused: { why: 'The paired phones\' record is older than the one Tars last read or wrote.' } });
+    const kept = await older.w.start(['read']);
+    expect(!kept.ok && kept.why).toMatch(/Forget all phones/);
   });
 });
 
