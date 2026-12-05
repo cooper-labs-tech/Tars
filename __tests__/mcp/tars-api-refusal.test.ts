@@ -17,6 +17,8 @@ import type { AddressInfo } from 'node:net';
  * 4. A reason that is not text, or is empty, is said in place of the code.
  * 5. The status and the whole body stop going with the error: a caller that reads the code (`body.error`),
  *    `body.reason`, `body.code` or the status (messaging.ts, agents.ts) loses it.
+ * 6. A refusal whose body is null (or a number, a string) is said as a TypeError of the client's own ("Cannot read
+ *    properties of null"), not as its status (found by the MCP contract, which records list_agents' answer to one).
  *
  * A real server on a free port stands in for Tars, and chat_list is the real tool, calling the real apiRequest.
  */
@@ -30,6 +32,8 @@ const answers: Record<string, [number, unknown]> = {
   '/api/bare': [500, {}],
   '/api/empty-reason': [403, { error: 'worker_may_not_update', reason: '' }],
   '/api/object-reason': [403, { error: 'other_project', reason: { why: 'elsewhere' } }],
+  '/api/null-body': [500, null],
+  '/api/text-body': [502, 'bad gateway'],
 };
 
 let tars: http.Server;
@@ -100,5 +104,13 @@ describe('a refusal from Tars, as the agent reads it', () => {
     const err = await refusal('/api/reasoned');
     expect(err.status).toBe(409);
     expect(err.body).toEqual({ error: 'not_your_task', reason: 'Only the agent that asked for this task may cancel it.', code: 'x1' });
+  });
+
+  it('6. says the status when the body is null or not an object, and keeps that body', async () => {
+    const empty = await refusal('/api/null-body');
+    expect(empty.message).toBe('API error: 500');
+    expect(empty.status).toBe(500);
+    expect(empty.body).toBeNull();
+    expect((await refusal('/api/text-body')).message).toBe('API error: 502');
   });
 });
