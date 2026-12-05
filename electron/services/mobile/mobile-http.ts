@@ -10,7 +10,7 @@ import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
 import { ownerInbox } from '../owner-inbox';
-import { answerAsk, answerQuestion, sendMessage } from './phone-acts';
+import { answerAsk, answerQuestion, replyToInbox, sendMessage } from './phone-acts';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -123,6 +123,13 @@ const ROUTES: Route[] = [
     // another the inbox, as "@project" on Telegram. By the act key.
     method: 'POST', path: /^\/api\/mobile\/v1\/projects\/([0-9a-f]{16})\/messages$/, need: 'act', right: 'write',
     run: (_device, { param, body }) => sendMessage({ project: param ?? '' }, body),
+  },
+  {
+    // A reply to an item of the owner's inbox, where a reply on Telegram to the same message goes: the chat or the
+    // project it came from, the question it asked, the Sentry go-ahead it asked for, the first answer winning (S13).
+    // By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/inbox\/([0-9a-f-]{36})\/reply$/, need: 'act', right: 'write',
+    run: (_device, { param, body }) => replyToInbox(param ?? '', body),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).

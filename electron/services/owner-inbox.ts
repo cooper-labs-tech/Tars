@@ -19,6 +19,9 @@ import { tellPhones } from './mobile/phone-news';
  * - Kept in ~/.tars-private, 0600: in ~/.tars, which every agent may write, a sender could be rewritten.
  * - Kept cleaned line by line, masked and cut (phone-reads.ts), so the file holds no key either.
  * - The last 200, none older than 30 days, read newest first. A file edited by hand is read without what is not an item.
+ * - Each item keeps, apart, where a reply to it goes (`to`: the message's ref, its project's path, the chat it came
+ *   from), as the relay's own list of what it sent keeps them (PR 4, step 4d): a phone's reply goes where a reply on
+ *   Telegram to the same message goes. Nobody reads it: `shown` never gives it, to the phones nor to the window.
  */
 
 export const INBOX_MAX = 200;
@@ -39,7 +42,27 @@ export interface InboxItem {
   cut?: true;
 }
 
+/** Where a reply to an item goes, as the relay's list of what it sent says it: kept with the item, read by nobody. */
+export interface ReplyTo {
+  ref: string;
+  projectPath?: string;
+  chatId?: string;
+}
+
+type Kept = InboxItem & { to?: ReplyTo };
+
 const FILE = () => privatePath('owner-inbox.json');
+const REF_MAX = 256;
+
+/** The item's `to`, when it has the shape Tars writes; an item without one, or kept before 4d, has none. */
+const toOf = (x: unknown): ReplyTo | undefined => {
+  if (!x || typeof x !== 'object') return undefined;
+  const t = x as Record<string, unknown>;
+  if (typeof t.ref !== 'string' || !t.ref || t.ref.length > REF_MAX) return undefined;
+  if (t.projectPath !== undefined && typeof t.projectPath !== 'string') return undefined;
+  if (t.chatId !== undefined && typeof t.chatId !== 'string') return undefined;
+  return { ref: t.ref, ...(t.projectPath ? { projectPath: t.projectPath } : {}), ...(t.chatId ? { chatId: t.chatId } : {}) };
+};
 
 const isItem = (x: unknown): x is InboxItem => {
   if (!x || typeof x !== 'object') return false;
@@ -51,19 +74,24 @@ const isItem = (x: unknown): x is InboxItem => {
     && !!from && (from.kind === 'tars' || (from.kind === 'agent' && typeof from.id === 'string' && typeof from.name === 'string'));
 };
 
-function load(): InboxItem[] {
+function load(): Kept[] {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
-    return Array.isArray(parsed) ? parsed.filter(isItem) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(isItem).map((i) => {
+        const to = toOf((i as { to?: unknown }).to);
+        return to ? { ...i, to } : i;
+      })
+      : [];
   } catch {
     // No inbox yet, or a file that is not JSON: an empty inbox, as an item of the wrong shape is no item.
     return [];
   }
 }
 
-const recent = (items: InboxItem[], now: number) => items.filter((i) => Date.parse(i.at) >= now - INBOX_DAYS * DAY_MS);
+const recent = <T extends InboxItem>(items: T[], now: number) => items.filter((i) => Date.parse(i.at) >= now - INBOX_DAYS * DAY_MS);
 /** Newest first; two of the same millisecond keep their order, the later kept first. */
-const newestFirst = (items: InboxItem[]) => [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+const newestFirst = <T extends InboxItem>(items: T[]) => [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
 /**
  * The lines Tars wrote, and no other (the Audit's S4 on 3e): every composer joins its lines with \n, so a newline,
@@ -92,19 +120,26 @@ function shown(i: InboxItem): InboxItem {
   };
 }
 
-/** A message the relay took for the owner. `from` is the agent its route knew as the caller; absent, Tars. */
+/**
+ * A message the relay took for the owner. `from` is the agent its route knew as the caller; absent, Tars. Its `ref`,
+ * project and chat are kept apart, as where a reply to it goes.
+ */
 export function keepForOwner(
-  message: { text: string; kind: Kind; projectPath?: string; from?: { agentId: string; name: string } },
+  message: { text: string; kind: Kind; ref?: string; projectPath?: string; chatId?: string; from?: { agentId: string; name: string } },
   now: number = Date.now(),
 ): void {
-  const item = shown({
-    id: randomUUID(),
-    at: new Date(now).toISOString(),
-    kind: message.kind,
-    ...(message.projectPath ? { project: path.basename(message.projectPath) || message.projectPath } : {}),
-    from: message.from ? { kind: 'agent', id: message.from.agentId, name: message.from.name || message.from.agentId } : { kind: 'tars' },
-    text: message.text,
-  });
+  const to = toOf({ ref: message.ref, projectPath: message.projectPath, chatId: message.chatId });
+  const item: Kept = {
+    ...shown({
+      id: randomUUID(),
+      at: new Date(now).toISOString(),
+      kind: message.kind,
+      ...(message.projectPath ? { project: path.basename(message.projectPath) || message.projectPath } : {}),
+      from: message.from ? { kind: 'agent', id: message.from.agentId, name: message.from.name || message.from.agentId } : { kind: 'tars' },
+      text: message.text,
+    }),
+    ...(to ? { to } : {}),
+  };
   const kept = newestFirst(recent([item, ...load()], now)).slice(0, INBOX_MAX);
   try {
     writeSecretFileSync(FILE(), JSON.stringify(kept));
@@ -122,5 +157,16 @@ export function keepForOwner(
  * set back a moment loses no message: it is listed when its time comes.
  */
 export function ownerInbox(now: number = Date.now()): InboxItem[] {
-  return newestFirst(recent(load(), now).filter((i) => Date.parse(i.at) <= now)).slice(0, INBOX_MAX).map(shown);
+  return listed(now).map(shown);
+}
+
+const listed = (now: number): Kept[] => newestFirst(recent(load(), now).filter((i) => Date.parse(i.at) <= now)).slice(0, INBOX_MAX);
+
+/**
+ * An item the inbox lists now, as a reader gets it, with where a reply to it goes: for a phone's reply (PR 4, step 4d),
+ * never for a reader. An item the inbox does not list (unknown, past 30 days, dated ahead) is none.
+ */
+export function inboxItemForReply(id: string, now: number = Date.now()): { item: InboxItem; to?: ReplyTo } | undefined {
+  const found = listed(now).find((i) => i.id === id);
+  return found ? { item: shown(found), ...(found.to ? { to: found.to } : {}) } : undefined;
 }
