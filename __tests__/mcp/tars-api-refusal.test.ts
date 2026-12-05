@@ -19,6 +19,10 @@ import type { AddressInfo } from 'node:net';
  *    `body.reason`, `body.code` or the status (messaging.ts, agents.ts) loses it.
  * 6. A refusal whose body is null (or a number, a string) is said as a TypeError of the client's own ("Cannot read
  *    properties of null"), not as its status (found by the MCP contract, which records list_agents' answer to one).
+ * 7. A refusal that is not JSON (a proxy's page, an empty body) is said as the parser's SyntaxError ("Unexpected
+ *    token '<'"), not as "Tars answered <status> with no JSON", which mcp-kanban says; or its status is lost; or the
+ *    whole page is said, past 200 characters (written before the code).
+ * 8. An answer that is not JSON and is no refusal (200) stops failing as it did, or is taken for one.
  *
  * A real server on a free port stands in for Tars, and chat_list is the real tool, calling the real apiRequest.
  */
@@ -36,12 +40,26 @@ const answers: Record<string, [number, unknown]> = {
   '/api/text-body': [502, 'bad gateway'],
 };
 
+/** Answers sent as they are, not as JSON. */
+const raw: Record<string, [number, string]> = {
+  '/api/proxy-page': [502, '<html><body>Bad gateway</body></html>'],
+  '/api/long-page': [503, `<p>${'x'.repeat(300)}</p>`],
+  '/api/empty-refusal': [503, ''],
+  '/api/not-json': [200, 'oops'],
+};
+
 let tars: http.Server;
 let origin: string;
 const before = { url: process.env.CLAUDE_MGR_API_URL, chats: process.env.TARS_CHATS_READ };
 
 beforeAll(async () => {
   tars = http.createServer((req, res) => {
+    const sent = raw[req.url ?? ''];
+    if (sent) {
+      res.writeHead(sent[0], { 'Content-Type': 'text/html' });
+      res.end(sent[1]);
+      return;
+    }
     const [status, body] = answers[req.url ?? ''] ?? [200, { ok: true }];
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -112,5 +130,20 @@ describe('a refusal from Tars, as the agent reads it', () => {
     expect(empty.status).toBe(500);
     expect(empty.body).toBeNull();
     expect((await refusal('/api/text-body')).message).toBe('API error: 502');
+  });
+
+  it('7. says a refusal that is not JSON as Tars answering with none, its status kept, the page cut at 200', async () => {
+    const page = await refusal('/api/proxy-page');
+    expect(page.message).toBe('Tars answered 502 with no JSON: <html><body>Bad gateway</body></html>');
+    expect(page.name).toBe('Error');
+    expect(page.status).toBe(502);
+    expect((await refusal('/api/long-page')).message).toBe(`Tars answered 503 with no JSON: ${`<p>${'x'.repeat(300)}</p>`.slice(0, 200)}`);
+    expect((await refusal('/api/empty-refusal')).message).toBe('Tars answered 503 with no JSON');
+  });
+
+  it('8. fails on an answer that is not JSON as before, and takes it for no refusal', async () => {
+    const err = await refusal('/api/not-json');
+    expect(err.name).toBe('SyntaxError');
+    expect(err.status).toBeUndefined();
   });
 });
