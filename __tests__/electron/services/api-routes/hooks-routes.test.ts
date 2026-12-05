@@ -320,8 +320,29 @@ describe('hooks-routes', () => {
       const sendJson = vi.fn();
       await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'permission_prompt', title: 'Test', message: 'help' }), sendJson, ctx);
 
-      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'help', 'a1', expect.objectContaining({ notifyOnWaiting: true }));
+      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'MyAgent, on Claude Code, asks your permission to continue', 'a1', expect.objectContaining({ notifyOnWaiting: true }));
       expect(sendJson).toHaveBeenCalledWith({ success: true });
+    });
+
+    // waiting-notification.test.ts, case 11: the CLI's sentence and the name "Claude" never reach the desktop.
+    it('names the agent and its provider, not the CLI\'s "Claude"', async () => {
+      agents.set('a1', makeAgent({ id: 'a1', name: 'Rex', provider: 'deepseek' }));
+      agents.set('a2', makeAgent({ id: 'a2b3c4d5-0000', name: '', provider: 'moonshot' }));
+      const app = makeRouteApp();
+      registerHooksRoutes(app, ctx);
+      const handler = getHandler(app, '/api/hooks/notification');
+
+      await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'permission_prompt', title: 'Claude Code', message: 'Claude needs your permission to use Bash' }), vi.fn(), ctx);
+      await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'idle_prompt', title: 'Claude Code', message: 'Claude is waiting for your input\n' }), vi.fn(), ctx);
+      const nameless = vi.fn();
+      await handler(makeReq({ agent_id: 'a2b3c4d5-0000', session_id: sid('sess'), type: 'idle_prompt', message: '' }), nameless, ctx);
+      expect(nameless).toHaveBeenCalledWith({ success: true });
+
+      expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => [c[0], c[1]])).toEqual([
+        ['Rex needs permission', 'Rex, on DeepSeek, asks permission to use Bash'],
+        ['Rex is waiting', 'Rex, on DeepSeek, is waiting for your answer'],
+        ['Agent a2b3c4 is waiting', 'Agent a2b3c4, on MoonshotAI (Kimi), is waiting for your answer'],
+      ]);
     });
 
     it('returns 400 when agent_id or type missing', async () => {

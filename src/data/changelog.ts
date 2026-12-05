@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'A desktop notification of an agent asking permission or waiting for your answer now names the agent and the provider it runs on, as "Rex, on DeepSeek, asks permission to use Bash", instead of Claude Code\'s own "Claude needs your permission", which every agent on a provider that runs the claude binary showed.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

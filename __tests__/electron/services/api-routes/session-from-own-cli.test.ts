@@ -12,7 +12,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *    every hook post), and, as everywhere, any post that names no CLI.
  * 2. (L3) A refused registration is one console line: a wrong refusal reads as
  *    an agent stuck in its last status, with nothing for a person to find. It
- *    is written into the agent's kept output, which Logs shows.
+ *    is written into the agent's kept output, which Logs shows. It names no
+ *    CLI it cannot know: a Qwen Code agent's nested run is a qwen, and its
+ *    line said "A Claude Code run" until 2.0.7.
  * 3. (L5, GATE-PR380-DELTA) Not adopted, a nested CLI's posts still go on to
  *    the turn, the ledger and the status: its UserPromptSubmit and its Stop
  *    set the agent running, then idle, though the agent's own CLI is in
@@ -100,12 +102,13 @@ describe('an agent nobody owns, and the first status posted for it', () => {
 
 describe('a registration refused', () => {
   it('2. is said in the agent\'s kept output, which Logs shows', async () => {
-    const a = agent({ currentSessionId: sid('own'), resumableSessionId: sid('own') });
+    const a = agent({ currentSessionId: sid('own'), resumableSessionId: sid('own'), provider: 'qwen-code' });
     const routes = app(); registerHooksRoutes(routes, ctx);
     post(routes, { agent_id: 'a1', session_id: sid('nested'), status: 'idle', source: 'startup', cli_pid: String(NESTED) });
     await settle();
     expect(a.currentSessionId).toBe(sid('own'));
     expect(a.output.join('')).toMatch(/\[Tars\].*refused.*not this terminal's/i);
+    expect(a.output.join('')).not.toMatch(/Claude/);
   });
 });
 
