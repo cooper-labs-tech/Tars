@@ -42,6 +42,11 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  * 11. A package shipped by several parts at one version is listed twice, or two versions of one package are merged.
  * 12. The list does not reach the package: electron-builder's afterPack hook, which sees what was packed, writes it
  *     into the resources folder's licenses/, and a refusal fails the pack.
+ * 13. (the Audit on #783, the orchestrator's decision: do not ship code Tars does not run) sharp and its native
+ *     packages (@img/*, libvips under LGPL-3.0-or-later) are packed because `files` takes all of node_modules, though
+ *     nothing the app runs loads them: left out of `files` they must be, at the top and nested under another package,
+ *     folders included, without dropping a neighbour (@imgix, sharp-x), unpacked by nothing; and left out only while
+ *     nothing the app runs loads sharp and the export serves its images unoptimized.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -49,6 +54,7 @@ afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
 let n = 0;
 const fresh = (name: string) => { const d = path.join(scratch, `${name}-${n++}`); fs.mkdirSync(d, { recursive: true }); return d; };
 const ROOT = path.resolve(__dirname, '..', '..');
+const BUILD = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).build as { files: string[]; asarUnpack: string[] };
 const LICENCES = path.join(ROOT, 'licenses');
 
 const MIT = (who: string) => `MIT License\n\nCopyright (c) 2020 ${who}\n\nPermission is hereby granted, free of charge.\nEND OF ${who}\n`;
@@ -360,5 +366,39 @@ describe('12. the list reaches the package', () => {
       const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, m, 'package.json'), 'utf8')).scripts as Record<string, string>;
       expect(scripts.build, m).toContain(`--metafile=${tp.MCP_METAFILE}`);
     }
+  });
+});
+
+describe('13. sharp and @img, which nothing the app runs loads, are not packed', () => {
+  // electron-builder's own matcher, as it reads build.files.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { FileMatcher } = require('app-builder-lib/out/fileMatcher') as { FileMatcher: new (from: string, to: string, expand: (s: string) => string, patterns: string[]) => { createFilter(): (file: string, stat: { isDirectory(): boolean }) => boolean } };
+  const packs = FileMatcher && new FileMatcher('/app', '/out', s => s, BUILD.files).createFilter();
+  const packed = (p: string) => packs(`/app/${p}`, { isDirectory: () => !/\.[a-z0-9]+$/i.test(p) });
+
+  it.for([
+    'node_modules/sharp', 'node_modules/sharp/package.json', 'node_modules/sharp/lib/index.js',
+    'node_modules/@img', 'node_modules/@img/sharp-libvips-darwin-arm64', 'node_modules/@img/sharp-libvips-darwin-arm64/lib/libvips-cpp.8.17.3.dylib',
+    'node_modules/@img/sharp-wasm32/package.json', 'node_modules/@img/sharp-darwin-arm64/lib/sharp-darwin-arm64.node',
+    'node_modules/next/node_modules/sharp/package.json', 'node_modules/next/node_modules/@img/sharp-libvips-linux-x64/package.json',
+  ])('leaves out %s', p => {
+    expect(packed(p)).toBe(false);
+  });
+
+  it.for(['node_modules/@imgix/x/index.js', 'node_modules/sharp-x/index.js', 'node_modules/next/package.json', 'node_modules/better-sqlite3/package.json', 'out/index.html'])('still packs %s', p => {
+    expect(packed(p)).toBe(true);
+  });
+
+  it('unpacks neither', () => {
+    expect(BUILD.asarUnpack.filter(p => /sharp|@img/.test(p))).toEqual([]);
+  });
+
+  it('only while nothing the app runs loads sharp, and the export serves its images unoptimized', () => {
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.name === 'node_modules' || e.name === 'dist' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : /\.(ts|tsx|js|mjs|cjs)$/.test(e.name) ? [path.join(d, e.name)] : []));
+    const sources = [path.join(ROOT, 'electron'), path.join(ROOT, 'src'), ...fs.readdirSync(ROOT).filter(d => /^mcp-/.test(d)).map(d => path.join(ROOT, d, 'src'))].filter(d => fs.existsSync(d)).flatMap(walk);
+    expect(sources.length).toBeGreaterThan(100);
+    const loads = sources.filter(f => /(from\s+|require\(\s*|import\(\s*)['"](sharp|@img\/[^'"]+)['"]/.test(fs.readFileSync(f, 'utf8')));
+    expect(loads.map(f => path.relative(ROOT, f))).toEqual([]);
+    expect(fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8')).toMatch(/unoptimized:\s*true/);
   });
 });
