@@ -1,0 +1,360 @@
+import { describe, it, expect, afterAll } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as zlib from 'node:zlib';
+// @ts-expect-error: an .mjs script of the repo, no types
+import * as tp from '../../scripts/third-party/licences.mjs';
+
+/**
+ * The generated list of the third-party code Tars ships beyond NOTICE's hand-written parts (scripts/third-party/, the
+ * follow-up #754 named): the npm packages bundled into the renderer's export, into each of the six MCP bundles, and
+ * packed with the main process, plus the fonts the export serves. Generated at build from what was built, never by
+ * hand, with each package's licence text and copyright, and refused on a copyleft or unknown licence, listed for review.
+ *
+ * How it fails, written before the code:
+ *  1. A package bundled into a part is left out, or one that is not is put in: each part's list comes from its own
+ *     graph (esbuild's metafile for an MCP bundle, Turbopack's module graph for the renderer's chunks, the packed
+ *     app.asar's node_modules for the main process), never from package.json or the lockfile.
+ *  2. A package's folder is misread from a module's path: a scoped package (@scope/name), one nested in another's
+ *     node_modules, a Windows path, a path the graph prefixes with "[project]/"; or a file of Tars's own is taken for
+ *     a package.
+ *  3. The renderer's graph is not the export's: a chunk the export ships that the graph does not list (another build,
+ *     another config) is let through, or the server's chunks, which an export does not ship, are counted.
+ *  4. A licence is misjudged: an SPDX expression (OR, AND, WITH, parentheses, -or-later, +) or the legacy `licenses`
+ *     array is misread; a copyleft licence (GPL, LGPL, AGPL, MPL, EPL, CDDL, EUPL, CC-BY-SA) or an unknown one (none,
+ *     "SEE LICENSE IN", "UNLICENSED", anything not on the list) passes. `A OR B` passes on a permissive alternative;
+ *     `A AND B` needs both.
+ *  5. A copyleft or unknown package fails the build without saying which: every one is listed at once, with its name,
+ *     version, licence and the parts that ship it, for review. A reviewed one (scripts/third-party/reviewed.json) passes
+ *     only at the version and licence reviewed, and the list says it was reviewed and what was decided.
+ *  6. A licence is shortened or lost: a package's licence files go in whole (LICENSE, LICENCE, COPYING, UNLICENSE,
+ *     with or without an extension), its NOTICE files with them. A package that ships no licence file gets its declared
+ *     licence's standard text from licenses/, saying so; one whose licence has no standard text there is refused.
+ *  7. A copyright is lost: the copyright lines of its files (the word followed by a (c), a © or a year, or a (c) or ©
+ *     and a year; never a template's), else the package.json author, said so, else "not stated".
+ *  8. A font the export serves is left out, or its licence misjudged: each @font-face's woff2 is read (name ID 0, its
+ *     copyright; ID 14, its licence's URL, since the files carry no licence text), its family named, its licence's
+ *     text carried from licenses/. An unknown licence URL, or a font with no copyright, is refused.
+ *  9. Two builds write different lists (the order of the packages or the parts, a date).
+ * 10. A licence's own text splits the list or forges a section of it: the titles are marked, as cliproxy's notice's,
+ *     and a carried text holding a line of that form is refused.
+ * 11. A package shipped by several parts at one version is listed twice, or two versions of one package are merged.
+ * 12. The list does not reach the package: electron-builder's afterPack hook, which sees what was packed, writes it
+ *     into the resources folder's licenses/, and a refusal fails the pack.
+ */
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
+afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
+let n = 0;
+const fresh = (name: string) => { const d = path.join(scratch, `${name}-${n++}`); fs.mkdirSync(d, { recursive: true }); return d; };
+const ROOT = path.resolve(__dirname, '..', '..');
+const LICENCES = path.join(ROOT, 'licenses');
+
+const MIT = (who: string) => `MIT License\n\nCopyright (c) 2020 ${who}\n\nPermission is hereby granted, free of charge.\nEND OF ${who}\n`;
+
+/** A node_modules tree: each entry `path/in/node_modules` → its package.json fields and files. */
+function tree(pkgs: Record<string, { json: Record<string, unknown>; files?: Record<string, string> }>): string {
+  const root = fresh('project');
+  for (const [rel, { json, files }] of Object.entries(pkgs)) {
+    const dir = path.join(root, rel);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(json));
+    for (const [name, text] of Object.entries(files ?? {})) fs.writeFileSync(path.join(dir, name), text);
+  }
+  return root;
+}
+
+const pkg = (name: string, version: string, license: unknown, files: Record<string, string> = { LICENSE: MIT(name) }, extra: Record<string, unknown> = {}) =>
+  ({ json: { name, version, license, ...extra }, files });
+
+function list(root: string, parts: Array<{ label: string; dirs: string[] }>, opts: { fonts?: unknown[]; reviewed?: unknown[] } = {}): string {
+  return tp.thirdPartyList({ root, parts, fonts: opts.fonts ?? [], reviewed: opts.reviewed ?? [], licencesDir: LICENCES });
+}
+
+describe('2. a package\'s folder, from a module\'s path', () => {
+  it.for([
+    ['node_modules/react/index.js', 'node_modules/react'],
+    ['node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js', 'node_modules/@modelcontextprotocol/sdk'],
+    ['node_modules/a/node_modules/b/lib/x.js', 'node_modules/a/node_modules/b'],
+    ['node_modules\\@scope\\pkg\\lib\\x.js', 'node_modules/@scope/pkg'],
+    ['[project]/node_modules/next/dist/client/index.js', 'node_modules/next'],
+    ['../node_modules/zod/index.mjs', '../node_modules/zod'],
+    ['src/app/page.tsx', null],
+    ['electron/core/agent-manager.ts', null],
+  ])('%s → %s', ([file, want]) => {
+    expect(tp.packageDir(file)).toBe(want);
+  });
+});
+
+describe('1. each part\'s packages come from its own graph', () => {
+  it('an MCP bundle\'s are the node_modules inputs of its esbuild metafile, relative to its folder', () => {
+    const meta = { inputs: {
+      'src/index.ts': { bytes: 1 },
+      '../node_modules/zod/v3/index.js': { bytes: 1 },
+      'node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js': { bytes: 1 },
+      'node_modules/@modelcontextprotocol/sdk/dist/esm/types.js': { bytes: 1 },
+    } };
+    expect(tp.packagesFromMetafile(meta, 'mcp-x')).toEqual(['mcp-x/node_modules/@modelcontextprotocol/sdk', 'node_modules/zod']);
+  });
+
+  it('the main process\'s are the packages app.asar holds, unpacked ones included, nested ones included', () => {
+    const files = [
+      '/electron/dist/main.js', '/node_modules/react/package.json', '/node_modules/react/index.js',
+      '/node_modules/@sentry/electron/package.json', '/node_modules/node-pty/package.json',
+      '/node_modules/a/node_modules/b/package.json', '/node_modules/a/package.json',
+      '/node_modules/react/node_modules', '/node_modules/x/lib/package.json',
+    ];
+    expect(tp.packagesFromAsar(files)).toEqual(['node_modules/@sentry/electron', 'node_modules/a', 'node_modules/a/node_modules/b', 'node_modules/node-pty', 'node_modules/react']);
+  });
+});
+
+/** What `next analyze export` writes: its module records, then each route's output records. */
+function graph(modules: Array<[string, string]>, outputs: Array<[string, string[]]>): string {
+  const lines: unknown[] = [{ type: 'meta', schema_version: 1 }];
+  for (const [ident, p] of modules) lines.push({ type: 'module', ident, path: p, dependencies: { sync: [], async: [], traced: [] } });
+  for (const [filename, mods] of outputs) lines.push({ type: 'output', route: '/', filename, modules: mods });
+  return lines.map(l => JSON.stringify(l)).join('\n') + '\n';
+}
+
+describe('3. the renderer\'s packages are those of the chunks the export ships', () => {
+  const G = graph(
+    [
+      ['[project]/node_modules/react-dom/cjs/react-dom-client.production.js [app-client] (ecmascript)', '[project]/node_modules/react-dom/cjs/react-dom-client.production.js'],
+      ['[project]/node_modules/xterm/lib/xterm.js [app-client] (ecmascript)', '[project]/node_modules/xterm/lib/xterm.js'],
+      ['[project]/src/app/page.tsx [app-client] (ecmascript)', '[project]/src/app/page.tsx'],
+      ['[project]/node_modules/server-only-pkg/index.js [app-ssr] (ecmascript)', '[project]/node_modules/server-only-pkg/index.js'],
+    ],
+    [
+      ['static/chunks/aaa.js', ['[project]/node_modules/react-dom/cjs/react-dom-client.production.js [app-client] (ecmascript)', '[project]/src/app/page.tsx [app-client] (ecmascript)']],
+      ['static/chunks/bbb.js', ['[project]/node_modules/xterm/lib/xterm.js [app-client] (ecmascript)']],
+      ['server/chunks/ssr/ccc.js', ['[project]/node_modules/server-only-pkg/index.js [app-ssr] (ecmascript)']],
+    ],
+  );
+
+  it('takes the modules of the shipped chunks, not the server\'s', () => {
+    expect(tp.packagesFromGraph(G, ['aaa.js', 'bbb.js'])).toEqual(['node_modules/react-dom', 'node_modules/xterm']);
+  });
+
+  it('refuses a shipped chunk the graph does not list: the graph is not the export\'s', () => {
+    expect(() => tp.packagesFromGraph(G, ['aaa.js', 'bbb.js', 'zzz.js'])).toThrow(/zzz\.js/);
+  });
+
+  it('refuses a graph with no shipped chunk at all, or no module record', () => {
+    expect(() => tp.packagesFromGraph(G, [])).toThrow(/no chunk/);
+    expect(() => tp.packagesFromGraph('{"type":"meta"}\n', ['aaa.js'])).toThrow();
+  });
+});
+
+describe('4. a licence, judged', () => {
+  it.for([
+    ['MIT', 'permissive'], ['ISC', 'permissive'], ['Apache-2.0', 'permissive'], ['BSD-3-Clause', 'permissive'], ['0BSD', 'permissive'],
+    ['(MIT OR GPL-3.0-or-later)', 'permissive'], ['MPL-2.0 OR Apache-2.0', 'permissive'], ['(MIT AND Zlib)', 'permissive'],
+    ['Apache-2.0 AND LGPL-3.0-or-later AND MIT', 'copyleft'], ['LGPL-3.0-or-later', 'copyleft'], ['GPL-2.0+', 'copyleft'],
+    ['AGPL-3.0', 'copyleft'], ['MPL-2.0', 'copyleft'], ['EPL-2.0', 'copyleft'], ['CC-BY-SA-4.0', 'copyleft'],
+    ['GPL-2.0-only WITH Classpath-exception-2.0', 'copyleft'], ['(GPL-2.0 OR LGPL-2.1)', 'copyleft'],
+    ['SEE LICENSE IN LICENSE.md', 'unknown'], ['UNLICENSED', 'unknown'], ['Proprietary', 'unknown'], ['', 'unknown'],
+    ['MIT AND Weird-1.0', 'unknown'], ['(MIT', 'unknown'],
+  ])('%s is %s', ([expr, verdict]) => {
+    expect(tp.classify(expr).verdict).toBe(verdict);
+  });
+
+  it('reads the legacy fields: a licenses array is an OR, an object its type, none is unknown', () => {
+    expect(tp.declaredLicence({ licenses: [{ type: 'MIT' }, { type: 'Apache-2.0' }] })).toBe('(MIT OR Apache-2.0)');
+    expect(tp.declaredLicence({ license: { type: 'BSD-3-Clause' } })).toBe('BSD-3-Clause');
+    expect(tp.declaredLicence({})).toBe('');
+  });
+
+  it('names the alternative an OR passes on', () => {
+    expect(tp.classify('(GPL-3.0 OR MIT)').chosen).toBe('MIT');
+  });
+});
+
+describe('5. copyleft and unknown licences, for review', () => {
+  const root = tree({
+    'node_modules/ok': pkg('ok', '1.0.0', 'MIT'),
+    'node_modules/@img/libvips': pkg('@img/libvips', '1.3.4', 'LGPL-3.0-or-later', { LICENSE: 'GNU LESSER GENERAL PUBLIC LICENSE\n' }),
+    'node_modules/odd': pkg('odd', '2.0.0', 'SEE LICENSE IN EULA.txt', { 'EULA.txt': 'all rights reserved\n' }),
+  });
+  const parts = [{ label: 'the main process', dirs: ['node_modules/ok', 'node_modules/@img/libvips', 'node_modules/odd'] }, { label: 'mcp-x', dirs: ['node_modules/odd'] }];
+
+  it('are all listed at once, with version, licence and the parts that ship them', () => {
+    let err: Error | undefined;
+    try { list(root, parts); } catch (e) { err = e as Error; }
+    expect(err?.message).toMatch(/@img\/libvips 1\.3\.4: LGPL-3\.0-or-later \(copyleft\), shipped by the main process/);
+    expect(err?.message).toMatch(/odd 2\.0\.0: SEE LICENSE IN EULA\.txt \(unknown\), shipped by mcp-x, the main process/);
+  });
+
+  it('a reviewed one passes at its version and licence only, and the list says what was decided', () => {
+    const reviewed = [
+      { package: '@img/libvips', version: '1.3.4', licence: 'LGPL-3.0-or-later', decision: 'Dynamically linked, replaceable; shipped with its source offer.' },
+      { package: 'odd', version: '2.0.0', licence: 'SEE LICENSE IN EULA.txt', decision: 'Read: permissive terms.' },
+    ];
+    const text = list(root, parts, { reviewed });
+    expect(text).toContain('Reviewed: Dynamically linked, replaceable; shipped with its source offer.');
+    expect(() => list(root, parts, { reviewed: [{ ...reviewed[0], version: '1.3.5' }, reviewed[1]] })).toThrow(/@img\/libvips 1\.3\.4/);
+    expect(() => list(root, parts, { reviewed: [{ ...reviewed[0], licence: 'LGPL-2.1' }, reviewed[1]] })).toThrow(/@img\/libvips 1\.3\.4/);
+  });
+});
+
+describe('6 and 7. each package\'s licence whole, and its copyright', () => {
+  it('carries the licence and NOTICE files whole, LICENCE.md and COPYING included', () => {
+    const root = tree({
+      'node_modules/a': pkg('a', '1.0.0', 'MIT', { 'LICENCE.md': MIT('A Person') }),
+      'node_modules/b': pkg('b', '1.0.0', 'Apache-2.0', { COPYING: 'Apache text\nEND OF B\n', NOTICE: 'B Thing\nCopyright 2021 The B Authors\nEND OF B NOTICE\n' }),
+    });
+    const text = list(root, [{ label: 'the renderer', dirs: ['node_modules/a', 'node_modules/b'] }]);
+    expect(text).toContain(MIT('A Person'));
+    expect(text).toContain('END OF B\n');
+    expect(text).toContain('END OF B NOTICE');
+    expect(text).toMatch(/^Copyright: Copyright \(c\) 2020 A Person$/m);
+    expect(text).toMatch(/^Copyright: Copyright 2021 The B Authors$/m);
+  });
+
+  it('a package with no licence file gets its licence\'s standard text from licenses/, said so, and its author', () => {
+    const root = tree({ 'node_modules/bare': pkg('bare', '0.0.1', 'MIT', {}, { author: 'Jane Doe <jane@example.com>' }) });
+    const text = list(root, [{ label: 'the main process', dirs: ['node_modules/bare'] }]);
+    expect(text).toContain('ships no licence file: the MIT License\'s standard text follows');
+    expect(text).toContain(fs.readFileSync(path.join(LICENCES, 'MIT.txt'), 'utf8'));
+    expect(text).toMatch(/^Copyright: not stated in its files; author \(package\.json\): Jane Doe <jane@example\.com>$/m);
+  });
+
+  it('refuses a package with no licence file whose licence has no standard text in licenses/', () => {
+    const root = tree({ 'node_modules/bare': pkg('bare', '0.0.1', 'BSD-2-Clause', {}) });
+    expect(() => list(root, [{ label: 'the main process', dirs: ['node_modules/bare'] }])).toThrow(/bare 0\.0\.1.*no licence file.*BSD-2-Clause/);
+  });
+
+  it('never lists a template line or prose as a copyright', () => {
+    const root = tree({ 'node_modules/t': pkg('t', '1.0.0', 'MIT', { LICENSE: 'MIT License\n\nCopyright (c) <year> <copyright holders>\ncopyright notices are kept\n' }) });
+    const text = list(root, [{ label: 'the renderer', dirs: ['node_modules/t'] }]);
+    expect(text).toMatch(/^Copyright: not stated$/m);
+  });
+});
+
+/** A WOFF2 holding only a name table with the records given (platform 3, UTF-16BE). */
+function woff2(records: Record<number, string>): Buffer {
+  const ids = Object.keys(records).map(Number).sort((a, b) => a - b);
+  const strings = ids.map(id => Buffer.from(records[id], 'utf16le').swap16());
+  const head = Buffer.alloc(6 + 12 * ids.length);
+  head.writeUInt16BE(0, 0); head.writeUInt16BE(ids.length, 2); head.writeUInt16BE(head.length, 4);
+  let off = 0;
+  ids.forEach((id, i) => {
+    const p = 6 + 12 * i;
+    head.writeUInt16BE(3, p); head.writeUInt16BE(1, p + 2); head.writeUInt16BE(0x409, p + 4); head.writeUInt16BE(id, p + 6);
+    head.writeUInt16BE(strings[i].length, p + 8); head.writeUInt16BE(off, p + 10);
+    off += strings[i].length;
+  });
+  const name = Buffer.concat([head, ...strings]);
+  const compressed = zlib.brotliCompressSync(name);
+  const dir = Buffer.from([5, ...b128(name.length)]);
+  const header = Buffer.alloc(48);
+  header.write('wOF2', 0, 'latin1'); header.writeUInt32BE(0x00010000, 4); header.writeUInt16BE(1, 12);
+  header.writeUInt32BE(compressed.length, 20);
+  const file = Buffer.concat([header, dir, compressed]);
+  file.writeUInt32BE(file.length, 8);
+  return file;
+}
+function b128(v: number): number[] {
+  const out = [v & 0x7f];
+  for (v >>>= 7; v > 0; v >>>= 7) out.unshift(0x80 | (v & 0x7f));
+  return out;
+}
+
+/** An export's out/ folder: a stylesheet with @font-face rules, and the woff2 files they name. */
+function exported(faces: Array<{ family: string; file: string; records: Record<number, string> }>): string {
+  const out = fresh('out');
+  fs.mkdirSync(path.join(out, '_next/static/chunks'), { recursive: true });
+  fs.mkdirSync(path.join(out, '_next/static/media'), { recursive: true });
+  const css = faces.map(f => `@font-face{font-family:${f.family};font-style:normal;font-weight:400;src:url(../media/${f.file}) format("woff2")}`).join('');
+  fs.writeFileSync(path.join(out, '_next/static/chunks/0abc.css'), css);
+  for (const f of faces) fs.writeFileSync(path.join(out, '_next/static/media', f.file), woff2(f.records));
+  return out;
+}
+
+describe('8. the fonts the export serves', () => {
+  const GEIST = { 0: 'Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)', 1: 'Geist', 14: 'https://openfontlicense.org' };
+  const ROBOTO = { 0: 'Copyright 2011 Google Inc. All Rights Reserved.', 1: 'Roboto Condensed', 14: 'http://www.apache.org/licenses/LICENSE-2.0' };
+
+  it('reads a woff2\'s name table', () => {
+    expect(tp.woff2Names(woff2(GEIST))).toEqual({ 0: GEIST[0], 1: 'Geist', 14: GEIST[14] });
+  });
+
+  it('names each family the stylesheets serve, with its files, copyright and licence, once', () => {
+    const out = exported([
+      { family: "'Geist'", file: 'aa-s.p.1.woff2', records: GEIST },
+      { family: "'Geist'", file: 'bb-s.2.woff2', records: GEIST },
+      { family: "'Roboto Condensed'", file: 'cc-s.3.woff2', records: ROBOTO },
+    ]);
+    expect(tp.fontsFromExport(out)).toEqual([
+      { family: 'Geist', files: ['aa-s.p.1.woff2', 'bb-s.2.woff2'], copyright: GEIST[0], licence: 'OFL-1.1' },
+      { family: 'Roboto Condensed', files: ['cc-s.3.woff2'], copyright: ROBOTO[0], licence: 'Apache-2.0' },
+    ]);
+  });
+
+  it('refuses a font whose licence URL is not known, or that states no copyright', () => {
+    expect(() => tp.fontsFromExport(exported([{ family: 'Odd', file: 'x.woff2', records: { ...GEIST, 14: 'https://example.com/eula' } }]))).toThrow(/Odd.*example\.com\/eula/);
+    expect(() => tp.fontsFromExport(exported([{ family: 'Odd', file: 'x.woff2', records: { 1: 'Odd', 14: GEIST[14] } }]))).toThrow(/Odd.*copyright/);
+  });
+
+  it('carries each font\'s licence text and copyright in the list', () => {
+    const root = tree({});
+    const text = list(root, [], { fonts: [{ family: 'Geist', files: ['aa.woff2'], copyright: GEIST[0], licence: 'OFL-1.1' }] });
+    expect(tp.sectionTitles(text)).toEqual(['Font: Geist']);
+    expect(text).toContain(`Copyright: ${GEIST[0]}`);
+    expect(text).toContain(fs.readFileSync(path.join(LICENCES, 'OFL-1.1.txt'), 'utf8'));
+  });
+});
+
+describe('9, 10 and 11. the list itself', () => {
+  const root = tree({
+    'node_modules/zed': pkg('zed', '1.0.0', 'MIT'),
+    'node_modules/alpha': pkg('alpha', '2.0.0', 'ISC', { LICENSE: `ISC\n${'='.repeat(72)}\nEND OF ALPHA\n` }),
+    'node_modules/x/node_modules/alpha': pkg('alpha', '1.0.0', 'MIT'),
+    'mcp-x/node_modules/zed': pkg('zed', '1.0.0', 'MIT'),
+  });
+  const parts = [
+    { label: 'the renderer', dirs: ['node_modules/zed', 'node_modules/alpha'] },
+    { label: 'mcp-x', dirs: ['mcp-x/node_modules/zed', 'node_modules/x/node_modules/alpha'] },
+  ];
+
+  it('one section per package and version, sorted, saying which parts ship it', () => {
+    const text = list(root, parts);
+    expect(tp.sectionTitles(text)).toEqual(['alpha 1.0.0', 'alpha 2.0.0', 'zed 1.0.0']);
+    expect(text).toMatch(/=== zed 1\.0\.0 ===\nShipped by: mcp-x, the renderer\n/);
+  });
+
+  it('is the same whatever the order of the parts and their folders', () => {
+    const one = list(root, parts);
+    expect(list(root, [...parts].reverse().map(p => ({ ...p, dirs: [...p.dirs].reverse() })))).toBe(one);
+  });
+
+  it('refuses a carried text holding a line of the titles\' own form', () => {
+    const forged = tree({ 'node_modules/f': pkg('f', '1.0.0', 'MIT', { LICENSE: `MIT\n${tp.sectionTitleLine('other 9.9.9')}\n` }) });
+    expect(() => list(forged, [{ label: 'the renderer', dirs: ['node_modules/f'] }])).toThrow(/f 1\.0\.0.*section/);
+  });
+
+  it('refuses a folder that holds no package.json', () => {
+    expect(() => list(root, [{ label: 'the renderer', dirs: ['node_modules/missing'] }])).toThrow(/node_modules\/missing/);
+  });
+});
+
+describe('12. the list reaches the package', () => {
+  it('electron-builder runs the hook that writes it, which is in the tree', () => {
+    const build = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).build as { afterPack?: string };
+    expect(build.afterPack).toBe('scripts/third-party/after-pack.cjs');
+    expect(fs.existsSync(path.join(ROOT, build.afterPack!))).toBe(true);
+  });
+
+  it('it goes into the resources folder\'s licenses/, by platform', () => {
+    expect(tp.listPath({ appOutDir: '/o', electronPlatformName: 'darwin', productFilename: 'Tars' })).toBe(path.join('/o', 'Tars.app', 'Contents', 'Resources', 'licenses', tp.LIST_NAME));
+    expect(tp.listPath({ appOutDir: '/o', electronPlatformName: 'win32', productFilename: 'Tars' })).toBe(path.join('/o', 'resources', 'licenses', tp.LIST_NAME));
+    expect(tp.listPath({ appOutDir: '/o', electronPlatformName: 'linux', productFilename: 'Tars' })).toBe(path.join('/o', 'resources', 'licenses', tp.LIST_NAME));
+  });
+
+  it('each MCP bundle is built with its metafile, which the list reads', () => {
+    for (const m of fs.readdirSync(ROOT).filter(d => /^mcp-/.test(d) && fs.existsSync(path.join(ROOT, d, 'package.json')))) {
+      const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, m, 'package.json'), 'utf8')).scripts as Record<string, string>;
+      expect(scripts.build, m).toContain(`--metafile=${tp.MCP_METAFILE}`);
+    }
+  });
+});
