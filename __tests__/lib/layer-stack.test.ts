@@ -41,7 +41,11 @@ import { closeTopLayer, openLayer, openLayerCount, pickOpener, topLayerIs, trapT
  * 19. with focus nowhere at open (a shortcut pressed from the page), focus is
  *     sent back to some control used long before;
  * 20. a control focused at open is not the opener (the menu's trigger wins
- *     over the control the user was actually on).
+ *     over the control the user was actually on);
+ * 21. a field inside the new layer, focused before the layer's own effect ran
+ *     (autofocus, the terminal), is taken for the opener, and gone with it;
+ * 22. a menu walked with the arrows (several items focused in turn) returns
+ *     focus to its last item instead of its trigger.
  *
  * What only the real window can show (focus moved in on open, back to what
  * opened it on close, the dialog named by its title) is driven by
@@ -213,23 +217,36 @@ describe('Focus goes back to what opened the layer', () => {
     expect(log).toEqual([]);
   });
 
+  // What had focus, most recent first: whether it was in a menu when focused, and whether it is inside the new layer.
+  const was = (el: object, inMenu = false, inside = false) => ({ el, inMenu, inside });
+  const more = { name: 'More' };
+  const item = { name: 'Agents item' };
+  const templates = { name: 'Templates' };
+
   it('takes what had focus before the menu when a menu item opened the layer (18)', () => {
-    const more = { name: 'More' };
-    const item = { name: 'Agents item' };
-    expect(pickOpener(item, 'menu', true, more)).toBe(more);
+    expect(pickOpener([was(item, true), was(more)], false)).toBe(more);
     // The item already gone when the layer opens: focus is on the body, the last focus was in the menu.
-    expect(pickOpener(null, 'none', true, more)).toBe(more);
+    expect(pickOpener([was(item, true), was(more)], true)).toBe(more);
   });
 
   it('returns focus nowhere when focus was nowhere and not in a menu (19)', () => {
-    const old = { name: 'a control used long before' };
-    expect(pickOpener(null, 'none', false, old)).toBeNull();
+    expect(pickOpener([was({ name: 'a control used long before' })], true)).toBeNull();
+    expect(pickOpener([], true)).toBeNull();
   });
 
   it('takes the control focused at open (20)', () => {
-    const templates = { name: 'Templates' };
-    const more = { name: 'More' };
-    expect(pickOpener(templates, 'control', false, more)).toBe(templates);
-    expect(pickOpener(templates, 'control', true, more)).toBe(templates);
+    expect(pickOpener([was(templates), was(item, true), was(more)], false)).toBe(templates);
+  });
+
+  it('skips what is inside the new layer itself (21)', () => {
+    const field = { name: 'Name field' };
+    expect(pickOpener([was(field, false, true), was(templates)], false)).toBe(templates);
+    expect(pickOpener([was(field, false, true), was(item, true), was(more)], false)).toBe(more);
+  });
+
+  it('skips every item of a menu walked with the arrows (22)', () => {
+    const other = { name: 'Review item' };
+    expect(pickOpener([was(item, true), was(other, true), was(more)], false)).toBe(more);
+    expect(pickOpener([was(item, true), was(other, true)], false)).toBeNull();
   });
 });
