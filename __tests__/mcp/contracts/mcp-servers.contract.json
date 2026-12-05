@@ -1431,7 +1431,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Error listing agents: Cannot read properties of null (reading 'error')"
+                "text": "Error listing agents: API error: 500"
               }
             ],
             "isError": true
