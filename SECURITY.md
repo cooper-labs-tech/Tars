@@ -1223,7 +1223,16 @@ project whose agents are gone, its chats kept, is told it has no orchestrator
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
-#726, which refuses a file edited since it sealed it. A file written in clear
+#726, which refuses a file edited since it sealed it. It seals through
+safeStorage's async calls, which never hold Tars on a keychain prompt, and each
+step that reads, changes and writes the record takes its turn on the file: a
+request's update never writes over a revoke made in the meantime. A store that
+cannot open the file for now (a locked keychain) is said to be so, the record
+is not called damaged, and nothing is written over it. On Linux the async calls
+choose their own provider, a fallback for systems with no secret service among
+them, and Electron does not say that the backend Tars reads is that choice:
+Tars refuses `basic_text` and a backend it cannot name, and this path stays
+unmeasured until a Linux run. A file written in clear
 or edited by hand does not open, and the window says why;
 "Forget all phones" writes a new one with a new pairing key. Each write raises
 the record's generation. Tars reads the record as it starts, and from then on

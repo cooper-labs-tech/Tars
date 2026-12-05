@@ -29,7 +29,12 @@ export interface EventSink {
 
 interface Stream { deviceId: string; sink: EventSink }
 
-export function mobileEvents(deps: { live(deviceId: string): boolean; after(ms: number, fn: () => void): unknown }) {
+/**
+ * `live` reads the sealed registry, which answers after a wait: an open and a check wait for it. A stream opened by a
+ * phone whose standing was read before a revoke is in the list when that revoke's own check runs (the registry's
+ * steps take their turns in order, and the stream is added as soon as its answer comes), so the check closes it.
+ */
+export function mobileEvents(deps: { live(deviceId: string): Promise<boolean>; after(ms: number, fn: () => void): unknown }) {
   const streams: Stream[] = [];
   /** The names written in the last second, each with whether it changed again since. */
   const quiet = new Map<string, boolean>();
@@ -57,8 +62,8 @@ export function mobileEvents(deps: { live(deviceId: string): boolean; after(ms: 
 
   return {
     /** A phone whose proof held opens a stream on `sink`. */
-    open(deviceId: string, sink: EventSink): void {
-      if (!deps.live(deviceId)) {
+    async open(deviceId: string, sink: EventSink): Promise<void> {
+      if (!(await deps.live(deviceId))) {
         sink.end();
         return;
       }
@@ -82,17 +87,17 @@ export function mobileEvents(deps: { live(deviceId: string): boolean; after(ms: 
     },
 
     /** Close the streams of every phone no longer live: revoked, unpaired, lapsed. */
-    check(): void {
+    async check(): Promise<void> {
       const live = new Map<string, boolean>();
       for (const s of [...streams]) {
-        if (!live.has(s.deviceId)) live.set(s.deviceId, deps.live(s.deviceId));
+        if (!live.has(s.deviceId)) live.set(s.deviceId, await deps.live(s.deviceId));
         if (!live.get(s.deviceId)) close(s);
       }
     },
 
     /** The heartbeat: a phone that lapsed since is seen, and every other stream gets a comment line. */
-    tick(): void {
-      this.check();
+    async tick(): Promise<void> {
+      await this.check();
       send(':\n\n');
     },
 

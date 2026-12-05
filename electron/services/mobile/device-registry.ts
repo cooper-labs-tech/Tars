@@ -1,5 +1,5 @@
 import * as crypto from 'crypto';
-import type { SealedRead } from '../sealed-store';
+import type { SealedFileSteps } from '../sealed-store';
 import { b64u, pointOf } from './pair-crypto';
 
 /**
@@ -20,6 +20,11 @@ import { b64u, pointOf } from './pair-crypto';
  * agent can seal a record of its own.
  *
  * The Mac's pairing key (P-256) is made once, inside the sealed record: every phone pinned it at pairing.
+ *
+ * The seal is async (safeStorage's async calls, the Audit's section 3 on Electron 45), so each step takes one turn on
+ * the sealed file and reads, changes and writes the record inside it: a touch that read the record can no longer write
+ * its older copy over a revoke made meanwhile. A store that cannot open the record for now says so (`temporary`), and
+ * no step writes over a record it could not open; only "Forget all phones", the owner's choice, writes a new one.
  */
 
 export type MobileRight = 'read' | 'write' | 'answer';
@@ -61,10 +66,13 @@ interface Registry {
   devices: MobileDevice[];
 }
 
+/** The sealed file, each step of the registry taken in its turn (sealed-store.ts `exclusive`). */
 export interface SealedFile {
-  write(value: string): { ok: true } | { ok: false; why: string };
-  read(): SealedRead;
+  exclusive<T>(fn: (file: SealedFileSteps) => Promise<T>): Promise<T>;
 }
+
+/** A refusal, `temporary` when the system's store could not open the record for now (a locked keychain). */
+type Refused = { ok: false; why: string; temporary?: true };
 
 /**
  * Said on Settings, Remote access and on each approval sheet while the system's store is no boundary against an agent:
@@ -125,11 +133,15 @@ const OLDER = 'The paired phones\' record is older than the one Tars last read o
 export function deviceRegistry(store: SealedFile, opts: { now: () => number; lapseMs?: number; max?: number }) {
   const lapseMs = opts.lapseMs ?? LAPSE_MS;
   const max = opts.max ?? MAX_DEVICES;
-  /** The highest generation read or written in this run: a record below it is an older copy put back. */
+  /**
+   * The highest generation read or written in this run: a record below it is an older copy put back. Read and set
+   * only inside a turn on the file (`store.exclusive`), so a read and the write after it are never split by another
+   * step's (the Audit's condition 1 on the async seal).
+   */
   let highest = 0;
 
-  function load(): { ok: true; reg: Registry | null } | { ok: false; why: string } {
-    const read = store.read();
+  async function load(f: SealedFileSteps): Promise<{ ok: true; reg: Registry | null } | Refused> {
+    const read = await f.read();
     if (!read.ok) return read;
     if (read.value === null) return { ok: true, reg: null };
     const reg = openedText(read.value);
@@ -143,9 +155,9 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
    * Writes the record under a generation above every one this run saw, and never below the write's time in ms: after a
    * restart, a record Tars could not read (damaged, or put back) was written earlier, so a write goes above it too.
    */
-  function save(reg: Registry): { ok: true } | { ok: false; why: string } {
+  async function save(f: SealedFileSteps, reg: Registry): Promise<{ ok: true } | Refused> {
     const gen = Math.max(highest + 1, Math.floor(opts.now()));
-    const saved = store.write(JSON.stringify({ v: 1, gen, revocations: reg.revocations, mac: reg.mac, devices: reg.devices }));
+    const saved = await f.write(JSON.stringify({ v: 1, gen, revocations: reg.revocations, mac: reg.mac, devices: reg.devices }));
     if (saved.ok) highest = gen;
     return saved;
   }
@@ -155,100 +167,99 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
   const live = (d: MobileDevice, now: number) => d.revokedAt === undefined && now - d.lastSeenAt <= lapseMs;
 
   /** The record to change: the one on disk, or a new one when there is none. Never one that could not be read. */
-  function current(): { ok: true; reg: Registry } | { ok: false; why: string } {
-    const loaded = load();
+  async function current(f: SealedFileSteps): Promise<{ ok: true; reg: Registry } | Refused> {
+    const loaded = await load(f);
     if (!loaded.ok) return loaded;
     return { ok: true, reg: loaded.reg ?? fresh() };
   }
 
   /** A phone ended, by the owner's revoke or its own unpair; the count of revocations raised by `raise`. */
-  function end(id: string, raise: 0 | 1): { ok: true } | { ok: false; why: string } {
-    const got = current();
+  const end = (id: string, raise: 0 | 1): Promise<{ ok: true } | Refused> => store.exclusive(async (f) => {
+    const got = await current(f);
     if (!got.ok) return got;
     const now = opts.now();
     if (!got.reg.devices.some((d) => d.id === id && d.revokedAt === undefined)) return { ok: false, why: 'No such phone.' };
     const devices = got.reg.devices.map((d) => (d.id === id ? { ...d, revokedAt: now } : d));
-    return save({ ...got.reg, revocations: got.reg.revocations + raise, devices });
-  }
+    return save(f, { ...got.reg, revocations: got.reg.revocations + raise, devices });
+  });
 
   return {
     /** The phones that answer now: neither revoked nor lapsed. */
-    active(): { ok: true; devices: MobileDevice[] } | { ok: false; why: string } {
-      const loaded = load();
+    active: (): Promise<{ ok: true; devices: MobileDevice[] } | Refused> => store.exclusive(async (f) => {
+      const loaded = await load(f);
       if (!loaded.ok) return loaded;
       const now = opts.now();
       return { ok: true, devices: (loaded.reg?.devices ?? []).filter((d) => live(d, now)) };
-    },
+    }),
 
     /** A phone whatever its standing (revoked and lapsed ones too), for its proof to be checked before it is told. */
-    lookup(id: string): MobileDevice | undefined {
-      const loaded = load();
+    lookup: (id: string): Promise<MobileDevice | undefined> => store.exclusive(async (f) => {
+      const loaded = await load(f);
       return loaded.ok && loaded.reg ? loaded.reg.devices.find((d) => d.id === id) : undefined;
-    },
+    }),
 
-    find(id: string): MobileDevice | undefined {
-      const loaded = load();
+    find: (id: string): Promise<MobileDevice | undefined> => store.exclusive(async (f) => {
+      const loaded = await load(f);
       if (!loaded.ok || !loaded.reg) return undefined;
       const now = opts.now();
       return loaded.reg.devices.find((d) => d.id === id && live(d, now));
-    },
+    }),
 
     /**
-     * The Mac's pairing key, made and sealed the first time it is asked for, with the record's count of revocations
-     * from the same read: an answer is signed with both.
+     * The Mac's pairing key, made and sealed the first time it is asked for (no record at all, never one that could
+     * not be opened), with the record's count of revocations from the same read: an answer is signed with both.
      */
-    macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer; revocations: number } | { ok: false; why: string } {
-      const loaded = load();
+    macKey: (): Promise<{ ok: true; privateKey: crypto.KeyObject; point: Buffer; revocations: number } | Refused> => store.exclusive(async (f) => {
+      const loaded = await load(f);
       if (!loaded.ok) return loaded;
       let reg = loaded.reg;
       if (!reg) {
         reg = fresh();
-        const saved = save(reg);
+        const saved = await save(f, reg);
         if (!saved.ok) return saved;
       }
       const privateKey = crypto.createPrivateKey({ key: Buffer.from(reg.mac.pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
-      return { ok: true, privateKey, point: pointOf(privateKey), revocations: reg.revocations };
-    },
+      return { ok: true as const, privateKey, point: pointOf(privateKey), revocations: reg.revocations };
+    }),
 
-    add(device: NewDevice): { ok: true; device: MobileDevice } | { ok: false; why: string } {
-      const got = current();
+    add: (device: NewDevice): Promise<{ ok: true; device: MobileDevice } | Refused> => store.exclusive(async (f) => {
+      const got = await current(f);
       if (!got.ok) return got;
       const now = opts.now();
       const kept = got.reg.devices.filter((d) => live(d, now));
-      if (kept.length >= max) return { ok: false, why: `${max} phones are paired: revoke one first.` };
+      if (kept.length >= max) return { ok: false as const, why: `${max} phones are paired: revoke one first.` };
       const added: MobileDevice = { ...device, rights: [...device.rights], id: `dv_${b64u.encode(crypto.randomBytes(9))}`, pairedAt: now, lastSeenAt: now };
-      if (!isDevice(added)) return { ok: false, why: 'This phone\'s name, keys or push token are not in the form Tars keeps.' };
-      const saved = save({ ...got.reg, devices: [...kept, added] });
-      return saved.ok ? { ok: true, device: added } : saved;
-    },
+      if (!isDevice(added)) return { ok: false as const, why: 'This phone\'s name, keys or push token are not in the form Tars keeps.' };
+      const saved = await save(f, { ...got.reg, devices: [...kept, added] });
+      return saved.ok ? { ok: true as const, device: added } : saved;
+    }),
 
     /** The owner's revoke, in the window (`mobile:revoke`): the phone ends, and the count of revocations goes up by one. */
-    revoke(id: string): { ok: true } | { ok: false; why: string } {
+    revoke(id: string): Promise<{ ok: true } | Refused> {
       return end(id, 1);
     },
 
     /**
      * The phone unpairs itself (`DELETE /device`): it ends, and the count stays. Its keys go with its app, never
      * exportable, so a record that brings its entry back brings back nobody who can sign (the Audit, on the plan).
+     * Also a pairing that ended while its phone was added (pairing-window.ts).
      */
-    unpair(id: string): { ok: true } | { ok: false; why: string } {
+    unpair(id: string): Promise<{ ok: true } | Refused> {
       return end(id, 0);
     },
 
-    /** Every phone forgotten and a new Mac key, even when the record could not be read. */
-    forgetAll(): { ok: true } | { ok: false; why: string } {
-      return save(fresh());
-    },
+    /** Every phone forgotten and a new Mac key, even when the record could not be read: the owner's own choice. */
+    forgetAll: (): Promise<{ ok: true } | Refused> => store.exclusive((f) => save(f, fresh())),
 
-    /** A phone's last use, written at most once a minute. */
-    touch(id: string): void {
-      const loaded = load();
+    /** A phone's last use, written at most once a minute; nothing when the record could not be read. */
+    touch: (id: string): Promise<void> => store.exclusive(async (f) => {
+      const loaded = await load(f);
       if (!loaded.ok || !loaded.reg) return;
       const now = opts.now();
       const d = loaded.reg.devices.find((x) => x.id === id && live(x, now));
       if (!d || now - d.lastSeenAt < TOUCH_EVERY_MS) return;
-      save({ ...loaded.reg, devices: loaded.reg.devices.map((x) => (x.id === id ? { ...x, lastSeenAt: now } : x)) });
-    },
+      await save(f, { ...loaded.reg, devices: loaded.reg.devices.map((x) => (x.id === id ? { ...x, lastSeenAt: now } : x)) });
+    }),
   };
 }
 
