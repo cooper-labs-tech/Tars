@@ -234,10 +234,12 @@ describe('an answer lands only on the question it was given for', () => {
 
     expect(await toA2('allow', undefined, first.permissionAsk!.askedAt)).toEqual(ended);
     expect(await settled(forSecond)).toBe(false);
-    expect(await toA2('allow', undefined, second.permissionAsk!.askedAt)).toEqual({ success: true });
-    expect(await forSecond).toMatchObject({ decision: 'allow' });
+    // This agent's own question, answered while the teammate's is held too.
     expect(await answer('deny', undefined, first.permissionAsk!.askedAt)).toEqual({ success: true });
     expect(await forFirst).toMatchObject({ decision: 'deny' });
+    expect(await settled(forSecond)).toBe(false);
+    expect(await toA2('allow', undefined, second.permissionAsk!.askedAt)).toEqual({ success: true });
+    expect(await forSecond).toMatchObject({ decision: 'allow' });
   });
 
   it('13. naming none is refused, saying why, and the question held stays held', async () => {
