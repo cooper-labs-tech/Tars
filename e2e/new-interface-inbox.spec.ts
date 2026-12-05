@@ -17,13 +17,18 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. left open, the card shows what arrives without being opened again (it reads again at each `inbox:changed`),
  *    newest first, the same items `inbox.list()` returns, each with the time it carries;
  * 3. each item names its sender from Tars's record, apart from its text: Tars's own notice as Tars, and the
- *    orchestrator's message whose text begins "Tars:" under the orchestrator's name, never as Tars;
+ *    orchestrator's message under the orchestrator's name, never as Tars, though a line of its text begins "Tars:"
+ *    (Tars stores an agent's message as "<name>:" then its words, so the line is the second: the spec first checks
+ *    that the item read holds such a line, or the check would prove nothing; QA's N1 on #752);
  * 4. the text is text: a message holding markup shows it as characters, and no element is made of it;
  * 5. a question's choices show as a list of rows, in order, with their label and line;
  * 6. More's Inbox row counts what arrived since the card was last open, and opening the card clears the count;
- * 7. no page error.
+ * 7. /inbox opened directly, as a page of its own, shows the same items, with no page error: its first render in the
+ *    window is the server's, so nothing is hydrated again (QA's D2 on #752: "none yet" on the server against "reading"
+ *    in the window, a hydration error);
+ * 8. no page error.
  * The artefact: values.json (the items read, the names and texts shown, the counts), the step pictures, the app's
- * trace with E2E_TRACE=on. Red before the code: More has no Inbox (step 1).
+ * trace with E2E_TRACE=on. Red before the code: More has no Inbox (step 1); at 86c934db19, step 7's page errors.
  */
 
 const MARKUP = 'Release notes: <b>2.0.7</b> is out, the list is at the usual place.';
@@ -150,6 +155,10 @@ test('with the new interface on, More opens the owner\'s inbox: each item with i
     expect(seen.times).toEqual(items.map(i => i.at));
 
     // 3. The sender apart from the text: Tars's notice under Tars; the orchestrator's "Tars:" under its own name.
+    // First, that the item read carries a line beginning "Tars:", or what follows would prove nothing.
+    seen.asTarsLines = items[1].text.split('\n');
+    expect(items[1].from).toMatchObject({ kind: 'agent', name: 'Release Orchestrator' });
+    expect(seen.asTarsLines, 'the orchestrator\'s item holds a line beginning "Tars:"').toContain(AS_TARS);
     const [notice, asTars, markup, question] = [0, 1, 2, 3].map(i => articles.nth(i));
     await expect(notice.getByText(NOTICE, { exact: true })).toBeVisible();
     await expect(asTars.getByText(AS_TARS, { exact: true })).toBeVisible();
@@ -191,7 +200,19 @@ test('with the new interface on, More opens the owner\'s inbox: each item with i
     seen.rowCleared = (await cleared.innerText()).trim();
     await page.keyboard.press('Escape');
 
-    // 7. No page error.
+    // 7. /inbox opened directly: the same items, under the same names, and no page error (a hydration error is one).
+    const errorsBefore = pageErrors.length;
+    await page.goto(`${DEV_URL}/inbox`, { waitUntil: 'domcontentloaded' });
+    await splashGone(page);
+    const direct = page.getByRole('main').getByRole('article');
+    await expect(direct).toHaveCount(5, { timeout: 30_000 });
+    await expect(page.getByRole('main').getByRole('article', { name: /^Tars,/ })).toHaveCount(2);
+    await page.waitForTimeout(1_000);
+    seen.directErrors = pageErrors.slice(errorsBefore);
+    await stepShot(page, '04-inbox-direct');
+    expect(seen.directErrors, '/inbox opened directly throws nothing').toEqual([]);
+
+    // 8. No page error.
     keep();
     expect(pageErrors).toEqual([]);
   } finally {
