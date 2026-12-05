@@ -622,7 +622,11 @@ electron-builder config lives inline in `package.json` under `"build"`:
 - `appId: xyz.cooperlabs.tars`, `productName: Tars`, icon `public/icon.icns`
 - `directories.output: release`
 - `files`: `electron/dist`, `electron/resources`, `out`, `node_modules`
-  (minus `@next/swc*`, `@next/env`, `@next/eslint-plugin-next`), `skills/`, `hooks/`
+  (minus `@next/swc*`, `@next/env`, `@next/eslint-plugin-next`, and `sharp` with its native
+  `@img/*` packages, at any depth: `next` brings them as an optional dependency, nothing the app
+  runs loads them, the export's images are unoptimized, and their libvips is under the LGPL;
+  `third-party-licences.test.ts` reads the patterns through electron-builder's own matcher, and
+  fails if a source starts loading sharp), `skills/`, `hooks/`
 - `asarUnpack`: `out/**`, `hooks/**`, `electron/resources/**`,
   `node_modules/better-sqlite3/**`, `node_modules/node-pty/**`: the two native modules and
   everything read from disk by path at runtime
