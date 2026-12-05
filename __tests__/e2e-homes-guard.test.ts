@@ -24,6 +24,11 @@ import { homesLeftBehind } from '../e2e/global-setup.mjs';
  *     home it never checked.
  *  7. A run that noted nothing (no spec launched the app) throws, or reports something.
  *
+ * Added after the Audit's S1 on #785, which found the two below untested (a reading that took them for empty passed
+ * the seven cases above):
+ *  8. A records folder that is gone is read as empty: the run is green, "none left behind", with no home checked.
+ *  9. A worker's records it cannot read are read as empty, the same way.
+ *
  * Every folder a case makes or names lies in the case's own mkdtemp.
  */
 
@@ -113,5 +118,18 @@ describe('homesLeftBehind', () => {
   it('7. a run that noted nothing reports nothing', () => {
     home('dorothy-e2e-not-noted-iiiiii');
     expect(homesLeftBehind(records)).toEqual({ noted: 0, left: [] });
+  });
+
+  it('8. a records folder that is gone throws', () => {
+    note(101, home('dorothy-e2e-gone-jjjjjj'), 'e2e/gone.spec.ts', 'gone');
+    fs.rmSync(records, { recursive: true });
+    expect(() => homesLeftBehind(records)).toThrow(/ENOENT/);
+  });
+
+  // chmod takes nothing away from root, and Windows has no mode to take reading away.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('9. a records file it cannot read throws', () => {
+    note(101, home('dorothy-e2e-unread-kkkkkk'), 'e2e/unread.spec.ts', 'unread');
+    fs.chmodSync(path.join(records, '101.jsonl'), 0o000);
+    expect(() => homesLeftBehind(records)).toThrow(/EACCES/);
   });
 });
