@@ -2,6 +2,14 @@ import type * as http from 'http';
 import type { MobileDevice, MobileRight } from './device-registry';
 import { signAnswer, signPairAnswer } from './pair-crypto';
 import { mobileService } from './mobile-service';
+import { asksForPhone, questionsForPhone } from './phone-reads';
+import { historyForPhone, stateForPhone } from './phone-state';
+import { agents } from '../../core/agent-manager';
+import { allChats, chatById, runnerOf } from '../chat-runners';
+import { readChatItems } from '../chat-history';
+import { heldAsks } from '../permission-asks';
+import { openQuestions } from '../user-questions';
+import { ownerInbox } from '../owner-inbox';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -11,35 +19,89 @@ import { mobileService } from './mobile-service';
  * - `POST /api/mobile/v1/pair` is gated by the one-time code and the owner's approval instead of a token. Its body is
  *   capped at 8 KB, and it says 404, and nothing else, while no pairing window is open (pairing-window.ts).
  * - Every other route takes a paired phone's proof (device-auth.ts), with a 64 KB cap.
- * - The Mac signs its answers with its sealed pairing key: a pairing answer under `tars-pair-v1/answer`, a phone's
- *   answer under `tars-answer-v1`, and only when the phone's proof held (S6). A 404, a 401 and a 413 are never signed.
+ * - The Mac signs its answers with its sealed pairing key: a pairing answer under `tars-pair-v2/answer`, a phone's
+ *   answer under `tars-answer-v2`, and only when the phone's proof held (S6). The door's own 404 (no such route), a 401
+ *   and a 413 are never signed; a route's 404 (no such thread) comes after the proof held, and is signed.
+ *   Each signed answer carries the record's count of revocations in `Tars-Revocations`, signed with it, read with the
+ *   key after the route ran (M14): a phone that saw a revoke refuses a count below it.
+ * - `GET /api/mobile/v1/events` is the one answer that is not signed once its proof held: a stream whose body never
+ *   ends, so it carries names only, never content (mobile-events.ts, M11). Its refusals are signed as every route's.
  */
 
 const PAIR_PATH = '/api/mobile/v1/pair';
 const PAIR_BODY_MAX = 8 * 1024;
 const BODY_MAX = 64 * 1024;
 
-interface Route {
-  method: string;
-  path: string;
-  need: 'read' | 'act';
-  right?: MobileRight;
-  run(device: MobileDevice): { status: number; body: Record<string, unknown> };
-}
+type Answer = { status: number; body: Record<string, unknown> };
+/** What a route reads of the request: its path's one parameter, when its path is a pattern, and the query. */
+type Asked = { param?: string; query: URLSearchParams };
+
+/**
+ * A route answers once, signed, or opens the event stream, whose 200 is not signed (mobile-events.ts). Its path is a
+ * literal, or a pattern whose one group is a parameter of the shape the stream's names allow.
+ */
+type Route = { method: string; path: string | RegExp; need: 'read' | 'act'; right?: MobileRight } & (
+  | { run(device: MobileDevice, asked: Asked): Answer | Promise<Answer> }
+  | { open(device: MobileDevice, res: http.ServerResponse): void });
 
 const ROUTES: Route[] = [
   {
+    // What changed, as it changes: names only (M11). A revoked or lapsed phone is told so in a signed 410 instead.
+    method: 'GET', path: '/api/mobile/v1/events', need: 'read', right: 'read',
+    open: (device, res) => mobileService().events.open(device.id, res),
+  },
+  {
+    // The fleet and its threads, what needs the owner first (phone-state.ts), with this Mac and this phone.
     method: 'GET', path: '/api/mobile/v1/state', need: 'read', right: 'read',
     run: (device) => {
       const svc = mobileService();
-      return { status: 200, body: { mac: { name: svc.macName, version: svc.version }, device: { id: device.id, name: device.name, rights: device.rights } } };
+      const now = Date.now();
+      const { threads } = stateForPhone({
+        agents: [...agents.values()], chats: allChats(), runnerOf, asks: heldAsks(), questions: openQuestions(now), now,
+      });
+      return { status: 200, body: { mac: { name: svc.macName, version: svc.version }, device: { id: device.id, name: device.name, rights: device.rights }, threads } };
     },
   },
   {
-    // The phone unpairs itself: any right, either key.
+    // A chat's conversation, as the window's `chat:history` reads it, masked, cleaned and paged (phone-state.ts). The
+    // phone never makes the window follow a chat: no snapshot is noted.
+    method: 'GET', path: /^\/api\/mobile\/v1\/threads\/([A-Za-z0-9_-]{1,64})\/history$/, need: 'read', right: 'read',
+    run: async (_device, { param, query }) => {
+      const chat = param ? chatById(param) : undefined;
+      if (!chat) return { status: 404, body: { error: 'No thread has this id.' } };
+      const items = await readChatItems(chat, { runner: runnerOf(chat), nameOf: (id) => agents.get(id)?.name });
+      return { status: 200, body: historyForPhone(items, { before: query.get('before') ?? undefined, limit: query.get('limit') ?? undefined }) };
+    },
+  },
+  {
+    // The asks Tars holds, each with the call it is about and a handle of what was asked (M5, S1), masked, cleaned
+    // and cut (N23, phone-reads.ts), and marked when it held what does not show (S2). A withheld ask is listed
+    // without its fields, as in the window.
+    method: 'GET', path: '/api/mobile/v1/asks', need: 'read', right: 'read',
+    run: () => {
+      const now = Date.now();
+      return { status: 200, body: { asks: asksForPhone(heldAsks().map(held => ({ agent: agents.get(held.agentId), held })), now) } };
+    },
+  },
+  {
+    // The questions put to the owner and still open, with their choices in order (N6), masked, cleaned and cut.
+    method: 'GET', path: '/api/mobile/v1/questions', need: 'read', right: 'read',
+    run: () => {
+      const now = Date.now();
+      return { status: 200, body: { questions: questionsForPhone(openQuestions(now), now) } };
+    },
+  },
+  {
+    // The owner's inbox, newest first: what Tars and the orchestrators sent the owner, each with its sender from Tars's
+    // record (S10), kept cleaned, masked and cut (owner-inbox.ts). The window reads the same list (S12).
+    method: 'GET', path: '/api/mobile/v1/inbox', need: 'read', right: 'read',
+    run: () => ({ status: 200, body: { items: ownerInbox() } }),
+  },
+  {
+    // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
     method: 'DELETE', path: '/api/mobile/v1/device', need: 'read',
     run: (device) => {
-      const done = mobileService().registry.revoke(device.id);
+      const done = mobileService().unpair(device.id);
       return done.ok ? { status: 200, body: { state: 'revoked' } } : { status: 500, body: { error: done.why } };
     },
   },
@@ -66,14 +128,17 @@ async function readCapped(req: http.IncomingMessage, cap: number): Promise<Buffe
   return received > cap ? null : Buffer.concat(chunks);
 }
 
-function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => string | null): void {
+/** A signature over an answer, with the count of revocations it was signed with. */
+type Signed = { signature: string; revocations: number } | null;
+
+function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => Signed): void {
   const text = JSON.stringify(body);
-  const signature = sign?.(text) ?? null;
+  const signed = sign?.(text) ?? null;
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
-    ...(signature ? { 'Tars-Answer-Signature': signature } : {}),
+    ...(signed ? { 'Tars-Answer-Signature': signed.signature, 'Tars-Revocations': String(signed.revocations) } : {}),
   });
   res.end(text);
 }
@@ -107,11 +172,19 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
         : step === 'wait' ? await svc.windows.wait(parsed)
           : svc.windows.status().open ? { status: 400, body: { error: 'A pairing request names its step: commit, reveal or wait.' } } : { status: 404, body: { error: 'Not found' } };
     const mac = answer.status === 404 ? null : svc.registry.macKey();
-    send(res, answer.status, answer.body, (text) => (mac?.ok ? signPairAnswer(mac.privateKey, body, answer.status, text) : null));
+    send(res, answer.status, answer.body, (text) => (mac?.ok
+      ? { signature: signPairAnswer(mac.privateKey, body, answer.status, mac.revocations, text), revocations: mac.revocations } : null));
     return;
   }
 
-  const route = ROUTES.find((r) => r.method === req.method && r.path === pathname);
+  let param: string | undefined;
+  const route = ROUTES.find((r) => {
+    if (r.method !== req.method) return false;
+    if (typeof r.path === 'string') return r.path === pathname;
+    const found = r.path.exec(pathname);
+    param = found?.[1];
+    return !!found;
+  });
   if (!route) {
     send(res, 404, { error: 'Not found' });
     return;
@@ -124,15 +197,30 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     send(res, 401, { error: checked.error });
     return;
   }
-  const mac = svc.registry.macKey();
-  const signer = (device: MobileDevice, canonical: string, status: number) => (text: string) =>
-    (mac.ok ? signAnswer(mac.privateKey, { deviceId: device.id, canonical, status, body: text }) : null);
+  // The key and the count from one read, made once the route ran: the answer says the record as it is now.
+  const signer = (device: MobileDevice, canonical: string, status: number) => (text: string): Signed => {
+    const mac = svc.registry.macKey();
+    if (!mac.ok) return null;
+    return { signature: signAnswer(mac.privateKey, { deviceId: device.id, canonical, status, revocations: mac.revocations, body: text }), revocations: mac.revocations };
+  };
   if (!checked.ok) {
     const said = checked.status === 410 ? { state: checked.standing } : { error: checked.error };
     send(res, checked.status, said, signer(checked.device, checked.canonical, checked.status));
     return;
   }
   svc.registry.touch(checked.device.id);
-  const out = route.run(checked.device);
+  if ('open' in route) {
+    route.open(checked.device, res);
+    return;
+  }
+  // The door is outside the API's own catch (api-server.ts): a route that reads files (a thread's transcripts) answers
+  // a 500 when it throws, never an uncaught rejection.
+  let out: Answer;
+  try {
+    out = await route.run(checked.device, { param, query: new URL(rawUrl, 'http://localhost').searchParams });
+  } catch (err) {
+    console.error('[mobile] a phone\'s read failed:', err instanceof Error ? err.message : err);
+    out = { status: 500, body: { error: 'Tars could not read this.' } };
+  }
   send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
 }

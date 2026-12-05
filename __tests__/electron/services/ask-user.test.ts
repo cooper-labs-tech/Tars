@@ -49,7 +49,15 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *     dropped ("no session running") instead of waking that chat with it, within the chats' limit.
  * 18. (GATE-2.0.0-BULLETS 2, the Low L2 of #394's gate, shown to bite by its mutant H6) A project with only Main
  *     heads the orchestrator's question with "[tars #1 Main]", which 1.9.7 never did.
+ * 19. (the mobile plan, PR 3, N6; written before the code on 2026-12-03) A question's choices are taken past their
+ *     caps (fewer than 2 or more than 4, a label empty, past 60 characters or on two lines, a line past 200 or on two
+ *     lines, by any line break the window reads as one, U+0085, U+2028 and U+2029 included, anything but text), or are
+ *     lost from its record, or reordered: an answer names a choice by its place.
+ * 20. Its choices go to the user as anything but the agent's own text: each numbered on a line of its own, quoted as
+ *     the question is, secrets masked, after a line only Tars writes, so none can pass for Tars's words.
  */
+
+const KEY = 'sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 
 /** What runs in the terminals spawned next: claude's version, or `bash` at its prompt. */
 const foreground = vi.hoisted(() => ({ value: '2.1.286' }));
@@ -455,5 +463,52 @@ describe('a chat asks (PR F)', () => {
     expect(text).not.toContain('#1 Main');
     expect(text.startsWith('Question from Lead')).toBe(true);
     setChatLookups(undefined);
+  });
+});
+
+describe('choices', () => {
+  it('19. takes 2 to 4 choices, each a label of one line up to 60 characters with an optional line up to 200, and keeps them in order', async () => {
+    agent('a1', 'One');
+    const bad: unknown[] = [
+      [{ label: 'Only one' }],
+      [1, 2, 3, 4, 5].map(i => ({ label: `Choice ${i}` })),
+      [{ label: '  ' }, { label: 'B' }],
+      [{ label: 'A'.repeat(61) }, { label: 'B' }],
+      [{ label: 'A\nB' }, { label: 'C' }],
+      [{ label: 'A', line: 'x'.repeat(201) }, { label: 'B' }],
+      [{ label: 'A', line: 'one\ntwo' }, { label: 'B' }],
+      [{ label: 'A\u0085B' }, { label: 'C' }],
+      [{ label: 'A', line: 'one\u2028two' }, { label: 'B' }],
+      [{ label: 'A', line: 'one\u2029two' }, { label: 'B' }],
+      [{ label: 7 }, { label: 'B' }],
+      [{ label: 'A', line: 7 }, { label: 'B' }],
+      ['A', 'B'],
+      'Staging, prod',
+    ];
+    for (const options of bad) {
+      const r = await q.askUser({ agentId: 'a1', question: 'Where?', options: options as never }, T0);
+      expect(r, JSON.stringify(options)).toMatchObject({ ok: false, status: 400 });
+    }
+    expect(questions()).toHaveLength(0);
+
+    const r = await q.askUser({ agentId: 'a1', question: 'Where?', options: [{ label: ' Staging ', line: 'the safe one' }, { label: 'Prod' }, { label: 'Neither' }] }, T0);
+    expect(r.ok).toBe(true);
+    const kept = [{ label: 'Staging', line: 'the safe one' }, { label: 'Prod' }, { label: 'Neither' }];
+    expect(q.openQuestions(T0).map(x => x.options)).toEqual([kept]);
+    // Read again after a restart: the choices are kept with the question.
+    await load();
+    expect(q.openQuestions(T0).map(x => x.options)).toEqual([kept]);
+  });
+
+  it('20. sends the choices as the agent\'s text: numbered, each on a quoted line, after Tars\'s own line, secrets masked', async () => {
+    agent('a1', 'Tars-Orchestrator');
+    await q.askUser({ agentId: 'a1', question: 'Where?', options: [{ label: 'Staging', line: 'the safe one' }, { label: `Prod with ${KEY}` }] }, T0);
+    const lines = questions()[0].text.split('\n');
+    const at = lines.indexOf('Choices:');
+    expect(at).toBeGreaterThan(lines.indexOf('> Where?'));
+    expect(lines.slice(at + 1, at + 3)).toEqual(['> 1. Staging: the safe one', expect.stringMatching(/^> 2\. Prod with /)]);
+    expect(questions()[0].text).not.toContain('AbCdEfGh');
+    // How to answer says a choice may be named by its number.
+    expect(lines.at(-1)).toMatch(/^Reply to this message with a choice's number or your own words: /);
   });
 });

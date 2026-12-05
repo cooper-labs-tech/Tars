@@ -3,8 +3,7 @@ import { agentResources } from '../fleet-resources-runtime';
 import type { AgentProcess } from '../fleet-resources';
 import { hasClaudeHooks } from '../../core/end-of-turn';
 import * as path from 'path';
-import { maskedAsk } from '../permission-asks';
-import { redactSecrets } from '../../utils/redact-secrets';
+import { maskedAsk, maskedForAgents } from '../permission-asks';
 import { publishedWaitingOn } from '../../utils/waiting-on';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
@@ -2213,11 +2212,12 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       ...(a.checkpoint ? { checkpoint: a.checkpoint } : {}),
       // A permission question Tars holds for the owner (services/permission-asks.ts): what it runs, and why.
       ...(a.waitingReason ? { waitingReason: a.waitingReason } : {}),
-      ...(a.permissionAsk ? { permissionAsk: {
-        tool: a.permissionAsk.tool, subject: maskedAsk(a.permissionAsk).subject,
-        ...(a.permissionAsk.reason ? { reason: a.permissionAsk.reason } : {}),
-        askedAt: a.permissionAsk.askedAt, until: a.permissionAsk.until,
-      } } : {}),
+      ...(a.permissionAsk ? { permissionAsk: ((masked) => ({
+        tool: masked.tool, subject: masked.subject,
+        ...(masked.reason ? { reason: masked.reason } : {}),
+        askedAt: masked.askedAt, until: masked.until,
+        ...(masked.hidden ? { hidden: true } : {}),
+      }))(maskedAsk(a.permissionAsk)) } : {}),
       memMb: resources.get(a.id)?.memMb ?? null,
       statusSince: a.statusSince,
       // What its ended session left running (#523's records): how many processes and containers, 0 when none.
@@ -2259,7 +2259,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     sendJson({ agent: {
       ...(agent.permissionAsk ? {
         ...shown, permissionAsk: maskedAsk(agent.permissionAsk),
-        ...(shown.waitingOn ? { waitingOn: { ...shown.waitingOn, text: redactSecrets(shown.waitingOn.text) } } : {}),
+        ...(shown.waitingOn ? { waitingOn: { ...shown.waitingOn, text: maskedForAgents(shown.waitingOn.text) } } : {}),
       } : shown),
       ...(answers.reads ? { ...(lastCleanOutput !== undefined ? { lastCleanOutput } : {}), ...(answers.lastAnswer ? { lastAnswer: answers.lastAnswer } : {}) } : { answersWithheld: answers.withheld }),
       ...(queue ? { queue } : {}),

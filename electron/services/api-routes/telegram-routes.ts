@@ -25,7 +25,10 @@ async function sendThroughRelay(req: RouteRequest, sendJson: SendJson, message: 
   // it goes back there (PR F); an agent that runs no chat, by its name.
   const chat = namedChatRunBy(caller);
   const text = `${chat ? chatTag(chat) : `${caller.name || caller.id}:`}\n${redactSecrets(message)}`;
-  const result = await relaySend({ text, kind: 'report', ref: `message:${randomUUID()}`, projectPath: caller.projectPath, chatId: chat?.id });
+  const result = await relaySend({
+    text, kind: 'report', ref: `message:${randomUUID()}`, projectPath: caller.projectPath, chatId: chat?.id,
+    from: { agentId: caller.id, name: caller.name || caller.id },
+  });
   if (result.state === 'sent') sendJson({ success: true });
   else if (result.state === 'queued') sendJson({ success: true, queued: true, note: result.reason }, 202);
   else sendJson({ error: result.reason }, 503);

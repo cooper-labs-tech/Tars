@@ -5,6 +5,8 @@ import { agents } from '../core/agent-manager';
 import { DATA_DIR } from '../constants';
 import { retentionLog } from './agent-tmp';
 import { redactSecrets } from '../utils/redact-secrets';
+import { linesWithoutHidden } from '../utils/reveal';
+import { tellPhones } from './mobile/phone-news';
 
 /**
  * Permissions decided by Tars (mods step 2, ETUDE-MODS-CLAUDE-CODE.md §2).
@@ -52,8 +54,9 @@ export const PERMISSION_LOG = path.join(DATA_DIR, 'logs', 'permissions.log');
 
 /** One line per decision: the agent, the tool, the decision, who decided, and what was asked (masked, one line, cut at 300). */
 export function logPermission(agent: { id: string; name?: string } | undefined, agentId: string, tool: string, decision: string, by: string, subject: string): void {
-  // Masked: every agent can read the log (the Audit's L3 on #538).
-  const what = redactSecrets(subject).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').slice(0, 300);
+  // Masked as another agent reads it, cleaned first: every agent can read the log (the Audit's L3 on #538). Then one
+  // line: what is left of a line break or a control becomes a space.
+  const what = maskedForAgents(subject).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').slice(0, 300);
   retentionLog(`[permission] ${agent?.name || agentId} (${agentId}) ${tool} ${decision} by ${by}: ${what}`, PERMISSION_LOG);
 }
 /**
@@ -141,19 +144,39 @@ type Held = {
 };
 
 /**
- * The question as another agent reads it (list_agents, get_agent): a token or a URL's password in the command masked
- * (the Audit's L3 on #538). The window, where the owner decides, keeps it whole.
+ * A text of a held question as another agent reads it: cleaned line by line of what does not show, its lines kept, then
+ * masked. Masked first, a secret split by a character that does not show is no shape the mask knows, and gets away.
  */
-export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNullable<AgentStatus['permissionAsk']> {
+export const maskedForAgents = (text: string): string => redactSecrets(linesWithoutHidden(text).text);
+
+/**
+ * The question as another agent reads it (list_agents, get_agent): a token or a URL's password in the command masked
+ * (the Audit's L3 on #538), invisible characters or not (the Audit's note on #750), and marked `hidden` when the
+ * cleaning changed its subject or a value, as the phone marks it (the Audit's N39 on #750's 3e). The window, where the
+ * owner decides, keeps it whole.
+ */
+export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNullable<AgentStatus['permissionAsk']> & { hidden?: true } {
+  const subject = linesWithoutHidden(ask.subject);
+  const values = Object.entries(ask.fields).map(([k, v]) => [k, linesWithoutHidden(v)] as const);
+  const hidden = subject.changed || values.some(([, v]) => v.changed);
   return {
     ...ask,
-    subject: redactSecrets(ask.subject),
-    fields: Object.fromEntries(Object.entries(ask.fields).map(([k, v]) => [k, redactSecrets(v)])),
+    subject: redactSecrets(subject.text),
+    fields: Object.fromEntries(values.map(([k, v]) => [k, redactSecrets(v.text)])),
+    ...(hidden ? { hidden: true as const } : {}),
   };
 }
 
 /** One question per agent: a turn makes one tool call at a time ask. */
 const held = new Map<string, Held>();
+
+/**
+ * The questions Tars holds, each with the call it is about and the fingerprint of what was asked: what a paired
+ * phone reads with the agent's ask (`GET /asks`), and what its answer will name (the plan's PR 4, M5).
+ */
+export function heldAsks(): Array<{ agentId: string; toolUseId: string; fingerprint: string }> {
+  return [...held.values()].map(h => ({ agentId: h.agentId, toolUseId: h.toolUseId, fingerprint: h.fingerprint }));
+}
 /** A decision no ask was waiting for, kept for the next ask of that very call. */
 const kept = new Map<string, { toolUseId: string; fingerprint: string; answer: PermissionAnswer; timer: ReturnType<typeof setTimeout> }>();
 
@@ -168,6 +191,7 @@ function close(agent: AgentStatus | undefined, entry: Held, answer: PermissionAn
   }
   for (const waiter of entry.waiters) waiter(decided);
   entry.waiters.clear();
+  tellPhones('asks');
   // Every end is the window's news, the ones that come by themselves too:
   // the bound, a new session, the turn's end, a dialog shown anyway, the quit.
   if (agent) {
@@ -253,6 +277,7 @@ export function holdPermissionAsk(
   console.log(`[permission] ${agent.name || agent.id} asks Tars: ${question.tool}${question.waitingOn ? ` ${question.waitingOn.text}` : ''}`);
   const wait = waitOn(entry, pollMs);
   changed(agent);
+  tellPhones('asks');
   return wait;
 }
 

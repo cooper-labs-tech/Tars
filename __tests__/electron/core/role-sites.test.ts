@@ -171,6 +171,7 @@ const SITES: Site[] = [
   { file: 'electron/utils/index.ts', line: 'export function getSuperAgent(agents: Map<string, AgentStatus>, projectPath?: string): AgentStatus | undefined {', is: 'definition', why: 'an orchestrator, first found' },
   { file: 'electron/utils/index.ts', line: 'const orchestrators = Array.from(agents.values()).filter(a => isSuperAgent(a) && a.kind !== \'chat\');', is: 'definition', why: 'an orchestrator, never a chat\'s runner' },
   { file: 'electron/utils/index.ts', line: 'const isSuper = …;', is: 'team-list', why: 'the crown and the project line of Slack\'s lists' },
+  { file: 'electron/services/mobile/phone-state.ts', line: "role: … ? 'orchestrator' as const : 'worker' as const,", is: 'team-list', why: 'the phone\'s list (GET /state): the project\'s orchestrator shown as such, a chat\'s runner never listed as an agent' },
 ];
 
 // ── The scan ───────────────────────────────────────────────────────────────

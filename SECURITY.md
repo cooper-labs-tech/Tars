@@ -259,7 +259,9 @@ and the mod takes no allow for it either. Such a question is held only for an ag
 nights this is for, and refused at the owner's delay; any other agent's goes straight to Claude Code's own dialog,
 where its owner chose to be asked. Every decision goes to
 `~/.tars/logs/permissions.log`, masked, which any agent can write, being the same user: a record for the owner, not
-evidence against a hostile agent.
+evidence against a hostile agent. What another agent reads of a held question is masked too, its lines kept, and
+marked `hidden` when the cleaning changed it, as a phone's is. In both, masking also covers text with invisible
+characters.
 
 ---
 
@@ -1091,11 +1093,82 @@ reads the path the request names.
 
 **What the Mac signs.** Its pairing key, made with the registry, signs each
 answer: a pairing answer over its status, the request's body and its own body
-(`tars-pair-v1/answer`), a phone's answer over the device, the request's
-canonical string, the status and the body (`tars-answer-v1`). A 404, a 401 and
-a 413 are never signed. The phone (`e2e/fake-phone.mjs` today, the store app
-later) checks every signature against the key it pinned at pairing, so a server
-that is not this Tars cannot answer for it.
+(`tars-pair-v2/answer`), a phone's answer over the device, the request's
+canonical string, the status and the body (`tars-answer-v2`). Both also cover
+the record's count of revocations, sent in `Tars-Revocations` and signed on its
+own line after the status. A 404, a 401 and a 413 are never signed. The phone
+(`e2e/fake-phone.mjs` today, the store app later) checks every signature
+against the key it pinned at pairing, so a server that is not this Tars cannot
+answer for it.
+
+**The event stream.** `GET /api/mobile/v1/events` checks the phone's proof as
+it opens, then carries no content: each event is the name of what changed
+(`state`, `asks`, `questions`, `inbox`, `thread <id>`), and the phone fetches
+the rest through answers the Mac signs. A signature covers one body and the
+stream's never ends, so the 200 that opens it is the one answer not signed: an
+event added on the way only makes the phone fetch. A stream closes at its
+phone's end: a revoke in the window (once every open stream is told, so the
+phones on it fetch and pin the new count at once), the phone unpairing itself,
+its lapse, "Forget all phones". A phone holds at most two streams.
+
+**What a phone reads of the asks and questions.** `GET /api/mobile/v1/asks`
+lists the permission questions Tars holds, each with the call it is about
+(`toolUseId`) and a handle of what was asked, which an answer will have to
+name; a withheld ask comes without its fields, as in the window. The handle is
+the fingerprint of what was asked, keyed with a key Tars draws for the run and
+keeps in memory: the same ask has the same handle, and a phone that knows every
+other field of an ask can check no guess at what a mask hides with it, which
+the fingerprint itself would let it do for a short secret.
+`GET /api/mobile/v1/questions` lists the questions put to the owner and still
+open, with their choices in order. Every text in them was written by an agent,
+so each is cleaned first (`withoutHidden`: no control, bidi or zero-width
+character), then masked (`redactSecrets`), then cut, and says when it was cut.
+Cleaned first because masking first lets a key split by a zero-width character
+through, and the cleaning then joins it back up. The subject of an ask (for a
+shell call, the command itself), the fields of a call and the text of a
+question keep their line breaks, every one the window reads as a break, and
+their indentation, cleaned line by line: put on one line, `echo hi` followed by
+`rm -rf ~` reads as one harmless command. A name, a tool, a reason or a choice
+stays on one line. An ask whose subject, a field's name or a value held what
+the phone cannot show as it runs (a character that does not show, a space a
+shell reads as part of a word, a line break a shell does not read as one, a
+carriage return included, alone or before a newline, which a shell keeps in the
+word before it) is marked `hidden`, and a field's name is written out rather
+than cleaned, so two names never read as one: what the owner reads there is not
+exactly what runs, and an app may refuse such an ask, never allow it.
+
+**What a phone reads of the fleet and the threads.** `GET /api/mobile/v1/state`
+lists the chats and the other agents. Each row gives a name, a project (the
+folder's name, never its path), a provider, a model, a status and a last
+activity. A row whose agent has an ask Tars holds, or a question still open,
+comes first, by Tars's own records, never by what an agent says of itself. A
+chat's runner is the one the fleet confirms: chats.json is in `~/.tars`, which
+every agent may write, so a record naming an agent neither lends the chat that
+agent's details nor hides the agent from the list.
+`GET /api/mobile/v1/threads/:id/history` serves a chat's conversation, as the
+window's `chat:history` reads it, 100 items at a time (200 at most). Every text
+is cleaned, masked and cut as above, which the window, showing it on this
+computer, does not do. A phone never makes the window follow a chat. A change
+in the fleet names `state` on the stream, and the thread of the chat the agent
+runs.
+
+**What a phone reads of the inbox.** `GET /api/mobile/v1/inbox` lists what Tars
+and the projects' orchestrators sent the owner, newest first: each message the
+relay took, sent or waiting for Hermes, and none it refused. Each item names
+its sender from Tars's own record, apart from its text: the agent its route
+knew as the caller (`send_telegram`, `ask_user`), or Tars. A text that opens
+with "Tars:" is still the agent's text, and an app shows the sender apart. Only
+a newline is a line of a message: any other break in it came with a text Tars
+put on one line, and becomes a space. The texts are cleaned, masked and cut at
+4,096 characters as above, when an item is kept and again when it is read, and
+no item dated later than now is listed. The inbox keeps the last 200, none
+older than 30 days, in `~/.tars-private/owner-inbox.json`, at 0600. That folder
+is out of the ones agents are handed: no agent reaches it through `--add-dir`
+or an MCP server. An agent in bypass that goes looking can still rewrite it, as
+it can the rest of `~/.tars-private` (section 1). The window reads the same
+list, and is told of each new item. Until the window shows the inbox, it keeps
+what the relay takes: with the relay off, a message is refused and its sender
+told, so nothing is accepted that nobody can read.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of
@@ -1119,5 +1192,12 @@ send notifications to your phone."
 of that file put back in its place still opens once Tars restarts: the seal
 shows that Tars wrote the file, not that it is the latest one, so a process of
 your user can bring back a phone revoked since. While Tars runs, such a copy is
-refused (the generation, above). When a phone is lost, revoke it and remove it
-from your tailnet too.
+refused (the generation, above). Across a restart, the phones see it: the
+record counts the revocations made in the window, and nothing else raises the
+count (a request, a pairing, a phone unpairing itself), so a copy from before a
+revoke carries a lower count than the one signed into every answer since. A
+phone pins the highest count it was answered with and refuses a lower one; the
+way back is "Forget all phones", which starts a new record with a new key. A
+rollback is seen by every phone that has had an answer since the revoke it
+undoes, and by every phone paired since; with neither, it goes unseen. So a
+lost phone is revoked, and removed from the tailnet too.

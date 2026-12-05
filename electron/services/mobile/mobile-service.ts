@@ -6,13 +6,20 @@ import { getMainWindow } from '../../core/window-manager';
 import { sealBackend, sealedStore } from '../sealed-store';
 import { proofVerifier } from './device-auth';
 import { deviceRegistry, STORE_LIMIT_WORDS } from './device-registry';
+import { HEARTBEAT_MS, mobileEvents } from './mobile-events';
 import { PairingWindows, pairWindowMs } from './pairing-window';
+import { onPhoneNews } from './phone-news';
+import { agentStatusEmitter } from '../agent-events';
+import { allChats, runnerOf } from '../chat-runners';
 
 /**
  * The phone's side of Tars, once per process (reports/mobile/PLAN.md, PR 1): the sealed registry of paired phones
- * (`~/.tars-private/mobile-devices.sealed`), the verifier of their proofs, and the pairing window the Settings page
- * opens. Made when the IPC handlers are registered, at start, so `STARTED_AT` is the process's start: a proof dated
- * before it is refused (the Audit's M7).
+ * (`~/.tars-private/mobile-devices.sealed`), the verifier of their proofs, the pairing window the Settings page
+ * opens, and the phones' event streams (PR 3). Made when the IPC handlers are registered, at start, so `STARTED_AT` is
+ * the process's start: a proof dated before it is refused (the Audit's M7).
+ *
+ * A phone ends here, never on the registry alone, so its streams end with it: `revoke` (the window's), `unpair` (the
+ * phone's own), `forgetAll`.
  */
 
 const STARTED_AT = Date.now();
@@ -43,7 +50,42 @@ function create() {
     schedule: (fn, ms) => { setTimeout(fn, ms).unref?.(); },
     registry,
   });
-  return { registry, verifier, windows, macName: name, version };
+  const events = mobileEvents({
+    live: (id) => registry.find(id) !== undefined,
+    after: (ms, fn) => { setTimeout(fn, ms).unref?.(); },
+  });
+  setInterval(() => events.tick(), HEARTBEAT_MS).unref?.();
+  // What the holders tell (the held asks, the owner's questions, a chat's events) goes to every open stream, as a name.
+  onPhoneNews(what => events.announce(what));
+  // A change in the fleet: its rows, and the thread of the chat the agent runs, as the fleet confirms it (runnerOf).
+  agentStatusEmitter.on('fleet-change', (agentId: unknown) => {
+    if (events.count() === 0) return;
+    events.announce('state');
+    const chat = allChats().find(c => runnerOf(c)?.id === agentId);
+    if (chat) events.announce(`thread ${chat.id}`);
+  });
+
+  /** The window's revoke: every open stream is told, so the phones on it fetch and pin the new count (M14); then the phone's streams close. */
+  const revoke = (id: string) => {
+    const done = registry.revoke(id);
+    if (done.ok) {
+      events.announce('state');
+      events.check();
+    }
+    return done;
+  };
+  /** The phone's own unpair (`DELETE /device`): its streams close. The count stays, so no other phone is told. */
+  const unpair = (id: string) => {
+    const done = registry.unpair(id);
+    if (done.ok) events.check();
+    return done;
+  };
+  const forgetAll = () => {
+    const done = registry.forgetAll();
+    if (done.ok) events.closeAll();
+    return done;
+  };
+  return { registry, verifier, windows, events, revoke, unpair, forgetAll, macName: name, version };
 }
 
 let service: ReturnType<typeof create> | null = null;
