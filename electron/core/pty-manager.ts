@@ -447,19 +447,20 @@ export type MessageSender =
   | { kind: 'tars' }
   | { kind: 'channel'; channel: 'Telegram' | 'Slack' | 'Discord' | 'Hermes' }
   /**
-   * The user: their reply on Telegram to a question an agent asked them
-   * (services/user-questions.ts), taken only from their own private chat. Made
-   * there and nowhere else, so no message an agent sends is ever typed after
-   * this line.
+   * The user: their answer to a question an agent asked them
+   * (services/user-questions.ts), on Telegram, taken only from their own
+   * private chat, or on their paired phone, taken only from an act its act key
+   * signed (services/mobile/phone-acts.ts). Made there and nowhere else, so no
+   * message an agent sends is ever typed after this line.
    */
-  | { kind: 'user'; via: 'Telegram' }
+  | { kind: 'user'; via: 'Telegram' | 'phone' }
   /**
    * The owner's words, relayed by an orchestrator and verified by Tars
    * (services/owner-words.ts, 2.0.6; SECURITY.md §8): the body is Tars's
    * record of them, never the relaying agent's text. Made by the relay route
    * and nowhere else.
    */
-  | { kind: 'owner-relay'; wordsId: string; at: number; via: 'window' | 'Telegram'; by: { id: string; name?: string };
+  | { kind: 'owner-relay'; wordsId: string; at: number; via: 'window' | 'Telegram' | 'phone'; by: { id: string; name?: string };
     /** What the words were, in Tars's words (services/owner-words.ts): "an answer to a question", ... */
     about?: string };
 

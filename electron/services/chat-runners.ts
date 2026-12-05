@@ -56,7 +56,9 @@ export type SendAnswer =
 
 export interface SendError {
   error: 'not_found' | 'invalid_request' | 'no_orchestrator' | 'provider_unsupported' | 'disk_full'
-    | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable';
+    | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable' | 'no_runner'
+    /** Its runner waits on a permission or a question (dialogOpen): its state, not a failure; the reason says to answer it. */
+    | 'runner_asking';
   reason: string;
   /** chat_limit: the limit, the RAM it comes from, and the chats working. */
   limit?: number;
@@ -353,7 +355,10 @@ async function typeInto(runner: AgentStatus, chat: Chat, text: string, sender?: 
   const terminal = runner.ptyId ? ptyProcesses.get(runner.ptyId) : undefined;
   if (!terminal) return failed('Its terminal ended while the message waited: send it again.');
   if (dialogOpen(runner)) {
-    return failed('Its CLI shows a dialog (a permission or a question), and a typed Enter would answer it: answer the dialog, then send again.');
+    return {
+      error: 'runner_asking',
+      reason: 'Its CLI shows a dialog (a permission or a question), and a typed Enter would answer it: answer the dialog, then send again.',
+    };
   }
   const outcome = writeProgrammaticInput(terminal, text, true, sender
     ? { agentId: runner.id, from: fromOf(sender), sender }
@@ -377,8 +382,12 @@ function fromOf(sender: MessageSender): string {
  * With a sender (a bot, the relay: PR F), what arrives is that sender's, after
  * the line Tars writes for it, typed or at the head of the launch's prompt; a
  * chat's own window sends none, and its words are the user's own.
+ *
+ * `noNewRunner`: a chat with no runner yet is refused one (`no_runner`), decided
+ * in the lock with the launch: a paired phone starts a chat's own agent, stopped
+ * or asleep, and never makes one (the Audit's S9 on the mobile plan).
  */
-export async function sendToChat(chatId: unknown, text: unknown, opts: { sender?: MessageSender } = {}): Promise<SendAnswer> {
+export async function sendToChat(chatId: unknown, text: unknown, opts: { sender?: MessageSender; noNewRunner?: true } = {}): Promise<SendAnswer> {
   if (!store) return { error: 'chats_unavailable', reason: 'The chats are not loaded yet.' };
   if (typeof text !== 'string' || !text.trim() || text.length > TEXT_MAX) {
     return { error: 'invalid_request', reason: `A message is text, 1 to ${TEXT_MAX} characters.` };
@@ -411,6 +420,7 @@ export async function sendToChat(chatId: unknown, text: unknown, opts: { sender?
     }
     let runner = 'agent' in recorded ? recorded.agent : undefined;
     if (runner && isLive(runner)) return { typeInto: runner, chat };
+    if (!runner && opts.noNewRunner) return { error: 'no_runner', reason: 'This chat has no agent yet: send its first message from the window, which makes one.' };
     const full = diskRefusal(freeSpace());
     if (full) return { error: 'disk_full', reason: full };
     // A chat other than Main is launched on its orchestrator's CLI: claude only,

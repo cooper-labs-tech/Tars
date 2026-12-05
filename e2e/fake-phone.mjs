@@ -88,6 +88,20 @@ export function revocationsOf(header) {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+/**
+ * An act's prompt as the app builds it (PR 6, PR 8, N23): the act's kind, then the agent's name from Tars's record, then
+ * what the act is about, each part cleaned of what does not show, on one line, and cut, so an agent's text cannot make
+ * the prompt read as another act.
+ */
+export function actPrompt(kind, agent, about = '') {
+  const clean = (s, max) => {
+    const chars = Array.from(String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim());
+    return chars.length <= max ? chars.join('') : `${chars.slice(0, max - 1).join('')}\u{2026}`;
+  };
+  const head = `${clean(kind, 24)} for ${clean(agent, 64)}`;
+  return about ? `${head}: ${clean(about, 80)}` : head;
+}
+
 export class FakePhone {
   /** @param {{ base: string, name?: string, platform?: 'ios' | 'android', pushToken?: string }} o */
   constructor({ base, name = 'Fake phone', platform = 'ios', pushToken = crypto.randomBytes(32).toString('hex') }) {
@@ -103,6 +117,18 @@ export class FakePhone {
     this.commitment = commitmentOf(this.readKey, this.actKey, this.np);
     /** Every answer whose signature did not verify against the pinned key. */
     this.unverified = [];
+    /** The prompt each act signature would show (Face ID's reason, BiometricPrompt's description), in order. */
+    this.prompts = [];
+  }
+
+  /**
+   * One act, signed by the act key: on a real phone, the signature asks the owner at each use, with a prompt that names
+   * the act it signs (PLAN.md 4.2, N23). Here the prompt is kept, so a spec reads which act each signature was for.
+   * (Not named `act`: `this.act` is the act key's pair, and an own property hides a method of that name.)
+   */
+  async perform(prompt, method, pathAndQuery, body) {
+    this.prompts.push(prompt);
+    return this.request(method, pathAndQuery, { body, kid: 'act' });
   }
 
   async post(body) {

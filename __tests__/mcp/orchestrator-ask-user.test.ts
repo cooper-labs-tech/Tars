@@ -21,6 +21,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *    told it has not reached the user yet, and goes when Hermes takes it.
  * 6. (JeanBrasse's rule of 2026-10-01) Its description lets a worker think it may ask the user: only a project's
  *    orchestrator does, through the user's Hermes.
+ * 7. (the mobile plan, PR 4, written before the code on 2026-12-04) The agent is not told an answer may come from the
+ *    user's paired phone, after "Message from the user via phone:", or that a choice made there is typed in as its
+ *    number and label; so an answer under that line could pass for anyone's.
  */
 
 vi.mock('../../mcp-orchestrator/src/utils/api.js', () => ({
@@ -94,6 +97,15 @@ describe('ask_user', () => {
     expect(ask.description).toMatch(/orchestrator/);
     expect(ask.description).toMatch(/Hermes/);
     expect(ask.description).toMatch(/worker/);
+  });
+
+  it('7. says an answer may come from the paired phone, after its own line, a choice as its number and label', async () => {
+    const ask = await loadAskUser();
+    const r = await ask.run({ question: 'Staging or prod?' });
+    expect(r.content[0].text).toContain('Message from the user via Telegram:');
+    expect(r.content[0].text).toContain('Message from the user via phone:');
+    expect(ask.description).toContain('Message from the user via phone:');
+    expect(ask.description).toMatch(/phone.*"Choice 2: Prod"|"Choice 2: Prod".*phone/);
   });
 
   it('4. needs a question', async () => {

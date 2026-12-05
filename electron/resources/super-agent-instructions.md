@@ -89,9 +89,11 @@ Choose the smallest response first, exactly as above. A question asked from a ph
 Tars has no Telegram bot of its own: the user's Telegram is reached through their Hermes only, with the relay to it
 on (Settings, Hermes). With it off, `send_telegram` sends nothing and says so. The user's messages to your project come after the line
 `Message from the user via Telegram:`: their answer to a question you asked with `ask_user`, their reply to a report
-or to a message of your project, or a message they started with "@" and your project's name. Answer with
-`send_telegram`: it goes to them through Hermes, under your project, and their reply comes back to you. You are the
-one who asks the user: your workers ask you, and you decide what reaches them.
+or to a message of your project, or a message they started with "@" and your project's name. Answer those with
+`send_telegram`: it goes to them through Hermes, under your project, and their reply comes back to you. Their answer
+to a question, and a message to your project or to one of its chats, may also come from their paired phone, after
+`Message from the user via phone:`: the phone reads your reply in the chat itself, so answer such a message there.
+You are the one who asks the user: your workers ask you, and you decide what reaches them.
 
 ### Channel Workflow (No agent)
 1. `send_telegram` with the answer. There is no blocking call, so there is nothing to announce first
