@@ -23,8 +23,10 @@ import * as build from '../../scripts/cliproxy/build.mjs';
  *     or left out silently: the build must refuse, naming the module and its version.
  *  5. A licence is shortened, or its copyright lost: each module's licence files go in whole, and its copyright lines
  *     are listed, never a licence's template line ("Copyright [yyyy] [name of copyright owner]", MIT's "Copyright (c) <year>
- *     <copyright holders>").
- *  6. A module's NOTICE file is dropped (the Apache License 2.0 asks for it to be carried).
+ *     <copyright holders>"), or a line of prose that merely starts with the word ("copyright staring in 2011 when the
+ *     project was ported over:", yaml.v3's, the Audit's N1).
+ *  6. A module's NOTICE file is dropped (the Apache License 2.0 asks for it to be carried), or its PATENTS grant
+ *     (golang.org/x/net and x/crypto carry Go's, the Audit's S1 on #775).
  *  7. Go's runtime and standard library (BSD-3-Clause), in every Go binary, are missing, or their licence is not the one
  *     of the Go the binary was built with (the build info's go version against GOROOT's VERSION).
  *  8. CLIProxyAPI itself (MIT) is missing, or the notice does not say Tars changed it (scripts/cliproxy/tars.patch).
@@ -35,6 +37,9 @@ import * as build from '../../scripts/cliproxy/build.mjs';
  * 11. The notice does not land beside each target's binary, in the folder extraResources copies to `cliproxy/`, or a
  *     target gets another target's list (the modules a build links differ by GOOS).
  * 12. A module replaced by a local folder (`=> ./dir`) is cited as if it were published: it has no source to point to.
+ * 13. A licence's own text splits its section, or reads as a section's title: circl's LICENSE holds a rule of 72 "=",
+ *     the separator the notice used (the Audit's N2). A section's title must be a line no carried text can hold, and
+ *     one that does is refused.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cliproxy-notice-'));
@@ -191,6 +196,16 @@ describe('5. the licences go in whole, with their copyright', () => {
     expect(text).not.toMatch(/Copyright: \(c\) You must retain/);
   });
 
+  it('never lists a line of prose that merely starts with the word (yaml.v3\'s), and keeps the ones that state one', () => {
+    const yaml: Dep = { path: 'example.com/yaml', version: 'v3.0.1' };
+    const licence = 'This project is covered by two different licenses: MIT and Apache.\n\nThe following files were ported to Go from C files of libyaml, and thus\nare still covered by their original MIT license, with the additional\ncopyright staring in 2011 when the project was ported over:\n\nCopyright (c) 2006-2010 Kirill Simonov\nCopyright 2011-2019 Canonical Ltd\nExtensions of the original work are copyright (c) 2011 Miek Gieben\n';
+    const text = make([yaml], { cache: { 'example.com/yaml@v3.0.1': { LICENSE: licence } } });
+    expect(text).not.toMatch(/^Copyright: copyright staring/m);
+    expect(text).toMatch(/^Copyright: Copyright \(c\) 2006-2010 Kirill Simonov$/m);
+    expect(text).toMatch(/^Copyright: Copyright 2011-2019 Canonical Ltd$/m);
+    expect(text).toMatch(/^Copyright: Extensions of the original work are copyright \(c\) 2011 Miek Gieben$/m);
+  });
+
   it('lists the copyright a REUSE module states in .reuse/dep5 when its LICENSE is the template', () => {
     const reuse: Dep = { path: 'example.com/reuse', version: 'v1.0.0' };
     const cache = modcache({ 'example.com/reuse@v1.0.0': { LICENSE: 'MIT License\n\nCopyright (c) <year> <copyright holders>\n' } });
@@ -210,12 +225,20 @@ describe('6. a module\'s NOTICE file', () => {
     expect(text).toContain('END OF NOTICE');
     expect(text).toMatch(/Copyright: Copyright 2020 The Thing Authors/);
   });
+
+  it('carries a module\'s PATENTS grant beside its licence', () => {
+    const xnet: Dep = { path: 'golang.org/x/net', version: 'v0.30.0' };
+    const text = make([xnet], { cache: { 'golang.org/x/net@v0.30.0': { LICENSE: 'Copyright 2009 The Go Authors.\nBSD terms\n', PATENTS: 'Additional IP Rights Grant (Patents)\nEND OF X/NET PATENTS\n' } } });
+    expect(text).toContain('END OF X/NET PATENTS');
+    expect(text).toMatch(/^--- PATENTS$/m);
+  });
 });
 
 describe('7. Go\'s runtime and standard library', () => {
   it('are named with the binary\'s Go version and carry GOROOT\'s licence and patent grant', () => {
     const text = make([A]);
-    expect(text).toMatch(/Go go1\.26\.10/);
+    expect(notice.sectionTitles(text)[1]).toBe('Go 1.26.10: its runtime and standard library');
+    expect(text).not.toContain('Go go1');
     expect(text).toContain('END OF GO');
     expect(text).toContain('END OF PATENTS');
   });
@@ -251,7 +274,32 @@ describe('9. reproducible', () => {
 describe('10. no build info, no notice', () => {
   it('refuses a build info with no module', () => {
     expect(() => notice.parseBuildInfo('/out/cli-proxy-api: go1.26.10\n\tbuild\tCGO_ENABLED=0\n')).toThrow(/no module/);
+    // Its main module named, and nothing linked: still no module to make a notice from (QA's case 10, #775).
+    expect(() => notice.parseBuildInfo(`/out/cli-proxy-api: go1.26.10\n\tpath\t${MAIN}/cmd/server\n\tmod\t${MAIN}\t(devel)\t\n\tbuild\tCGO_ENABLED=0\n`)).toThrow(/no module/);
     expect(() => notice.parseBuildInfo('')).toThrow();
+  });
+});
+
+describe('13. a section is the notice\'s own, whatever a licence holds', () => {
+  const RULE72 = '='.repeat(72);
+  const circl: Dep = { path: 'github.com/cloudflare/circl', version: 'v1.6.1' };
+  const CIRCL = `Copyright (c) 2019 Cloudflare. All rights reserved.\n\nBSD terms\n\n${RULE72}\n\nCopyright (c) 2009 The Go Authors. All rights reserved.\nEND OF CIRCL\n`;
+
+  it('reads back as one section per part, though a licence holds a rule of 72 "="', () => {
+    const text = make([A, circl], { cache: { ...CACHE, 'github.com/cloudflare/circl@v1.6.1': { LICENSE: CIRCL } } });
+    expect(text).toContain(`BSD terms\n\n${RULE72}\n\nCopyright (c) 2009 The Go Authors.`);
+    expect(notice.sectionTitles(text)).toEqual([
+      `CLIProxyAPI ${PIN.tag}`,
+      'Go 1.26.10: its runtime and standard library',
+      'github.com/cloudflare/circl v1.6.1',
+      'github.com/gin-gonic/gin v1.10.0',
+    ]);
+  });
+
+  it('refuses a carried text that holds a line of the section titles\' own form', () => {
+    const forged: Dep = { path: 'example.com/forged', version: 'v1.0.0' };
+    const title = notice.sectionTitleLine('example.com/other v9.9.9');
+    expect(() => make([forged], { cache: { 'example.com/forged@v1.0.0': { LICENSE: `MIT\n${title}\n` } } })).toThrow(/example\.com\/forged v1\.0\.0.*section/);
   });
 });
 
