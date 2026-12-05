@@ -67,8 +67,8 @@ There is no `.env` file and there never will be one. Every secret (bot tokens, p
 The variables the code actually reads:
 
 ```
-NODE_ENV              # 'development' → load DOROTHY_DEV_URL + open DevTools; otherwise app://-/home/index.html
-DOROTHY_DEV_URL       # override the dev renderer URL (default http://localhost:3000; e2e uses :3100)
+NODE_ENV              # passed on to the MCP hosts; never what chooses the window, which the build does (app.isPackaged, isDevBuild): unpackaged, the dev server and DevTools; packaged, app://-/home/index.html
+DOROTHY_DEV_URL       # an unpackaged build's first page, loaded as given when it is loopback http:// (default http://localhost:3000/home, launchUrl; e2e uses :3100); the tray panel takes its origin
 DOROTHY_API_PORT      # override the local API port (default 31415; sandbox 31499, e2e 31498)
 DOROTHY_E2E           # '1' suppresses DevTools so screenshots are clean
 DOROTHY_TELEGRAM_API_URL # read by nothing since 2.0.5 (2.0.4's bot read it under DOROTHY_E2E); e2e/telegram-through-hermes.spec.ts still sets it, to show nothing asks its stand-in of Telegram's Bot API
