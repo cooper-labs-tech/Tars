@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { openLayer } from '@/lib/layer-stack';
+import { currentOpener, openLayer } from '@/lib/layer-stack';
 
 let titles = 0;
 
@@ -68,14 +68,11 @@ export function DialogShell({
 
   useEffect(() => {
     if (!open) return;
-    const opener = typeof document === 'undefined' ? null : document.activeElement as HTMLElement | null;
-    const shut = openLayer({ element: () => box.current, onClose: () => close.current() });
     const el = box.current;
+    // Read before the box takes focus; closing on top gives focus back to it.
+    const shut = openLayer({ element: () => box.current, onClose: () => close.current(), opener: currentOpener(el) });
     if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
-    return () => {
-      shut();
-      if (opener && opener.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
-    };
+    return shut;
   }, [open]);
 
   if (!open) return null;

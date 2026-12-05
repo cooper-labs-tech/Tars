@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { CardTitleContext } from '@/components/ui/CardTitle';
-import { openLayer } from '@/lib/layer-stack';
+import { currentOpener, openLayer } from '@/lib/layer-stack';
 import type { MorePage } from './more-pages';
 
 /**
@@ -14,7 +14,8 @@ import type { MorePage } from './more-pages';
  * inside is the one its own route shows, unchanged, but for a header that
  * would only repeat the card's name (ui/CardTitle). It is a layer
  * (`lib/layer-stack`), as a dialog is: a dialog opened over it takes Escape and
- * Tab first, and Escape closes the card only once nothing is over it.
+ * Tab first, and Escape closes the card only once nothing is over it. Closed,
+ * it gives focus back to what opened it: More, when its menu item did.
  */
 export function PageCard({ page, onClose }: { page: MorePage; onClose: () => void }) {
   const card = useRef<HTMLDivElement>(null);
@@ -23,8 +24,10 @@ export function PageCard({ page, onClose }: { page: MorePage; onClose: () => voi
   useEffect(() => { close.current = onClose; });
 
   useEffect(() => {
+    // The opener first (More, when its menu item opened the card), then focus into the card.
+    const shut = openLayer({ element: () => card.current, onClose: () => close.current(), opener: currentOpener(card.current) });
     card.current?.focus();
-    return openLayer({ element: () => card.current, onClose: () => close.current() });
+    return shut;
   }, []);
 
   const Icon = page.icon;

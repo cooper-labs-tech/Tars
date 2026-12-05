@@ -12,10 +12,18 @@
  * its own Escape and Tab. Pinned in __tests__/lib/layer-stack.test.ts.
  */
 
+/** What focus goes back to when a layer closes. */
+export interface Opener {
+  readonly isConnected: boolean;
+  focus: (options?: FocusOptions) => void;
+}
+
 export interface Layer {
   /** Its box, which takes focus when it has no control. Null outside a window (and in unit tests). */
   element: () => HTMLElement | null;
   onClose: () => void;
+  /** Focused again when this layer closes on top (`currentOpener()` at open). */
+  opener?: Opener | null;
 }
 
 /** What the stack reads of a keydown: the window's own event has all of it. */
@@ -38,10 +46,59 @@ export function openLayer(layer: Layer): () => void {
   return () => {
     if (!open) return;
     open = false;
+    const wasTop = topLayerIs(layer);
     const at = stack.lastIndexOf(layer);
     if (at >= 0) stack.splice(at, 1);
     if (stack.length === 0) unlisten();
+    // Only the top: a layer closing under another leaves focus where the user is.
+    const opener = layer.opener;
+    if (wasTop && opener && opener.isConnected) opener.focus({ preventScroll: true });
   };
+}
+
+/** An element focused, most recent first: whether it was in a menu then, and whether it is inside the new layer. */
+export interface Focused<T> {
+  el: T;
+  inMenu: boolean;
+  inside: boolean;
+}
+
+/**
+ * Who opened a layer, from what had focus, most recent first (`nowhere`:
+ * focus is on the page's body now). What is inside the new layer itself is
+ * skipped (a field it focused before its own effect ran, its box), and so is
+ * every item of a menu, which goes with its menu: a layer opened from one
+ * returns focus to what had focus before the menu, its trigger, also when the
+ * item is already gone at open. With focus nowhere and not last in a menu (a
+ * shortcut pressed from the page), nobody opened it.
+ */
+export function pickOpener<T>(history: ReadonlyArray<Focused<T>>, nowhere: boolean): T | null {
+  if (nowhere && !history[0]?.inMenu) return null;
+  const found = history.find(h => !h.inside && !h.inMenu);
+  return found ? found.el : null;
+}
+
+const MENU = '[role="menu"]';
+// What had focus, most recent first, a few deep: enough to see past a menu and a layer's own field.
+const history: Array<{ el: HTMLElement; inMenu: boolean }> = [];
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (event) => {
+    const el = event.target as HTMLElement | null;
+    if (!el || typeof el.closest !== 'function') return;
+    history.unshift({ el, inMenu: !!el.closest(MENU) });
+    history.length = Math.min(history.length, 8);
+  }, true);
+}
+
+/** The opener of a layer opening now, whose box is `box`. */
+export function currentOpener(box: HTMLElement | null): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const active = document.activeElement as HTMLElement | null;
+  const nowhere = !active || active === document.body;
+  const seen = history.slice();
+  if (!nowhere && active && seen[0]?.el !== active) seen.unshift({ el: active, inMenu: !!active.closest(MENU) });
+  return pickOpener(seen.map(h => ({ ...h, inside: !!box && box.contains(h.el) })), nowhere);
 }
 
 export function topLayerIs(layer: Layer): boolean {
