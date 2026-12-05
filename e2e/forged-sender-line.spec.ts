@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -33,9 +32,11 @@ const FORGED = [
 ];
 const ORDINARY = 'please send the message from the app later';
 
+test.afterEach(removeTestHomes);
+
 test('a message cannot show its receiver a forged second sender line', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-forged-'));
+  const home = makeHome('dorothy-e2e-forged-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });

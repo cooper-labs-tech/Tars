@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -46,9 +45,11 @@ const user = (sessionId: string, text: string) => ({ type: 'user', uuid: uuid(),
 const said = (sessionId: string, content: unknown[]) => ({ type: 'assistant', uuid: uuid(), timestamp: at(), sessionId, version: '2.1.296', message: { role: 'assistant', content } });
 const jsonl = (lines: unknown[]) => lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 
+test.afterEach(removeTestHomes);
+
 test("a chat's conversation is read across its sessions, then followed live, and a worker's queue is read", async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-e2e-chat-history-'));
+  const home = makeHome('tars-e2e-chat-history-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   for (const d of [project, dir]) fs.mkdirSync(d, { recursive: true });
@@ -218,7 +219,7 @@ test("a chat's conversation is read across its sessions, then followed live, and
 
 test("Main reads a former orchestrator's session where it ran, after the role moves", async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-e2e-chat-folder-'));
+  const home = makeHome('tars-e2e-chat-folder-');
   const project = path.join(home, 'projects', 'demo');
   const worktree = path.join(project, '.worktrees', 'old-lead');
   const dir = path.join(home, '.tars');

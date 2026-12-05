@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -62,9 +61,11 @@ const recordOf = (chat: Chat): Omit<Chat, 'runner'> => {
   return rest;
 };
 
+test.afterEach(removeTestHomes);
+
 test("chats: Main made once from the project's orchestrator, and every change kept across a relaunch", async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-chats-'));
+  const home = makeHome('dorothy-e2e-chats-');
   const project = path.join(home, 'projects', 'demo');
   const other = path.join(home, 'projects', 'other');
   const dir = path.join(home, '.tars');

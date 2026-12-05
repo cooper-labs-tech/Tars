@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeHome, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeHome, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -66,9 +65,11 @@ function chats(project: string): string {
 /** The askers' seeds: Lead the orchestrator, Bot a chat's runner. */
 const ASKERS: Record<string, Record<string, unknown>> = { o1: { role: 'orchestrator' }, b1: { kind: 'chat', chatId: BOT_CHAT } };
 
+test.afterEach(removeTestHomes);
+
 test("each result goes back to the agent that asked for that piece of work", async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-per-task-'));
+  const home = makeHome('dorothy-e2e-per-task-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });
@@ -223,7 +224,7 @@ test("each result goes back to the agent that asked for that piece of work", asy
 
 test('a request sent during another request\'s turn: each end goes to its own asker', async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-qa-interleave-'));
+  const home = makeHome('dorothy-e2e-qa-interleave-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });

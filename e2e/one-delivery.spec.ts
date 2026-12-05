@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -126,12 +125,14 @@ const alive = (pid: number) => {
   try { return !String(execFileSync('ps', ['-o', 'stat=', '-p', String(pid)])).trim().startsWith('Z'); } catch { return false; }
 };
 
+test.afterEach(removeTestHomes);
+
 test.skip(process.platform === 'win32', 'the stand-ins are typed into a POSIX shell, and the CLI count reads ps; the rules are platform-free and their unit tests (delivery-proof.test.ts, agent-watch.test.ts) run everywhere');
 
 for (const newInterface of [false, true]) {
   test(`a task goes into an agent once${newInterface ? ' (new interface)' : ''}`, async () => {
     test.setTimeout(300_000);
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), `dorothy-e2e-once-${newInterface ? 'ni' : 'classic'}-`));
+    const home = makeHome(`dorothy-e2e-once-${newInterface ? 'ni' : 'classic'}-`);
     const project = path.join(home, 'projects', 'demo');
     const dir = path.join(home, '.tars');
     const bin = path.join(home, 'bin');

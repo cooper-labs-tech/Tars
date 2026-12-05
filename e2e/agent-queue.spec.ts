@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -113,12 +112,14 @@ process.stdin.resume();
 
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
+test.afterEach(removeTestHomes);
+
 test.skip(process.platform === 'win32', 'the stand-ins are typed into a POSIX shell; the queue itself is platform-free and its unit tests (agent-queue-line.test.ts, agent-queue-store.test.ts) run everywhere');
 
 for (const newInterface of [false, true]) {
   test(`an agent's queue is seen, paused, reordered, cancelled, and kept across a stop and a restart${newInterface ? ' (new interface)' : ''}`, async () => {
     test.setTimeout(420_000);
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), `dorothy-e2e-queue-${newInterface ? 'ni' : 'classic'}-`));
+    const home = makeHome(`dorothy-e2e-queue-${newInterface ? 'ni' : 'classic'}-`);
     const project = path.join(home, 'projects', 'demo');
     const dir = path.join(home, '.tars');
     const bin = path.join(home, 'bin');

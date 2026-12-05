@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
 
@@ -128,9 +127,11 @@ async function boot(home: string, project: string, port: number, extraEnv: Recor
   return { app, page, call, fleet, atRest };
 }
 
+test.afterEach(removeTestHomes);
+
 test('deleting a chat removes its worktree, a global git ignore of settings.local.json included', async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-chat-delete-'));
+  const home = makeHome('dorothy-e2e-chat-delete-');
   const project = seedProject(home);
   // As Claude Code writes it on a usual Mac.
   fs.mkdirSync(path.join(home, '.config', 'git'), { recursive: true });
@@ -199,7 +200,7 @@ test('deleting a chat removes its worktree, a global git ignore of settings.loca
 
 test('a project with only Main, the new interface off, reads on Telegram and in the room as 1.9.7', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-only-main-'));
+  const home = makeHome('dorothy-e2e-only-main-');
   const project = seedProject(home);
   const hermes = await startFakeRelay('e2e-hermes-token');
   const port = apiPort(31444);

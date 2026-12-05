@@ -622,6 +622,7 @@ const RENDERING_ARGS = ['--lang=fr-FR', ...(onWindows ? ['--disable-lcd-text'] :
  * spec that runs two Tars on one home gives the second a profile of its own.
  */
 export async function launchSandboxed(electron, sandboxHome, { env = {}, profile = 'electron-profile', ...options } = {}) {
+  noteHome(sandboxHome);
   const app = await electron.launch({
     ...options,
     // A packed app (executablePath, e2e/sandbox-build.packed.spec.ts) runs its own code: no '.' to name it.
@@ -917,6 +918,82 @@ export async function removeHome(dir, roots = sandboxRoots()) {
       if ((error.code !== 'ENOTEMPTY' && error.code !== 'EBUSY') || attempt === 20) throw error;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
+  }
+}
+
+/**
+ * The sandbox folders of the homes made with makeHome or handed to
+ * launchSandboxed in this worker, each with the test it was made or handed in:
+ * what removeTestHomes removes after that test, and what the run's guard reads
+ * once every test is over (homesLeftBehind in global-setup.mjs, through
+ * E2E_HOMES_DIR).
+ *
+ * Measured on 2026-12-06: 31 specs made their HOME with mkdtemp, closed their
+ * app in a finally and stopped there, on every run. 826 such folders, 12.5 GB,
+ * had brought the disk down to 11.7 GB free, under the floor every heavy run
+ * waits for. A home is noted when it is made (makeHome), so one whose test
+ * fails while seeding it is noted too, and again when it is handed in, before
+ * the app starts. What is noted is the folder the spec made in a sandbox root,
+ * which may hold more than the home. A home outside every root is no temporary
+ * folder, and is neither noted nor removed. Inside a test, a run with no
+ * E2E_HOMES_DIR (outside playwright.config.ts, whose global setup sets it)
+ * throws once the home is kept for removeTestHomes: its guard would read
+ * nothing and say none was left.
+ */
+const testHomes = new Map();
+
+function sandboxFolder(home) {
+  const where = landing(home);
+  for (const root of sandboxRoots()) {
+    let real;
+    try {
+      real = fs.realpathSync.native(root);
+    } catch {
+      continue;
+    }
+    if (where.startsWith(real + path.sep)) return path.join(real, where.slice(real.length + 1).split(path.sep)[0]);
+  }
+  return null;
+}
+
+function noteHome(home) {
+  if (!inTest()) return;
+  const folder = sandboxFolder(home);
+  if (!folder) return;
+  const { testId, file, titlePath } = test.info();
+  testHomes.set(folder, testId);
+  const records = process.env.E2E_HOMES_DIR;
+  if (!records) {
+    throw new Error('E2E_HOMES_DIR is not set, so no home of this run is checked once it is over: run the specs through playwright.config.ts, whose global setup (e2e/global-setup.mjs) sets it');
+  }
+  const record = { folder, spec: path.relative(process.cwd(), file), test: titlePath.slice(1).join(' > ') };
+  fs.appendFileSync(path.join(records, `${process.pid}.jsonl`), `${JSON.stringify(record)}\n`);
+}
+
+/**
+ * A spec's sandbox HOME: a folder made under os.tmpdir() with `prefix`, as
+ * mkdtemp makes it, and noted at once for the test it is made in, so that
+ * removeTestHomes removes it and the run's guard reads it even when the test
+ * fails before the app is launched.
+ */
+export function makeHome(prefix) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  noteHome(home);
+  return home;
+}
+
+/**
+ * Removes the sandbox folders of the homes the current test made with makeHome
+ * or handed to launchSandboxed. A spec that makes its HOME runs it after each
+ * of its tests, `test.afterEach(removeTestHomes)`: a hook runs after a failed
+ * or timed-out test too, which the end of the test's body does not.
+ */
+export async function removeTestHomes() {
+  const { testId } = test.info();
+  for (const [folder, owner] of testHomes) {
+    if (owner !== testId) continue;
+    testHomes.delete(folder);
+    await removeHome(folder);
   }
 }
 
