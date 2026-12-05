@@ -1,9 +1,8 @@
 import { app, ipcMain } from 'electron';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import { hermesDesktopConfigPath, tailscaleCandidates } from '../platform';
+import { execCli } from '../providers/cli-exec';
 import * as os from 'os';
 import * as http from 'http';
 import * as https from 'https';
@@ -65,8 +64,6 @@ import {
   resolveHermesBaseUrl,
   HERMES_DEFAULT_PORT,
 } from '../types/hermes';
-
-const execFileAsync = promisify(execFile);
 
 /** Where Hermes Desktop keeps its own connection config (per platform: see electron/platform). */
 const HERMES_DESKTOP_CONFIG = hermesDesktopConfigPath(
@@ -278,9 +275,12 @@ function tailscalePlaces(): string[] {
 
 async function detectTailscale(): Promise<TailscaleInfo> {
   const candidates = tailscalePlaces();
+  // Through execCli, with the environment it always had: ended with what it
+  // started at its timeout and at the quit (providers/cli-exec.ts).
+  const probe = { encoding: 'utf-8' as const, timeout: 4000, env: process.env };
   for (const bin of candidates) {
     try {
-      const { stdout } = await execFileAsync(bin, ['status', '--json'], { timeout: 4000 });
+      const { stdout } = await execCli(bin, ['status', '--json'], probe);
       const status = JSON.parse(stdout);
       const dnsName = typeof status?.Self?.DNSName === 'string'
         ? status.Self.DNSName.replace(/\.$/, '')
@@ -289,7 +289,7 @@ async function detectTailscale(): Promise<TailscaleInfo> {
 
       let serveConfigured = false;
       try {
-        const { stdout: serveOut } = await execFileAsync(bin, ['serve', 'status'], { timeout: 4000 });
+        const { stdout: serveOut } = await execCli(bin, ['serve', 'status'], probe);
         serveConfigured = !/no serve config/i.test(serveOut) && serveOut.trim().length > 0;
       } catch { /* serve status exits non-zero when unconfigured on some versions */ }
 
