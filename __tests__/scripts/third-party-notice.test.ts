@@ -34,6 +34,9 @@ import * as path from 'path';
  *  9. A font family the app loads (next/font/google in src/) is named nowhere in NOTICE: a family added later ships
  *     unattributed.
  * 10. NOTICE names a font under the SIL Open Font License, and licenses/OFL-1.1.txt is missing or is not its whole text.
+ *  And, from the generated list (scripts/third-party/, the follow-up this PR named):
+ * 12. The packaged app carries the list of the npm packages and fonts it ships, generated at build into licenses/, and
+ *     NOTICE does not point at it, or points at another file than the one the build writes.
  */
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -148,6 +151,15 @@ describe('the third-party NOTICE', () => {
     // Its own line, "Family: copyright": a name inside another's copyright ("The Instrument Serif Project Authors") is
     // no line of its own.
     expect(families.filter(f => !new RegExp(`^${f}: `, 'm').test(notice()))).toEqual([]);
+  });
+
+  it('12. NOTICE points at the generated list, where the build writes it', async () => {
+    // @ts-expect-error: an .mjs script of the repo, no types
+    const { LIST_NAME, listPath } = await import('../../scripts/third-party/licences.mjs');
+    const written = listPath({ appOutDir: '/o', electronPlatformName: 'darwin', productFilename: 'Tars' });
+    expect(path.basename(path.dirname(written))).toBe('licenses');
+    expect(notice()).toMatch(/^npm packages and fonts \(generated\)$/m);
+    expect(notice()).toContain(`licenses/${LIST_NAME}`);
   });
 
   it('10. a font under the SIL Open Font License comes with the licence\'s whole text', () => {
