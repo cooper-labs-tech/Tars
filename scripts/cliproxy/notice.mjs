@@ -58,9 +58,9 @@ export function escapeModulePath(s) {
 }
 
 const LICENCE_FILE = /^((un)?licen[cs]e|copying|copyright|(mit|apache|bsd)[-_]licen[cs]e)([-._].*)?$/i;
-const NOTICE_FILE = /^notice([-._].*)?$/i;
+const NOTICE_FILE = /^(notice|patents)([-._].*)?$/i;
 
-/** The licence and notice files at a folder's root, each sorted by name. */
+/** The licence and notice files at a folder's root (a NOTICE, and a PATENTS grant as golang.org/x carries), each sorted by name. */
 function filesIn(dir) {
   const names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
   const read = name => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8') });
@@ -71,16 +71,17 @@ function filesIn(dir) {
 }
 
 /**
- * The copyright lines of a set of files, never a template's: a line that starts with Copyright and gives a year or a
- * (c), or one that gives a (c) or © followed by a year ("MinIO Cloud Storage, (C) 2014-2020 MinIO, Inc."), which a
- * licence's lettered clause, "(c) You must retain", is not.
+ * The copyright lines of a set of files, never a template's: a line whose word Copyright is followed by a (c), a © or
+ * a year (not prose that merely starts with the word, yaml.v3's "copyright staring in 2011 when..."), or one that gives
+ * a (c) or © followed by a year ("MinIO Cloud Storage, (C) 2014-2020 MinIO, Inc."), which a licence's lettered clause,
+ * "(c) You must retain", is not.
  */
 function copyrights(files) {
   const lines = new Set();
   for (const f of files) {
     for (const raw of f.text.split('\n')) {
       const line = raw.trim();
-      const stated = /^copyright\b.*(\d{4}|\(c\)|©)/i.test(line) || /(\(c\)|©)\s*\d{4}/i.test(line);
+      const stated = /^copyright\s*(\(c\)|©)|^copyright\s+\d{4}/i.test(line) || /(\(c\)|©)\s*\d{4}/i.test(line);
       if (stated && !/\[yyyy\]|\{yyyy\}|<year>/i.test(line)) lines.add(line);
     }
   }
@@ -108,11 +109,28 @@ function moduleDir(gomodcache, dep) {
 }
 
 const RULE = '='.repeat(72);
+const TITLE = /^=== (.+) ===$/;
 const ending = text => (text.endsWith('\n') ? text : `${text}\n`);
 
-function section(title, lines, files) {
+/**
+ * A section's title line, under a rule of 72 "=". A licence may hold the rule itself (circl's does), so the title line
+ * carries the mark, and no text the notice carries may hold a line of that form: one that does is refused.
+ */
+export function sectionTitleLine(title) {
+  return `=== ${title} ===`;
+}
+
+/** The titles of a notice's sections, in order: the marked lines, which only the notice itself writes. */
+export function sectionTitles(text) {
+  return text.split('\n').map(l => TITLE.exec(l)?.[1]).filter(Boolean);
+}
+
+function section(title, lines, files, named = title) {
+  for (const f of files) {
+    if (f.text.split('\n').some(l => TITLE.test(l))) refuse(`${named}: its ${f.name} holds a line of the form of the notice's section titles, which would make a section of its own`);
+  }
   const body = files.length === 1 ? ending(files[0].text) : files.map(f => `--- ${f.name}\n${ending(f.text)}`).join('\n');
-  return `${RULE}\n${title}\n${lines.join('\n')}\n\n${body}`;
+  return `${RULE}\n${sectionTitleLine(title)}\n${lines.join('\n')}\n\n${body}`;
 }
 
 function copyrightLines(files, extra = []) {
@@ -143,7 +161,7 @@ export function cliproxyNotice({ buildInfo, gomodcache, goroot, src, pin }) {
     const files = [...licences, ...notices];
     const title = dep.replace ? `${dep.path} ${dep.version}, replaced by ${linked.path} ${linked.version}` : `${dep.path} ${dep.version}`;
     const source = `Source: https://proxy.golang.org/${escapeModulePath(linked.path)}/@v/${escapeModulePath(linked.version)}.zip`;
-    return section(title, [source, ...copyrightLines(files, reuseCopyrights(dir))], files);
+    return section(title, [source, ...copyrightLines(files, reuseCopyrights(dir))], files, `${dep.path} ${dep.version}`);
   });
 
   const intro = [
@@ -161,7 +179,7 @@ export function cliproxyNotice({ buildInfo, gomodcache, goroot, src, pin }) {
     [`Source: ${pin.repository}, commit ${pin.commit}`, 'Changed by Tars: scripts/cliproxy/tars.patch', ...copyrightLines(own.licences)],
     [...own.licences, ...own.notices],
   );
-  const go = section(`Go ${info.go}: its runtime and standard library`, ['Source: https://go.dev/dl/', ...copyrightLines(goFiles)], goFiles);
+  const go = section(`Go ${info.go.replace(/^go/, '')}: its runtime and standard library`, ['Source: https://go.dev/dl/', ...copyrightLines(goFiles)], goFiles);
   return [intro, main, go, ...modules].join('\n');
 }
 

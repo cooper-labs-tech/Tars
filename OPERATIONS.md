@@ -778,10 +778,13 @@ binary it did not build. Nothing uses the proxy yet: it comes behind a setting w
   its own `go version -m`, never written by hand: CLIProxyAPI with its licence, the commit and the
   patch; Go's runtime and standard library with GOROOT's LICENSE and PATENTS, refused if GOROOT is
   another Go than the binary's; and every module the build info lists (98 at the pin; go.mod names
-  111, some needed only by the tests or by packages the server does not import), each with its licence and notice files whole, read from the
-  build's module cache, and its copyright lines, a REUSE module's `.reuse/dep5` included. A module
-  whose licence is not found, or one replaced by a local folder, stops the build. Two builds of the
-  same binary write the same notice; `built.json` records each notice's sha256.
+  111, some needed only by the tests or by packages the server does not import), each with its
+  licence, notice and patents files whole, read from the build's module cache, and its copyright
+  lines, a REUSE module's `.reuse/dep5` included. A module whose licence is not found, or one replaced
+  by a local folder, stops the build. Each section opens with a rule of 72 "=" and a title marked
+  `=== <title> ===`, a line no carried text may hold (one that does stops the build), so a licence
+  holding the rule itself splits nothing. Two builds of the same binary write the same notice;
+  `built.json` records each notice's sha256.
 
 The proxy reaches no host but Anthropic's, unless the management key starts another provider's
 sign-in; Tars holds that key and starts none. The routes that reached elsewhere at a caller's word
