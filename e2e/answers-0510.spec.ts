@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -34,7 +33,7 @@ test.afterEach(removeTestHomes);
 
 test('Delete keeps the work on wip/, a restart after a stop says whose stop, a full disk refuses a start', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-answers-'));
+  const home = makeHome('dorothy-e2e-answers-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });

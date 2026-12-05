@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { startFakeRelay, type FakeRelay } from '../__tests__/fixtures/fake-tars-relay';
 
@@ -94,7 +93,7 @@ test.afterEach(removeTestHomes);
 
 test('every sender reaches the inbox chat, Telegram names a chat by its number, and the room keeps its rules', async () => {
   test.setTimeout(480_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-senders-'));
+  const home = makeHome('dorothy-e2e-senders-');
   const project = path.join(home, 'projects', 'demo');
   const origin = path.join(home, 'origin.git');
   const dir = path.join(home, '.tars');

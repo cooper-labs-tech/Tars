@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -35,7 +34,7 @@ test.skip(process.platform === 'win32', 'a stop or quit ends the whole tree of a
 
 test('stopping an agent ends its CLI deaf to the hangup, and records who stopped it and why', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-stop-'));
+  const home = makeHome('dorothy-e2e-stop-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });

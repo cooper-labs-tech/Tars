@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import * as zlib from 'zlib';
-import { launchSandboxed, recordValues, stepShot, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, stepShot, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -34,7 +33,7 @@ test.afterEach(removeTestHomes);
 
 test('the Logs page reads a Claude Code session as its terminal showed it', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-logs-'));
+  const home = makeHome('dorothy-e2e-logs-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });
@@ -87,7 +86,7 @@ test('the Logs page reads a Claude Code session as its terminal showed it', asyn
  */
 test('the Logs page reads a stopped full-screen Claude agent from its transcript', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-logs-fs-'));
+  const home = makeHome('dorothy-e2e-logs-fs-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });

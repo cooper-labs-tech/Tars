@@ -2,9 +2,8 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import * as http from 'http';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeHome, writeNodeCli, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeHome, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -132,7 +131,7 @@ test.skip(process.platform === 'win32', 'the process table is read with ps');
 for (const newInterface of [false, true]) {
   test(`two agents use one process of each shared MCP server, each call answered as its own agent${newInterface ? ' (new interface)' : ''}`, async () => {
     test.setTimeout(360_000);
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), `dorothy-e2e-shared-mcp-${newInterface ? 'ni' : 'classic'}-`));
+    const home = makeHome(`dorothy-e2e-shared-mcp-${newInterface ? 'ni' : 'classic'}-`);
     const project = path.join(home, 'projects', 'harbor');
     fs.mkdirSync(project, { recursive: true });
     const dir = path.join(home, '.tars');
@@ -221,7 +220,7 @@ for (const newInterface of [false, true]) {
 
   test(`an agent started while another process holds Tars's port starts once Tars binds it, and that process gets no token${newInterface ? ' (new interface)' : ''}`, async () => {
     test.setTimeout(180_000);
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), `dorothy-e2e-shared-mcp-port-${newInterface ? 'ni' : 'classic'}-`));
+    const home = makeHome(`dorothy-e2e-shared-mcp-port-${newInterface ? 'ni' : 'classic'}-`);
     const project = path.join(home, 'projects', 'harbor');
     fs.mkdirSync(project, { recursive: true });
     const dir = path.join(home, '.tars');

@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -103,7 +102,7 @@ process.stdout.write('stand-in ready\n');
 `;
 
 function sandbox(prefix: string) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const home = makeHome(prefix);
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   const bin = path.join(home, 'bin');

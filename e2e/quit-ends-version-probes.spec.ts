@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -25,7 +24,7 @@ test.afterEach(removeTestHomes);
 
 test('quitting ends a version probe still running, and what it started', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-probe-'));
+  const home = makeHome('dorothy-e2e-probe-');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(dir, { recursive: true });
   const writes = path.join(home, 'writes');

@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -49,7 +48,7 @@ test('quitting ends a CLI deaf to the hangup, refuses a /start mid-quit, and exi
   test.setTimeout(240_000);
   const t0 = Date.now();
   const step = (what: string) => console.log(`[quit-e2e] +${Date.now() - t0} ms ${what}`);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-quit-'));
+  const home = makeHome('dorothy-e2e-quit-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });
