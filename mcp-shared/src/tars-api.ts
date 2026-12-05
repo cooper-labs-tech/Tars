@@ -199,8 +199,12 @@ export async function apiRequest(
     // the token another Tars was not given: `anotherTars`, so that a caller
     // waiting on what the Tars that started this CLI held in memory (a task
     // still queued, in delegate_task) can say it was lost with a restart.
+    // Said with the reason a route wrote for the agent when it gave one, else
+    // its code: a tool that does not catch it answers with this message.
     if (!response.ok) {
-      throw Object.assign(new Error((data as { error?: string }).error || `API error: ${response.status}`), {
+      const { error, reason } = data as { error?: unknown; reason?: unknown };
+      const said = typeof reason === "string" && reason ? reason : typeof error === "string" && error ? error : `API error: ${response.status}`;
+      throw Object.assign(new Error(said), {
         status: response.status, body: data, ...(anotherTars ? { anotherTars: true } : {}),
       });
     }
