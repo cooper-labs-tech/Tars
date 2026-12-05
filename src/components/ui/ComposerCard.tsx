@@ -14,12 +14,18 @@ import type { StatusTone } from './StatusBadge';
  *
  * Frames: `Chat · A · Composer · states` and its `· light`, in
  * `design/chat-redesign-a.pen`.
+ *
+ * `variant="row"` is direction B's (`Composer` in `B · Chats, a thread at
+ * work`, design/modern-a.pen): one row on the raised surface, 64 high, the text
+ * at 15 and send 44 high at its end, with no + (a chat's composer attaches
+ * nothing). The field grows upward from it as the card's does.
  */
 
 /** The field grows to this many lines, then scrolls inside the card. */
 const MAX_LINES = 8;
-/** Body text is 14/20, on the 4px grid every chat frame is drawn on. */
+/** Body text is 14/20, on the 4px grid every chat frame is drawn on; B's row, 15/22. */
 const LINE_PX = 20;
+const ROW_LINE_PX = 22;
 /** The field's own padding, top and bottom together: an empty field is 28. */
 const FIELD_PAD_PX = 8;
 
@@ -61,6 +67,7 @@ export function ComposerCard({
   onAttach,
   attachLabel,
   onPasteFiles,
+  variant = 'card',
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -85,8 +92,11 @@ export function ComposerCard({
   /** Files pasted into the field join the message, as they do in Claude's
    *  and ChatGPT's. Without it, a paste is text only. */
   onPasteFiles?: (files: File[]) => void;
+  /** `card`, the Chat's and Hermes's of direction A; `row`, B's chat page. */
+  variant?: 'card' | 'row';
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const line = variant === 'row' ? ROW_LINE_PX : LINE_PX;
 
   useEffect(() => {
     const el = ref.current;
@@ -95,14 +105,14 @@ export function ComposerCard({
     // measured height of an empty textarea moves by a pixel with font loading,
     // and that pixel moves the whole card and the thread above it.
     if (!value) {
-      el.style.height = `${LINE_PX + FIELD_PAD_PX}px`;
+      el.style.height = `${line + FIELD_PAD_PX}px`;
       return;
     }
     // Measured rather than counted: a long line that wraps takes two rows on
     // screen and one newline in the value, and only the browser knows which.
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_LINES * LINE_PX + FIELD_PAD_PX)}px`;
-  }, [value]);
+    el.style.height = `${Math.min(el.scrollHeight, MAX_LINES * line + FIELD_PAD_PX)}px`;
+  }, [value, line]);
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(e.clipboardData.files);
@@ -120,6 +130,70 @@ export function ComposerCard({
     if (canSubmit) onSubmit();
   };
 
+  const strip = notice && (
+    // 36 high, the square hanging at 10 and the button ending 24 from the
+    // edge, as the frame's strip across the card.
+    <div role="status" className="flex items-center gap-2 h-9 pl-2.5 pr-6 shrink-0 min-w-0 border-b border-border bg-secondary">
+      {notice.tone && <StatusSquare tone={notice.tone} hollow={notice.hollow} size={8} />}
+      <p
+        title={notice.text}
+        className={`min-w-0 truncate text-[12px] leading-4 ${
+          notice.emphasis === 'error'
+            ? 'text-danger'
+            : notice.emphasis === 'question'
+              ? 'text-foreground'
+              : 'text-text-secondary'
+        }`}
+      >
+        {notice.text}
+      </p>
+      <span className="flex-1" />
+      {notice.actions && <div className="flex items-center gap-2 shrink-0">{notice.actions}</div>}
+    </div>
+  );
+
+  if (variant === 'row') {
+    return (
+      // B's row: the raised surface and no border; focus lifts the text, never
+      // the accent, which is send's alone.
+      <div role="group" aria-label="Message composer" className="shrink-0 flex flex-col bg-card">
+        {strip}
+        <div className="flex items-end gap-3 min-h-16 py-2.5 pl-5 pr-2.5">
+          <textarea
+            ref={ref}
+            rows={1}
+            value={value}
+            disabled={disabled}
+            aria-label="Message"
+            placeholder={placeholder}
+            onChange={e => onChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            // Inline for the reason the card's field is: globals.css styles every
+            // textarea outside any layer.
+            style={{
+              lineHeight: `${ROW_LINE_PX}px`,
+              maxHeight: MAX_LINES * ROW_LINE_PX + FIELD_PAD_PX,
+              background: 'transparent',
+              border: 'none',
+            }}
+            className="flex-1 min-w-0 mb-[7px] py-1 text-[15px] text-foreground placeholder:text-text-muted outline-none resize-none overflow-y-auto disabled:cursor-not-allowed"
+          />
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={!canSubmit}
+            aria-label={submitLabel}
+            title={submitLabel}
+            className="inline-flex items-center justify-center h-11 px-5 shrink-0 border border-primary bg-primary text-primary-foreground transition-colors cursor-pointer hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <ArrowUp className="w-[15px] h-[15px]" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     // Focus is the card's border, one step darker, and never the accent: in
     // this card orange is send and nothing else. Nothing clips it: the
@@ -131,27 +205,7 @@ export function ComposerCard({
         disabled ? '' : 'focus-within:border-border-accent'
       }`}
     >
-      {notice && (
-        // 36 high, the square hanging at 10 and the button ending 24 from the
-        // edge, as the frame's strip across the card.
-        <div role="status" className="flex items-center gap-2 h-9 pl-2.5 pr-6 shrink-0 min-w-0 border-b border-border bg-secondary">
-          {notice.tone && <StatusSquare tone={notice.tone} hollow={notice.hollow} size={8} />}
-          <p
-            title={notice.text}
-            className={`min-w-0 truncate text-[12px] leading-4 ${
-              notice.emphasis === 'error'
-                ? 'text-danger'
-                : notice.emphasis === 'question'
-                  ? 'text-foreground'
-                  : 'text-text-secondary'
-            }`}
-          >
-            {notice.text}
-          </p>
-          <span className="flex-1" />
-          {notice.actions && <div className="flex items-center gap-2 shrink-0">{notice.actions}</div>}
-        </div>
-      )}
+      {strip}
 
       {/* The text and + at 24 from the card's edge, send ending 24 from it:
           the body at 16 and 24, the field and + each bringing their 8. */}
