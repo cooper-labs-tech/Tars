@@ -4,7 +4,7 @@ import * as http from 'http';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeHome, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeHome, writeNodeCli, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -124,6 +124,8 @@ function serversOf(resources: string): Array<{ pid: number; mb: number; bundle: 
     return m && bundle ? [{ pid: Number(m[1]), mb: Math.round(Number(m[2]) / 102.4) / 10, bundle }] : [];
   });
 }
+
+test.afterEach(removeTestHomes);
 
 test.skip(process.platform === 'win32', 'the process table is read with ps');
 

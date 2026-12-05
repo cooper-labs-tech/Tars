@@ -3,7 +3,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -61,6 +61,8 @@ const recordOf = (chat: Chat): Omit<Chat, 'runner'> => {
   delete rest.runner;
   return rest;
 };
+
+test.afterEach(removeTestHomes);
 
 test("chats: Main made once from the project's orchestrator, and every change kept across a relaunch", async () => {
   test.setTimeout(300_000);

@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -28,6 +28,8 @@ type Api = { electronAPI: { agent: { start(p: { id: string; prompt: string }): P
 const alive = (pid: number) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
+
+test.afterEach(removeTestHomes);
 
 test.skip(process.platform === 'win32', 'a stop or quit ends the whole tree of a CLI deaf to the hangup through ps and process groups, which Windows has neither of: there the ConPTY console is ended through killPty (pty-kill.spec.ts, quit-time.win32.spec.ts) and the rest of the tree is not ended there yet; this runs on macOS and Linux');
 

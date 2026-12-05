@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -20,6 +20,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  */
 
 type Api = { electronAPI: { shell: { version(binary: string): Promise<unknown> } } };
+
+test.afterEach(removeTestHomes);
 
 test('quitting ends a version probe still running, and what it started', async () => {
   test.setTimeout(240_000);

@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -27,6 +27,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
 
 type Agent = { id: string; status: string; cliRunning?: boolean; ptyCwd?: string; stalledSince?: string };
 type Api = { electronAPI: { agent: { start(p: { id: string; prompt: string }): Promise<unknown>; list(): Promise<Agent[]> } } };
+
+test.afterEach(removeTestHomes);
 
 test.skip(process.platform === 'win32', 'the stall watch reads the fleet through ps, and its stand-ins start /bin/sh and caffeinate, none of which Windows has: the watch does not run there yet; this runs on macOS and Linux');
 

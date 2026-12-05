@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -93,6 +93,8 @@ const alive = (pid: number) => {
   if (process.platform === 'win32') return true;
   try { return !String(execFileSync('ps', ['-o', 'stat=', '-p', String(pid)])).trim().startsWith('Z'); } catch { return false; }
 };
+
+test.afterEach(removeTestHomes);
 
 test('an agent waiting on its own timer or background agent is not put to sleep; one with nothing pending is', async () => {
   test.setTimeout(300_000);

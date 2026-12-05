@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -115,6 +115,8 @@ const alive = (pid: number) => {
   try { process.kill(pid, 0); } catch { return false; }
   try { return !String(execFileSync('ps', ['-o', 'stat=', '-p', String(pid)])).trim().startsWith('Z'); } catch { return false; }
 };
+
+test.afterEach(removeTestHomes);
 
 test.skip(process.platform === 'win32', 'the sleep pass reads the process table through ps (a job under a CLI keeps it awake, the busy worker here), which Windows has none of: there no agent is put to sleep (agent-sleep.ts). On Windows agent-asleep-ui.spec.ts runs an asleep agent\'s window and wakes, and agent-sleep-in-process.spec.ts the in-process half of the rule; this runs on macOS and Linux');
 

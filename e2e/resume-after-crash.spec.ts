@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -108,6 +108,8 @@ process.stdin.resume();
 `;
 
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+test.afterEach(removeTestHomes);
 
 for (const newInterface of [false, true]) {
   test(`after an abrupt stop, the working agents are resumed with a note, the resting ones sleep, and what was owed is given once${newInterface ? ' (new interface)' : ''}`, async () => {

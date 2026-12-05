@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -46,6 +46,8 @@ process.stdin.resume();
 
 type Agent = { id: string; cliRunning?: boolean; currentSessionId?: string; resumableSessionId?: string };
 type Api = { electronAPI: { agent: { start(p: { id: string; prompt: string }): Promise<unknown>; stop(id: string): Promise<unknown>; list(): Promise<Agent[]> } } };
+
+test.afterEach(removeTestHomes);
 
 test('an agent of a project whose path holds an underscore and a space resumes its conversation after a relaunch', async () => {
   test.setTimeout(300_000);

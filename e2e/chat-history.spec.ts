@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -45,6 +45,8 @@ const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 const user = (sessionId: string, text: string) => ({ type: 'user', uuid: uuid(), timestamp: at(), sessionId, version: '2.1.296', message: { role: 'user', content: text } });
 const said = (sessionId: string, content: unknown[]) => ({ type: 'assistant', uuid: uuid(), timestamp: at(), sessionId, version: '2.1.296', message: { role: 'assistant', content } });
 const jsonl = (lines: unknown[]) => lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
+
+test.afterEach(removeTestHomes);
 
 test("a chat's conversation is read across its sessions, then followed live, and a worker's queue is read", async () => {
   test.setTimeout(300_000);

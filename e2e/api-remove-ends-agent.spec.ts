@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -27,6 +27,8 @@ type Api = { electronAPI: { agent: { start(p: { id: string; prompt: string }): P
 const alive = (pid: number) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
+
+test.afterEach(removeTestHomes);
 
 test.skip(process.platform === 'win32', 'the whole tree of a CLI deaf to the hangup is ended through ps and process groups, which Windows has neither of (the ConPTY console is ended through killPty there); this runs on macOS and Linux');
 

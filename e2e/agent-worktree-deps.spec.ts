@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -41,6 +41,8 @@ function pkg(dir: string, deps: Record<string, string>, installed: Record<string
     fs.writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: recorded }));
   }
 }
+
+test.afterEach(removeTestHomes);
 
 test.skip(process.platform === 'win32', 'the dependencies are cloned with APFS clonefile or a reflink cp (worktree-deps.ts), which Windows has neither of: there an agent on a worktree installs as before; this runs on macOS, and on a Linux disk that can reflink');
 

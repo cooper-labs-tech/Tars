@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { execFileSync, spawn } from 'child_process';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -27,6 +27,8 @@ type Api = { electronAPI: { agent: { start(p: { id: string; prompt: string }): P
 const shortIdOf = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 10);
 const DAY = 86_400_000;
 const LIVE_SESSION = '0f1e2d3c-4b5a-4968-8776-655443322110';
+
+test.afterEach(removeTestHomes);
 
 test("an agent's CLI gets a temporary folder under ~/.tars/tmp that outlives Tars, and the retention keeps it to 7 days", async () => {
   test.setTimeout(180_000);

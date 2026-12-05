@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
 
@@ -113,6 +113,8 @@ function seedProject(home: string) {
   git(project, 'push', '-q', '-u', 'origin', 'main');
   return project;
 }
+
+test.afterEach(removeTestHomes);
 
 test('every start of an agent\'s CLI runs at that agent\'s own effort: window, restart, settings, wake, bot, chat, delegated task, crash', async () => {
   test.setTimeout(480_000);

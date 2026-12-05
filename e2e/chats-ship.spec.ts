@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
 
@@ -127,6 +127,8 @@ async function boot(home: string, project: string, port: number, extraEnv: Recor
   const atRest = (id: string) => expect.poll(async () => (await fleet()).find((a) => a.id === id)?.status, { timeout: 30_000 }).toMatch(/^(idle|completed)$/);
   return { app, page, call, fleet, atRest };
 }
+
+test.afterEach(removeTestHomes);
 
 test('deleting a chat removes its worktree, a global git ignore of settings.local.json included', async () => {
   test.setTimeout(300_000);

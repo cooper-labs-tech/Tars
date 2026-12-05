@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as zlib from 'zlib';
-import { launchSandboxed, recordValues, stepShot } from './fixture.mjs';
+import { launchSandboxed, recordValues, stepShot, removeTestHomes } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -29,6 +29,8 @@ function inlineSession(name = 'claude-inline-session.jsonl.gz'): string[] {
   return lines.filter((l: { o?: string }) => l.o !== undefined)
     .map((l: { o: string }) => decoder.decode(Buffer.from(l.o, 'base64'), { stream: true }));
 }
+
+test.afterEach(removeTestHomes);
 
 test('the Logs page reads a Claude Code session as its terminal showed it', async () => {
   test.setTimeout(240_000);
