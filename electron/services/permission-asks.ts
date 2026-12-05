@@ -138,6 +138,8 @@ type Held = {
   changed: (agent: AgentStatus) => void;
   /** Its content withheld: the window cannot allow it. */
   withheld: boolean;
+  /** When it was asked, as the window reads it (permissionAsk.askedAt): what the window's answer names. */
+  askedAt: string;
 };
 
 /**
@@ -154,6 +156,14 @@ export function maskedAsk(ask: NonNullable<AgentStatus['permissionAsk']>): NonNu
 
 /** One question per agent: a turn makes one tool call at a time ask. */
 const held = new Map<string, Held>();
+
+/** The last question's askedAt, in ms: each one is later, so an askedAt names one question alone. */
+let lastAskedMs = 0;
+
+/** When the agent's question held now was asked (its permissionAsk.askedAt), or undefined when none is held. */
+export function heldAskedAt(agentId: string): string | undefined {
+  return held.get(agentId)?.askedAt;
+}
 /** A decision no ask was waiting for, kept for the next ask of that very call. */
 const kept = new Map<string, { toolUseId: string; fingerprint: string; answer: PermissionAnswer; timer: ReturnType<typeof setTimeout> }>();
 
@@ -215,6 +225,9 @@ export function holdPermissionAsk(
   if (current) close(agent, current, { decision: 'ask' }, 'its engine, which asked about another call');
 
   const minutes = Math.round(holdMs / 60_000);
+  // Later than the last question, the one it replaces included, even within the same millisecond.
+  const askedAt = new Date(Math.max(Date.now(), lastAskedMs + 1));
+  lastAskedMs = askedAt.getTime();
   const entry: Held = {
     agentId: agent.id,
     toolUseId: question.toolUseId,
@@ -231,16 +244,16 @@ export function holdPermissionAsk(
     }, holdMs),
     changed,
     withheld: question.withheld === true,
+    askedAt: askedAt.toISOString(),
   };
   held.set(agent.id, entry);
-  const askedAt = new Date();
   agent.status = 'waiting';
   agent.waitingReason = 'permission';
   agent.dialogSince = askedAt.toISOString();
   agent.waitingOn = question.waitingOn;
   agent.permissionAsk = {
     tool: question.tool,
-    askedAt: askedAt.toISOString(),
+    askedAt: entry.askedAt,
     until: new Date(askedAt.getTime() + holdMs).toISOString(),
     subject: subjectOf(question.tool, question.fields),
     fields: { ...question.fields },
@@ -319,4 +332,5 @@ export function resetPermissionAsks(): void {
   for (const entry of kept.values()) clearTimeout(entry.timer);
   held.clear();
   kept.clear();
+  lastAskedMs = 0;
 }
