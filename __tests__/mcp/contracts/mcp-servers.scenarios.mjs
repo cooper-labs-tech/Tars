@@ -195,6 +195,12 @@ const orchestratorAgent = [
   { name: "send_discord, no channel, long", tool: "send_discord", args: { message: long }, tars: [ok({ success: true })] },
   { name: "send_discord, refused", tool: "send_discord", args: { message: "Hi", channel_id: "C-OTHER" }, tars: [fail(403, { error: "Tars posts only to the channel Settings > Discord detected" })] },
   { name: "ask_user, asked", tool: "ask_user", args: { question: "Staging or prod?", context: "The migration touches billing." }, tars: [ok({ success: true, id: "q-1", expiresAt: "2026-09-28T12:00:00.000Z" })] },
+  {
+    name: "ask_user, with two choices", tool: "ask_user",
+    args: { question: "Ship tonight?", options: [{ label: "Yes", line: "Release at 22:00" }, { label: "No" }] },
+    tars: [ok({ success: true, id: "q-2", expiresAt: "2026-09-28T12:00:00.000Z" })],
+  },
+  { name: "ask_user, one choice only", tool: "ask_user", args: { question: "Ship?", options: [{ label: "Yes" }] } },
   { name: "ask_user, one already open", tool: "ask_user", args: { question: "Again?" }, tars: [fail(409, { error: "You already have a question open for the user" })] },
   { name: "ask_user, no question", tool: "ask_user", args: { context: "nothing asked" }, tars: [] },
   // 2.0.6, option e: the owner's words, listed and relayed under Tars's mark (SECURITY.md §8).
@@ -247,6 +253,24 @@ const orchestratorShared = [
 const orchestratorProjectOnly = [
   { name: "whoami, a project and no agent id", tool: "whoami", tars: [ok({ agents: [dune] })] },
   { name: "list_agents all, a project and no agent id", tool: "list_agents", args: { all: true }, tars: [ok({ agents: [dune, far] })] },
+];
+
+/**
+ * A chat's orchestrator started while chatsReadEachOther is on (TARS_CHATS_READ=1, mcp-orchestrator/src/tools/chats.ts):
+ * only there is chat_list registered, so only this variant lists and calls it (QA, PR 750's gate: the recording had
+ * never seen it).
+ */
+const orchestratorChats = [
+  {
+    name: "chat_list, two other chats", tool: "chat_list",
+    tars: [ok({ chats: [
+      { id: "chat-2", number: 2, title: "Release notes", state: "open", lastActivityAt: "2026-12-03T10:00:00.000Z" },
+      { id: "chat-3", number: 3, title: "Billing migration", state: "closed", lastActivityAt: "2026-11-30T08:15:00.000Z" },
+    ] })],
+  },
+  { name: "chat_list, no other chat", tool: "chat_list", tars: [ok({ chats: [] })] },
+  { name: "chat_list, Tars refuses with a reason", tool: "chat_list", tars: [fail(403, { error: "Forbidden", reason: "this chat does not read the others" })] },
+  { name: "chat_list, Tars fails with no reason", tool: "chat_list", tars: [fail(500, { error: "boom" })] },
 ];
 
 const orchestratorNoToken = [
@@ -501,6 +525,7 @@ export const SERVERS = [
       { name: "the shared token file, no identity: no token presented since 2.0.4", env: {}, setup: sharedTokenFile, scenarios: orchestratorShared },
       { name: "a project and no agent id", env: { CLAUDE_PROJECT_PATH: "/projects/alpha" }, scenarios: orchestratorProjectOnly },
       { name: "no token at all", env: {}, scenarios: orchestratorNoToken },
+      { name: "a chat's orchestrator, reading its project's other chats", env: { ...AGENT_ENV, TARS_CHATS_READ: "1" }, scenarios: orchestratorChats },
     ],
   },
   {
