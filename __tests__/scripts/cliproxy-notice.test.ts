@@ -22,7 +22,8 @@ import * as build from '../../scripts/cliproxy/build.mjs';
  *  4. A module whose licence cannot be found (no licence file, or not in the cache) is written into the notice anyway,
  *     or left out silently: the build must refuse, naming the module and its version.
  *  5. A licence is shortened, or its copyright lost: each module's licence files go in whole, and its copyright lines
- *     are listed, never a licence's template line ("Copyright [yyyy] [name of copyright owner]").
+ *     are listed, never a licence's template line ("Copyright [yyyy] [name of copyright owner]", MIT's "Copyright (c) <year>
+ *     <copyright holders>").
  *  6. A module's NOTICE file is dropped (the Apache License 2.0 asks for it to be carried).
  *  7. Go's runtime and standard library (BSD-3-Clause), in every Go binary, are missing, or their licence is not the one
  *     of the Go the binary was built with (the build info's go version against GOROOT's VERSION).
@@ -172,6 +173,33 @@ describe('5. the licences go in whole, with their copyright', () => {
     expect(text).toContain('END OF APACHE');
     expect(text).not.toMatch(/Copyright: .*\[yyyy\]/);
     expect(text).toMatch(/Copyright: not stated in its licence or notice files/);
+  });
+
+  it('never lists the MIT template\'s line, though it carries a (c)', () => {
+    const tpl: Dep = { path: 'example.com/mit-template', version: 'v1.0.0' };
+    const text = make([tpl], { cache: { 'example.com/mit-template@v1.0.0': { LICENSE: 'MIT License\n\nCopyright (c) <year> <copyright holders>\n\nPermission is hereby granted.\n' } } });
+    expect(text).toContain('Copyright (c) <year> <copyright holders>');
+    expect(text).not.toMatch(/Copyright: .*<year>/);
+    expect(text).toMatch(/Copyright: not stated in its licence or notice files/);
+  });
+
+  // Found by the real run on the pin's binary (github.com/minio/minio-go/v7 v7.0.66, github.com/pion/rtp v1.10.4).
+  it('lists a copyright written "(C) <year>" without the word, and never a licence clause lettered (c)', () => {
+    const minio: Dep = { path: 'example.com/minio', version: 'v1.0.0' };
+    const text = make([minio], { cache: { 'example.com/minio@v1.0.0': { LICENSE: `${APACHE}      (c) You must retain, in the Source form of any Derivative Works\n`, NOTICE: 'MinIO Cloud Storage, (C) 2014-2020 MinIO, Inc.\n' } } });
+    expect(text).toMatch(/^Copyright: MinIO Cloud Storage, \(C\) 2014-2020 MinIO, Inc\.$/m);
+    expect(text).not.toMatch(/Copyright: \(c\) You must retain/);
+  });
+
+  it('lists the copyright a REUSE module states in .reuse/dep5 when its LICENSE is the template', () => {
+    const reuse: Dep = { path: 'example.com/reuse', version: 'v1.0.0' };
+    const cache = modcache({ 'example.com/reuse@v1.0.0': { LICENSE: 'MIT License\n\nCopyright (c) <year> <copyright holders>\n' } });
+    const dir = path.join(cache, 'example.com/reuse@v1.0.0', '.reuse');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'dep5'), 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\nFiles: *\nCopyright: 2026 The Reuse community <https://example.com>\nLicense: MIT\n');
+    const text = notice.cliproxyNotice({ buildInfo: buildInfo([reuse]), gomodcache: cache, goroot: goroot(), src: src(), pin: PIN });
+    expect(text).toMatch(/^Copyright: 2026 The Reuse community <https:\/\/example\.com> \(\.reuse\/dep5\)$/m);
+    expect(text).not.toMatch(/Copyright: not stated/);
   });
 });
 
