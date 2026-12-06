@@ -18,6 +18,11 @@ import * as os from 'os';
  *    Slack's client keeps in `original`, is not named;
  * 7. over-correction: the refusals given on purpose (posting off, a call Tars does not make, keys missing, a message
  *    required, a server Tars does not share) changed.
+ * Written before Slack's refusals were named:
+ * 8. send_slack, refused by Slack with an error token that says why (the bot's token refused, a channel the bot is not
+ *    in or may not post to, a channel that does not exist, Slack's own failure), answers the bare sentence, so the agent
+ *    cannot tell the user what to fix. Each must read its clause in Tars's words, with its code, and never Slack's
+ *    token; a token Tars has no words for, no clause and no code; the status stays 500, and the error goes to the log.
  *
  * The network is stood in for: http and https hand back a request that fails as a test plants, and Slack's client
  * rejects what it plants. Nothing leaves the process.
@@ -210,6 +215,8 @@ describe('what an agent reads when a call Tars makes outward fails', () => {
     holdsNone(answer.body.error, ...words);
     expect(logged()).toContain((err as Error).message);
   });
+
+  it.todo('8. Slack, refused for a reason its token says: the clause in Tars\'s words and its code, 500, the log');
 
   it('7. keeps the refusals given on purpose', async () => {
     settings = { ...KEYS, xPostingEnabled: false };

@@ -18,6 +18,11 @@ import * as os from 'os';
  * 7. a start, or a message the orchestrator is given, that finds no terminal left on the machine reads Tars's sentence
  *    (or "NoTerminalLeft: ..."), and loses how many terminals are in use and what frees one, which a person in a
  *    channel cannot see from there: the channel must read that sentence word for word, after the bot's mark.
+ * Written before Discord's refusals were named:
+ * 8. send_discord, refused by Discord with a status that says why (401 the bot's token, 403 the channel, 404 no such
+ *    channel, 5xx Discord's own failure), answers the bare sentence, so the agent cannot tell the user what to fix. Each
+ *    must read its clause in Tars's words, and nothing of Discord's (its message, its code, the channel's address);
+ *    another status, no clause; the status of the answer stays 502, and the error goes to the log.
  *
  * The bots and their command handling are the real ones; the start, the delivery, the usage read and Discord's client
  * throw what a test plants.
@@ -184,6 +189,8 @@ describe('what a channel reads when a bot command fails', () => {
     holdsNone((answer as { error: string }).error, ...words);
     expect(logged()).toContain((err as Error).message);
   });
+
+  it.todo('8. send_discord, refused for a reason its status says: the clause in Tars\'s words, 502, the log');
 
   it.each([['Discord', discord, '❌'], ['Slack', slack, ':x:']] as const)('5. %s: a start refused on purpose keeps its words', async (_bot, bot, mark) => {
     setSlotGate(async () => ({ ok: false as const, error: NO_ROOM }));
