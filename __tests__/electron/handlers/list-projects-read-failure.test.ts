@@ -14,6 +14,8 @@ import * as path from 'node:path';
  *    launch), or a project added by hand whose folder is gone, must still answer the list, [] when it is empty.
  * 3. Brain's list (memory:list-projects), which reads ~/.claude/projects the same way, still lists none when it
  *    cannot read it, instead of answering its error.
+ * 4. Adding or removing a project writes over a projects.json it could not read: the list read as none, and the
+ *    file was written back with the one project added, every other one lost. It must refuse and say why.
  */
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
@@ -99,6 +101,18 @@ describe('fs:list-projects', () => {
     fs.mkdirSync(path.dirname(projectsJson()), { recursive: true });
     fs.writeFileSync(projectsJson(), '{"projects": []}');
     await expect(listProjects()).rejects.toThrow();
+  });
+
+  it('4. adding or removing a project never writes over a projects.json it could not read', async () => {
+    const [atlas] = addedByHand('atlas');
+    const unread = '["/half a list';
+    fs.writeFileSync(projectsJson(), unread);
+    const added = await call('fs:add-custom-project', atlas) as { success: boolean; error?: string };
+    expect(added.success).toBe(false);
+    expect(added.error).toBeTruthy();
+    const removed = await call('fs:remove-custom-project', atlas) as { success: boolean; error?: string };
+    expect(removed.success).toBe(false);
+    expect(fs.readFileSync(projectsJson(), 'utf-8')).toBe(unread);
   });
 
   // A folder with no permission: Windows has no mode bits to take away, and root reads it anyway.
