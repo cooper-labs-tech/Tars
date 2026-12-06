@@ -17466,16 +17466,17 @@
                       "fill": "$text-primary",
                       "content": "Tars",
                       "lineHeight": 1,
-                      "fontFamily": "$font-serif",
-                      "fontSize": 28,
-                      "fontWeight": "normal"
+                      "fontFamily": "Geist",
+                      "fontSize": 22,
+                      "fontWeight": "600",
+                      "letterSpacing": -0.3
                     },
                     {
                       "type": "text",
                       "id": "A0NNki",
                       "name": "t",
                       "fill": "$text-muted",
-                      "content": "Instrument Serif, the wordmark only",
+                      "content": "Geist 600 22, tracking -0.3: the wordmark",
                       "lineHeight": 1.45,
                       "fontFamily": "$font-mono",
                       "fontSize": 11,
@@ -36829,16 +36830,17 @@
                       "fill": "$text-primary",
                       "content": "Tars",
                       "lineHeight": 1,
-                      "fontFamily": "$font-serif",
-                      "fontSize": 28,
-                      "fontWeight": "normal"
+                      "fontFamily": "Geist",
+                      "fontSize": 22,
+                      "fontWeight": "600",
+                      "letterSpacing": -0.3
                     },
                     {
                       "type": "text",
                       "id": "AdHRU",
                       "name": "t",
                       "fill": "$text-muted",
-                      "content": "Instrument Serif, the wordmark only",
+                      "content": "Geist 600 22, tracking -0.3: the wordmark",
                       "lineHeight": 1.45,
                       "fontFamily": "$font-mono",
                       "fontSize": 11,
@@ -154470,7 +154472,7 @@
             {
               "type": "frame",
               "id": "yL3lC",
-              "name": "type wordmark Instrument Serif 28",
+              "name": "type wordmark Geist 600 22",
               "width": "fill_container",
               "stroke": "$b-line",
               "strokeWidth": {
@@ -154494,7 +154496,7 @@
                       "id": "C4bwm",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "wordmark Instrument Serif 28",
+                      "content": "wordmark Geist 600 22, tracking -0.3",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 11.5,
@@ -154509,9 +154511,10 @@
                   "fill": "$b-text",
                   "content": "Tars",
                   "lineHeight": 1,
-                  "fontFamily": "Instrument Serif",
-                  "fontSize": 28,
-                  "fontWeight": "normal"
+                  "fontFamily": "Geist",
+                  "fontSize": 22,
+                  "fontWeight": "600",
+                  "letterSpacing": -0.3
                 }
               ]
             }
@@ -158256,7 +158259,7 @@
             {
               "type": "frame",
               "id": "l2LbZ",
-              "name": "type wordmark Instrument Serif 28",
+              "name": "type wordmark Geist 600 22",
               "width": "fill_container",
               "stroke": "$b-line",
               "strokeWidth": {
@@ -158280,7 +158283,7 @@
                       "id": "R7TkP",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "wordmark Instrument Serif 28",
+                      "content": "wordmark Geist 600 22, tracking -0.3",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 11.5,
@@ -158295,9 +158298,10 @@
                   "fill": "$b-text",
                   "content": "Tars",
                   "lineHeight": 1,
-                  "fontFamily": "Instrument Serif",
-                  "fontSize": 28,
-                  "fontWeight": "normal"
+                  "fontFamily": "Geist",
+                  "fontSize": 22,
+                  "fontWeight": "600",
+                  "letterSpacing": -0.3
                 }
               ]
             }
@@ -161148,7 +161152,7 @@
           "fill": "$b-text-2",
           "textGrowth": "fixed-width",
           "width": 920,
-          "content": "Type: Geist for the interface, Geist Mono for what a machine says (paths, models, times, commands), Instrument Serif for the wordmark only. Page titles 44 (36 for a thread, 32 for a dialog, 34 for a phone screen), 600, -3% tracking. The scale: 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 18, 20, 26, 28, 32, 34, 36, 44.",
+          "content": "Type: Geist for the interface, Geist Mono for what a machine says (paths, models, times, commands). The wordmark is Geist 600, tracking -0.3. Page titles 44 (36 for a thread, 32 for a dialog, 34 for a phone screen), 600, -3% tracking. The scale: 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 18, 20, 26, 28, 32, 34, 36, 44.",
           "lineHeight": 1.55,
           "fontFamily": "Geist",
           "fontSize": 15,
