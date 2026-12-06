@@ -33,7 +33,9 @@ import { createLessons, LESSON_SECTION_MAX, type LessonInput } from '../../../el
  *     or writes do not resume.
  * L17. A lessons file with something this Tars would drop on reading is loaded without it, and the next write loses it
  *     for good: a lesson or a summary it cannot take, a section in another shape (refusals, notices, summaries,
- *     summarisedTo), a section it does not know, or a newer Tars's file (version above 1) and its sections.
+ *     summarisedTo), a section it does not know, or a newer Tars's file (version above 1) and its sections. Or one
+ *     edited by hand into a shape the listing and the guide read without checking (a lesson's seenAgain not a list,
+ *     its correction without a quote, a refusal that is not one or has no project) is loaded, and throws later.
  * L18. A correctors file Tars may not read, or that is not the list it writes (it does not parse, an id or a project
  *     it would drop, a newer Tars's), is taken for no corrector without a word, and naming one project's correctors
  *     writes over every other project's, with no copy kept; or a missing file is taken for a failure; or, once the
@@ -383,6 +385,10 @@ describe('L17. a lessons file with something this Tars would drop', () => {
     const variants: Record<string, Record<string, unknown>> = {
       'a lesson with no id': { ...store, lessons: [...store.lessons, { text: 'Run the tests before you report a fix.' }] },
       'a lesson that is not one': { ...store, lessons: [...store.lessons, null] },
+      'a lesson whose seenAgain is not a list': { ...store, lessons: [{ ...(store.lessons[0] as object), seenAgain: 'twice' }] },
+      'a lesson whose correction has no quote': { ...store, lessons: [{ ...(store.lessons[0] as object), correction: { ref: 'in-1' } }] },
+      'a refusal that is not one': { ...store, refusals: [null] },
+      'a refusal with no project': { ...store, refusals: [{ id: 'lr-1', at: 'x', agentId: 'w', agentName: 'W', code: 'lesson_refused', detail: 'x', text: 'Run it.' }] },
       'a summary with no id': { ...store, summaries: [{ projectPath: A, from: 'x', to: 'y' }] },
       'refusals not a list': { ...store, refusals: {} },
       'notices not a record': { ...store, notices: 'none' },
