@@ -177,7 +177,7 @@ describe("the window's calls", () => {
     expect(preload).toContain("ipcRenderer.invoke('system:removeOrphanFolders', paths)");
     expect(preload).toContain("'system:orphanFolders:progress'");
     for (const name of ['disk: () => Promise<DiskSpace | null>', 'orphanFolders: () => Promise<OrphanListing>',
-      'removeOrphanFolders: (paths: string[]) => Promise<OrphanRemovalReport | { error: string }>',
+      'removeOrphanFolders: (paths: string[]) => Promise<OrphanRemovalReport | { error: string; code?: ErrorCode }>',
       'onOrphanRemovalProgress: (callback: (progress: OrphanRemovalProgress) => void) => () => void']) {
       expect(types).toContain(name);
     }
