@@ -31,6 +31,9 @@
  *    it was typed, and the window cannot choose the advice from them. It must answer the board's advice, chosen by
  *    the same code (offline, timeout, the certificate), naming the gateway by its host and port alone; Tars's own
  *    sentence for a failure with no advice, and a Refusal's words as they are. The error's words go to the log.
+ * 10. The Brain page's Hermes source (memoryStatus, which memory:sources answers with the saved connection) gives the
+ *    error's own words as its detail when the gateway cannot be read. It must give the same advice, chosen by the same
+ *    code, Tars's sentence for a failure with no advice, and a Refusal's words as they are; the error goes to the log.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
