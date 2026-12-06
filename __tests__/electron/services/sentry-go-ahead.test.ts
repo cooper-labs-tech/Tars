@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -59,6 +60,11 @@ vi.mock('electron', () => ({ app: electronApp }));
  * 19. The same when Telegram's answer that is neither word waited for the request to be asked again.
  * 20. An answer refused while another is being decided does not say to reply again should that one fail, so it is lost
  *     when the board refuses the first.
+ * Written on 2026-12-06, before their code, for the Audit's N3 and N4 on #806:
+ * 21. A poll asking about each go-ahead that waits, in turn, asks from its copy read before the first request waited for
+ *     the relay: a go-ahead a phone decided meanwhile is still sent a request to answer "oui" or "non".
+ * 22. A "oui" whose list cannot be read again when it is released hands the task on anyway, the file still saying it
+ *     asks: it must be refused as an unreadable list before anybody is told, and the request stay open.
  *
  * Sentry is a real HTTP server on the loopback, Hermes's board the fake of fixtures/fake-hermes.ts, the plugin a real
  * HTTP stand-in (fixtures/fake-tars-relay.ts) behind the real relay channel; the real triage is loaded again to play
@@ -75,6 +81,8 @@ const PROJECT = '/work/tars';
 const ISSUES_PATH = '/api/0/organizations/4511321063620608/issues/';
 const T0 = Date.UTC(2026, 9, 1, 9, 0, 0);
 const DAY = 24 * 3_600_000;
+/** The module object itself: the ESM namespace is frozen, and syncBuiltinESMExports copies this one into it. */
+const nodeFs = createRequire(import.meta.url)('node:fs') as typeof fs;
 
 function issue(n: number, extra: Record<string, unknown> = {}) {
   return {
@@ -554,6 +562,58 @@ describe("a phone's answer (S13: the first answer wins, on whichever channel)", 
 
     expect(asks()).toHaveLength(2);
     await releasedOnce();
+  });
+
+  it('21. a phone\'s "oui" while the poll asks about another error first sends no request for the error it decided', async () => {
+    issues = [issue(1), issue(2)];
+    let fail = true;
+    const send = heldSend();
+    const over = { relay: { ...send.over.relay, send: (async (message, at) => {
+      if (fail) throw new Error('the relay broke');
+      return send.over.relay.send(message, at);
+    }) as Relay['relaySend'] } };
+    await triage.triageOnce(deps(over));
+    expect(asks(1).length + asks(2).length).toBe(0);
+
+    fail = false;
+    now += 15 * 60_000;
+    const poll = triage.triageOnce(deps(over));
+    await until(send.sending);
+    expect(send.sending()).toBe(true);
+    expect(await triage.answerGoAheadFromPhone('4002', 'oui', now)).toMatchObject({ ok: true, state: 'released' });
+    send.go();
+    await poll;
+
+    expect(asks(1)).toHaveLength(1);
+    expect(asks(2)).toHaveLength(0);
+    expect(told).toEqual([expect.objectContaining({ project: PROJECT, message: expect.stringMatching(/TARS-2/) })]);
+    expect(await triage.answerGoAheadFromPhone('4002', 'oui', now)).toMatchObject({ ok: false, refused: 'decided', state: 'released' });
+  });
+
+  it('22. a "oui" whose list cannot be read again to release it is refused, nobody told, and the request stays open', async () => {
+    await triage.triageOnce(deps());
+    const file = path.join(os.homedir(), '.tars-private', 'sentry-go-aheads.json');
+    const original = nodeFs.readFileSync;
+    let reads = 0;
+    nodeFs.readFileSync = ((p: fs.PathOrFileDescriptor, options?: unknown) => {
+      if (String(p).endsWith('sentry-go-aheads.json') && ++reads === 2) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+      return original(p, options as never);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    let answer: Awaited<ReturnType<Triage['answerGoAheadFromPhone']>>;
+    try {
+      answer = await triage.answerGoAheadFromPhone(ID, 'oui', now);
+    } finally {
+      nodeFs.readFileSync = original;
+      syncBuiltinESMExports();
+    }
+
+    expect(answer).toMatchObject({ ok: false, refused: 'broken', why: expect.stringMatching(/EIO[\s\S]*changes nothing/) });
+    expect(told).toEqual([]);
+    expect(reads).toBe(2);
+    expect(JSON.parse(fs.readFileSync(file, 'utf-8')).issues[ID]).toMatchObject({ state: 'asking' });
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: true, state: 'released' });
+    expect(told).toHaveLength(1);
   });
 });
 
