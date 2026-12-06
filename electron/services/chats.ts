@@ -458,6 +458,7 @@ export function createChatStore(opts: {
     try {
       writeAtomicSync(file, serialize(next));
     } catch (err) {
+      console.error('[chats] chats.json could not be written', err);
       return { error: 'write_failed', reason: `The chats file could not be written (${describeSecretFileError(err)}): nothing was changed.` };
     }
     state = next;

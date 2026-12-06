@@ -1,4 +1,5 @@
 import { isValidBranchName, resolveWorktreePath } from '../utils/worktree-path';
+import { because, errorCode } from '../utils/answer-error';
 
 /**
  * The rules a chat's runner is made and scheduled by (ORCHESTRATOR-PER-CHAT.md
@@ -48,13 +49,17 @@ export function startPointOf(git: { originHead: string | null; refs: string[] })
  * ("Preparing worktree ...") and its hints to stderr too: only its error and
  * fatal lines are the reason, else Tars says it has none. The window shows
  * them, so each absolute path is cut to its last segment (the home folder
- * names the account) and a remote's URL loses its credentials.
+ * names the account) and a remote's URL loses its credentials. With no such
+ * line, `err`, the error git failed with, may say why in Tars's words: git
+ * that never started (not installed, the system refusing it) refused nothing.
  */
-export function gitRefusal(stderr: string): string {
+export function gitRefusal(stderr: string, err?: unknown): string {
   const reasons = stderr.split(/\r?\n/)
     .map((line) => /^(?:fatal|error): (.*)$/.exec(line.trim())?.[1])
     .map((reason) => reason && shownOfGit(reason).trim().replace(/[.;]+$/, ''))
     .filter((reason): reason is string => !!reason);
+  const code = reasons.length ? undefined : errorCode(err);
+  if (code) return because(code);
   return reasons.length ? reasons.join('; ') : 'git refused it without saying why';
 }
 

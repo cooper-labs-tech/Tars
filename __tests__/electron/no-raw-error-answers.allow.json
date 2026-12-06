@@ -48,12 +48,6 @@
   "electron/services/api-routes/agent-routes.ts | markNoTerminal(agent, err, saveAgents);": 1,
   "electron/services/api-routes/agent-routes.ts | sendJson({ error: err.message }, 400);": 1,
   "electron/services/api-server.ts | const answer = apiAnswerForError(error);": 1,
-  "electron/services/chat-runners.ts | ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),": 1,
-  "electron/services/chat-runners.ts | (err: { code?: unknown; stdout?: string; stderr?: string }) => ({ code: typeof err.code === 'number' ? err.code : 1, stdout: String(err.stdout ?? ''), stderr: String(err.stderr ?? '') }),": 1,
-  "electron/services/chats.ts | report({ kind: 'corrupt', detail: `chats.json was not a chats file, and could not be set aside (${describeSecretFileError(err)}): it is left as it is, and no chat can change` });": 1,
-  "electron/services/chats.ts | report({ kind: 'repaired', dropped: read.dropped, detail: `chats.json held ${read.dropped} record(s) that do not hold, and could not be set aside (${describeSecretFileError(err)}): it is left as it is, and no chat can change` });": 1,
-  "electron/services/chats.ts | report({ kind: 'unreadable', detail: `chats.json could not be read (${describeSecretFileError(err)}): it is left as it is, and no chat can change until it can be read` });": 1,
-  "electron/services/chats.ts | return { error: 'write_failed', reason: `The chats file could not be written (${describeSecretFileError(err)}): nothing was changed.` };": 1,
   "electron/services/claude-accounts/auth.ts | child.on('error', err => settle(null, err));": 1,
   "electron/services/claude-accounts/auth.ts | else if (endedByQuit || code === null) resolve({ code: -1, stdout, stderr, spawnError: new Error(`claude ${args.join(' ')} was ended${endedByQuit ? ' by the quit' : ''}`) });": 1,
   "electron/services/claude-accounts/auth.ts | else if (timedOut) resolve({ code: -1, stdout, stderr, spawnError: new Error(`claude ${args.join(' ')} did not answer in ${TIMEOUT_MS} ms`) });": 1,
@@ -84,7 +78,6 @@
   "electron/services/error-triage.ts | return { error: `Sentry did not answer: ${messageOf(err)}` };": 1,
   "electron/services/error-triage.ts | return cause ? `${err.message} (${cause.code || cause.message})` : err.message;": 2,
   "electron/services/git-review.ts | if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return { text: stdout ?? '', cut: true };": 1,
-  "electron/services/hermes-config.ts | return unusable(`cannot be read (${describeSecretFileError(err)})`, errorCode(err));": 1,
   "electron/services/hermes-relay.ts | if (!answer) return (err as { relayState?: RelayState } | undefined)?.relayState ?? 'unreachable';": 1,
   "electron/services/hermes-relay.ts | return { state: stateOf(null, err) };": 1,
   "electron/services/hermes-relay.ts | setStatus({ state: stateOf(null, err), lastError: STATE_WORDS[stateOf(null, err)], checkedAt: new Date(now).toISOString() });": 2,
@@ -126,7 +119,5 @@
   "electron/utils/project-files.ts | return { dir: null, why: `${dir} could not be made: ${(err as Error).message}` };": 1,
   "electron/utils/project-files.ts | return { left: `${notes} could not be moved: ${(err as Error).message}` };": 1,
   "electron/utils/real-target.ts | const code = (err: unknown) => (err as NodeJS.ErrnoException | undefined)?.code;": 1,
-  "electron/utils/safe-git.ts | else resolve({ stdout: String(stdout), stderr: String(stderr) });": 1,
-  "electron/utils/secret-file.ts | if (err instanceof Error) return err.name;": 1,
-  "electron/utils/secret-file.ts | return String((err as { code: unknown }).code);": 1
+  "electron/utils/safe-git.ts | else resolve({ stdout: String(stdout), stderr: String(stderr) });": 1
 }

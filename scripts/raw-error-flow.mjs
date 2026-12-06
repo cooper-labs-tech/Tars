@@ -15,7 +15,8 @@
  * `return err`, `reject(err)`, `callback(err)`, `emit('error', err)`, `Object.assign(err, ...)`). Anywhere else (a return, a throw, a stored property, a
  * call, the body of an arrow) is a use. So is a `new Refusal(...)` holding a tainted value or a path of Tars's own,
  * or a name made from one in its scope.
- * gitRefusal (core/chat-slots.ts) is allowed too: git's reason, each path cut to its last segment, without credentials.
+ * gitRefusal (core/chat-slots.ts) is allowed too: git's reason, each path cut to its last segment, without credentials,
+ * or the cause in Tars's words. So is describeSecretFileError (utils/secret-file.ts): a file's failure in Tars's words.
  *
  * Not followed (planted as known limits in the guard's test): an allSettled result's `.reason`, and a child's stdout
  * read on a failure path (`if (r.status !== 0) throw ... r.stdout`).
@@ -39,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript';
 
 const LISTENS = new Set(['handle', 'handleOnce', 'on', 'once']);
-const ALLOWED = new Set(['errorCode', 'reportHandledError', 'gitRefusal']);
+const ALLOWED = new Set(['errorCode', 'reportHandledError', 'gitRefusal', 'describeSecretFileError']);
 /** What registers a handler whose throw rejects the window's call (ipcMain.on's listeners answer nothing). */
 const INVOKES = new Set(['handle', 'handleOnce']);
 const PREDICATES = new Set(['test', 'includes', 'startsWith', 'endsWith', 'has', 'some', 'every', 'indexOf', 'lastIndexOf', 'Boolean', 'Number']);

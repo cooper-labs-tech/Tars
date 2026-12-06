@@ -183,12 +183,13 @@ function syncWithLead(runner: AgentStatus, lead: AgentStatus, chat: Chat): void 
   runner.character = lead.character;
 }
 
-type Git = { code: number; stdout: string; stderr: string };
+/** A git call: 0 and its output, or 1 and why git failed (gitRefusal: its paths cut, a remote's credentials out). */
+type Git = { code: 0; stdout: string } | { code: 1; stdout: ''; refusal: string };
 /** In the C locale: gitRefusal reads git's "fatal:" and "error:", which a translated git would not write. */
 function git(cwd: string, args: string[]): Promise<Git> {
   return safeGit(cwd, args, { env: { LC_ALL: 'C' }, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 }).then(
-    ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
-    (err: { code?: unknown; stdout?: string; stderr?: string }) => ({ code: typeof err.code === 'number' ? err.code : 1, stdout: String(err.stdout ?? ''), stderr: String(err.stderr ?? '') }),
+    ({ stdout }): Git => ({ code: 0, stdout }),
+    (err: unknown): Git => ({ code: 1, stdout: '', refusal: gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''), err) }),
   );
 }
 
@@ -212,7 +213,7 @@ async function makeRunner(chat: Chat, lead: AgentStatus): Promise<{ runner: Agen
   if (remotes.includes('origin')) {
     // Offline, the default branch as last fetched is where the runner starts.
     const fetched = await git(project, ['fetch', '--quiet', 'origin']);
-    if (fetched.code !== 0) console.warn(`[chat-runners] git fetch origin failed in ${project}: ${fetched.stderr.trim()}`);
+    if (fetched.code !== 0) console.warn(`[chat-runners] git fetch origin failed in ${project}: ${fetched.refusal}`);
   }
   const head = await git(project, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
   const refs: string[] = [];
@@ -223,7 +224,7 @@ async function makeRunner(chat: Chat, lead: AgentStatus): Promise<{ runner: Agen
   if (!start) return failed('This project has no default branch to start a chat from (no origin/main, origin/master, main or master).');
   fs.mkdirSync(path.dirname(place.worktreePath), { recursive: true });
   const added = await git(project, ['worktree', 'add', '-b', place.branchName, place.worktreePath, start]);
-  if (added.code !== 0) return failed(`Its worktree could not be made: ${gitRefusal(added.stderr)}.`);
+  if (added.code !== 0) return failed(`Its worktree could not be made: ${added.refusal}.`);
   await logDependencies(place.worktreePath, await cloneDependencies(project, place.worktreePath));
   // The grants the orchestrator has, copied once: they diverge after, as any worktree's do.
   const grants = path.join(project, '.claude', 'settings.local.json');
