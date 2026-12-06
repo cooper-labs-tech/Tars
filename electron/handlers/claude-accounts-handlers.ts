@@ -29,6 +29,7 @@ import * as fs from 'fs';
 import type { AgentStatus, AppSettings, ClaudeAccount, ClaudeAccountState, ClaudeAccountsSettings, ClaudeAccountsView } from '../types';
 import { refuseWhileQuitting } from '../core/quit-state';
 import { killPty } from '../core/pty-kill';
+import { answerError, Refusal, type ErrorCode } from '../utils/answer-error';
 
 /**
  * The Settings contract for several Claude accounts (DESIGN-COMPTES-CLAUDE.md, B6).
@@ -84,11 +85,11 @@ export function announceAgentAccount(agent: AgentStatus): void {
   });
 }
 
-type Result<T extends object = object> = ({ success: true } & T) | { success: false; error: string };
-
-function failure(err: unknown): { success: false; error: string } {
-  return { success: false, error: err instanceof Error ? err.message : String(err) };
-}
+/**
+ * A failure answers with answerError: a sentence Tars throws on purpose (a Refusal, from here or from the
+ * services) word for word, anything else as the channel's sentence with its cause's clause, the error to the log.
+ */
+type Result<T extends object = object> = ({ success: true } & T) | { success: false; error: string; code?: ErrorCode };
 
 /**
  * Registers the channels. Resolves `idle()` once the checks and post-login
@@ -175,7 +176,8 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
         setAuth(account.id, { signedIn: info.signedIn, email: info.email, subscriptionType: info.subscriptionType, error: null });
       })
       .catch(err => {
-        setAuth(account.id, { signedIn: null, email: null, subscriptionType: null, error: err instanceof Error ? err.message : String(err) });
+        const { error } = answerError('claude-accounts', err, 'Claude Code could not say whether this account is signed in.');
+        setAuth(account.id, { signedIn: null, email: null, subscriptionType: null, error });
       })
       .finally(() => {
         askedAt.set(account.id, now());
@@ -250,7 +252,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     try {
       await claudeAuthLogout(binary(), account.configDir);
     } catch (err) {
-      why = `This Claude account is already added as "${other.label}". Signing it out here failed too: ${err instanceof Error ? err.message : String(err)}`;
+      why = `This Claude account is already added as "${other.label}". ${answerError('claude-accounts', err, 'Signing it out here failed too.').error}`;
     }
     await check(account);
     setAuth(accountId, { ...(getAuth(accountId) as AuthState), error: why });
@@ -262,18 +264,18 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       inBackground(refreshStale());
       return { success: true, ...view(settings) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not read the Claude accounts.') };
     }
   });
 
   handle('claude-accounts:refresh', async (_e, id?: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
-      if (id !== undefined && id !== null && typeof id !== 'string') throw new Error('An account id is a string.');
+      if (id !== undefined && id !== null && typeof id !== 'string') throw new Refusal('An account id is a string.');
       await checkAll(typeof id === 'string' ? [id] : undefined);
       inBackground(probeAll());
       return { success: true, ...announce() };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not ask Claude Code about the accounts.') };
     }
   });
 
@@ -289,7 +291,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       if (enabled === true) {
         const overrides = claudeCredentialOverrides();
         if (overrides.length) {
-          throw new Error(`Claude Code is set to sign in with ${overrides.join(', ')}, so every account would run on that one credential. Remove it to use several accounts.`);
+          throw new Refusal(`Claude Code is set to sign in with ${overrides.join(', ')}, so every account would run on that one credential. Remove it to use several accounts.`);
         }
         // The rows appear now: with what Claude Code says now, not at the
         // window's first list (a login in a terminal since changes it).
@@ -297,7 +299,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       }
       return { success: true, ...save(setEnabled(readAccountsSettings(), enabled)) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not save the option.') };
     }
   });
 
@@ -306,7 +308,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       const { fiveHour, weekly } = (p ?? {}) as { fiveHour?: unknown; weekly?: unknown };
       return { success: true, ...save(setThresholds(readAccountsSettings(), fiveHour, weekly)) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not save the thresholds.') };
     }
   });
 
@@ -315,7 +317,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       const { label } = (p ?? {}) as { label?: unknown };
       // Before the folder is made: the save would refuse, and leave it behind.
       const problem = registryProblem();
-      if (problem) throw new Error(problem);
+      if (problem) throw new Refusal(problem);
       const { settings, account } = addAccount(readAccountsSettings(), label, accountsRoot());
       provisionAccountDir(account.configDir as string);
       // A directory nobody has signed in yet: no need to ask Claude Code.
@@ -323,7 +325,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       const v = save(settings);
       return { success: true, account: v.accounts.find(a => a.id === account.id) as ClaudeAccountState };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not add this account.') };
     }
   });
 
@@ -332,7 +334,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       const { id, label } = (p ?? {}) as { id?: unknown; label?: unknown };
       return { success: true, ...save(renameAccount(readAccountsSettings(), id, label)) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not rename this account.') };
     }
   });
 
@@ -341,7 +343,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       const { id, enabled } = (p ?? {}) as { id?: unknown; enabled?: unknown };
       return { success: true, ...save(setAccountEnabled(readAccountsSettings(), id, enabled)) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not change this account.') };
     }
   });
 
@@ -349,7 +351,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     try {
       return { success: true, ...save(reorderAccounts(readAccountsSettings(), ids)) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not save the new order.') };
     }
   });
 
@@ -385,9 +387,9 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
         if (gone) ensureAccountDir(dir);
         problem = accountDirProblem(dir);
       } catch (err) {
-        problem = err instanceof Error ? err.message : String(err);
+        problem = answerError('claude-accounts', err, 'Tars could not check this account\'s folder.').error;
       }
-      if (problem) throw new Error(`${problem} Nothing was signed out or moved.`);
+      if (problem) throw new Refusal(`${problem} Nothing was signed out or moved.`);
 
       for (const [ptyId, forId] of loginFor) {
         if (forId !== account.id) continue;
@@ -411,7 +413,8 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
         await shell.trashItem(account.configDir as string);
       } catch (err) {
         deleteAuth(account.id);
-        throw new Error(`Signed out, but its folder could not go to the Trash (${err instanceof Error ? err.message : String(err)}). Nothing was deleted, and the account stays until its folder can be moved.`);
+        const notMoved = answerError('claude-accounts', err, 'Signed out, but its folder could not go to the Trash.').error;
+        throw new Refusal(`${notMoved} Nothing was deleted, and the account stays until its folder can be moved.`);
       }
 
       const unpinned: AgentStatus[] = [];
@@ -427,7 +430,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       deleteAuth(account.id);
       return { success: true, ...save(next) };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not remove this account.') };
     }
   });
 
@@ -435,7 +438,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     try {
       const { id, cols, rows } = (p ?? {}) as { id?: unknown; cols?: unknown; rows?: unknown };
       const account = readAccountsSettings().accounts.find(a => a.id === id);
-      if (!account) throw new Error('There is no such account.');
+      if (!account) throw new Refusal('There is no such account.');
       if (account.configDir) provisionAccountDir(account.configDir);
 
       const command = loginCommand(binary(), account.configDir);
@@ -461,7 +464,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       });
       return { success: true, ptyId };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not open the sign-in terminal.') };
     }
   });
 
@@ -501,15 +504,15 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     try {
       const { agentId, accountId } = (p ?? {}) as { agentId?: unknown; accountId?: unknown };
       const agent = typeof agentId === 'string' ? agents.get(agentId) : undefined;
-      if (!agent) throw new Error('There is no such agent.');
+      if (!agent) throw new Refusal('There is no such agent.');
       // A chat's runner starts on its orchestrator's account, read at each launch (the Audit's L3 on #379).
-      if (agent.kind === 'chat') throw new Error(`${agent.name || agent.id} runs a chat: its account is the project's orchestrator's. Change it there.`);
+      if (agent.kind === 'chat') throw new Refusal(`${agent.name || agent.id} runs a chat: its account is the project's orchestrator's. Change it there.`);
       const before = agent.claudeAccountPin;
       if (accountId === null) {
         delete agent.claudeAccountPin;
       } else {
         const account = readAccountsSettings().accounts.find(a => a.id === accountId);
-        if (!account) throw new Error('There is no such account.');
+        if (!account) throw new Refusal('There is no such account.');
         agent.claudeAccountPin = account.id;
       }
       saveAgents();
@@ -517,7 +520,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
       if (agent.claudeAccountPin !== before && readAccountsSettings().enabled) onAgentAccountChanged?.(agent.id);
       return { success: true };
     } catch (err) {
-      return failure(err);
+      return { success: false, ...answerError('claude-accounts', err, 'Tars could not change this agent\'s account.') };
     }
   });
 

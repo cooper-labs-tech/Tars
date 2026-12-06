@@ -6,6 +6,7 @@ import { privatePath } from '../../constants';
 import { writeSecretFileSync } from '../../utils/secret-file';
 import type { ClaudeAccount, ClaudeAccountsSettings } from '../../types';
 import { claudeAccountsAvailable } from '../../platform/claude-accounts';
+import { because, errorCode, Refusal } from '../../utils/answer-error';
 
 /**
  * Which Claude accounts Tars may launch agents on (DESIGN-COMPTES-CLAUDE.md, B1).
@@ -63,11 +64,11 @@ export function defaultAccountsSettings(): ClaudeAccountsSettings {
 
 /** The label trimmed, or an error that says what is wrong with it. */
 export function validateLabel(label: unknown): string {
-  if (typeof label !== 'string') throw new Error('An account needs a label.');
+  if (typeof label !== 'string') throw new Refusal('An account needs a label.');
   const trimmed = label.trim();
-  if (!trimmed) throw new Error('An account needs a label.');
-  if (trimmed.length > MAX_LABEL) throw new Error(`An account label is ${MAX_LABEL} characters at most.`);
-  if (UNREADABLE.test(trimmed)) throw new Error('An account label cannot hold control or direction characters.');
+  if (!trimmed) throw new Refusal('An account needs a label.');
+  if (trimmed.length > MAX_LABEL) throw new Refusal(`An account label is ${MAX_LABEL} characters at most.`);
+  if (UNREADABLE.test(trimmed)) throw new Refusal('An account label cannot hold control or direction characters.');
   return trimmed;
 }
 
@@ -77,7 +78,7 @@ function isThreshold(value: unknown): value is number {
 
 /** The folder of an account id: under the root, named by the id. */
 export function accountDir(id: string, root: string = accountsRoot()): string {
-  if (!ACCOUNT_ID.test(id)) throw new Error('There is no such account.');
+  if (!ACCOUNT_ID.test(id)) throw new Refusal('There is no such account.');
   return path.join(root, id);
 }
 
@@ -139,6 +140,9 @@ export function readAccountsSettings(platform: NodeJS.Platform = process.platfor
   }
 }
 
+/** Why the file could not be read when it was last asked, so the log says it once, and again when it changes. */
+let lastUnreadable: string | null = null;
+
 /**
  * Why the file cannot be written, or null: it is there and does not read as
  * a registry. It then reads as account 1 alone, and a change written over it
@@ -150,9 +154,18 @@ export function registryProblem(): string | null {
   try {
     text = fs.readFileSync(accountsFile(), 'utf-8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    return `~/.tars-private/claude-accounts.json cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing is changed until it can.`;
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      lastUnreadable = null;
+      return null;
+    }
+    // The cause in words on the page; the error itself, its code and path, in the log, once while it stays the same.
+    const code = errorCode(err);
+    const problem = `~/.tars-private/claude-accounts.json cannot be read${code ? `: ${because(code)}` : ''}. Nothing is changed until it can.`;
+    if (problem !== lastUnreadable) console.warn('[claude-accounts] the registry cannot be read', err);
+    lastUnreadable = problem;
+    return problem;
   }
+  lastUnreadable = null;
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return null;
@@ -164,20 +177,20 @@ export function registryProblem(): string | null {
 
 export function writeAccountsSettings(settings: ClaudeAccountsSettings): void {
   const problem = registryProblem();
-  if (problem) throw new Error(problem);
+  if (problem) throw new Refusal(problem);
   writeSecretFileSync(accountsFile(), JSON.stringify(settings, null, 2));
 }
 
 function find(settings: ClaudeAccountsSettings, id: unknown): ClaudeAccount {
   const account = settings.accounts.find(a => a.id === id);
-  if (!account) throw new Error('There is no such account.');
+  if (!account) throw new Refusal('There is no such account.');
   return account;
 }
 
 function uniqueLabel(settings: ClaudeAccountsSettings, label: unknown, exceptId?: string): string {
   const clean = validateLabel(label);
   if (settings.accounts.some(a => a.id !== exceptId && a.label.toLowerCase() === clean.toLowerCase())) {
-    throw new Error(`Another account already has the label "${clean}".`);
+    throw new Refusal(`Another account already has the label "${clean}".`);
   }
   return clean;
 }
@@ -193,8 +206,8 @@ function withAccounts(settings: ClaudeAccountsSettings, accounts: ClaudeAccount[
  * item of the account that had it, had its logout failed.
  */
 export function addAccount(settings: ClaudeAccountsSettings, label: unknown, root: string): { settings: ClaudeAccountsSettings; account: ClaudeAccount } {
-  if (!path.isAbsolute(root)) throw new Error('The accounts folder must be an absolute path.');
-  if (settings.accounts.length >= MAX_ACCOUNTS) throw new Error(`Tars manages ${MAX_ACCOUNTS} Claude accounts at most.`);
+  if (!path.isAbsolute(root)) throw new Refusal('The accounts folder must be an absolute path.');
+  if (settings.accounts.length >= MAX_ACCOUNTS) throw new Refusal(`Tars manages ${MAX_ACCOUNTS} Claude accounts at most.`);
   const clean = uniqueLabel(settings, label);
   let id: string;
   do {
@@ -212,32 +225,32 @@ export function renameAccount(settings: ClaudeAccountsSettings, id: unknown, lab
 
 export function setAccountEnabled(settings: ClaudeAccountsSettings, id: unknown, enabled: unknown): ClaudeAccountsSettings {
   const target = find(settings, id);
-  if (typeof enabled !== 'boolean') throw new Error('Enabled is on or off.');
+  if (typeof enabled !== 'boolean') throw new Refusal('Enabled is on or off.');
   return withAccounts(settings, settings.accounts.map(a => (a.id === target.id ? { ...a, enabled } : { ...a })));
 }
 
 /** A new order: exactly the ids there are, each once. */
 export function reorderAccounts(settings: ClaudeAccountsSettings, ids: unknown): ClaudeAccountsSettings {
   if (!Array.isArray(ids) || ids.length !== settings.accounts.length || new Set(ids).size !== ids.length) {
-    throw new Error('A new order names every account once.');
+    throw new Refusal('A new order names every account once.');
   }
   return withAccounts(settings, ids.map(id => ({ ...find(settings, id) })));
 }
 
 export function removeAccount(settings: ClaudeAccountsSettings, id: unknown): ClaudeAccountsSettings {
   const target = find(settings, id);
-  if (target.id === DEFAULT_ACCOUNT_ID) throw new Error('Account 1 is the Claude Code account this Mac already uses, and stays.');
+  if (target.id === DEFAULT_ACCOUNT_ID) throw new Refusal('Account 1 is the Claude Code account this Mac already uses, and stays.');
   return withAccounts(settings, settings.accounts.filter(a => a.id !== target.id).map(a => ({ ...a })));
 }
 
 export function setThresholds(settings: ClaudeAccountsSettings, fiveHour: unknown, weekly: unknown): ClaudeAccountsSettings {
   if (!isThreshold(fiveHour) || !isThreshold(weekly)) {
-    throw new Error(`A threshold is a whole percentage from ${MIN_THRESHOLD} to 100.`);
+    throw new Refusal(`A threshold is a whole percentage from ${MIN_THRESHOLD} to 100.`);
   }
   return { ...settings, accounts: settings.accounts.map(a => ({ ...a })), fiveHourThreshold: fiveHour, weeklyThreshold: weekly };
 }
 
 export function setEnabled(settings: ClaudeAccountsSettings, enabled: unknown): ClaudeAccountsSettings {
-  if (typeof enabled !== 'boolean') throw new Error('The option is on or off.');
+  if (typeof enabled !== 'boolean') throw new Refusal('The option is on or off.');
   return { ...settings, accounts: settings.accounts.map(a => ({ ...a })), enabled };
 }

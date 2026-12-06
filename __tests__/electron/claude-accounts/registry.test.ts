@@ -27,9 +27,19 @@
  * - a file that does not parse, overwritten: it reads as account 1 alone, and
  *   the next change would write that over it, the other accounts gone from
  *   Tars while their folders stay signed in (the Audit's gate of #263). No
- *   write while it does not parse.
+ *   write while it does not parse;
+ * - a sentence it refuses with thrown as a plain error: the Settings page then
+ *   answers with its own sentence, and the reason (which label, which account)
+ *   is lost. Each is a Refusal, word for word;
+ * - a file the system will not let Tars read said with its errno code,
+ *   "(EACCES)", which means nothing on a screen: the page reads the cause in
+ *   words, or none when Tars cannot name it, and the error goes to the log;
+ * - that error logged on every read: the Settings page asks on each list,
+ *   refresh and toggle, so one broken file fills the log with the same line.
+ *   It is logged once, and again when what is wrong changes, or comes back
+ *   after the file was fine.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -52,7 +62,9 @@ import {
   setEnabled,
   validateLabel,
   registryProblem,
+  accountDir,
 } from '../../../electron/services/claude-accounts/registry';
+import { Refusal } from '../../../electron/utils/answer-error';
 
 const ROOT = accountsRoot();
 
@@ -269,6 +281,101 @@ describe('the file', () => {
     expect(fs.readFileSync(accountsFile(), 'utf-8')).toBe(content);
   });
 
+  describe.skipIf(claudeAccountsNotPorted())('that cannot be read', () => {
+    const logged = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.flat().map(String).join('\n');
+
+    it.skipIf(process.getuid?.() === 0)('says why in words, never the errno code, and logs the error', () => {
+      fs.mkdirSync(path.dirname(accountsFile()), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(accountsFile(), JSON.stringify(defaultAccountsSettings()));
+      fs.chmodSync(accountsFile(), 0o000);
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(registryProblem()).toBe('~/.tars-private/claude-accounts.json cannot be read: the system did not allow it. Nothing is changed until it can.');
+        expect(logged(warned)).toMatch(/EACCES/);
+      } finally {
+        fs.chmodSync(accountsFile(), 0o600);
+        warned.mockRestore();
+      }
+    });
+
+    it('says only that it cannot be read when Tars cannot name the cause, and logs the error', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      // An empty folder where the file goes: EISDIR, a code Tars has no words for.
+      fs.mkdirSync(accountsFile(), { recursive: true });
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(registryProblem()).toBe('~/.tars-private/claude-accounts.json cannot be read. Nothing is changed until it can.');
+        expect(logged(warned)).toMatch(/EISDIR/);
+      } finally {
+        fs.rmdirSync(accountsFile());
+        warned.mockRestore();
+      }
+    });
+
+    /** How many times the log said the registry cannot be read. */
+    const said = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.filter(c => String(c[0]).includes('the registry cannot be read')).length;
+
+    it('logs it once however often it is read, and again when it breaks after being fine', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      expect(registryProblem()).toBeNull();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        fs.mkdirSync(accountsFile(), { recursive: true });
+        for (let i = 0; i < 3; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        expect(said(warned)).toBe(1);
+        fs.rmdirSync(accountsFile());
+        expect(registryProblem()).toBeNull();
+        fs.mkdirSync(accountsFile());
+        for (let i = 0; i < 3; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        expect(said(warned)).toBe(2);
+      } finally {
+        if (fs.existsSync(accountsFile())) fs.rmdirSync(accountsFile());
+        warned.mockRestore();
+      }
+    });
+
+    it('logs it again when it breaks after the file read fine', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      expect(registryProblem()).toBeNull();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        fs.mkdirSync(accountsFile(), { recursive: true });
+        for (let i = 0; i < 2; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        fs.rmdirSync(accountsFile());
+        fs.writeFileSync(accountsFile(), JSON.stringify(defaultAccountsSettings()));
+        expect(registryProblem()).toBeNull();
+        fs.unlinkSync(accountsFile());
+        fs.mkdirSync(accountsFile());
+        for (let i = 0; i < 2; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        expect(said(warned)).toBe(2);
+      } finally {
+        if (fs.existsSync(accountsFile())) fs.rmdirSync(accountsFile());
+        warned.mockRestore();
+      }
+    });
+
+    it.skipIf(process.getuid?.() === 0)('logs it again when what is wrong changes, once', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      expect(registryProblem()).toBeNull();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        fs.mkdirSync(accountsFile(), { recursive: true });
+        registryProblem();
+        registryProblem();
+        fs.rmdirSync(accountsFile());
+        fs.writeFileSync(accountsFile(), JSON.stringify(defaultAccountsSettings()));
+        fs.chmodSync(accountsFile(), 0o000);
+        for (let i = 0; i < 3; i++) expect(registryProblem()).toMatch(/the system did not allow it/);
+        expect(said(warned)).toBe(2);
+        expect(logged(warned)).toMatch(/EISDIR[\s\S]*EACCES/);
+      } finally {
+        if (fs.existsSync(accountsFile()) && fs.statSync(accountsFile()).isDirectory()) fs.rmdirSync(accountsFile());
+        else if (fs.existsSync(accountsFile())) fs.chmodSync(accountsFile(), 0o600);
+        warned.mockRestore();
+      }
+    });
+  });
+
   it('has no problem with a file that is absent or reads', () => {
     if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
     expect(registryProblem()).toBeNull();
@@ -288,5 +395,41 @@ describe('the file', () => {
     const root = accountsRoot();
     expect(root).toBe(path.join(fs.realpathSync(os.homedir()), '.claude-accounts'));
     expect(root.startsWith(path.join(fs.realpathSync(os.homedir()), '.tars'))).toBe(false);
+  });
+});
+
+describe('the sentences it refuses with', () => {
+  const two = () => addAccount(defaultAccountsSettings(), 'Max two', ROOT);
+  const full = () => {
+    let s = defaultAccountsSettings();
+    for (let i = 2; i <= 5; i++) s = addAccount(s, `Max ${i}`, ROOT).settings;
+    return s;
+  };
+  const cases: Array<[string, () => unknown, string]> = [
+    ['a label that is not a string', () => validateLabel(5), 'An account needs a label.'],
+    ['an empty label', () => validateLabel('   '), 'An account needs a label.'],
+    ['a label over 40 characters', () => validateLabel('x'.repeat(41)), 'An account label is 40 characters at most.'],
+    ['a label with a control character', () => validateLabel(`a${String.fromCharCode(7)}b`), 'An account label cannot hold control or direction characters.'],
+    ['an id that is not one', () => accountDir('../Documents', ROOT), 'There is no such account.'],
+    ['an account that is not there', () => renameAccount(defaultAccountsSettings(), 'acct-ffffff', 'x'), 'There is no such account.'],
+    ['a label another account has', () => renameAccount(two().settings, 'default', 'max two'), 'Another account already has the label "max two".'],
+    ['a relative root', () => addAccount(defaultAccountsSettings(), 'Max two', 'relative'), 'The accounts folder must be an absolute path.'],
+    ['a sixth account', () => addAccount(full(), 'Six', ROOT), 'Tars manages 5 Claude accounts at most.'],
+    ['an account turned on with a word', () => setAccountEnabled(defaultAccountsSettings(), 'default', 'yes'), 'Enabled is on or off.'],
+    ['an order that leaves one out', () => reorderAccounts(two().settings, ['default']), 'A new order names every account once.'],
+    ['account 1 removed', () => removeAccount(defaultAccountsSettings(), 'default'), 'Account 1 is the Claude Code account this Mac already uses, and stays.'],
+    ['a threshold out of range', () => setThresholds(defaultAccountsSettings(), 49, 90), 'A threshold is a whole percentage from 50 to 100.'],
+    ['the option turned on with a word', () => setEnabled(defaultAccountsSettings(), 'yes'), 'The option is on or off.'],
+  ];
+
+  it.each(cases)('%s is a Refusal, word for word', (_what, act, sentence) => {
+    let thrown: unknown;
+    try {
+      act();
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Refusal);
+    expect((thrown as Error).message).toBe(sentence);
   });
 });
