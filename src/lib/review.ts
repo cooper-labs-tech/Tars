@@ -1,5 +1,6 @@
-import type { AgentStatus } from '@/types/electron';
+import type { AgentStatus, ChangedFile } from '@/types/electron';
 import { pathName } from '@/lib/display-path';
+import { sizeWords } from '@/components/VaultView/project/file-words';
 
 /**
  * What the Review page lists, and how it says a patch is cut, worked out apart
@@ -79,4 +80,18 @@ export function patchLines(patch: string): string[] {
 export function cutNote(total: number): string | null {
   if (total <= PATCH_LINES) return null;
   return `${PATCH_LINES} of ${total} lines shown.`;
+}
+
+/**
+ * What a binary file's row says in place of its counts, which are 0 and 0: it has no lines. The sizes are git's
+ * (`binary.bytes`, electron/services/git-review.ts), only the side the file has when it was added or deleted, and
+ * none when git gave none (a binary renamed unchanged). Null for a text file.
+ */
+export function binaryWords(file: Pick<ChangedFile, 'status' | 'binary'>): string | null {
+  if (!file.binary) return null;
+  const bytes = file.binary.bytes;
+  if (!bytes) return 'Binary file';
+  if (file.status === 'added' || file.status === 'untracked') return `Binary file, ${sizeWords(bytes.after)}`;
+  if (file.status === 'deleted') return `Binary file, ${sizeWords(bytes.before)}`;
+  return `Binary file, ${sizeWords(bytes.before)} → ${sizeWords(bytes.after)}`;
 }
