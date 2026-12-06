@@ -27,8 +27,9 @@ let warned: ReturnType<typeof vi.spyOn>;
 let errored: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   project = fs.mkdtempSync(path.join(os.homedir(), 'review-skipped-'));
-  // A repository before the folder that fails, one inside it, and one after it, in name order.
-  for (const repo of ['alpha', 'vendor/private/hidden', 'zeta']) {
+  // A repository before the folder that fails, one inside it, and two after it, in name order: zeta is found with
+  // the project's own folder, vendor/public/lib only once the scan has gone past the folder that fails.
+  for (const repo of ['alpha', 'vendor/private/hidden', 'vendor/public/lib', 'zeta']) {
     fs.mkdirSync(path.join(project, repo), { recursive: true });
     fs.writeFileSync(path.join(project, repo, '.git'), 'gitdir: elsewhere\n');
   }
@@ -74,7 +75,7 @@ describe('what the Review page reads for a folder the scan could not open', () =
       expect(scan.skipped).toEqual([{ path: locked, why }]);
       expect(scan.skipped[0].why).not.toContain(os.homedir());
       for (const word of words) expect(scan.skipped[0].why).not.toContain(word);
-      expect(scan.repos.map(r => path.relative(project, r))).toEqual(['alpha', 'zeta']);
+      expect(scan.repos.map(r => path.relative(project, r))).toEqual(['alpha', 'zeta', path.join('vendor', 'public', 'lib')]);
       expect(scan.state).toBe('repositories');
       expect(logged()).toContain(err.message);
     });
