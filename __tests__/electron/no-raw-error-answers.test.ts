@@ -127,6 +127,9 @@ describe('no error\'s own text leaves main', () => {
     ['the same error handed up', "function explain(err: unknown) { return full ? new NoTerminalLeft() : err; } const call = () => new Promise((resolve, reject) => execFile('git', [], (err, stdout) => { if (err) reject(Object.assign(err, { stdout })); }));"],
     ['the error emitted as an error, to the error listeners', CATCH("bus.emit('error', err); return null;")],
     ['a value .then hands on, and a parameter e of any other callback', "p().then((e) => send({ text: e.message })); win.on('close', (e) => e.preventDefault()); items.forEach((e) => show(e.message));"],
+    // Written after the guard read aliases and node callbacks: what those rules must leave alone.
+    ['a property, or a parameter, that shares a path alias\'s name', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${entry.file} is not a list.`); function f(file: string) { throw new Refusal(`${file} is not a list.`); }"],
+    ['an fs watcher\'s listener, which gets no error', 'fs.watch(dir, (eventType, name) => send({ eventType, name }));'],
   ];
   it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
