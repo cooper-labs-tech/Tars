@@ -17,7 +17,7 @@
  * Main tells a Refusal by instanceof.
  */
 
-export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error';
+export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error' | 'tls';
 
 export class Refusal extends Error {
   constructor(sentence: string, readonly code?: ErrorCode) {
@@ -33,6 +33,21 @@ const ERRNO = new Map<string, ErrorCode>([
   ['ENOTFOUND', 'offline'], ['EAI_AGAIN', 'offline'], ['ECONNREFUSED', 'offline'], ['ECONNRESET', 'offline'],
   ['ENETUNREACH', 'offline'], ['EHOSTUNREACH', 'offline'],
   ['ETIMEDOUT', 'timeout'], ['UND_ERR_CONNECT_TIMEOUT', 'timeout'],
+]);
+
+/**
+ * A certificate the system refused: Node's codes for OpenSSL's verify results (its tls documentation, "X509
+ * certificate error codes"), and its own for a certificate made for another host. A handshake that failed for another
+ * reason (ERR_SSL_*) is none of these.
+ */
+const CERTIFICATE = new Set([
+  'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_CRL', 'UNABLE_TO_DECRYPT_CERT_SIGNATURE', 'UNABLE_TO_DECRYPT_CRL_SIGNATURE',
+  'UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY', 'CERT_SIGNATURE_FAILURE', 'CRL_SIGNATURE_FAILURE', 'CERT_NOT_YET_VALID',
+  'CERT_HAS_EXPIRED', 'CRL_NOT_YET_VALID', 'CRL_HAS_EXPIRED', 'ERROR_IN_CERT_NOT_BEFORE_FIELD',
+  'ERROR_IN_CERT_NOT_AFTER_FIELD', 'ERROR_IN_CRL_LAST_UPDATE_FIELD', 'ERROR_IN_CRL_NEXT_UPDATE_FIELD',
+  'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_CHAIN_TOO_LONG', 'CERT_REVOKED', 'INVALID_CA', 'PATH_LENGTH_EXCEEDED',
+  'INVALID_PURPOSE', 'CERT_UNTRUSTED', 'CERT_REJECTED', 'HOSTNAME_MISMATCH', 'ERR_TLS_CERT_ALTNAME_INVALID',
 ]);
 
 /** better-sqlite3's codes, by family: SQLITE_READONLY_DBMOVED is a SQLITE_READONLY. */
@@ -53,6 +68,7 @@ function ownCode(err: object): ErrorCode | undefined {
     if (code === 'ENOENT' && typeof syscall === 'string' && syscall.startsWith('spawn')) return 'not-installed';
     const errno = ERRNO.get(code);
     if (errno) return errno;
+    if (CERTIFICATE.has(code)) return 'tls';
     const family = /^SQLITE_([A-Z]+)/.exec(code)?.[1];
     if (family && SQLITE.has(family)) return SQLITE.get(family);
   }
@@ -89,6 +105,7 @@ const BECAUSE: Record<ErrorCode, string> = {
   timeout: 'it took too long to answer',
   'not-installed': 'the program is not installed',
   'server-error': 'the service failed on its side',
+  tls: 'the server\'s certificate was refused',
 };
 
 /** The clause a code adds to a sentence, in words. */
