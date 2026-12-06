@@ -46,6 +46,14 @@ import { promisify } from 'node:util';
  * 10. win32: a start from a window or a bot kills the shell an agent waits in
  *    although a CLI typed there by hand registered its session from it; or,
  *    refused, still marks the agent running.
+ * 10b. Added on 2026-12-06, before the code, for the Audit's S2 on #843.
+ *    win32: a start over the CLI Tars started as the terminal's own process
+ *    is refused as a CLI "typed into its terminal by hand", since that CLI's
+ *    every SessionStart registers its session from the terminal
+ *    (hooks-routes.ts, sessionPtyId). It must be refused as over any running
+ *    CLI, and before anything is killed: a folder moved since the terminal
+ *    opened (killStalePty) must not end that CLI. A shell a CLI typed by hand
+ *    registered from is still refused as typed by hand (10).
  * 11. win32: the CLI's terminal cannot be opened (ConPTY refuses the spawn,
  *    or another terminal was being opened for the agent) and the agent, from
  *    a window or a bot, is left `running` with the task saved, no terminal
@@ -622,6 +630,33 @@ describe('2-6. on win32', () => {
     expect(result.error).toMatch(/typed into its terminal by hand/);
     expect(shell.kill, 'the hand-typed session was ended').not.toHaveBeenCalled();
     expect(spawned).toHaveLength(1);
+  });
+
+  it.each([
+    ['in its folder', () => undefined],
+    ['moved to another folder since its terminal opened', (agent: AgentStatus) => {
+      agent.worktreePath = path.join(project, 'moved');
+      fs.mkdirSync(agent.worktreePath, { recursive: true });
+    }],
+  ])('10b. a start over the CLI Tars started is refused as over a running CLI, not as typed by hand, %s', async (_which, change) => {
+    const agent = await createAgent();
+    expect(await handlers.get('agent:start')!({}, { id: agent.id, prompt: '' })).toMatchObject({ success: true });
+    const cli = ptyProcesses.get(agent.ptyId!) as unknown as FakePty;
+    expect(cli.file).toBe(CLAUDE_EXE);
+    // Its SessionStart (hooks-routes.ts, registerSession): from this very terminal, as every SessionStart of it is.
+    agent.currentSessionId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    agent.sessionRegisteredAt = new Date().toISOString();
+    agent.sessionPtyId = agent.ptyId;
+    change(agent);
+    const opened = spawned.length;
+
+    const result = await handlers.get('agent:start')!({}, { id: agent.id, prompt: TASK }) as { success: boolean; cliRunning?: boolean; error?: string };
+
+    expect(result).toMatchObject({ success: false, cliRunning: true });
+    expect(result.error).toMatch(/is still running a CLI in its terminal/);
+    expect(result.error).not.toMatch(/by hand/);
+    expect(cli.kill, 'the CLI Tars started was ended').not.toHaveBeenCalled();
+    expect(spawned).toHaveLength(opened);
   });
 
   it('11. a CLI whose terminal cannot be opened leaves the agent as it was, from a window', async () => {
