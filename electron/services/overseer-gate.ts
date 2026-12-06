@@ -4,6 +4,7 @@ import { agents } from '../core/agent-manager';
 import { AgentStatus } from '../types';
 import { API_PORT } from '../constants';
 import { internalToken } from '../core/agent-tokens';
+import { answerError } from '../utils/answer-error';
 import { findAutoRule } from './overseer-auto';
 import { isSameThingSaidAgain, isTemplateEcho, parseEnvelope } from './overseer-envelope';
 import { loadState, saveState, type OverseerAction, type OverseerMessage, type OverseerState } from './overseer-store';
@@ -105,7 +106,7 @@ export async function sendToAgent(agentId: string, text: string): Promise<{ succ
     const mode = (body && typeof body === 'object' && 'mode' in body) ? String((body as { mode: unknown }).mode) : undefined;
     return { success: true, mode };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: answerError('overseer', err, `Tars could not hand the message to ${resolved.target.agentName}.`).error };
   }
 }
 

@@ -166,7 +166,7 @@ function writeObsidianNote(settings: MemorySettings, content: string, file?: str
     fs.writeFileSync(target, next);
     return { success: true, path: target };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: answerError('memory-hub', err, 'The note could not be written into the Obsidian vault.').error };
   }
 }
 
@@ -479,7 +479,7 @@ export async function searchMemory(opts: {
       try {
         hits.push(...await searchBackend(endpoint, query, id));
       } catch (err) {
-        errors.push({ source: id, error: err instanceof Error ? err.message : String(err) });
+        errors.push({ source: id, error: answerError('memory-hub', err, `Tars could not search the ${endpoint.label} memory.`).error });
       }
     })());
   }
@@ -504,7 +504,7 @@ export function writeProjectMemory(projectPath: string, content: string, file = 
     fs.writeFileSync(target, next);
     return { success: true, path: target };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: answerError('memory-hub', err, 'The note could not be written into the project\'s memory.').error };
   }
 }
 
@@ -591,7 +591,7 @@ export async function writeMemory(opts: {
       await callMcpTool(endpoint, tool, { [contentKey]: body });
       return { target, success: true, path: `${endpoint.label} · ${tool}` };
     } catch (err) {
-      return { target, success: false, error: err instanceof Error ? err.message : String(err) };
+      return { target, success: false, error: answerError('memory-hub', err, `The note could not be written to ${target}.`).error };
     }
   }));
 }

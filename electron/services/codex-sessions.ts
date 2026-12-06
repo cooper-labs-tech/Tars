@@ -49,8 +49,13 @@ export type CodexEvent =
   | { kind: 'turn_complete'; turnId: string; message: string | null; error: string | null }
   | { kind: 'turn_aborted'; turnId: string };
 
-/** What a turn's `error` says, in codex's own words: the API's message when codex kept the API's answer whole. */
-function errorText(error: unknown): string | null {
+/**
+ * What a turn's `error` says, in codex's own words: the API's message when codex kept the API's answer whole. Read
+ * from codex's session log, not from an error of Tars's, and passed on as it is: a rate limit or a model the account
+ * cannot use is why the turn ended, and what the person must read. scripts/raw-error-flow.mjs lets it through by this
+ * name, in this file only.
+ */
+function codexTurnError(error: unknown): string | null {
   const raw = typeof error === 'string' ? error
     : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string' ? (error as { message: string }).message
       : null;
@@ -89,7 +94,7 @@ export function codexEventOf(line: string): CodexEvent | null {
       kind: 'turn_complete',
       turnId: typeof p.turn_id === 'string' ? p.turn_id : '',
       message: typeof p.last_agent_message === 'string' ? p.last_agent_message : null,
-      error: p.error === undefined || p.error === null ? null : errorText(p.error),
+      error: p.error === undefined || p.error === null ? null : codexTurnError(p.error),
     };
   }
   if (p.type === 'item_completed') {

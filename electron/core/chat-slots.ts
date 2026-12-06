@@ -1,5 +1,5 @@
 import { isValidBranchName, resolveWorktreePath } from '../utils/worktree-path';
-import { because, errorCode } from '../utils/answer-error';
+import { Refusal, because, errorCode } from '../utils/answer-error';
 
 /**
  * The rules a chat's runner is made and scheduled by (ORCHESTRATOR-PER-CHAT.md
@@ -52,12 +52,14 @@ export function startPointOf(git: { originHead: string | null; refs: string[] })
  * names the account) and a remote's URL loses its credentials. With no such
  * line, `err`, the error git failed with, may say why in Tars's words: git
  * that never started (not installed, the system refusing it) refused nothing.
+ * A Refusal (an agent's save that found no free wip name) is Tars's own reason.
  */
 export function gitRefusal(stderr: string, err?: unknown): string {
   const reasons = stderr.split(/\r?\n/)
     .map((line) => /^(?:fatal|error): (.*)$/.exec(line.trim())?.[1])
     .map((reason) => reason && shownOfGit(reason).trim().replace(/[.;]+$/, ''))
     .filter((reason): reason is string => !!reason);
+  if (!reasons.length && err instanceof Refusal) return err.message.replace(/[.;]+$/, '');
   const code = reasons.length ? undefined : errorCode(err);
   if (code) return because(code);
   return reasons.length ? reasons.join('; ') : 'git refused it without saying why';

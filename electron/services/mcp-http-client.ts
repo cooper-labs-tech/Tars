@@ -6,7 +6,11 @@
  * in the UI meant "a URL is filled in", and no non-Claude CLI ever saw them.
  * This talks to them directly, so their tools can be probed, listed and called
  * on behalf of any agent whatever CLI it runs.
+ *
+ * A call a server refuses throws a Refusal in Tars's words: what the server
+ * says goes to the log, never to the agent or the Brain page.
  */
+import { Refusal, answerError, answerStatus } from '../utils/answer-error';
 
 export interface McpEndpoint {
   url: string;
@@ -89,13 +93,19 @@ async function rpc(
   if (sessionId) sessions.set(endpoint.url, sessionId);
 
   if (res.status === 401 || res.status === 403) {
-    throw new Error(`${endpoint.label}: not authorised (check the token)`);
+    throw new Refusal(`${endpoint.label}: not authorised (check the token)`);
   }
-  if (!res.ok) throw new Error(`${endpoint.label}: HTTP ${res.status}`);
+  if (!res.ok) {
+    const said = answerStatus('mcp', res.status, await res.text().catch(() => ''), `${endpoint.label} could not answer`);
+    throw new Refusal(said.error, said.code);
+  }
 
   const parsed = parseBody(await res.text());
-  if (!parsed) throw new Error(`${endpoint.label}: unreadable response`);
-  if (parsed.error) throw new Error(`${endpoint.label}: ${parsed.error.message}`);
+  if (!parsed) throw new Refusal(`${endpoint.label}: unreadable response`);
+  if (parsed.error) {
+    console.warn(`[mcp] ${endpoint.label} refused ${method}:`, parsed.error.message);
+    throw new Refusal(`${endpoint.label} refused ${method}`);
+  }
   return parsed.result;
 }
 
@@ -137,7 +147,7 @@ export async function callMcpTool(
     { content?: Array<{ type: string; text?: string }>; structuredContent?: unknown; isError?: boolean } | undefined;
 
   if (result?.isError) {
-    throw new Error(`${endpoint.label}: tool ${name} failed`);
+    throw new Refusal(`${endpoint.label}: tool ${name} failed`);
   }
 
   const text = (result?.content ?? [])
@@ -164,7 +174,7 @@ export async function probeMcpEndpoint(endpoint: McpEndpoint, timeoutMs = 8_000)
     const tools = await listMcpTools(endpoint, timeoutMs);
     return { reachable: true, tools: tools.map(t => t.name) };
   } catch (err) {
-    return { reachable: false, tools: [], error: err instanceof Error ? err.message : String(err) };
+    return { reachable: false, tools: [], error: answerError('mcp', err, `Tars could not ask ${endpoint.label} for its tools.`).error };
   }
 }
 
