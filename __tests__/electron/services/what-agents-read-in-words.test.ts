@@ -192,20 +192,46 @@ describe('a memory backend over MCP', () => {
     expect(logged()).toContain(PLANTED_KEY);
   });
 
-  it('3. nothing listening: what Tars could not do, and the cause in words', async () => {
+  /** What Tars says of a backend it could not talk to. */
+  const unreached = (why: string) => `Tars could not talk to gbrain: ${why}.`;
+
+  it('3. nothing listening: the backend Tars could not talk to, and the cause in words', async () => {
     const closed = `http://127.0.0.1:${await freePort()}/mcp`;
     const { probe, search, write } = await told(closed);
-    expect({ probe, search, write }).toEqual({
-      probe: `Tars could not ask gbrain for its tools: ${OFFLINE}.`,
-      search: `Tars could not search the gbrain memory: ${OFFLINE}.`,
-      write: `The note could not be written to gbrain: ${OFFLINE}.`,
-    });
+    expect({ probe, search, write }).toEqual({ probe: unreached(OFFLINE), search: unreached(OFFLINE), write: unreached(OFFLINE) });
     for (const text of [probe, search, write]) holdsNone(text);
     expect(logged()).toMatch(/ECONNREFUSED/);
   });
 
-  it.todo('7. a backend off, too slow, or refusing its certificate: a refusal in words at warn, no error report');
-  it.todo('7. a failure that is none of these is still a fault, logged at error');
+  /** fetch failing as it does, planted: every call meets it before any socket. */
+  const fetchFails = (err: unknown) => vi.spyOn(globalThis, 'fetch').mockRejectedValue(err);
+  const NOWHERE = 'http://127.0.0.1:9/mcp';
+
+  it('7. a backend off, too slow, or refusing its certificate: a refusal in words at warn, no error report', async () => {
+    const closed = `http://127.0.0.1:${await freePort()}/mcp`;
+    expect(await told(closed)).toEqual({ probe: unreached(OFFLINE), search: unreached(OFFLINE), write: unreached(OFFLINE) });
+    expect(logged()).toMatch(/ECONNREFUSED/);
+
+    const slow = 'it took too long to answer';
+    fetchFails(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    expect(await told(NOWHERE)).toEqual({ probe: unreached(slow), search: unreached(slow), write: unreached(slow) });
+    expect(logged()).toContain('aborted due to timeout');
+
+    const refused = "the server's certificate was refused";
+    fetchFails(new TypeError('fetch failed', { cause: Object.assign(new Error(`certificate has expired, ${PLANTED_KEY}`), { code: 'CERT_HAS_EXPIRED' }) }));
+    const tls = await told(NOWHERE);
+    expect(tls).toEqual({ probe: unreached(refused), search: unreached(refused), write: unreached(refused) });
+    for (const text of Object.values(tls)) holdsNone(text);
+    expect(logged()).toContain('certificate has expired');
+
+    expect(errored, 'no error report for a backend the user left off').not.toHaveBeenCalled();
+  });
+
+  it('7. a failure that is none of these is still a fault, logged at error', async () => {
+    fetchFails(new TypeError('fetch failed', { cause: new Error('a fault of its own') }));
+    expect((await told(NOWHERE)).search).toBe('Tars could not search the gbrain memory.');
+    expect(errored).toHaveBeenCalled();
+  });
 });
 
 describe('a note written on the file system', () => {
