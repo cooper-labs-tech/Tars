@@ -44,7 +44,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -95,14 +95,22 @@ vi.mock('../../../electron/core/version-probe', () => ({
 }));
 vi.mock('https', async (importOriginal) => {
   const actual = await importOriginal<typeof import('https')>();
-  const request = () => {
+  const { EventEmitter } = await import('node:events');
+  /** A service that answers: its status, then its body. */
+  const answer = (onAnswer: ((res: unknown) => void) | undefined, { status, body }: { status: number; body: string }) => {
+    const res = Object.assign(new EventEmitter(), { statusCode: status });
+    onAnswer?.(res);
+    res.emit('data', body);
+    res.emit('end');
+  };
+  const request = (_options: unknown, onAnswer?: (res: unknown) => void) => {
     const listeners: Record<string, (err: unknown) => void> = {};
     const req = {
       on: (event: string, fn: (err: unknown) => void) => { listeners[event] = fn; return req; },
       setTimeout: () => req,
       write: () => true,
       destroy: () => req,
-      end: () => { setImmediate(() => listeners.error?.(plant.https)); return req; },
+      end: () => { setImmediate(() => (plant.httpsAnswer ? answer(onAnswer, plant.httpsAnswer) : listeners.error?.(plant.https))); return req; },
     };
     return req;
   };
@@ -131,10 +139,12 @@ const fetchFailed = (cause: unknown) => Object.assign(new TypeError('fetch faile
 const serverRefused = () => errno('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:31337', { address: '127.0.0.1', port: 31337 });
 const commandFailed = () => Object.assign(new Error(`Command failed: claude mcp add tasmania -e TASMANIA_TOKEN=tk-planted-0123 -- node ${home()}/srv.js\nerror: boom`), { code: 1 });
 const notInstalled = () => errno('ENOENT', `spawn ${home()}/bin/nocli ENOENT`, { syscall: `spawn ${home()}/bin/nocli`, path: `${home()}/bin/nocli` });
+/** A service's body: its words, a key it echoes, a model's path under the home folder. */
+const serviceBody = () => `{"error":"invalid key sk-planted-0123","model":"${home()}/models/m.gguf"}`;
 const slackRefused = (said: string) => Object.assign(new Error(`An API error occurred: ${said}`), { code: 'slack_webapi_platform_error', data: { ok: false, error: said } });
 
 /** What no answer may hold. */
-const leaks = () => [home(), 'EACCES', 'ENOTFOUND', 'ECONNREFUSED', 'ENOENT', 'ENOTDIR', 'getaddrinfo', 'planted-host', '127.0.0.1', '31337', 'tk-planted', 'sk-planted', 'Command failed', 'fetch failed', 'TypeError', 'ERR_INVALID_ARG_TYPE', 'invalid_auth', 'channel_not_found', 'Error:', 'boom'];
+const leaks = () => [home(), 'EACCES', 'ENOTFOUND', 'ECONNREFUSED', 'ENOENT', 'ENOTDIR', 'getaddrinfo', 'planted-host', '127.0.0.1', '31337', 'tk-planted', 'sk-planted', 'Command failed', 'fetch failed', 'TypeError', 'ERR_INVALID_ARG_TYPE', 'HTTP ', 'invalid key', 'invalid_auth', 'channel_not_found', 'Error:', 'boom'];
 function clean(answer: Answer) {
   for (const leak of leaks()) expect(answer.error ?? '', leak).not.toContain(leak);
 }
@@ -272,6 +282,30 @@ describe('Settings > X, SocialData, Jira', () => {
     clean(answer);
   });
 
+  it('8. X: a key the service refused, without its body', async () => {
+    settings = { xApiKey: 'k', xApiSecret: 's', xAccessToken: 't', xAccessTokenSecret: 'ts' };
+    plant.httpsAnswer = { status: 401, body: serviceBody() };
+    const answer = await call('xapi:test');
+    expect(answer).toEqual({ success: false, error: 'The X API test failed: the key was refused.', code: 'denied' });
+    clean(answer);
+  });
+
+  it('8. SocialData: too many requests, without its body', async () => {
+    settings = { socialDataApiKey: 'k' };
+    plant.httpsAnswer = { status: 429, body: serviceBody() };
+    const answer = await call('socialdata:test');
+    expect(answer).toEqual({ success: false, error: 'The SocialData test failed: too many requests were made, so try again later.', code: 'busy' });
+    clean(answer);
+  });
+
+  it('8. Jira: a service that failed on its side, without its body', async () => {
+    settings = { jiraDomain: 'planted-host.atlassian.net', jiraEmail: 'a@b.c', jiraApiToken: 'tk-planted-0123' };
+    vi.stubGlobal('fetch', async () => new Response(serviceBody(), { status: 503 }));
+    const answer = await call('jira:test');
+    expect(answer).toEqual({ success: false, error: 'The Jira test failed: the service failed on its side.', code: 'server-error' });
+    clean(answer);
+  });
+
   it('4. a missing key is answered as before', async () => {
     expect(await call('xapi:test')).toEqual({ success: false, error: 'All 4 X API credentials are required' });
   });
@@ -314,6 +348,22 @@ describe('Settings > Tasmania', () => {
     const answer = await call('tasmania:getModels');
     expect(answer).toEqual({ models: [], error: 'Tars could not read the models from Tasmania: the server could not be reached.', code: 'offline' });
     clean(answer);
+  });
+
+  it('8. a model Tasmania would not start or stop, its models and its status, without its body', async () => {
+    const answers = (status: number) => vi.stubGlobal('fetch', async () => new Response(serviceBody(), { status }));
+    answers(404);
+    const started = await call('tasmania:loadModel', `${home()}/models/m.gguf`);
+    expect(started).toEqual({ success: false, error: 'Tasmania did not start the model: it was not found.', code: 'missing' });
+    answers(500);
+    const stopped = await call('tasmania:stopModel');
+    expect(stopped).toEqual({ success: false, error: 'Tasmania did not stop the model: the service failed on its side.', code: 'server-error' });
+    const models = await call('tasmania:getModels');
+    expect(models).toEqual({ models: [], error: 'Tasmania did not list its models: the service failed on its side.', code: 'server-error' });
+    answers(401);
+    const status = await call('tasmania:getStatus');
+    expect(status).toEqual({ status: 'stopped', backend: null, port: null, modelName: null, modelPath: null, endpoint: null, startedAt: null, error: 'Tasmania did not give its status: the key was refused.', code: 'denied' });
+    for (const answer of [started, stopped, models, status]) clean(answer as Answer);
   });
 
   it('1, 2. starting and stopping a model', async () => {
