@@ -3,6 +3,7 @@ import * as path from 'path';
 import { privatePath } from '../constants';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { redactSecrets } from '../utils/redact-secrets';
+import { oneLine as flat } from '../utils/one-line';
 
 /**
  * Reports to the user's Telegram as things happen (the design's part A2; JeanBrasse:
@@ -110,8 +111,14 @@ function writeCount(count: DayCount): void {
   }
 }
 
-/** One line, masked: a newline in a name or a title would start a line of its own. */
-const oneLine = (s: string) => redactSecrets(s).replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+/**
+ * One line, masked: a newline in a name or a title would start a line of its
+ * own, and a bidi mark would turn the report around it. Put on one line first,
+ * as every notice is (utils/one-line.ts: controls become spaces, bidi marks go),
+ * so that a mark inside a key cannot hide it from the mask and join it back
+ * once taken out. Not cut here: each caller cuts, after the mask.
+ */
+const oneLine = (s: string) => redactSecrets(flat(s, Infinity));
 
 function line(e: ReportEvent): string {
   if (e.kind === 'agent-error') {

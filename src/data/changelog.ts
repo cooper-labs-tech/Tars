@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'A Telegram report no longer passes on a direction mark or an invisible control character from an agent\'s name, an error, a checkpoint, a pull request\'s title or a project\'s folder: one such mark could make the line read backwards. A key written across one is masked too.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
