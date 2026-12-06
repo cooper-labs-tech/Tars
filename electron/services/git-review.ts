@@ -368,7 +368,8 @@ async function computeDiff(repoPath: string, branch: string, baseBranch: string 
     tryGit(repoPath, ['diff', '-M', '--name-status', '-z', from]),
     tryGit(repoPath, ['ls-files', '--others', '--exclude-standard', '-z']),
     // A list-only call runs no git for the patch: the page reads each file's on its own.
-    withPatch ? gitPatch(repoPath, ['diff', '-M', from], MAX_PATCH_BYTES) : Promise.resolve({ text: '', cut: false }),
+    // Colour off, as for the counts: a repository set to color.ui=always wrapped every line in escape codes.
+    withPatch ? gitPatch(repoPath, ['diff', '-M', '--no-color', from], MAX_PATCH_BYTES) : Promise.resolve({ text: '', cut: false }),
   ]);
 
   let ahead = 0;
@@ -462,7 +463,7 @@ export async function fileDiff(repoPath: string, file: string, baseBranch?: stri
   const paths = ['--', ...(origin ? [origin, file] : [file])];
   const [counted, tracked] = await Promise.all([
     tryGit(repoPath, ['diff', '-M', ...COUNTS, from, ...paths]),
-    gitPatch(repoPath, ['diff', '-M', from, ...paths], MAX_FILE_PATCH_BYTES),
+    gitPatch(repoPath, ['diff', '-M', '--no-color', from, ...paths], MAX_FILE_PATCH_BYTES),
   ]);
   // git's own line for it, "Binary files a/x and b/x differ", is not a patch.
   const binary = countsFrom(counted).find((c) => c.path === file)?.binary;
