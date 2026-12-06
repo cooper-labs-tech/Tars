@@ -69,6 +69,9 @@
  *   account, a folder that fails the checks, a registry that does not parse,
  *   a credential for every folder, a chat's runner, an unknown id) swallowed
  *   into the channel's sentence. Each reaches the page word for word.
+ * - a machine with no terminal left answers the sign-in with "Tars could not
+ *   open the sign-in terminal.", losing how many terminals are in use and what
+ *   frees one, which it must say word for word, with no terminal opened.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
@@ -307,6 +310,8 @@ describe.skipIf(claudeAccountsNotPorted())('adding and signing in', () => {
     expect(await call('claude-accounts:login-kill', { ptyId: 'nope' })).toMatchObject({ success: false });
     expect(await call('claude-accounts:login-start', { id: 'acct-ffffff' })).toMatchObject({ success: false });
   });
+
+  it.todo('says a machine with no terminal left word for word, and opens none');
 });
 
 describe.skipIf(claudeAccountsNotPorted())('removing', () => {

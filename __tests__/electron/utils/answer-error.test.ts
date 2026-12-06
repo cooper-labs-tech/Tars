@@ -41,6 +41,11 @@ import { Refusal, errorCode, because, answerError, answerStatus, type ErrorCode 
  *    on its own or as a fetch's cause, gets no clause, so the person cannot tell it from any other failure. It must
  *    read "the server's certificate was refused", code `tls`. Or, over-read, a handshake that failed for another
  *    reason (a protocol the server does not speak) is called a refused certificate.
+ * Written before a full machine's sentence passed through:
+ * 14. A start that finds no terminal left (core/pty-pool.ts NoTerminalLeft) says how many terminals are in use and what
+ *    frees one. Answered by a handler that calls the helper itself, it becomes the handler's sentence, gets a clause or
+ *    a code, or crosses as "NoTerminalLeft: ...". It must pass as a Refusal does, with no code, logged at warn level;
+ *    and only an error of that name, never another that reads like it.
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';
@@ -145,6 +150,10 @@ describe('a Refusal, a sentence Tars throws on purpose', () => {
     expect(error).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('a full machine\'s sentence (NoTerminalLeft)', () => {
+  it.todo('14. passes as it is, with no code, logged at warn level; another error that reads like it does not');
 });
 
 describe('the code', () => {
