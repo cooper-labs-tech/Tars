@@ -20,6 +20,7 @@ export const CHANGELOG: Release[] = [
       'Cmd and a digit (Ctrl on Windows) work as before: 1 Workspace, 3 Kanban, 4 Schedules and 8 Projects open their page, and 2 Agents, 5 Review, 6 Logs, 7 Vault, 9 Extensions and 0 Usage open their card.',
       'On Windows, the caption band works over the new interface: the window drags by its top, and the caption buttons follow the theme.',
       'A new look begins: warmer greys, square corners, the Geist typeface, larger page titles, and buttons, fields and menus a size up (32 and 40), in dark and light. The colours of a state are a little darker in light, so its word reads on every background.',
+      'Brain says when Tars could not read a CLI\'s memory folder, Gemini\'s for instance, under its list of projects, which still shows every other CLI\'s.',
     ],
   },
   {
