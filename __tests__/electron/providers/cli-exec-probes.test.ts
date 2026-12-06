@@ -42,14 +42,17 @@ function script(name: string, body: string): string {
   return file;
 }
 
-/** A CLI that never answers: ignores SIGTERM, starts a child that ignores it too, says both ids. */
+/**
+ * A CLI that never answers: ignores SIGTERM, starts a child that ignores it too, says both ids. Both command lines
+ * name the ids file, so what a run left is found by it even when the probe was ended before it said its ids.
+ */
 function hungCli(): { file: string; ids: string } {
   const ids = path.join(dir, `ids-${started.length}-${Date.now()}.json`);
   const file = script('hung.js', [
     "const { spawn } = require('child_process');",
     "const fs = require('fs');",
     "process.on('SIGTERM', () => {});",
-    "const child = spawn(process.execPath, ['-e', 'process.on(\"SIGTERM\", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+    "const child = spawn(process.execPath, ['-e', 'process.on(\"SIGTERM\", () => {}); setInterval(() => {}, 1000)', process.argv[2]], { stdio: 'ignore' });",
     'fs.writeFileSync(process.argv[2], JSON.stringify({ probe: process.pid, child: child.pid }));',
     'setInterval(() => {}, 1000);',
   ].join('\n'));
@@ -79,6 +82,20 @@ async function idsOf(file: string): Promise<{ probe: number; child: number }> {
   const ids = JSON.parse(fs.readFileSync(file, 'utf-8')) as { probe: number; child: number };
   started.push(ids.probe, ids.child);
   return ids;
+}
+
+/** How long past its timeout execCli may take to answer for a probe it ended: only a probe never ended reaches it. */
+const NEVER_ENDED_MS = 30_000;
+/** How long an ended tree may take to be gone, at any load: only a survivor reaches it. */
+const TREE_GONE_MS = 30_000;
+
+/** The processes whose command line names `marker`, this one aside. Windows has no ps: none there. */
+function runningWith(marker: string): number[] {
+  if (process.platform === 'win32') return [];
+  return execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf-8' }).split('\n')
+    .filter(line => line.includes(marker))
+    .map(line => Number(line.trim().split(/\s+/)[0]))
+    .filter(pid => pid !== process.pid);
 }
 
 type CliExec = typeof import('../../../electron/providers/cli-exec');
@@ -123,17 +140,34 @@ afterEach(() => {
 
 describe('a CLI probe', { timeout: 20_000 }, () => {
   it('1, 3: one that never answers is ended at its timeout, with what it started', async () => {
-    const { file, ids } = hungCli();
-    // Its end read at the call: its 500 ms can run out before idsOf returns under load.
-    const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout: 500 }).then(() => 'answered', () => 'ended');
-    const { probe, child } = await idsOf(ids);
-    const outcome = await Promise.race([
-      asked,
-      new Promise(resolve => setTimeout(() => resolve('still running'), 5_000)),
-    ]);
-    expect(outcome).toBe('ended');
-    expect(await until(() => !alive(probe) && !alive(child), 5_000), `probe ${alive(probe) ? 'alive' : 'gone'}, child ${alive(child) ? 'alive' : 'gone'}`).toBe(true);
-  });
+    // Under load, node can take longer than the timeout to start the stand-in, which is then ended before it starts
+    // its child and says the ids (17 of 24 parallel runs at a load of 190 to 230, 06/12): such a run proves nothing
+    // of its child, and is run again with the timeout doubled, from 500 ms to 16 s. Each run waits for execCli's own
+    // answer, its close, and for the tree's absence; the bounds are reached only by a probe or a child never ended.
+    for (let timeout = 500; ; timeout *= 2) {
+      const { file, ids } = hungCli();
+      const asked = cli.execCli(process.execPath, [file, ids], { encoding: 'utf-8', timeout }).then(() => 'answered', () => 'ended');
+      let bound: NodeJS.Timeout | undefined;
+      const outcome = await Promise.race([
+        asked,
+        new Promise(resolve => { bound = setTimeout(() => resolve('still running'), timeout + NEVER_ENDED_MS); }),
+      ]);
+      clearTimeout(bound);
+      expect(outcome, `asked with ${timeout} ms`).toBe('ended');
+      let said: { probe: number; child: number } | null = null;
+      try { said = JSON.parse(fs.readFileSync(ids, 'utf-8')) as { probe: number; child: number }; } catch { /* ended before it said them */ }
+      if (!said) {
+        // Void, and nothing of it may be left either.
+        expect(await until(() => runningWith(ids).length === 0, TREE_GONE_MS), `left running: ${runningWith(ids).join(', ')}`).toBe(true);
+        expect(timeout, 'the probe never said its ids, even given 16 s').toBeLessThan(16_000);
+        continue;
+      }
+      started.push(said.probe, said.child);
+      const { probe, child } = said;
+      expect(await until(() => !alive(probe) && !alive(child), TREE_GONE_MS), `probe ${alive(probe) ? 'alive' : 'gone'}, child ${alive(child) ? 'alive' : 'gone'}`).toBe(true);
+      return;
+    }
+  }, 180_000);
 
   it('2, 3, 6: one still running at the quit is ended by it, with what it started, and nothing else is', async () => {
     const bystander: ChildProcess = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
