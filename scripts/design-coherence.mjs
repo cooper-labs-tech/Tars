@@ -4,34 +4,42 @@
 // lint:design`, after design-lint.mjs.
 //
 // The three copies:
-//   - DESIGN.md: its front matter (colors: dark and light) and its Colors table
-//     (Token | Dark | Light | CSS variable(s) | ...), which names the CSS
-//     variables each token is;
+//   - DESIGN.md: its front matter (colors: dark and light), where each value is
+//     written, as a colour or as a reference to another token of the same theme
+//     ("{text-muted}"); and its Colors table, which pairs each token with its
+//     `.pen` variable and the CSS variables it is (Token | `.pen` | CSS
+//     variable(s) | ...), and may repeat the values in Dark and Light columns;
 //   - src/app/globals.css: light on :root, dark on .dark (which overrides :root
 //     on <html class="dark">), and @theme inline, which re-exports them;
 //   - design/modern-a.pen: its b-* colour variables, a value per theme mode.
 //
 // What it compares, both ways:
-//   1. DESIGN.md with itself: the front matter's tokens and the table's rows,
-//      their names and their values in each theme;
+//   1. DESIGN.md with itself: the front matter's tokens and the table's rows by
+//      name, and, when the table repeats them, their values in each theme;
 //   2. DESIGN.md to globals.css: every CSS variable a row lists, read in each
 //      theme as the browser would (.dark first in dark, then :root, then
 //      @theme, var() chains followed to the colour they end on), equals the
-//      row's value;
+//      front matter's value;
 //   3. globals.css to DESIGN.md: every colour :root or .dark defines is listed
 //      by a row, or is a link of a listed variable's var() chain;
-//   4. DESIGN.md to the .pen: every row has its b-* variable, with the row's
-//      value in each theme;
-//   5. the .pen to DESIGN.md: every b-* colour variable is paired with a row.
+//   4. DESIGN.md to the .pen: every row names its variable in the `.pen`
+//      column, and the .pen has it, with the front matter's value in each theme;
+//   5. the .pen to DESIGN.md: every b-* colour variable is named by a row.
 // The same colour spelt two ways is the same: case, #RGB, `#000000` @ 70% (the
-// table's way of writing an alpha), #000000B3 and rgba(0, 0, 0, 0.7).
+// table's way of writing an alpha), #000000B3 and rgba(0, 0, 0, 0.7). A colour
+// written another way (a name, transparent, hsl(), oklch(), color-mix()) is
+// still a colour: listed, it is reported as a spelling this check cannot
+// compare; unlisted, as a colour no token lists. Only what is plainly not a
+// colour is left alone: a length, a number, a duration, a font, a keyword.
 //
-// Colours only: the type scale, spacing and radii are not compared here.
+// Colours only: the type scale, spacing and radii are DESIGN.md's alone.
 //
 // It prints every difference, one per line, not the first. Exit codes: 0 the
 // copies agree, 1 they differ, 2 a copy could not be read: missing, unreadable,
-// or not what it should be (the .pen not JSON or without variables, DESIGN.md
-// without its colours or its table, a table value that is not a colour,
+// or not what it should be (the .pen not JSON or without variables; DESIGN.md
+// without its colours, its table or the table's `.pen` column, a front matter
+// value that is neither a colour nor a reference, a reference to a token its
+// theme lacks or one that loops, a table value that is not a colour;
 // globals.css without :root or .dark). Reading that as "nothing to compare"
 // would pass a check that compared nothing.
 
@@ -40,36 +48,11 @@ import fs from 'node:fs';
 const FILES = { design: 'DESIGN.md', css: 'src/app/globals.css', pen: 'design/modern-a.pen' };
 const THEMES = ['dark', 'light'];
 
-// DESIGN.md's token for each of the .pen's b-* variables. The two name them
-// differently (b-line is border, b-ok is status-running), so the pairing is
-// written here. It cannot go stale quietly: a row with no pairing, and a b-*
-// colour paired with nothing, are both reported as differences.
-const PAIRS = {
-  bg: 'b-bg',
-  surface: 'b-surface',
-  'surface-raised': 'b-raised',
-  'term-bg': 'b-term',
-  border: 'b-line',
-  'border-strong': 'b-line-strong',
-  'text-primary': 'b-text',
-  'text-secondary': 'b-text-2',
-  'text-muted': 'b-text-3',
-  'status-idle': 'b-text-3', // DESIGN.md binds idle to text-muted (`--color-status-idle` → `--text-muted`)
-  accent: 'b-accent',
-  'accent-tint': 'b-accent-tint',
-  'accent-ink': 'b-accent-ink',
-  'on-accent': 'b-on-accent',
-  scrim: 'b-scrim',
-  'status-running': 'b-ok',
-  'status-waiting': 'b-wait',
-  'status-error': 'b-err',
-};
-
 class Unreadable extends Error {}
 
 const hex2 = (n) => Math.round(n).toString(16).toUpperCase().padStart(2, '0');
 
-/** One spelling per colour: #RRGGBB, or #RRGGBBAA when it is not opaque. Null for anything that is not a colour. */
+/** One spelling per colour: #RRGGBB, or #RRGGBBAA when it is not opaque. Null for anything this check cannot spell as hex. */
 function canon(raw) {
   const s = String(raw).trim();
   let m = s.match(/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
@@ -90,6 +73,44 @@ function canon(raw) {
   return null;
 }
 
+// CSS's named colours, its system colours, and the two colour keywords.
+const COLOUR_WORDS = new Set(`aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
+  blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue
+  darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid
+  darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink
+  deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold
+  goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush
+  lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey
+  lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime
+  limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+  mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin
+  navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise
+  palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue
+  saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow
+  springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+  accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext
+  graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext
+  transparent currentcolor`.split(/\s+/).filter(Boolean));
+const COLOUR_IN = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/i;
+const NOT_COLOUR_FN = /^(?:calc|min|max|clamp|cubic-bezier|steps|url)\(/i;
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:px|rem|em|%|vh|vw|vmin|vmax|ch|ex|lh|pt|ms|s|deg|rad|turn|fr|x)?$/i;
+const IDENT = /^-?[a-z][a-z0-9-]*$/i;
+
+/**
+ * A value as this check reads it: 'hex' when it can spell it as hex and so
+ * compare it, 'colour' when it is a colour written another way, 'not' when it
+ * is plainly not a colour (a length, a number, a duration, a font, a keyword).
+ * Anything it cannot place is a colour: a quiet green is the worse mistake.
+ */
+function kindOf(value) {
+  const v = String(value).trim();
+  if (canon(v)) return 'hex';
+  if (COLOUR_IN.test(v)) return 'colour';
+  if (NOT_COLOUR_FN.test(v)) return 'not';
+  const parts = v.replace(/"[^"]*"|'[^']*'/g, ' ').split(/[\s,/]+/).filter(Boolean);
+  return parts.every((p) => NUMBER.test(p) || (IDENT.test(p) && !COLOUR_WORDS.has(p.toLowerCase()))) ? 'not' : 'colour';
+}
+
 /** A cell of the Colors table: `#RRGGBB`, or `#RRGGBB` @ 70%. */
 function tableColour(cell) {
   const m = cell.match(/^`(#[0-9A-Fa-f]{3,8})`(?:\s*@\s*(\d+(?:\.\d+)?)%)?$/);
@@ -108,7 +129,7 @@ function read(file) {
   }
 }
 
-/** DESIGN.md: its front matter's colours and its Colors table's rows. */
+/** DESIGN.md: its front matter's colours, references resolved, and its Colors table's rows. */
 function readDesign(text) {
   const f = FILES.design;
   const lines = text.split(/\r?\n/);
@@ -116,7 +137,7 @@ function readDesign(text) {
   const end = lines.indexOf('---', 1);
   if (end < 0) throw new Unreadable(`${f}: its front matter never closes`);
 
-  const front = { dark: new Map(), light: new Map() };
+  const written = { dark: new Map(), light: new Map() };
   const start = lines.findIndex((l, i) => i > 0 && i < end && /^colors:\s*$/.test(l));
   if (start < 0) throw new Unreadable(`${f}: its front matter has no colors`);
   let theme = null;
@@ -131,11 +152,27 @@ function readDesign(text) {
     }
     m = l.match(/^ {4}([A-Za-z0-9-]+):\s*"?([^"]*?)"?\s*$/);
     if (!m || !theme) throw new Unreadable(`${f}:${i + 1}: cannot read "${l.trim()}" in the front matter's colors`);
-    const value = canon(m[2]);
-    if (!value) throw new Unreadable(`${f}:${i + 1}: ${m[1]}'s ${theme} value "${m[2]}" is not a colour`);
-    front[theme].set(m[1], { value, line: i + 1 });
+    written[theme].set(m[1], { raw: m[2], line: i + 1 });
   }
-  if (!front.dark.size && !front.light.size) throw new Unreadable(`${f}: its front matter has no colors`);
+  if (!written.dark.size && !written.light.size) throw new Unreadable(`${f}: its front matter has no colors`);
+
+  // Each token's colour, a reference followed to the colour it ends on, within its theme.
+  const front = { dark: new Map(), light: new Map() };
+  for (const th of THEMES) {
+    const valueOf = (name, chain) => {
+      const { raw, line } = written[th].get(name);
+      const ref = raw.match(/^\{([A-Za-z0-9-]+)\}$/);
+      if (!ref) {
+        const value = canon(raw);
+        if (!value) throw new Unreadable(`${f}:${line}: ${name}'s ${th} value "${raw}" is neither a colour nor a reference to a token`);
+        return value;
+      }
+      if (chain.includes(ref[1])) throw new Unreadable(`${f}:${line}: ${chain[0]}'s ${th} value loops: ${[...chain, ref[1]].map((n) => `{${n}}`).join(' → ')}`);
+      if (!written[th].has(ref[1])) throw new Unreadable(`${f}:${line}: ${name}'s ${th} value {${ref[1]}} names no token of the front matter's ${th} colors`);
+      return valueOf(ref[1], [...chain, ref[1]]);
+    };
+    for (const [name, { line }] of written[th]) front[th].set(name, { value: valueOf(name, [name]), line });
+  }
 
   const h = lines.findIndex((l) => /^##\s+Colors\s*$/.test(l));
   if (h < 0) throw new Unreadable(`${f}: no "## Colors" section, where the token table lives`);
@@ -143,9 +180,11 @@ function readDesign(text) {
   while (t < lines.length && !lines[t].startsWith('|') && !/^##\s/.test(lines[t])) t++;
   if (!lines[t]?.startsWith('|')) throw new Unreadable(`${f}: its Colors section has no table`);
   const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
-  const head = cells(lines[t]).map((c) => c.toLowerCase());
-  const col = { token: head.indexOf('token'), dark: head.indexOf('dark'), light: head.indexOf('light'), css: head.findIndex((c) => c.startsWith('css variable')) };
-  if (Object.values(col).some((i) => i < 0)) throw new Unreadable(`${f}:${t + 1}: the Colors table needs the columns Token, Dark, Light and CSS variable(s)`);
+  const head = cells(lines[t]).map((c) => c.replace(/`/g, '').toLowerCase());
+  const col = { token: head.indexOf('token'), pen: head.indexOf('.pen'), css: head.findIndex((c) => c.startsWith('css variable')), dark: head.indexOf('dark'), light: head.indexOf('light') };
+  if (col.token < 0 || col.pen < 0 || col.css < 0) throw new Unreadable(`${f}:${t + 1}: the Colors table needs the columns Token, \`.pen\` and CSS variable(s)`);
+  const values = col.dark >= 0 || col.light >= 0;
+  if (values && (col.dark < 0 || col.light < 0)) throw new Unreadable(`${f}:${t + 1}: the Colors table has a Dark column without a Light one, or a Light without a Dark`);
   if (!/^\|?[\s:|-]+$/.test(lines[t + 1] ?? '')) throw new Unreadable(`${f}:${t + 2}: the Colors table has no separator row`);
 
   const rows = [];
@@ -155,12 +194,20 @@ function readDesign(text) {
     if (c.length < head.length) throw new Unreadable(`${at}: the row has ${c.length} cells, the table ${head.length}`);
     const name = c[col.token].match(/^`([A-Za-z0-9-]+)`$/)?.[1];
     if (!name) throw new Unreadable(`${at}: cannot read the token "${c[col.token]}"`);
-    const value = {};
-    for (const th of THEMES) {
-      value[th] = tableColour(c[col[th]]);
-      if (!value[th]) throw new Unreadable(`${at}: ${name}'s ${th === 'dark' ? 'Dark' : 'Light'} value "${c[col[th]]}" is not a colour`);
+    let pen = null;
+    if (c[col.pen]) {
+      pen = c[col.pen].match(/^`([A-Za-z0-9_-]+)`$/)?.[1];
+      if (!pen) throw new Unreadable(`${at}: cannot read ${name}'s \`.pen\` variable "${c[col.pen]}"`);
     }
-    rows.push({ name, line: i + 1, value, css: [...c[col.css].matchAll(/`(--[A-Za-z0-9-]+)`/g)].map((m) => m[1]) });
+    let value = null;
+    if (values) {
+      value = {};
+      for (const th of THEMES) {
+        value[th] = tableColour(c[col[th]]);
+        if (!value[th]) throw new Unreadable(`${at}: ${name}'s ${th === 'dark' ? 'Dark' : 'Light'} value "${c[col[th]]}" is not a colour`);
+      }
+    }
+    rows.push({ name, line: i + 1, pen, value, css: [...c[col.css].matchAll(/`(--[A-Za-z0-9-]+)`/g)].map((m) => m[1]) });
   }
   if (!rows.length) throw new Unreadable(`${f}:${t + 1}: the Colors table has no rows`);
   return { front, rows };
@@ -193,7 +240,7 @@ function readCss(text) {
   if (open.length) throw new Unreadable(`${f}:${lineAt(open[0].start)}: a { never closes`);
 
   const decls = { light: new Map(), dark: new Map(), theme: new Map() };
-  let found = { light: false, dark: false };
+  const found = { light: false, dark: false };
   for (const b of blocks) {
     const sel = b.selector.split(',').map((s) => s.trim());
     const into = sel.includes(':root') ? 'light' : sel.includes('.dark') ? 'dark' : /^@theme\b/.test(b.selector) ? 'theme' : null;
@@ -228,7 +275,7 @@ function resolve(css, theme, name, chain = []) {
   return { value: d.value, line: d.line, from, chain: [...chain, name] };
 }
 
-/** The .pen's b-* colour variables, with their value in each theme. */
+/** The .pen's colour variables, with their value in each theme. */
 function readPen(text) {
   const f = FILES.pen;
   let doc;
@@ -241,7 +288,7 @@ function readPen(text) {
   if (!vars || typeof vars !== 'object' || Array.isArray(vars)) throw new Unreadable(`${f}: no variables, where the b-* colours live`);
   const pen = new Map();
   for (const [name, v] of Object.entries(vars)) {
-    if (!name.startsWith('b-') || v?.type !== 'color') continue;
+    if (v?.type !== 'color') continue;
     const byTheme = {};
     const entries = Array.isArray(v.value) ? v.value : [{ value: v.value }];
     for (const e of entries.filter((x) => !x?.theme?.mode)) for (const th of THEMES) byTheme[th] = e?.value;
@@ -273,6 +320,7 @@ function compare({ front, rows }, css, pen) {
       continue;
     }
     const r = byName.get(name);
+    if (!r.value) continue; // the table writes no values: the front matter's are the only ones
     for (const th of THEMES) {
       const fm = front[th].get(name);
       if (fm && fm.value !== r.value[th]) out.push(`${name} (${th}): DESIGN.md's front matter (${D}:${fm.line}) says ${fm.value}, its Colors table (${D}:${r.line}) ${r.value[th]}`);
@@ -281,6 +329,8 @@ function compare({ front, rows }, css, pen) {
   for (const r of byName.values()) {
     if (!frontNames.has(r.name)) out.push(`${r.name}: in DESIGN.md's Colors table (${D}:${r.line}), not in its front matter`);
   }
+  // The value the other copies must hold: the front matter's, else the table's when the front matter lacks the token.
+  const expected = (r, th) => front[th].get(r.name)?.value ?? r.value?.[th] ?? null;
 
   // 2. DESIGN.md to globals.css.
   const covered = new Set();
@@ -295,15 +345,17 @@ function compare({ front, rows }, css, pen) {
       }
       for (const th of THEMES) {
         const g = got[th];
+        const want = expected(r, th);
         for (const link of g.chain ?? g.loop ?? []) covered.add(link);
         const via = (g.chain?.length ?? 0) > 1 ? ` (through ${g.chain.join(' → ')})` : '';
         if (g.loop) out.push(`${r.name} (${th}): ${v} never ends on a colour, its var() chain loops: ${g.loop.join(' → ')}`);
         else if (g.missing) out.push(`${r.name} (${th}): DESIGN.md (${D}:${r.line}) lists ${v}, which has no ${th} value in ${C}${via}`);
-        else {
-          const c = canon(g.value);
+        else if (want) {
+          const kind = kindOf(g.value);
           const where = `${C}:${g.line}${th === 'dark' && g.from === ':root' ? ', from :root: .dark does not set it' : ''}`;
-          if (!c) out.push(`${r.name} (${th}): DESIGN.md (${D}:${r.line}) lists ${v}, which ${where} sets to "${g.value}"${via}, not a colour`);
-          else if (c !== r.value[th]) out.push(`${r.name} (${th}): DESIGN.md (${D}:${r.line}) lists ${v}, which ${where} sets to ${c}${via}, not ${r.value[th]}`);
+          if (kind === 'colour') out.push(`${r.name} (${th}): DESIGN.md (${D}:${r.line}) lists ${v}, which ${where} writes as "${g.value}"${via}, a colour this check cannot compare: write it as hex or rgb()`);
+          else if (kind === 'not') out.push(`${r.name} (${th}): DESIGN.md (${D}:${r.line}) lists ${v}, which ${where} sets to "${g.value}"${via}, not a colour`);
+          else if (canon(g.value) !== want) out.push(`${r.name} (${th}): DESIGN.md (${D}:${r.line}) lists ${v}, which ${where} sets to ${canon(g.value)}${via}, not ${want}`);
         }
       }
     }
@@ -318,41 +370,39 @@ function compare({ front, rows }, css, pen) {
       out.push(`${name}: ${C} defines it, and its var() chain loops: ${loop.g.loop.join(' → ')}`);
       continue;
     }
-    const colour = got.find((x) => !x.g.missing && canon(x.g.value));
-    if (!colour) continue; // not a colour: a radius, a length
+    const colour = got.find((x) => !x.g.missing && kindOf(x.g.value) !== 'not');
+    if (!colour) continue; // plainly not a colour: a radius, a length, a font
     const line = (css.light.get(name) ?? css.dark.get(name)).line;
-    out.push(`${name}: ${C}:${line} defines a colour (${canon(colour.g.value)} in ${colour.th}) that no token in DESIGN.md's Colors table lists`);
+    const shown = canon(colour.g.value) ?? `"${colour.g.value}"`;
+    out.push(`${name}: ${C}:${line} defines a colour (${shown} in ${colour.th}) that no token in DESIGN.md's Colors table lists`);
   }
 
-  // 4. DESIGN.md to the .pen.
+  // 4. DESIGN.md to the .pen, through the table's `.pen` column.
   for (const r of byName.values()) {
-    const pv = PAIRS[r.name];
-    if (!pv) {
-      out.push(`${r.name}: no b-* variable of ${P} is paired with it (PAIRS in scripts/design-coherence.mjs)`);
+    if (!r.pen) {
+      out.push(`${r.name}: its row in DESIGN.md's Colors table (${D}:${r.line}) names no variable of ${P}`);
       continue;
     }
-    if (!pen.has(pv)) {
-      out.push(`${r.name}: its b-* variable, ${pv}, is not in ${P}`);
+    if (!pen.has(r.pen)) {
+      out.push(`${r.name}: its \`.pen\` variable, ${r.pen}, is not in ${P} (${D}:${r.line})`);
       continue;
     }
     for (const th of THEMES) {
-      const raw = pen.get(pv)[th];
-      if (raw === undefined) out.push(`${r.name} (${th}): ${pv} has no ${th} value in ${P}`);
-      else if (!canon(raw)) out.push(`${r.name} (${th}): ${pv} is "${raw}" in ${P}, not a colour`);
-      else if (canon(raw) !== r.value[th]) out.push(`${r.name} (${th}): ${P}'s ${pv} is ${canon(raw)}, DESIGN.md (${D}:${r.line}) says ${r.value[th]}`);
+      const raw = pen.get(r.pen)[th];
+      const want = expected(r, th);
+      if (raw === undefined) out.push(`${r.name} (${th}): ${r.pen} has no ${th} value in ${P}`);
+      else if (!canon(raw)) out.push(`${r.name} (${th}): ${r.pen} is "${raw}" in ${P}, not a colour this check can compare`);
+      else if (want && canon(raw) !== want) out.push(`${r.name} (${th}): ${P}'s ${r.pen} is ${canon(raw)}, DESIGN.md (${D}:${r.line}) says ${want}`);
     }
   }
 
   // 5. The .pen to DESIGN.md.
-  const paired = new Map();
-  for (const [token, pv] of Object.entries(PAIRS)) paired.set(pv, [...(paired.get(pv) ?? []), token]);
+  const named = new Set([...byName.values()].map((r) => r.pen).filter(Boolean));
   for (const pv of pen.keys()) {
-    const tokens = paired.get(pv);
-    if (!tokens) out.push(`${pv}: a variable of ${P} paired with no token (PAIRS in scripts/design-coherence.mjs)`);
-    else if (!tokens.some((t) => byName.has(t))) out.push(`${pv}: paired with ${tokens.join(' and ')}, which DESIGN.md's Colors table has no row for`);
+    if (pv.startsWith('b-') && !named.has(pv)) out.push(`${pv}: a variable of ${P} that no row of DESIGN.md's Colors table names`);
   }
 
-  return { differences: out, counts: { tokens: byName.size, css: covered.size, pen: pen.size } };
+  return { differences: out, counts: { tokens: byName.size, css: covered.size, pen: named.size } };
 }
 
 function main() {
@@ -374,7 +424,7 @@ function main() {
   const { differences, counts } = compare(copies.design, copies.css, copies.pen);
   const three = `${FILES.design}, ${FILES.css} and ${FILES.pen}`;
   if (!differences.length) {
-    console.log(`design coherence: ${three} agree on ${counts.tokens} tokens in dark and light (${counts.css} CSS variables, ${counts.pen} b-* variables)`);
+    console.log(`design coherence: ${three} agree on ${counts.tokens} tokens in dark and light (${counts.css} CSS variables, ${counts.pen} .pen variables)`);
     return 0;
   }
   console.log(`design coherence: ${differences.length} difference${differences.length === 1 ? '' : 's'} between ${three}`);
