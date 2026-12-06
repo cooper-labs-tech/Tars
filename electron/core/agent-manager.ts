@@ -22,7 +22,7 @@ import { oweToFirstMessage, ptyProcesses, setDialogProbe, setCliProbe, setTurnPr
 import { keptSender } from '../services/agent-queues';
 import { dialogOpen, dialogShown } from './agent-launch';
 import type * as pty from 'node-pty';
-import { cliStoppedIn, spawnAgentPty, agentShell, codexLaunching } from './agent-pty';
+import { cliRunningIn, cliStoppedIn, spawnAgentPty, agentShell, codexLaunching } from './agent-pty';
 import { killPty } from './pty-kill';
 import { withPath, type DirectLaunch, type Launch } from '../platform';
 import { buildFullPath } from '../utils/path-builder';
@@ -1142,6 +1142,12 @@ export interface AgentTerminals {
  * one. Refused, as a start is on macOS when a CLI runs in the terminal. A CLI
  * typed by hand that registers no session (codex, gemini) cannot be seen, and
  * is killed with the shell: a known Windows limit.
+ *
+ * A terminal whose own process is the CLI is the one Tars started there
+ * (startCliInTerminal), and every SessionStart of that CLI registers from it
+ * (hooks-routes.ts): nobody typed it. Refused as over any running CLI, here
+ * still, before a stale terminal is killed (killStalePty), which would end it.
+ * Until 2026-12-06 it was refused as typed by hand (the Audit's S2 on #843).
  */
 export function cliStartRefusal(
   agent: AgentStatus,
@@ -1149,7 +1155,13 @@ export function cliStartRefusal(
 ): string | undefined {
   if ((typeof start === 'string' ? start : start.platform) !== 'win32') return undefined;
   if (!agent.ptyId || !agent.currentSessionId || agent.sessionPtyId !== agent.ptyId) return undefined;
+  if (cliRunningIn(ptyProcesses.get(agent.ptyId), 'win32')) return cliRunningRefusal(agent);
   return `${agent.name || agent.id} has a CLI session typed into its terminal by hand. Nothing was started: stop the agent first, or give it the task in its terminal.`;
+}
+
+/** Why a start is refused over a CLI that runs in the agent's terminal: nothing is typed or started there. */
+export function cliRunningRefusal(agent: AgentStatus): string {
+  return `${agent.name || agent.id} is still running a CLI in its terminal. Nothing was typed into it: stop the agent first, or give it the task in its terminal.`;
 }
 
 /**

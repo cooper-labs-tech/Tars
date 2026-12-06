@@ -49,7 +49,7 @@ import { withoutRetiredSettings } from '../services/telegram-retired';
 import { messagesWaiting, oweToFirstMessage, writeHumanInput } from '../core/pty-manager';
 import { killPty } from '../core/pty-kill';
 import { agentStatusOnExit, refuseWhileQuitting } from '../core/quit-state';
-import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal } from '../core/agent-manager';
+import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal, cliRunningRefusal } from '../core/agent-manager';
 import { extractStatusLine } from '../utils/ansi';
 import { scheduleTick } from '../utils/agents-tick';
 import { emitAgentStatus } from '../services/agent-events';
@@ -595,11 +595,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     // terminal says what runs in it; after /exit only the shell is left, and
     // the start goes ahead.
     if (agent.ptyId && cliRunningIn(ptyProcesses.get(agent.ptyId))) {
-      return {
-        success: false,
-        cliRunning: true,
-        error: `${agent.name || id} is still running a CLI in its terminal. Nothing was typed into it: stop the agent first, or give it the task in its terminal.`,
-      };
+      return { success: false, cliRunning: true, error: cliRunningRefusal(agent) };
     }
 
     // Initialize PTY if agent was restored from disk and doesn't have one
