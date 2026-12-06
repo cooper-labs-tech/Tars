@@ -137,9 +137,9 @@ export function registerChatHandlers(deps: {
   };
   setOrchestratorFollower(followTheOrchestrators);
 
-  // The migration, at the launch (4.6), then any session registered while
-  // Tars was not running to see it: both write only what is new.
-  store.ensureMains(orchestrators());
+  // The migration, at the launch (4.6): followTheOrchestrators makes the Mains
+  // and announces each, as it does later. Then any session registered while
+  // Tars was not running to see it. Both write only what is new.
   followTheOrchestrators();
   for (const id of agents.keys()) { mirror(id); tellQueue(id); }
   agentStatusEmitter.on('fleet-change', mirror);
@@ -160,7 +160,6 @@ export function registerChatHandlers(deps: {
 
   ipcMain.handle('chat:list', () => {
     // A project whose orchestrator was set since the launch gets its Main now.
-    for (const made of store.ensureMains(orchestrators())) tellChat(made.id);
     followTheOrchestrators();
     const { chats } = store.list();
     // The seq of chat:events (services/chat-history.ts): this list is a snapshot at it.
