@@ -27,6 +27,11 @@ import * as path from 'node:path';
  *    without which Discord refuses the bot's channel.send there;
  * 10. (gate of #200) discord:inviteUrl splits whatever the renderer sends: 50 MB
  *    of dots held the main process 3.3 s.
+ * 11. "test token" shows the error's own text when Discord cannot be reached or
+ *    does not answer in time ("fetch failed", a host, an errno), or says nothing
+ *    of the cause Tars can name: it must say the test did not finish, and why in
+ *    words, with its code. A token Discord refuses, and no token, are said as
+ *    before. Written before the change that answers it.
  *
  * Written after the adapter, not before it, against the repo's rule: each
  * test was then shown to bite by a mutant of the code it holds (see the PR).

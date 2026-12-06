@@ -26,6 +26,12 @@ import * as path from 'node:path';
  *    it sits in, or not at all; or leaves out what was not done (the server not added, the server still in the file,
  *    nothing written); or gives the wrong cause, or none: not JSON or not TOML is `malformed`, rewritten meanwhile is
  *    `busy`, and neither is Tars's sentence for a failure it cannot name.
+ * 7. The orchestrator's status, setup and removal answer the error's own text: the status a path it could not make
+ *    (a class's name, Node's code), the setup an mcp.json the system refuses on its fallback, when `claude mcp add`
+ *    failed (its path, so the home folder). Or an mcp.json that is not JSON there loses Tars's words to "Error: " before
+ *    them, and its code; or a Tars run from its disk image is no longer told so. The removal tries each of its two
+ *    steps on its own, so its last catch is reached by nothing it calls: the guard (no-raw-error-answers.test.ts)
+ *    reads that answer, and nothing here plants it.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
