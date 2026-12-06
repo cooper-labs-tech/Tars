@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'Starting an agent twice in a row, or from two pages at once, no longer types the second start\'s command into the CLI the first one is bringing up. The second start now waits for that CLI, up to 15 seconds, and types nothing into it.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
