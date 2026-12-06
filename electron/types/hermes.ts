@@ -57,6 +57,12 @@ export function sessionToken(conn: HermesConnection): string | undefined {
   return conn.authMode === 'oauth' ? undefined : conn.token;
 }
 
+/**
+ * What a call says when the address in Settings, Hermes is not a URL: Tars's words, with no code, and never what was
+ * typed, which can hold anything.
+ */
+export const NOT_A_GATEWAY_URL = 'The Hermes address set in Settings is not a valid URL. Correct it in Settings, Hermes.';
+
 /** The HTTP base URL a given config resolves to. */
 export function resolveHermesBaseUrl(conn: HermesConnection): string {
   switch (conn.mode) {

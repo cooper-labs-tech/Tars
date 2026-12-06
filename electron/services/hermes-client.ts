@@ -2,10 +2,11 @@ import * as http from 'http';
 import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
-import { HermesConnection, resolveHermesBaseUrl, sessionToken } from '../types/hermes';
+import { HermesConnection, resolveHermesBaseUrl, sessionToken, NOT_A_GATEWAY_URL } from '../types/hermes';
 import { DATA_DIR, privatePath } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
+import { Refusal } from '../utils/answer-error';
 
 /**
  * Minimal Hermes gateway client.
@@ -220,7 +221,7 @@ export function hermesRequest(
   const { method = 'GET', body, token, timeoutMs = 10000 } = options;
   return new Promise((resolve, reject) => {
     let target: URL;
-    try { target = new URL(baseUrl + pathname); } catch { reject(new Error('Invalid gateway URL')); return; }
+    try { target = new URL(baseUrl + pathname); } catch { reject(new Refusal(NOT_A_GATEWAY_URL)); return; }
 
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = { Accept: 'application/json' };

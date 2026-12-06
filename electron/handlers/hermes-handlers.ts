@@ -60,11 +60,13 @@ import {
   fetchHermesMemoryProviders,
   setHermesMemoryProvider,
 } from '../services/hermes-client';
+import { errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
 import {
   HermesConnection,
   defaultHermesConnection,
   resolveHermesBaseUrl,
   HERMES_DEFAULT_PORT,
+  NOT_A_GATEWAY_URL,
 } from '../types/hermes';
 
 const execFileAsync = promisify(execFile);
@@ -109,7 +111,35 @@ async function viaGateway<T>(call: (conn: HermesConnection) => Promise<T>): Prom
   const configured = configuredHermesConnection();
   if (!configured) return { success: false, error: 'Hermes is not configured. Set it up in Settings.' };
   if ('unusable' in configured) return { success: false, error: configured.unusable };
-  return call(configured.conn);
+  try {
+    return await call(configured.conn);
+  } catch (err) {
+    const code = errorCode(err);
+    const advice = err instanceof Refusal ? undefined : gatewayAdvice(code, configured.conn);
+    if (!advice) throw err;
+    console.error(`[hermes] ${advice}`, err);
+    throw new Refusal(advice, code);
+  }
+}
+
+/**
+ * What a person can do about a gateway Tars could not talk to, chosen by the cause's code and never by the error's
+ * words, which no longer reach the window: the advice the Kanban gave from them. The gateway is named by its host and
+ * port alone, as a URL can hold a path, and a name and password.
+ */
+function gatewayAdvice(code: ErrorCode | undefined, conn: HermesConnection): string | undefined {
+  let at: string;
+  try {
+    at = new URL(resolveHermesBaseUrl(conn)).host;
+  } catch {
+    return undefined;
+  }
+  switch (code) {
+    case 'offline': return `Hermes does not answer at ${at}. Start Hermes, or check its address in Settings.`;
+    case 'timeout': return `Hermes did not answer in time at ${at}. It may be offline, or out of the network's reach.`;
+    case 'tls': return `The certificate of Hermes at ${at} was refused. Check it, or use http for a tunnelled port.`;
+    default: return undefined;
+  }
 }
 
 /**
@@ -224,7 +254,7 @@ function importDesktopConfig(): DesktopImport | null {
 function hermesGet(baseUrl: string, pathname: string, token?: string, timeoutMs = 6000): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
     let target: URL;
-    try { target = new URL(baseUrl + pathname); } catch { reject(new Error('Invalid gateway URL')); return; }
+    try { target = new URL(baseUrl + pathname); } catch { reject(new Refusal(NOT_A_GATEWAY_URL)); return; }
     const mod = target.protocol === 'https:' ? https : http;
     const req = mod.request(target, {
       method: 'GET',
@@ -491,27 +521,27 @@ export function registerHermesHandlers(): void {
   // ── Kanban (the board lives in Hermes; Tars is a client) ──
   handle('hermes:kanban:board', async (_event, params: { board?: string } = {}) => {
     return viaGateway(conn => fetchHermesBoard(conn, params?.board));
-  });
+  }, 'Tars could not read the Hermes board.');
 
   handle('hermes:kanban:createTask', async (_event, task: Record<string, unknown>) => {
     return viaGateway(conn => createHermesTask(conn, task));
-  });
+  }, 'Tars could not add the task to the Hermes board.');
 
   handle('hermes:kanban:updateTask', async (_event, params: { taskId: string; patch: Record<string, unknown> }) => {
     return viaGateway(conn => updateHermesTask(conn, params.taskId, params.patch));
-  });
+  }, 'Tars could not change the task on the Hermes board.');
 
   handle('hermes:kanban:getTask', async (_event, params: { taskId: string }) => {
     return viaGateway(conn => getHermesTask(conn, params.taskId));
-  });
+  }, 'Tars could not read the task on the Hermes board.');
 
   handle('hermes:kanban:deleteTask', async (_event, params: { taskId: string }) => {
     return viaGateway(conn => deleteHermesTask(conn, params.taskId));
-  });
+  }, 'Tars could not delete the task from the Hermes board.');
 
   handle('hermes:kanban:addComment', async (_event, params: { taskId: string; body: string }) => {
     return viaGateway(conn => addHermesTaskComment(conn, params.taskId, params.body));
-  });
+  }, 'Tars could not add the comment to the Hermes board.');
 
   // ── MCP servers the gateway itself has registered (gbrain, pencil, …) ──
   // Distinct from Tars' own mcp-* fleet: this asks the gateway what it knows,
