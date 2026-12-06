@@ -180,7 +180,7 @@ Logs land in `~/Tars-sandbox/tars.log`.
 
 ```bash
 npm run lint            # eslint (flat config, eslint.config.mjs)
-npm run lint:design     # design guardrail, see below
+npm run lint:design     # design guardrail and token coherence, see below
 ```
 
 ---
@@ -448,10 +448,10 @@ that number is non-zero.
 ### Design lint: `npm run lint:design`
 
 ```bash
-node scripts/design-lint.mjs
+node scripts/design-lint.mjs && node scripts/design-coherence.mjs
 ```
 
-Reads the `.ts`, `.tsx` and `.css` files under `src/`, excluding `src/components/ui/` and
+The guardrail first. It reads the `.ts`, `.tsx` and `.css` files under `src/`, excluding `src/components/ui/` and
 `src/app/icon.tsx`, for six banned patterns. Exits 1 on any hit:
 
 | check | pattern |
@@ -483,6 +483,34 @@ of raw palette in `src/components/KanbanBoard/constants.ts` and `src/lib/provide
 lot: the Kanban table was dead code, the provider colours and marks moved into
 `src/components/ui/`, the terminal theme reads the tokens, and the `theme-color` tag was
 removed after measuring that nothing in the app listens for it.
+
+Then the coherence check, `scripts/design-coherence.mjs`. The design keeps its colour tokens in
+three copies, and it fails when they drift apart, on any name or value, in dark or light, in either
+direction:
+- DESIGN.md: its front matter, where each value is written (a colour, or a reference to another
+  token of the same theme, `"{text-muted}"`), and its Colors table, which pairs each token with its
+  `.pen` variable and its CSS variables, and may repeat the values in Dark and Light columns;
+- `src/app/globals.css`: `:root` for light and `.dark` for dark, then `@theme`, read as the page
+  reads them, with `var()` chains followed to the colour they end on;
+- the `b-*` colour variables of `design/modern-a.pen`.
+
+The pairing with the `.pen` is the table's `.pen` column, and nothing else: a row that names no
+variable, a variable the `.pen` lacks, and a `b-*` colour no row names are each reported. The same
+colour spelt two ways is the same: case, `` `#000000` @ 70% ``, `#000000B3`, `rgba()`. A colour
+written another way (a name, `transparent`, `hsl()`, `oklch()`, `color-mix()`) is still a colour:
+listed, it is reported as a spelling the check cannot compare; unlisted, as a colour no token
+lists. A colour `@theme` writes for Tailwind's `bg-*`, `text-*` and `border-*` is accounted for
+only when its `var()` chain reaches a listed variable, as `--color-accent: var(--accent)` does.
+Only what is plainly not a colour (a length, a number, a duration, a font, a keyword) is
+left alone, and so is a colour written as bare channels, `--x: 12 80% 50%` used through
+`hsl(var(--x))`: it reads as three numbers. `globals.css` has none today.
+
+It prints every difference and exits 1 on any. It exits 2 when a copy cannot be read or is not
+what it should be: a missing file, a `.pen` that is not JSON or has no variables, a DESIGN.md
+without its colours, its table or the table's `.pen` column, a front matter value that is neither a
+colour nor a reference, a reference to a token its theme lacks or one that loops, a table value that
+is not a colour, a stylesheet without `:root` or `.dark`. It compares colours only: the type scale,
+spacing and the layout's measures are DESIGN.md's alone.
 
 ### Private names: `npm run check:names`
 
