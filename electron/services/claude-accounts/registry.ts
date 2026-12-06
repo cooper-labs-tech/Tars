@@ -6,7 +6,7 @@ import { privatePath } from '../../constants';
 import { writeSecretFileSync } from '../../utils/secret-file';
 import type { ClaudeAccount, ClaudeAccountsSettings } from '../../types';
 import { claudeAccountsAvailable } from '../../platform/claude-accounts';
-import { Refusal } from '../../utils/answer-error';
+import { because, errorCode, Refusal } from '../../utils/answer-error';
 
 /**
  * Which Claude accounts Tars may launch agents on (DESIGN-COMPTES-CLAUDE.md, B1).
@@ -152,7 +152,10 @@ export function registryProblem(): string | null {
     text = fs.readFileSync(accountsFile(), 'utf-8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    return `~/.tars-private/claude-accounts.json cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing is changed until it can.`;
+    // The cause in words on the page; the error itself, its code and path, in the log.
+    console.warn('[claude-accounts] the registry cannot be read', err);
+    const code = errorCode(err);
+    return `~/.tars-private/claude-accounts.json cannot be read${code ? `: ${because(code)}` : ''}. Nothing is changed until it can.`;
   }
   try {
     const parsed: unknown = JSON.parse(text);

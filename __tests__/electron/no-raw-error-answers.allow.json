@@ -107,7 +107,6 @@
   "electron/services/claude-accounts/auth.ts | else resolve({ code, stdout, stderr });": 1,
   "electron/services/claude-accounts/auth.ts | if (spawnError) resolve({ code: -1, stdout, stderr, spawnError });": 1,
   "electron/services/claude-accounts/auth.ts | return Promise.resolve({ code: -1, stdout: '', stderr: '', spawnError: err as Error });": 1,
-  "electron/services/claude-accounts/registry.ts | return `~/.tars-private/claude-accounts.json cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing is changed until it can.`;": 1,
   "electron/services/claude-accounts/usage-probe.ts | child.on('error', err => settle(err));": 1,
   "electron/services/cli-updater.ts | const errors = lines(run.stderr).filter(l => /error/i.test(l)).slice(0, 2);": 1,
   "electron/services/cli-updater.ts | const said = errors.length > 0 ? errors.join('; ') : lines(run.stderr)[0] ?? lines(run.stdout).pop();": 1,
