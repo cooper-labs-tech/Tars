@@ -77,7 +77,8 @@
         "to": "cliproxy",
         "filter": [
           "cli-proxy-api",
-          "cli-proxy-api.exe"
+          "cli-proxy-api.exe",
+          "NOTICE"
         ]
       },
       {
