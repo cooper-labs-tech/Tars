@@ -44,6 +44,15 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  * 8. Written before the code: a file's failure said through describeSecretFileError (electron/utils/secret-file.ts),
  *    which answers Tars's words (errorCode, because) and never the error's code or text, is still counted: the
  *    chats.json answers that say why stay listed, and the list never empties.
+ * 9. Written before the code: an allowed helper's own body, in its own file, is where an error becomes Tars's words,
+ *    and is counted there: gitRefusal's last line (electron/core/chat-slots.ts) stays listed, and the list never
+ *    empties. Or, over-read, a function of the same name in another file is let through with it.
+ * 10. Written before the code: NoTerminalLeft's sentence (the terminals in use, the limit, how to free one: Tars's
+ *    own count, nothing of an error's text) is counted where it is handed on, through markNoTerminal and
+ *    noTerminalAnswer (electron/core/no-terminal.ts) and apiAnswerForError (electron/core/pty-pool.ts), at each call
+ *    and in their bodies. Each answers any other error with nothing of it (false, undefined, 'Internal server
+ *    error'), as no-terminal.test.ts and pty-pool.test.ts show. Or, over-read, a function of one of their names in
+ *    another file is let through.
  *
  * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
  * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
@@ -185,4 +194,9 @@ describe('no error\'s own text leaves main', () => {
     // Beside it, the error itself is still counted.
     expect(rawErrorUses(CATCH('return { reason: `(${describeSecretFileError(err)}) ${(err as Error).message}` };'), 'planted.ts')).toHaveLength(1);
   });
+
+  it.todo("9. it counts nothing in gitRefusal's own body, in its own file");
+  it.todo('9. it still counts the same body under the same name in another file');
+  it.todo("10. it counts nothing for NoTerminalLeft's sentence handed on through its three helpers, at the call and in their bodies");
+  it.todo("10. it still counts a body of one of their names in another file, and another error's text beside a call");
 });

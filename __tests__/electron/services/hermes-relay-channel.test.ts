@@ -34,6 +34,8 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *    word is sent, the plugin refuses the whole list, and no project can be reached; a project added to the fleet or
  *    gone from it is not told to the plugin at the next round, nor are the names again once the plugin has lost them;
  *    or they are posted at every round when nothing changed, in another case included.
+ * 12. With no Hermes connection at all, the status reads as if Hermes were down ('unreachable'), and the user is told
+ *    to start Hermes rather than to connect it; or Hermes down reads as no connection.
  *
  * A real HTTP stand-in for the plugin's routes (fixtures/fake-tars-relay.ts), the real connection file under a
  * throwaway HOME, the real channel module, loaded again to play a restart.
@@ -244,6 +246,8 @@ describe('the status', () => {
 
     expect(states).toEqual({ ok: 'ready', down: 'unreachable', missing: 'plugin-missing', unconfigured: 'not-configured', unauthorized: 'unauthorized', off: 'off' });
   });
+
+  it.todo('12. with no Hermes connection at all, says so, not that Hermes is down');
 
   it('7. counts what waits for Hermes', async () => {
     fake.mode = 'down';

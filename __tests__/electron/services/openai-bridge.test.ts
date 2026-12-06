@@ -209,6 +209,10 @@ describe('translating a turn', () => {
     expect(tools[0].function.parameters).toMatchObject({ type: 'object' });
   });
 
+  // Written before the bridge answered through answerError: a block it cannot translate is refused in its own words,
+  // a 400, and the vendor is never asked.
+  it.todo('refuses a block it cannot translate with its own sentence, without calling the vendor');
+
   it('streams as Anthropic block-delta events', async () => {
     received.length = 0;
     const res = await fetch(`http://127.0.0.1:${BRIDGE_PORT}/custom/v1/messages`, {

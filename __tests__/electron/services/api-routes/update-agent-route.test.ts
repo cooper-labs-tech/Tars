@@ -44,6 +44,9 @@ import { EventEmitter } from 'events';
  *     what agents are never handed (the Audit's L1 on #480).
  * 12c. The same folder is taken by the window's agent:update, which calls
  *     core/agent-update.ts without the route's check (the Audit's L4 on #480).
+ * 12d. The window's agent:update, which takes a role (the route refuses one,
+ *     7), answers a role it does not know with something other than the
+ *     refusal's own sentence, word for word.
  *
  * When it applies (a running turn is never cut)
  * 13. A change of provider or CLI path while a CLI runs, or starts, in the
@@ -419,6 +422,8 @@ describe('the folder handed besides the project', () => {
     }
     expect(saveAgents).not.toHaveBeenCalled();
   });
+
+  it.todo("12d. the window's agent:update answers a role it does not know with the refusal's sentence, word for word");
 });
 
 describe('when it applies: a running turn is never cut', () => {
