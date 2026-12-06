@@ -86,9 +86,9 @@ const today = () => new Date().toISOString().slice(0, 10);
  * holds reports/ and tools/): its files move, whole and as they are, into
  * reports/notes, or reports/notes-<date> when that is taken. Nothing in it is
  * deleted. An empty notes/ is removed; a notes/ that is a link is left alone.
- * Returns where they went; or what stayed: the folder, when its files could not
- * be moved (the log says why), or a sentence when notes is not a folder; or
- * null when there was nothing to move. Its one caller reads `to` alone.
+ * Returns where they went; or the notes that stayed, when their files could
+ * not be moved or notes is not a folder (the log says why); or null when there
+ * was nothing to move. Its one caller reads `to` alone.
  */
 export function moveNotesOut(dir: string): { to: string } | { left: string } | null {
   const notes = path.join(dir, 'notes');
@@ -98,7 +98,10 @@ export function moveNotesOut(dir: string): { to: string } | { left: string } | n
   } catch {
     return null;
   }
-  if (!stat.isDirectory()) return { left: `${notes} is not a folder: left as it is` };
+  if (!stat.isDirectory()) {
+    console.warn(`[project-files] ${notes} is not a folder: left as it is`);
+    return { left: notes };
+  }
   try {
     if (fs.readdirSync(notes).length === 0) {
       fs.rmdirSync(notes);
