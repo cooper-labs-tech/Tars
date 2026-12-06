@@ -674,3 +674,60 @@ describe('11. a Hermes connection file Tars cannot use', () => {
     for (const leak of LEAKS) expect(said[0], leak).not.toContain(leak);
   });
 });
+
+describe('12. what the user reads on Telegram when Hermes does not answer a "non", or the go-aheads cannot be read', () => {
+  let said: string[];
+  let logged: ReturnType<typeof vi.spyOn>[];
+  const theLog = () => [...logs, ...logged.flatMap(spy => spy.mock.calls.flat()).map(x => (x instanceof Error ? `${x.message} ${String((x as { code?: unknown }).code)}` : String(x)))].join('\n');
+  beforeEach(() => {
+    said = [];
+    logged = [vi.spyOn(console, 'warn').mockImplementation(() => {}), vi.spyOn(console, 'error').mockImplementation(() => {})];
+  });
+  afterEach(() => { logged.forEach(spy => spy.mockRestore()); });
+
+  /** Files issue `n`, asks the user about it, and gives back the triage's deps. */
+  async function asked(n: number) {
+    const run = deps({ relay: relay({ tellUser: async (text: string) => { said.push(text); return { state: 'sent', messageId: '1' }; } }) });
+    issues = [issue(n)];
+    listenForGoAheads(run);
+    await triageOnce(run);
+    expect(asks.map(a => a.ref)).toEqual([`sentry:40${n}`]);
+    return run;
+  }
+
+  it('a "non" Hermes does not answer: Tars\'s words with the cause, the task parked, the error in the log', async () => {
+    await asked(17);
+    const [task] = tasks();
+    hermes.update = async () => { throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:9119'), { code: 'ECONNREFUSED', syscall: 'connect' }); };
+    await replyTo('4017', 'non');
+
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('its task is not archived (Hermes did not answer: the server could not be reached). It stays parked');
+    for (const leak of ['10.0.0.5', '9119', 'ECONNREFUSED', 'connect ']) expect(said[0], leak).not.toContain(leak);
+    expect(theLog()).toContain('10.0.0.5:9119');
+    expect(hermes.tasks.get(task.id)?.status).not.toBe('archived');
+  });
+
+  it.skipIf(process.platform === 'win32')('a reply while the go-aheads cannot be read: Tars\'s sentence, never the file\'s path', async () => {
+    const run = await asked(18);
+    const file = run.goAheadFile!;
+    fs.rmSync(file);
+    fs.symlinkSync(file, file); // A link to itself: its read fails with ELOOP, and Node's words name the full path.
+    await replyTo('4018', 'oui');
+
+    expect(said).toEqual(['Tars cannot read its list of Sentry go-aheads, so your reply changes nothing.']);
+    expect(theLog()).toContain(file);
+    expect(told).toEqual([]);
+  });
+
+  it('a reply while a folder stands where the go-aheads are: Tars\'s sentence, not the system\'s words', async () => {
+    const run = await asked(19);
+    const file = run.goAheadFile!;
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    await replyTo('4019', 'non');
+
+    expect(said).toEqual(['Tars cannot read its list of Sentry go-aheads, so your reply changes nothing.']);
+    expect(theLog()).toMatch(/EISDIR/);
+  });
+});
