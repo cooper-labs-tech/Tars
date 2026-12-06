@@ -311,6 +311,49 @@ describe('the file', () => {
         warned.mockRestore();
       }
     });
+
+    /** How many times the log said the registry cannot be read. */
+    const said = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.filter(c => String(c[0]).includes('the registry cannot be read')).length;
+
+    it('logs it once however often it is read, and again when it breaks after being fine', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      expect(registryProblem()).toBeNull();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        fs.mkdirSync(accountsFile(), { recursive: true });
+        for (let i = 0; i < 3; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        expect(said(warned)).toBe(1);
+        fs.rmdirSync(accountsFile());
+        expect(registryProblem()).toBeNull();
+        fs.mkdirSync(accountsFile());
+        for (let i = 0; i < 3; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        expect(said(warned)).toBe(2);
+      } finally {
+        if (fs.existsSync(accountsFile())) fs.rmdirSync(accountsFile());
+        warned.mockRestore();
+      }
+    });
+
+    it.skipIf(process.getuid?.() === 0)('logs it again when what is wrong changes, once', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      expect(registryProblem()).toBeNull();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        fs.mkdirSync(accountsFile(), { recursive: true });
+        registryProblem();
+        registryProblem();
+        fs.rmdirSync(accountsFile());
+        fs.writeFileSync(accountsFile(), JSON.stringify(defaultAccountsSettings()));
+        fs.chmodSync(accountsFile(), 0o000);
+        for (let i = 0; i < 3; i++) expect(registryProblem()).toMatch(/the system did not allow it/);
+        expect(said(warned)).toBe(2);
+        expect(logged(warned)).toMatch(/EISDIR[\s\S]*EACCES/);
+      } finally {
+        if (fs.existsSync(accountsFile()) && fs.statSync(accountsFile()).isDirectory()) fs.rmdirSync(accountsFile());
+        else if (fs.existsSync(accountsFile())) fs.chmodSync(accountsFile(), 0o600);
+        warned.mockRestore();
+      }
+    });
   });
 
   it('has no problem with a file that is absent or reads', () => {
