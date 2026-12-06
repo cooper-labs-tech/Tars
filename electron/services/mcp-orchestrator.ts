@@ -486,10 +486,14 @@ export function setupOrchestratorSetupHandler(): void {
       }
 
       // Check if orchestrator exists
+      // The path is under the app's resources, which hold the account's name in a development run or for a Tars
+      // kept in ~/Applications: the log keeps it, the answer does not.
       if (!fs.existsSync(orchestratorPath)) {
+        console.error(`[orchestrator] its server is not in the app: ${orchestratorPath}`);
         return {
           success: false,
-          error: `MCP orchestrator not found at ${orchestratorPath}. Try reinstalling the app.`
+          error: 'The orchestrator\'s server is missing from this copy of Tars: reinstalling Tars puts it back.',
+          code: 'missing' as const,
         };
       }
 
