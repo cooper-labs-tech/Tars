@@ -40,6 +40,9 @@ import type { AgentStatus } from '../../../electron/types';
  *     not named as agents.json's are (the ISO time).
  * W9. While the correctors file cannot be read, naming correctors answers true or writes over it (every other
  *     project's correctors lost); or the correctors and the listing show no corrector without saying why.
+ * W10. A shape edited by hand that the load lets through makes the listing or the thread throw: a refusal without its
+ *     text or reason, a summary's entries without their text, a correction's "about" that is not a string, a phone's
+ *     record without its text.
  */
 
 const A = '/projects/alpha';
@@ -229,5 +232,38 @@ describe('W9. the correctors when their file could not be read', () => {
     expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(true);
     expect(await invoke('lessons:correctors', A)).toEqual({ correctors: ['audit'] });
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).projects['/projects/beta']).toEqual(['b1']);
+  });
+});
+
+describe('W10. a shape edited by hand that the load lets through', () => {
+  it('the listing and the thread show a missing or non-string text as empty, and never throw', async () => {
+    const lesson = seed();
+    store.flush();
+    const file = path.join(dir, 'lessons.json');
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    saved.lessons[0].correction.about = 42;
+    const at = '2026-12-07T09:00:00.000Z';
+    saved.refusals = [{ id: 'lr-a', at, agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', notifiedAt: at, phone: { text: 7, leftOut: false, state: 'sent', at } }];
+    saved.summaries = [{
+      id: 'lsum-a', projectPath: A, from: at, to: at, sentAt: at,
+      learned: [{ id: lesson.id, about: ['x'] }], drawnAgain: [{ id: lesson.id }], refusals: [{ id: 'lr-a' }], phone: { leftOut: true, state: 'sent', at },
+    }];
+    fs.writeFileSync(file, JSON.stringify(saved));
+    store = open();
+    resetLessonsStore(store);
+    expect(store.loadFailure()).toBeUndefined();
+    type Listed = { lessons: Array<{ correction: { about?: unknown } }>; refusals: Array<{ text: unknown; detail: unknown }> };
+    const list = await invoke('lessons:list') as Listed;
+    expect(list.lessons[0].correction.about).toBe('');
+    expect(list.refusals.map(r => [r.text, r.detail])).toEqual([['', '']]);
+    type Shown = { text: unknown; detail?: unknown; quote?: unknown; about?: unknown; phone?: { text: unknown } };
+    const thread = await invoke('lessons:thread', A) as {
+      notices: Shown[]; summaries: Array<{ learned: Shown[]; drawnAgain: Shown[]; refusals: Shown[]; phone?: { text: unknown } }>;
+    };
+    const [n] = thread.notices;
+    expect([n.text, n.detail, n.phone?.text]).toEqual(['', '', '']);
+    const [s] = thread.summaries;
+    expect([s.learned[0].text, s.learned[0].quote, s.learned[0].about, s.drawnAgain[0].text]).toEqual(['', '', '', '']);
+    expect([s.refusals[0].text, s.refusals[0].detail, s.phone?.text]).toEqual(['', '', '']);
   });
 });
