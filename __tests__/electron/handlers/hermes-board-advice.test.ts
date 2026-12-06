@@ -34,6 +34,19 @@
  * 10. The Brain page's Hermes source (memoryStatus, which memory:sources answers with the saved connection) gives the
  *    error's own words as its detail when the gateway cannot be read. It must give the same advice, chosen by the same
  *    code, Tars's sentence for a failure with no advice, and a Refusal's words as they are; the error goes to the log.
+ * 11. Settings' sign-in (signInHermes, hermes:signIn) answers the error's own words when it cannot reach the gateway.
+ *    It must answer the same advice, "Tars could not sign in to Hermes." for a failure with no advice, and a Refusal's
+ *    words as they are; the error goes to the log.
+ * 12. A Brain search (searchMemory, which memory:search and the agents' memory_search answer) lists the Hermes error's
+ *    own words. It must list the same advice, "Tars could not search the Hermes memory." for a failure with no advice,
+ *    and a Refusal's words as they are; the error goes to the log.
+ * 13. Saving the connection (hermes:connection:save) answers a failure's own words, which name the private folder's
+ *    file by its full path. It must answer "Tars could not save the Hermes connection.", with the cause's code when one
+ *    fits; the error goes to the log.
+ * 14. The Hermes gateways' calls (hermes:gateways:add, copySecret, rotate, setProjects) answer what they throw as it
+ *    is: a machine error's words, with the private folder's path. A machine error must read Tars's sentence for the
+ *    call, with the cause's code when one fits, and be logged whole; Tars's own sentences (a gateway with no name, one
+ *    that is not there, projects not named by absolute paths, an id that is no gateway's) read word for word.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
