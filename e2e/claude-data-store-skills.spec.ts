@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, stepShot, removeHome } from './fixture.mjs';
+import { hideDevIndicator, launchSandboxed, recordValues, stepShot, removeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -28,6 +28,7 @@ test('claude data store: a skill added since the last read shows when Settings i
   const app = await launchSandboxed(electron, home, { env: { NODE_ENV: 'development', DOROTHY_DEV_URL: `${DEV_URL}/settings`, DOROTHY_API_PORT: apiPort(31484), DOROTHY_E2E: '1' } });
   try {
     const page = await app.firstWindow();
+    await hideDevIndicator(page);
     const count = () => page.locator('[data-settings-row]', { hasText: 'Installed skills' });
     // Client-side navigation only, as a person moves through the app: a page
     // load would build the store again from nothing and hide what it keeps.
