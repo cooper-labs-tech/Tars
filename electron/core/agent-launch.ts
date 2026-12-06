@@ -40,10 +40,16 @@ export interface AgentLaunchOptions {
   message?: boolean;
   /** Who sent that message: a retype of the launch's task types it under them, never as Tars (the Audit's L2 on #569). */
   sender?: MessageSender;
+  /**
+   * A window's start (agent:start): a launch already on its way is waited for (launchSettled), never launched over.
+   * A restart ends the terminal before it launches, and a wake asks sessionStarting first.
+   */
+  waitForLaunch?: boolean;
 }
 
 export type AgentLaunchResult =
   | { success: true }
+  /** cliRunning: a CLI runs in the agent's terminal, or is still on its way up there. Nothing was typed. */
   | { success: false; cliRunning?: boolean; error: string };
 
 export type AgentLauncher = (
@@ -257,6 +263,36 @@ export function launchUnlessRunning(agent: StartingAgent): object | null {
 export async function sessionStarted(agent: StartingAgent, maxWaitMs = Infinity): Promise<boolean> {
   const deadline = Date.now() + maxWaitMs;
   while (sessionStarting(agent)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return true;
+}
+
+/**
+ * A launch on its way that a window's start must not launch over: sessionStarting, unless a stop has ended it since
+ * it began. A stop leaves its launch marked for up to CLI_BOOT_MS (cliAtWork, core/agent-update.ts), and a start after
+ * it goes ahead at once. The status cannot tell the two apart: a start's own launch runs while the record still says
+ * `stopped`, until its terminal opens (clearStop, core/agent-stop.ts). A stop in the same millisecond as the launch
+ * is read as before it, so the doubt costs a wait, never a second launch.
+ */
+export function launchOnItsWay(agent: StartingAgent & { stoppedAt?: string }): boolean {
+  const launch = launchesUnderWay.get(agent.id);
+  if (!launch || !sessionStarting(agent)) return false;
+  const stoppedAt = agent.stoppedAt ? Date.parse(agent.stoppedAt) : NaN;
+  return !(stoppedAt > launch.since);
+}
+
+/**
+ * Wait, CLI_BOOT_MS at most, for a launch on its way (launchOnItsWay) to come up or be given up on, as every sender
+ * does (sessionStarted). True when none is left; false when one still is, and the caller launches nothing: its line
+ * would land in the CLI that launch brings up (QA's finding B on #766). A true answer comes back through an await,
+ * in which another start may have begun: the caller asks launchOnItsWay again, and calls launchBegins after a false
+ * answer with nothing awaited between, so two starts at once launch once.
+ */
+export async function launchSettled(agent: StartingAgent & { stoppedAt?: string }, maxWaitMs = CLI_BOOT_MS): Promise<boolean> {
+  const deadline = Date.now() + maxWaitMs;
+  while (launchOnItsWay(agent)) {
     if (Date.now() >= deadline) return false;
     await new Promise(resolve => setTimeout(resolve, 100));
   }

@@ -1606,7 +1606,7 @@ export interface ElectronAPI {
       orchestratorMode?: boolean;
       cliPath?: string | null;
     }) => Promise<{ success: boolean; error?: string; agent?: AgentStatus }>;
-    /** `{ success: false, cliRunning: true }` when a CLI still runs in the agent's terminal: nothing was typed. */
+    /** `{ success: false, cliRunning: true }` when a CLI still runs in the agent's terminal, or another launch of it is still on its way up after 15 s: nothing was typed. A start during another launch waits for it first. */
     /** `code: 'no_terminal'` when the machine had no terminal left: `error` says how many of how many and what frees one, and the agent reads 'error' with it (asleep, it stays asleep with it). */
     start: (params: { id: string; prompt: string; options?: { model?: string; resume?: boolean; provider?: AgentProvider; localModel?: string } }) => Promise<{ success: boolean; cliRunning?: boolean; error?: string; code?: 'no_terminal' }>;
     get: (id: string) => Promise<AgentStatus | null>;

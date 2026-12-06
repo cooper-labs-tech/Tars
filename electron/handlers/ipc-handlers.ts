@@ -65,7 +65,7 @@ import { tasksReport } from '../services/task-watch';
 import type { TaskQuery } from '../services/task-cost';
 import { oneReadingAtATime } from '../core/one-reading-at-a-time';
 import { consumeResumeSessionId, resolveResumeSessionId, spendResume } from '../utils/resume-session';
-import { registerAgentLauncher, launchAgent, launchBegins, launchAbandoned, sessionStarting, type AgentLauncher } from '../core/agent-launch';
+import { registerAgentLauncher, launchAgent, launchBegins, launchAbandoned, launchOnItsWay, launchSettled, sessionStarting, type AgentLauncher } from '../core/agent-launch';
 import { noTerminalAnswer } from '../core/no-terminal';
 import { orchestratorMoved } from '../core/chat-identity';
 import { launchSettings, restartForSettings, noteLaunch, restartAgent, pendingRestarts } from '../core/agent-restart';
@@ -938,6 +938,21 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
    * session over it and lose the conversation.
    */
   const startAgentCli: AgentLauncher = async (id, prompt, options) => {
+    // A window's start waits for a launch already on its way, as every sender
+    // does: typed while that launch's CLI came up, its line went into that CLI
+    // as keys (QA's finding B on #766). Once it is up, the start is refused
+    // below as over any running CLI; given up on, the start goes ahead. The
+    // last check and launchBegins run with nothing awaited between them, so
+    // two starts at once launch once.
+    const waiting = options?.waitForLaunch ? agents.get(id) : undefined;
+    while (waiting && launchOnItsWay(waiting)) {
+      if (await launchSettled(waiting)) continue;
+      return {
+        success: false,
+        cliRunning: true,
+        error: `${waiting.name || id} is already starting: its CLI is still on its way up in its terminal. Nothing was typed into it: give it the task there once it is up.`,
+      };
+    }
     const launch = launchBegins(id, { withTask: !!prompt?.trim() });
     try {
       const result = await launchInTerminal(id, prompt, options);
@@ -961,7 +976,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     // within the RAM's limit, its settings stay the orchestrator's, and the
     // window's words are a turn, not its brief (the Audit's M1 on #379).
     try {
-      if (agents.get(id)?.kind === 'chat') return await launchAgent(id, prompt, { message: true });
+      if (agents.get(id)?.kind === 'chat') return await launchAgent(id, prompt, { message: true, waitForLaunch: true });
       // What a window may choose, and nothing else: the session a restart
       // resumes lands on a command line, and the permission the Kanban
       // automation imposes is its own. Neither is taken from an IPC message.
@@ -969,6 +984,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
         model: options?.model,
         provider: options?.provider,
         localModel: options?.localModel,
+        waitForLaunch: true,
       });
     } catch (err) {
       // No terminal left on the machine: answered with why, the agent marked (core/no-terminal.ts).
