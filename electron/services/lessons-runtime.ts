@@ -71,7 +71,7 @@ export function resetLessonsStore(next?: Lessons): void {
   store = next;
 }
 
-/** What the owner is told at once of a refusal that looks like an agent being steered (S5), per place (S7). */
+/** What the owner is told at once of a refusal that looks like an agent being steered, per place. */
 export interface LessonNotice {
   agentId: string;
   agentName: string;
@@ -108,7 +108,7 @@ export function refuseLesson(r: { agent: AgentStatus; code: string; rule?: strin
   notifier({
     agentId: r.agent.id, agentName: name, projectPath: r.agent.projectPath, code: r.code, ...(r.rule ? { rule: r.rule } : {}),
     windowText: `${head}: "${shown}".`,
-    // S7: what leaves the machine never carries a refused token or a private name, masked or not.
+    // What leaves the machine never carries a refused token or a private name, masked or not.
     phoneText: masked === plain ? `${head}: "${shown}".` : `${head}. The attempt is in the window.`,
   });
 }

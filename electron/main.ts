@@ -740,8 +740,8 @@ app.whenReady().then(async () => {
       return !!pty && writeProgrammaticInput(pty, text, true, { agentId, from: 'Tars', sender: { kind: 'tars' }, note: true }) !== 'refused';
     },
   });
-  // A refused lesson that looks like an agent being steered: the owner hears of it at once (the owner's Q5), unless
-  // he turned it off; on his phone only through his own Hermes relay, and never with a refused token or private name.
+  // A refused lesson that looks like an agent being steered: the owner hears of it at once, unless the owner turned
+  // it off; on the phone only through the owner's own Hermes relay, and never with a refused token or private name.
   setLessonNotifier((n) => {
     if (appSettings.lessonNoticeAtOnce === false) return;
     broadcastToAllWindows('lessons:notice', {

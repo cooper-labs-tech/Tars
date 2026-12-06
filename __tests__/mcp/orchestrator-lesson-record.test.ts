@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
- * lesson_record, the orchestrator server's tool for a lesson drawn from a correction (reports/self-learning/PLAN.md §4;
+ * lesson_record, the orchestrator server's tool for a lesson drawn from a correction (SECURITY.md §11;
  * the route is electron/services/api-routes/lessons-routes.ts).
  *
  * Every way it can fail, written before the code:
- * R1. It sends a scope, or anything the agent adds beyond the rule, the correction and the quote (M1: no scope).
+ * R1. It sends a scope, or anything the agent adds beyond the rule, the correction and the quote: no scope.
  * R2. With no agent identity, it asks Tars anyway.
  * R3. A refusal reaches the model without its code and reason, so it cannot rewrite; or reads as a success.
  * R4. A lesson known already does not say which one, or a kept lesson does not say it is its project's only.

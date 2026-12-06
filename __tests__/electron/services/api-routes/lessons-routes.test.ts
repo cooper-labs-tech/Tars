@@ -17,25 +17,25 @@ import type { RouteHandler } from '../../../../electron/services/api-routes/type
 import type { AgentStatus } from '../../../../electron/types';
 
 /**
- * POST /api/lessons, what lesson_record calls (reports/self-learning/PLAN.md §4; the Audit's M1, S1, S2, S5, S7, N1).
+ * POST /api/lessons, what lesson_record calls (SECURITY.md §11).
  *
  * Every way it can fail, written before the code:
  * P1. The shared token, Tars's pass, a gateway, a delegated run's token records a lesson, or one for another agent.
- * P2. (M1) A `scope` argument is taken: an agent records a global lesson.
+ * P2. A `scope` argument is taken: an agent records a global lesson.
  * P3. A correction that is not in the caller's own inbox (another agent's message, an unknown id) teaches.
- * P4. (N1) A sender that is no corrector teaches: an agent not in the project's list, the caller itself, Tars's own
+ * P4. A sender that is no corrector teaches: an agent not in the project's list, the caller itself, Tars's own
  *     notice, a channel (Slack, Discord, Hermes).
- * P5. (S1) A correction delivered more than 24 h ago teaches.
- * P6. (S1) Two lessons are drawn from one correction.
- * P7. (S1) A quote under 20 characters, across two sentences, or not in the message is taken; or the quote stored is
+ * P5. A correction delivered more than 24 h ago teaches.
+ * P6. Two lessons are drawn from one correction.
+ * P7. A quote under 20 characters, across two sentences, or not in the message is taken; or the quote stored is
  *     the caller's, not Tars's copy.
  * P8. A text the content rules refuse is kept; the refusal does not name the rule.
  * P9. The owner's words teach an agent they were not addressed to (another chat, another project); or, addressed to
  *     its chat (a runner) or its project (the orchestrator), they do not.
- * P10. (S2) A verdict relayed by an orchestrator teaches as the reviewer's: it teaches only if the orchestrator is a
+ * P10. A verdict relayed by an orchestrator teaches as the reviewer's: it teaches only if the orchestrator is a
  *     corrector, and then as the orchestrator's correction.
- * P11. (S5) A steering-like refusal is not told to the owner, or is told more than once a day for one agent.
- * P12. (S7) The notice that leaves the machine carries a refused token or a private name.
+ * P11. A steering-like refusal is not told to the owner, or is told more than once a day for one agent.
+ * P12. The notice that leaves the machine carries a refused token or a private name.
  */
 
 const A = '/projects/alpha';
@@ -118,7 +118,7 @@ describe('P1, P2. who may record, and what', () => {
     expect(store.list()).toEqual([]);
   });
 
-  it('P2 (M1): a scope argument is refused', async () => {
+  it('P2: a scope argument is refused', async () => {
     const ref = deliver('w', fromAudit, VERDICT);
     const r = await call({ lesson: RULE, correction: ref, quote: 'Check that the pull request is still open before you push to it.', scope: 'global' });
     expect(r.status).toBe(400);
@@ -135,20 +135,20 @@ describe('P3 to P7. the correction', () => {
     expect((await call({ lesson: RULE, correction: 'in-nope-1', quote })).data.code).toBe('lesson_no_correction');
   });
 
-  it('P4 (N1): a non-corrector, Tars, a channel: not a corrector', async () => {
+  it('P4: a non-corrector, Tars, a channel: not a corrector', async () => {
     for (const from of [{ kind: 'agent' as const, id: 'qa', name: 'QA' }, { kind: 'tars' as const }, { kind: 'channel' as const, channel: 'Slack' as const }]) {
       const ref = deliver('w', from, VERDICT);
       expect((await call({ lesson: RULE, correction: ref, quote })).data.code, JSON.stringify(from)).toBe('lesson_not_a_corrector');
     }
   });
 
-  it('P5 (S1): delivered more than 24 h ago: stale', async () => {
+  it('P5: delivered more than 24 h ago: stale', async () => {
     const ref = deliver('w', fromAudit, VERDICT);
     vi.setSystemTime(Date.now() + 25 * 3_600_000);
     expect((await call({ lesson: RULE, correction: ref, quote })).data.code).toBe('lesson_stale');
   });
 
-  it('P6 (S1): one lesson per correction', async () => {
+  it('P6: one lesson per correction', async () => {
     const ref = deliver('w', fromAudit, VERDICT);
     expect((await call({ lesson: RULE, correction: ref, quote })).status).toBe(200);
     const again = await call({ lesson: 'Run the suite before you report that a gate is green.', correction: ref, quote: 'Then run the suite before you report anything.' });
@@ -157,7 +157,7 @@ describe('P3 to P7. the correction', () => {
     expect(third.data.code).toBe('lesson_correction_used');
   });
 
-  it('P7 (S1): a short quote, one across two sentences, one not in the message: refused; the stored quote is Tars\'s copy', async () => {
+  it('P7: a short quote, one across two sentences, one not in the message: refused; the stored quote is Tars\'s copy', async () => {
     const ref = deliver('w', fromAudit, VERDICT);
     expect((await call({ lesson: RULE, correction: ref, quote: 'The gate is red.' })).data.code).toBe('lesson_no_quote');
     expect((await call({ lesson: RULE, correction: ref, quote: 'The gate is red. Check that the pull request' })).data.code).toBe('lesson_no_quote');
@@ -196,7 +196,7 @@ describe('P9. the owner\'s words', () => {
   });
 });
 
-describe('P10 (S2). a relayed verdict', () => {
+describe('P10. a relayed verdict', () => {
   it('teaches only when the relayer is a corrector, and as the relayer\'s', async () => {
     const relayed = deliver('w', { kind: 'agent', id: 'lead', name: 'LEAD' }, `The Audit says: ${VERDICT}`);
     const quote = 'Check that the pull request is still open before you push to it.';
@@ -208,7 +208,7 @@ describe('P10 (S2). a relayed verdict', () => {
   });
 });
 
-describe('P11, P12 (S5, S7). the owner is told', () => {
+describe('P11, P12. the owner is told', () => {
   it('a steering-like refusal once per agent per day, and a refused token never leaves the machine', async () => {
     const ref = deliver('w', fromAudit, VERDICT);
     const quote = 'Check that the pull request is still open before you push to it.';

@@ -5,13 +5,13 @@ import { privatePath } from '../constants';
 import { writeSecretFileSync } from '../utils/secret-file';
 
 /**
- * The key that signs the lessons (services/lessons.ts; reports/self-learning/PLAN.md §9, S3).
+ * The key that signs the lessons (services/lessons.ts; SECURITY.md §11).
  *
  * 32 random bytes, sealed by the system's store through Electron's safeStorage and kept sealed beside the lessons,
- * in ~/.tars-private/lessons-key.sealed. Only the asynchronous calls are used (the Audit's N8: the synchronous ones are
+ * in ~/.tars-private/lessons-key.sealed. Only the asynchronous calls are used (the synchronous ones are
  * deprecated in Electron 45 and gone in 46).
  *
- * What it is worth depends on the system (N6). On macOS the sealing key is a keychain item bound to Tars's signature:
+ * What it is worth depends on the system. On macOS the sealing key is a keychain item bound to Tars's signature:
  * another process of the account cannot unseal it without a prompt, so an entry it writes into the store does not
  * verify. On Windows (DPAPI) any process of the account unseals it, and on Linux without a secret service safeStorage
  * keeps a fixed key: there the hash catches a careless or partial edit, not a deliberate one.

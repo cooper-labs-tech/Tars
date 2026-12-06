@@ -654,7 +654,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('lessons:correctors', projectPath),
     setCorrectors: (projectPath: string, ids: string[]) =>
       ipcRenderer.invoke('lessons:correctors:set', projectPath, ids),
-    // A refused lesson that looks like an agent being steered, at once (the owner's Q5).
+    // A refused lesson that looks like an agent being steered, at once (lessonNoticeAtOnce).
     onNotice: (callback: (notice: unknown) => void) => {
       const listener = (_: unknown, notice: unknown) => callback(notice);
       ipcRenderer.on('lessons:notice', listener);

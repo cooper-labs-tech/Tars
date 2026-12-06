@@ -18,13 +18,13 @@ import { registerLessonsHandlers } from '../../../electron/handlers/lessons-hand
 import type { AgentStatus } from '../../../electron/types';
 
 /**
- * The window's lessons IPCs (reports/self-learning/PLAN.md §6, §7, §8; the Audit's M1, M4, S4).
+ * The window's lessons IPCs (SECURITY.md §11).
  *
  * Every way it can fail, written before the code:
- * W1. (S4) A withdrawn lesson is not named to the running agents that were given it; or is named to an agent of
+ * W1. A withdrawn lesson is not named to the running agents that were given it; or is named to an agent of
  *     another project (a project lesson), to an agent with no terminal, or to a corrector never given it.
- * W2. (M1) Promoting does not make the lesson every project's; a withdrawn lesson can be promoted back.
- * W3. (M4) The correctors are not set for that project alone, or an id that is no agent of the project is kept.
+ * W2. Promoting does not make the lesson every project's; a withdrawn lesson can be promoted back.
+ * W3. The correctors are not set for that project alone, or an id that is no agent of the project is kept.
  * W4. The listing hands the window the tripwire, or a refusal's unmasked text.
  * W5. An unknown id is reported done.
  */
@@ -71,7 +71,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('W1 (S4). withdrawing names it to the running agents given it', () => {
+describe('W1. withdrawing names it to the running agents given it', () => {
   it('a project lesson: its project\'s live agents, not a corrector, not another project, not one without a terminal', async () => {
     store.setCorrectors(A, ['audit']);
     const l = seed();
@@ -102,7 +102,7 @@ describe('W2, W5. promote', () => {
   });
 });
 
-describe('W3 (M4). correctors', () => {
+describe('W3. correctors', () => {
   it('set for one project, agents of that project only', async () => {
     await invoke('lessons:correctors:set', A, ['audit', 'beta', 'nobody']);
     expect(await invoke('lessons:correctors', A)).toEqual(['audit']);

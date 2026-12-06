@@ -10,10 +10,10 @@ import { ownerWords } from '../owner-words';
 import type { RouteApp, RouteRequest } from './types';
 
 /**
- * POST /api/lessons, what lesson_record calls (reports/self-learning/PLAN.md §4; SECURITY.md §11).
+ * POST /api/lessons, what lesson_record calls (SECURITY.md §11).
  *
  * An agent records a rule it drew from a correction it received, with its own terminal's token, for its own project:
- * no scope is taken (M1, the owner's Q4 option A: a lesson reaches every project only by his promote, in the window).
+ * no scope is taken (a lesson reaches every project only by the owner's promote, in the window).
  * Before the store sees it, Tars proves the correction: a message Tars typed into this agent (its inbox) or the
  * owner's words addressed to its own chat (to its project, for the project's orchestrator); sent by the owner or by an
  * agent the owner named a corrector of the project, never the agent itself, Tars or a channel; within 24 hours; never
@@ -48,7 +48,7 @@ function correctionOf(ref: string, caller: AgentStatus): Correction | Refusal {
     if (!e || e.to !== caller.id || e.state !== 'typed' || !e.typedAt) return notYours;
     const s = e.sender;
     const from: Correction['from'] = s.kind === 'agent' ? { kind: 'agent', id: s.id, name: s.name }
-      // A relayed message is the relayer's correction, attributed to it (S2): Tars cannot tell the relay was faithful.
+      // A relayed message is the relayer's correction, attributed to it: Tars cannot tell the relay was faithful.
       : s.kind === 'owner-relay' ? { kind: 'agent', id: s.by.id, name: s.by.name }
         // The owner's own reply on Telegram, to a question this agent asked (services/user-questions.ts).
         : s.kind === 'user' ? { kind: 'owner', via: s.via }

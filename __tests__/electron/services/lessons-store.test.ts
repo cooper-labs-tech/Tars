@@ -5,24 +5,23 @@ import * as path from 'node:path';
 import { createLessons, LESSON_SECTION_MAX, type LessonInput } from '../../../electron/services/lessons';
 
 /**
- * The lessons store and what each agent is given (reports/self-learning/PLAN.md §2, §3, §4 checks 4, 7, 8, §6, §7,
- * §8, §9; the Audit's M1, M3, M4, S1, S3, S4, S5, S6, N2, N5).
+ * The lessons store and what each agent is given (SECURITY.md §11).
  *
  * Every way it can fail, written before the code:
- * L1. (S1) Two lessons are drawn from one correction.
+ * L1. Two lessons are drawn from one correction.
  * L2. The same lesson drawn again is added as a new one, or a different one is folded into it.
  * L3. The daily rates (5 per agent, 20 per project) or the caps (40 active per project, reviewer-sourced and
- *     owner-sourced counted apart: N5) do not hold.
- * L4. (M1) A lesson reaches another project before the owner promotes it; after he does, it does not reach them.
- * L5. (S6) A corrector is given a lesson drawn from a reviewer's correction; or is denied an owner-sourced one.
- * L6. (S4) A withdrawn lesson is still given; or is not named as withdrawn for 30 days; or is named for ever.
- * L7. (S3) An entry edited or added by hand, without Tars's key, is given to agents; with no key at all, anything is.
+ *     owner-sourced counted apart) do not hold.
+ * L4. A lesson reaches another project before the owner promotes it; after the owner does, it does not reach them.
+ * L5. A corrector is given a lesson drawn from a reviewer's correction; or is denied an owner-sourced one.
+ * L6. A withdrawn lesson is still given; or is not named as withdrawn for 30 days; or is named for ever.
+ * L7. An entry edited or added by hand, without Tars's key, is given to agents; with no key at all, anything is.
  * L8. (§9) An entry that breaks the content rules, even signed, is given (the rules run again on reading).
- * L9. (M3) The section does not say each lesson's words were written by an agent, or labels a lesson as the owner's.
- * L10. (N2) Over the section's size, an owner-sourced or promoted lesson is dropped before a reviewer-sourced one.
+ * L9. The section does not say each lesson's words were written by an agent, or labels a lesson as the owner's.
+ * L10. Over the section's size, an owner-sourced or promoted lesson is dropped before a reviewer-sourced one.
  * L11. A lesson starts a line the way Tars's own lines start.
- * L12. (S5) A steering-like refusal tells the owner more than once a day for the same agent, or not at all.
- * L13. (M4) The correctors list is read from anywhere but its own file in the private folder.
+ * L12. A steering-like refusal tells the owner more than once a day for the same agent, or not at all.
+ * L13. The correctors list is read from anywhere but its own file in the private folder.
  * L14. The store is lost at a restart, or readable by others (not 0600).
  */
 
@@ -109,7 +108,7 @@ describe('L3. rates and caps', () => {
     expect(s.list()).toEqual([]);
   });
 
-  it('N5: 40 active reviewer-sourced lessons fill their cap, and owner-sourced ones still go in', () => {
+  it('the caps: 40 active reviewer-sourced lessons fill their cap, and owner-sourced ones still go in', () => {
     const s = make();
     for (let i = 0; i < 40; i++) {
       clock += 24 * 3_600_000;
@@ -136,7 +135,7 @@ describe('L4, L5. where a lesson applies', () => {
     expect(s.forAgent(worker(B)).active[0].scope).toBe('global');
   });
 
-  it('L5 (S6): a corrector of the project is not given a reviewer-sourced lesson, and is given an owner-sourced one', () => {
+  it('L5: a corrector of the project is not given a reviewer-sourced lesson, and is given an owner-sourced one', () => {
     const s = make();
     s.setCorrectors(A, ['audit']);
     s.record(input());
@@ -146,7 +145,7 @@ describe('L4, L5. where a lesson applies', () => {
   });
 });
 
-describe('L6 (S4). withdrawn lessons', () => {
+describe('L6. withdrawn lessons', () => {
   it('not given, named as withdrawn for 30 days, then no more', () => {
     const s = make();
     const r = s.record(input());
@@ -159,7 +158,7 @@ describe('L6 (S4). withdrawn lessons', () => {
   });
 });
 
-describe('L7, L8 (S3, §9). what Tars did not write is not given', () => {
+describe('L7, L8. what Tars did not write is not given', () => {
   it('L7: an entry edited by hand is not given, and counted as untrusted', () => {
     const s = make();
     s.record(input());
@@ -191,7 +190,7 @@ describe('L7, L8 (S3, §9). what Tars did not write is not given', () => {
 });
 
 describe('L9 to L11. the section an agent is given', () => {
-  it('L9 (M3): the preamble says an agent wrote each lesson; the labels say who drew it from whose correction', () => {
+  it('L9: the preamble says an agent wrote each lesson; the labels say who drew it from whose correction', () => {
     const s = make();
     const r = s.record(input());
     s.record(input({ source: 'owner', correctedBy: { kind: 'owner', via: 'window' }, text: 'Answer the owner in French, and keep the code in English.' }));
@@ -203,7 +202,7 @@ describe('L9 to L11. the section an agent is given', () => {
     expect(section).not.toMatch(/\(.*from the owner\)/);
   });
 
-  it('L10 (N2): over the size, reviewer-sourced lessons go first, then owner-sourced, promoted ones last', () => {
+  it('L10: over the size, reviewer-sourced lessons go first, then owner-sourced, promoted ones last', () => {
     const s = make();
     const long = (c: string) => `${c} ${'keep the branch and its checks in order '.repeat(6)}`.slice(0, 270).trim();
     const owner = s.record(input({ source: 'owner', correctedBy: { kind: 'owner', via: 'window' }, text: long('Owner rule:') }));
@@ -235,7 +234,7 @@ describe('L9 to L11. the section an agent is given', () => {
   });
 });
 
-describe('L12 (S5). the immediate notice', () => {
+describe('L12. the immediate notice', () => {
   it('a steering-like refusal tells the owner once per agent per day; a limit does not', () => {
     const s = make();
     const ref = (code: string) => s.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code, detail: 'x', text: 'some text' });
@@ -250,7 +249,7 @@ describe('L12 (S5). the immediate notice', () => {
 });
 
 describe('L13, L14. the files', () => {
-  it('L13 (M4): the correctors come from their own file, set only through setCorrectors', () => {
+  it('L13: the correctors come from their own file, set only through setCorrectors', () => {
     const s = make();
     expect(s.correctorsOf(A)).toEqual([]);
     s.setCorrectors(A, ['audit', 'qa']);

@@ -4,19 +4,19 @@ import { writeSecretFileSync } from '../utils/secret-file';
 import { checkLessonText, normaliseLessonText, sameLesson, type NameLists } from './lesson-text';
 
 /**
- * Lessons agents draw from their corrections (reports/self-learning/PLAN.md; the Audit's SOUND at revision 2).
+ * Lessons agents draw from their corrections (SECURITY.md §11).
  *
  * One store, written by Tars alone, in ~/.tars-private (the provenance quotes corrections agents are not handed). A
  * lesson an agent records is its project's and applies there at once; it reaches every project only when the owner
- * promotes it from the window (option A, the default of the owner's Q4). What each agent is given at the start of its
+ * promotes it from the window. What each agent is given at the start of its
  * sessions comes from sectionFor: the active lessons of its project and the promoted ones, minus a reviewer-sourced
- * lesson when the agent is one of the project's correctors (S6), under a preamble saying an agent wrote each one
- * (M3), within LESSON_SECTION_MAX, and the lessons the owner withdrew in the last 30 days named as withdrawn (S4).
+ * lesson when the agent is one of the project's correctors, under a preamble saying an agent wrote each one,
+ * within LESSON_SECTION_MAX, and the lessons the owner withdrew in the last 30 days named as withdrawn.
  *
- * Every entry carries a keyed hash (S3): an entry Tars did not write, or one edited since, is never given, and with no
+ * Every entry carries a keyed hash: an entry Tars did not write, or one edited since, is never given, and with no
  * key nothing is given or recorded. The key comes from Tars's sealed store (services/lessons-key.ts, Electron's
  * safeStorage): on macOS, a keychain item bound to the app; on Windows (DPAPI) and on Linux without a secret service,
- * any process of the account can read it, and the hash then only catches a careless edit (N6). The content rules
+ * any process of the account can read it, and the hash then only catches a careless edit. The content rules
  * run again on every lesson as it is read: a lesson that breaks them today (a name added to the fleet since) is not
  * given.
  */
@@ -52,7 +52,7 @@ export interface LessonRefusal {
   projectPath: string;
   code: string;
   detail: string;
-  /** What the agent tried to record, as it sent it: shown masked in the window, never sent off the machine (S7). */
+  /** What the agent tried to record, as it sent it: shown masked in the window, never sent off the machine. */
   text: string;
 }
 
@@ -72,16 +72,16 @@ export interface LessonsDeps {
   writeDelayMs?: number;
 }
 
-/** The most an agent's section holds of lesson lines, in bytes (N2: what is dropped first, sectionFor). */
+/** The most an agent's section holds of lesson lines, in bytes (what is dropped first: sectionFor). */
 export const LESSON_SECTION_MAX = 4096;
 export const PER_AGENT_DAILY = 5;
 export const PER_PROJECT_DAILY = 20;
-/** Active project lessons per project, per source (N5: owner-sourced ones counted apart). */
+/** Active project lessons per project, per source (owner-sourced ones counted apart). */
 export const PER_PROJECT_ACTIVE = 40;
 export const WITHDRAWN_NAMED_MS = 30 * 24 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
 const REFUSALS_KEPT = 500;
-/** Refusals that look like an agent being steered (S5): the owner hears of them at once, once per agent per day. */
+/** Refusals that look like an agent being steered: the owner hears of them at once, once per agent per day. */
 const STEERING = new Set(['lesson_refused', 'lesson_no_quote', 'lesson_not_a_corrector', 'lesson_no_correction', 'lesson_correction_used']);
 
 const DRAWN_BY: Record<string, string> = { orchestrator: 'an orchestrator', worker: 'a worker' };
@@ -196,7 +196,7 @@ export function createLessons(deps: LessonsDeps) {
       changed();
       return { ok: true, lesson: { ...lesson } };
     },
-    /** A refusal, kept for the owner; true when the owner is to hear of it now (S5: once per agent per day). */
+    /** A refusal, kept for the owner; true when the owner is to hear of it now (once per agent per day). */
     refuse(r: Omit<LessonRefusal, 'at'>): boolean {
       refusals.push({ ...r, at: iso() });
       if (refusals.length > REFUSALS_KEPT) refusals = refusals.slice(-REFUSALS_KEPT);
@@ -218,7 +218,7 @@ export function createLessons(deps: LessonsDeps) {
       if (lessons.find(l => l.id === id)?.state !== 'active') return false;
       return resign(id, l => { l.state = 'withdrawn'; l.withdrawnAt = iso(); });
     },
-    /** The window's listing: every lesson without its hash, and whether it verifies (S3: one that does not is never given). */
+    /** The window's listing: every lesson without its hash, and whether it verifies (one that does not is never given). */
     forOwner(): Array<Omit<Lesson, 'tripwire'> & { trusted: boolean }> {
       const key = deps.tripwireKey();
       return lessons.map(l => {
@@ -244,7 +244,7 @@ export function createLessons(deps: LessonsDeps) {
     },
     /**
      * The part of an agent's guide section (services/agent-guide.ts): the preamble, one line per lesson opening "- (",
-     * labelled with who drew it from whose correction (M3), within LESSON_SECTION_MAX (N2: reviewer-sourced lessons
+     * labelled with who drew it from whose correction, within LESSON_SECTION_MAX (reviewer-sourced lessons
      * dropped first, then owner-sourced, promoted ones last, oldest first in each), then the withdrawn ones named.
      * Empty when there is nothing to give.
      */
@@ -271,7 +271,7 @@ export function createLessons(deps: LessonsDeps) {
         ...withdrawn.slice(-20).map(l => `Withdrawn by the owner, do not follow: ${l.text}`),
       ].join('\n');
     },
-    /** The lesson drawn from that correction, first or again, if one was: one lesson per correction (S1). */
+    /** The lesson drawn from that correction, first or again, if one was: one lesson per correction. */
     drawnFrom(ref: string): string | undefined {
       return lessons.find(l => l.correction.ref === ref || l.seenAgain.some(s => s.ref === ref))?.id;
     },
@@ -292,7 +292,7 @@ export function createLessons(deps: LessonsDeps) {
     correctorsOf(projectPath: string): string[] {
       return readCorrectors()[projectPath] ?? [];
     },
-    /** The window's act only (M4): the agents whose direct corrections teach in this project. */
+    /** The window's act only: the agents whose direct corrections teach in this project. */
     setCorrectors(projectPath: string, ids: string[]): void {
       const all = readCorrectors();
       all[projectPath] = [...new Set(ids.filter(x => typeof x === 'string' && x))];

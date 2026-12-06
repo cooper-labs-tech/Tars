@@ -1,5 +1,5 @@
 /**
- * A lesson's text: normalised, then checked (reports/self-learning/PLAN.md §4 check 1 and §5; the Audit's M2, N4, S7).
+ * A lesson's text: normalised, then checked (SECURITY.md §11).
  *
  * A lesson is advice about how to work, in one or two plain sentences. It is never a command to run, a place to go, a
  * permission, or a fact about a person or a secret. Every check runs on the normalised text, which is the only form
@@ -105,7 +105,7 @@ export function checkLessonText(text: string, names: NameLists): TextRefusal | n
   return null;
 }
 
-/** The text as the window may show it (S7): every token and every private name masked; the rest as it was. */
+/** The text as the window may show it: every token and every private name masked; the rest as it was. */
 export function maskForWindow(text: string, names: Pick<NameLists, 'privateNames'>): string {
   let out = text;
   for (const re of SECRET) out = out.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), '[masked]');

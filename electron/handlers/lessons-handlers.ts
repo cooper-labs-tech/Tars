@@ -3,15 +3,15 @@ import { agents } from '../core/agent-manager';
 import { lessonsStore } from '../services/lessons-runtime';
 
 /**
- * The owner's acts on the lessons, from the window only (reports/self-learning/PLAN.md §6, §8): every one an IPC,
- * none an API route, so no agent can promote, withdraw or name a corrector (M1, M4).
+ * The owner's acts on the lessons, from the window only (SECURITY.md §11): every one an IPC,
+ * none an API route, so no agent can promote, withdraw or name a corrector.
  *
  * - lessons:list: every lesson with its provenance and whether it verifies, the refusals (their text masked when they
  *   were kept), the projects' correctors.
- * - lessons:promote: a project lesson applies to every project (the owner's Q4, option A).
+ * - lessons:promote: a project lesson applies to every project, the only way one does.
  * - lessons:withdraw: no longer given; named as withdrawn in every session start for 30 days, and to every running
- *   agent that was given it, at once, by a note from Tars (S4).
- * - lessons:correctors, lessons:correctors:set: the agents whose direct corrections teach in a project (M4).
+ *   agent that was given it, at once, by a note from Tars.
+ * - lessons:correctors, lessons:correctors:set: the agents whose direct corrections teach in a project.
  */
 export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text: string) => boolean | Promise<boolean> }): void {
   ipcMain.handle('lessons:list', () => {
