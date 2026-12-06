@@ -13,6 +13,7 @@ import {
 } from '../memory-hub';
 import { usableHermesConnection } from '../hermes-config';
 import { isOverseerHermesSession } from '../overseer-store';
+import { answerError } from '../../utils/answer-error';
 
 /**
  * Memory over HTTP, for agents rather than for the renderer.
@@ -106,8 +107,7 @@ export function registerMemoryRoutes(app: RouteApp, ctx: RouteContext): void {
       });
       sendJson(result);
     } catch (err) {
-      console.error('memory/search failed:', err);
-      sendJson({ hits: [], errors: [{ source: 'project', error: String(err) }] });
+      sendJson({ hits: [], errors: [{ source: 'project', ...answerError('memory', err, 'Tars could not search the memory.') }] });
     }
   });
 
@@ -122,7 +122,7 @@ export function registerMemoryRoutes(app: RouteApp, ctx: RouteContext): void {
         }),
       });
     } catch (err) {
-      sendJson({ sources: [], error: String(err) }, 500);
+      sendJson({ sources: [], ...answerError('memory', err, 'Tars could not read the memory sources.') }, 500);
     }
   });
 
@@ -203,8 +203,7 @@ export function registerMemoryRoutes(app: RouteApp, ctx: RouteContext): void {
 
       sendJson({ success: true });
     } catch (err) {
-      console.error('memory/remember failed:', err);
-      sendJson({ success: false, error: String(err) }, 500);
+      sendJson({ success: false, ...answerError('memory', err, 'Tars could not write the observation.') }, 500);
     }
   });
 }

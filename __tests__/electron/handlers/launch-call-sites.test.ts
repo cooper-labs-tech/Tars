@@ -253,6 +253,7 @@ import { agents, initAgentPty } from '../../../electron/core/agent-manager';
 import { ptyProcesses, createQuickPty } from '../../../electron/core/pty-manager';
 import { launchAgent, resetLaunches } from '../../../electron/core/agent-launch';
 import { startWithTask, type BotFleet } from '../../../electron/services/bot-core';
+import { Refusal } from '../../../electron/utils/answer-error';
 import { performDispatch, registerAgentRoutes } from '../../../electron/services/api-routes/agent-routes';
 import type { RouteApp, RouteContext, RouteRequest } from '../../../electron/services/api-routes/types';
 import { DATA_DIR } from '../../../electron/constants';
@@ -596,7 +597,10 @@ describe('2-6. on win32', () => {
     expect(result.error).toMatch(/typed into its terminal by hand/);
 
     const fleet: BotFleet = { agents, ptyProcesses, settings: () => settings, saveAgents: vi.fn(), initAgentPty: (a) => initAgentPty(a, null, vi.fn(), vi.fn()) };
-    await expect(startWithTask(fleet, agent, TASK, 'Telegram', { resume: false, reply: vi.fn() })).rejects.toThrow(/typed into its terminal by hand/);
+    // A Refusal, so a bot says it as it is (utils/answer-error.ts).
+    const refused = await startWithTask(fleet, agent, TASK, 'Telegram', { resume: false, reply: vi.fn() }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(Refusal);
+    expect((refused as Error).message).toMatch(/typed into its terminal by hand/);
 
     expect(shell.kill).not.toHaveBeenCalled();
     expect(spawned).toHaveLength(1);

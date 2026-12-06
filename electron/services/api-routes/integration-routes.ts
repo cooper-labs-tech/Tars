@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import * as https from 'https';
 import { RouteApp, RouteContext, SendJson } from './types';
+import { answerError, Refusal } from '../../utils/answer-error';
 
 /**
  * The calls Tars makes for mcp-x and mcp-socialdata, with the user's keys
@@ -19,6 +20,9 @@ const X_API_HOST = 'api.x.com';
 const SOCIALDATA_HOST = 'api.socialdata.tools';
 /** As long as the servers waited for X or SocialData themselves (mcp-shared/src/http.ts, API_WAIT_MS). */
 const SERVICE_WAIT_MS = 60_000;
+/** What each route says when its call fails: then the cause in words, or how long it waited. */
+const X_FAILED = 'X API request failed';
+const SOCIALDATA_FAILED = 'SocialData API request failed';
 
 /** The three writes the X tools make: a post or a reply, and a delete of one tweet. */
 function xCallAllowed(method: unknown, endpoint: unknown): boolean {
@@ -55,8 +59,11 @@ function oauthHeader(method: string, url: string, creds: XCredentials): string {
   return `OAuth ${Object.keys(params).sort().map((k) => `${percentEncode(k)}="${percentEncode(params[k])}"`).join(', ')}`;
 }
 
-/** One https call: its status and its body as text. Rejects on a network failure or past the wait. */
-function call(options: https.RequestOptions, body?: string): Promise<{ status: number; data: string }> {
+/**
+ * One https call: its status and its body as text. Rejects on a network failure, or past the wait with a Refusal that
+ * says `failed` and how long it waited.
+ */
+function call(failed: string, options: https.RequestOptions, body?: string): Promise<{ status: number; data: string }> {
   return new Promise((resolve, reject) => {
     const req = https.request(options, (res) => {
       let data = '';
@@ -68,13 +75,11 @@ function call(options: https.RequestOptions, body?: string): Promise<{ status: n
     req.on('error', reject);
     // In the words every MCP server here has for a silent host (mcp-shared's noAnswerWithin).
     req.setTimeout(SERVICE_WAIT_MS);
-    req.on('timeout', () => req.destroy(new Error(`no answer within ${SERVICE_WAIT_MS / 1000} s`)));
+    req.on('timeout', () => req.destroy(new Refusal(`${failed}: no answer within ${SERVICE_WAIT_MS / 1000} s`, 'timeout')));
     if (body) req.write(body);
     req.end();
   });
 }
-
-const failure = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function registerIntegrationRoutes(app: RouteApp, ctx: RouteContext): void {
   // POST /api/x/request { method, endpoint, body? }: mcp-x's post, reply and delete.
@@ -98,7 +103,7 @@ export function registerIntegrationRoutes(app: RouteApp, ctx: RouteContext): voi
     const bodyStr = body && typeof body === 'object' ? JSON.stringify(body) : undefined;
     const url = `https://${X_API_HOST}${endpoint}`;
     try {
-      const answer = await call({
+      const answer = await call(X_FAILED, {
         hostname: X_API_HOST, port: 443, path: endpoint as string, method: method as string,
         headers: {
           Authorization: oauthHeader(method as string, url, { apiKey: xApiKey, apiSecret: xApiSecret, accessToken: xAccessToken, accessTokenSecret: xAccessTokenSecret }),
@@ -107,7 +112,7 @@ export function registerIntegrationRoutes(app: RouteApp, ctx: RouteContext): voi
       }, bodyStr);
       sendJson(answer);
     } catch (err) {
-      sendJson({ error: `X API request failed: ${failure(err)}` }, 502);
+      sendJson(answerError('x', err, `${X_FAILED}.`), 502);
     }
   });
 
@@ -131,13 +136,13 @@ export function registerIntegrationRoutes(app: RouteApp, ctx: RouteContext): voi
     }
     const qs = params.toString();
     try {
-      const answer = await call({
+      const answer = await call(SOCIALDATA_FAILED, {
         hostname: SOCIALDATA_HOST, port: 443, path: qs ? `${endpoint}?${qs}` : endpoint, method: 'GET',
         headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
       });
       sendJson(answer);
     } catch (err) {
-      sendJson({ error: `SocialData API request failed: ${failure(err)}` }, 502);
+      sendJson(answerError('socialdata', err, `${SOCIALDATA_FAILED}.`), 502);
     }
   });
 }

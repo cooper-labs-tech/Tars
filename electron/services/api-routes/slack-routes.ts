@@ -1,5 +1,24 @@
 import { RouteApp, RouteContext } from './types';
 import { chatHeadOf } from '../chat-senders';
+import { answerError, because, type ErrorCode } from '../../utils/answer-error';
+
+/**
+ * Why Slack refused a post, by the error token its client puts in `data.error`: [its tokens, Tars's words, the code].
+ * The token is Slack's fixed vocabulary, never shown: the clause is Tars's, so the agent that called send_slack can tell
+ * the user what to fix. A token not listed gets no clause.
+ */
+const SLACK_REFUSALS: ReadonlyArray<readonly [readonly string[], string, ErrorCode]> = [
+  [['invalid_auth', 'not_authed', 'account_inactive', 'token_revoked', 'token_expired'], 'the bot\'s token was refused, so check it in Settings > Slack', 'denied'],
+  [['not_in_channel', 'is_archived', 'restricted_action'], 'the bot may not post in that channel', 'denied'],
+  [['channel_not_found'], 'there is no such channel', 'missing'],
+  [['internal_error', 'fatal_error', 'service_unavailable'], because('server-error'), 'server-error'],
+];
+
+/** Whether Slack refused with one of `tokens`. */
+function isSlackToken(err: unknown, tokens: readonly string[]): boolean {
+  const said = (err as { data?: { error?: unknown } } | null)?.data?.error;
+  return typeof said === 'string' && tokens.includes(said);
+}
 
 export function registerSlackRoutes(app: RouteApp, ctx: RouteContext): void {
   // POST /api/slack/send
@@ -31,7 +50,14 @@ export function registerSlackRoutes(app: RouteApp, ctx: RouteContext): void {
       await slackApp.client.chat.postMessage(postParams);
       sendJson({ success: true });
     } catch (err) {
-      sendJson({ error: `Failed to send: ${err}` }, 500);
+      const refused = SLACK_REFUSALS.find(([tokens]) => isSlackToken(err, tokens));
+      if (refused) {
+        // Slack's refusal is no fault of Tars's: warn level, as answerStatus logs a service's.
+        console.warn('[slack] Tars could not send the message to Slack.', err);
+        sendJson({ error: `Tars could not send the message to Slack: ${refused[1]}.`, code: refused[2] }, 500);
+        return;
+      }
+      sendJson(answerError('slack', err, 'Tars could not send the message to Slack.'), 500);
     }
   });
 }

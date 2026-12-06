@@ -12,7 +12,7 @@ import { ptyProcesses } from '../core/pty-manager';
 import { projectName } from '../platform';
 import { getMainWindow } from '../core/window-manager';
 import { getClaudeStats } from './claude-service';
-import { answerError, answerStatus, type ErrorCode } from '../utils/answer-error';
+import { answerError, answerStatus, because, type ErrorCode } from '../utils/answer-error';
 import {
   findAgent, forwardToOrchestrator, listedAgents, priceUsage, projectsReport, startWithTask, statusDot, statusReport, stopNow,
   type BotFleet, type ClaudeUsageStats, type StatusGroup,
@@ -256,8 +256,8 @@ async function startCommand(text: string, say: Say, appSettings: AppSettings): P
       },
     });
   } catch (err) {
-    console.error('Failed to start agent from Discord:', err);
-    await say(`❌ Failed to start agent: ${err}`);
+    // A start refused on purpose (no room for a chat's runner) is a Refusal, said as it is.
+    await say(`❌ ${answerError('discord', err, 'Tars could not start the agent.').error}`);
   }
 }
 
@@ -301,8 +301,7 @@ const COMMANDS: Array<[(lowerText: string) => boolean, (text: string, say: Say, 
       }
       await say(usageReport(stats as ClaudeUsageStats));
     } catch (err) {
-      console.error('Failed to get usage stats:', err);
-      await say(`❌ Error fetching usage data: ${err}`);
+      await say(`❌ ${answerError('discord', err, 'Tars could not read the usage.').error}`);
     }
   }],
   [lowerText => lowerText.startsWith('start '), startCommand],
@@ -358,14 +357,31 @@ export async function sendToSuperAgentFromDiscord(channelId: string, message: st
       },
     });
   } catch (err) {
-    console.error('Failed to send to Super Agent:', err);
-    await say(`❌ Error: ${err}`);
+    await say(`❌ ${answerError('discord', err, 'Tars could not give the message to the orchestrator.').error}`);
   }
 }
 
 // ============== What Tars posts on its own ==============
 
 export type DiscordSendResult = { ok: true } | { ok: false; status: number; error: string };
+
+/**
+ * Why Discord refused a post, by the status discord.js puts on its error: [lowest, highest, Tars's words]. Discord's
+ * own words name the channel and its codes mean nothing to a person, so only the status is read, and the clause is
+ * Tars's: the agent that called send_discord can tell the user what to fix.
+ */
+const DISCORD_REFUSALS: ReadonlyArray<readonly [number, number, string]> = [
+  [401, 401, 'the bot\'s token was refused, so check it in Settings > Discord'],
+  [403, 403, 'the bot may not post in that channel'],
+  [404, 404, 'there is no such channel'],
+  [500, 599, because('server-error')],
+];
+
+/** Whether Discord answered with a status from `low` to `high`. */
+function isStatusIn(err: unknown, low: number, high: number): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === 'number' && status >= low && status <= high;
+}
 
 /**
  * Post to Discord: to `channelId`, else where the bot last answered, else the
@@ -386,7 +402,13 @@ export async function sendDiscordMessage(text: string, settings: AppSettings, ch
     await (channel as unknown as Sendable).send(post(text));
     return { ok: true };
   } catch (err) {
-    return { ok: false, status: 502, error: `Discord refused: ${err instanceof Error ? err.message : String(err)}` };
+    const refused = DISCORD_REFUSALS.find(([low, high]) => isStatusIn(err, low, high));
+    if (refused) {
+      // Discord's refusal is no fault of Tars's: warn level, as answerStatus logs a service's.
+      console.warn('[discord] Tars could not post to Discord.', err);
+      return { ok: false, status: 502, error: `Tars could not post to Discord: ${refused[2]}.` };
+    }
+    return { ok: false, status: 502, error: answerError('discord', err, 'Tars could not post to Discord.').error };
   }
 }
 

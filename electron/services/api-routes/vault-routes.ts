@@ -7,6 +7,7 @@ import { RouteApp, RouteContext } from './types';
 import { isHardLinkInto, isWithinDir } from '../../utils/path-identity';
 import { landsUnderSafeRoot } from '../../utils/real-target';
 import { unlinkRetryingSync } from '../../platform/rename-replacing';
+import { answerError } from '../../utils/answer-error';
 
 export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   // GET /api/vault/documents
@@ -39,7 +40,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const documents = db.prepare(query).all(...queryParams);
       sendJson({ documents });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not read the Vault\'s documents.'), 500);
     }
   });
 
@@ -74,7 +75,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
 
       sendJson({ success: true, document });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not save the document.'), 500);
     }
   });
 
@@ -90,7 +91,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const attachments = db.prepare('SELECT * FROM attachments WHERE document_id = ? ORDER BY created_at DESC').all(req.params.id);
       sendJson({ document, attachments });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not read this document.'), 500);
     }
   });
 
@@ -129,7 +130,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
 
       sendJson({ success: true, document });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not save the changes.'), 500);
     }
   });
 
@@ -152,7 +153,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
 
       sendJson({ success: true });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not delete the document.'), 500);
     }
   });
 
@@ -171,7 +172,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const results = ftsSearch(db, query, limit);
       sendJson({ results });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not search the Vault.'), 500);
     }
   });
 
@@ -182,7 +183,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const folders = db.prepare('SELECT * FROM folders ORDER BY name').all();
       sendJson({ folders });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not read the Vault\'s folders.'), 500);
     }
   });
 
@@ -204,7 +205,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const folder = db.prepare('SELECT * FROM folders WHERE id = ?').get(id);
       sendJson({ success: true, folder });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not create the folder.'), 500);
     }
   });
 
@@ -219,7 +220,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
 
       sendJson({ success: true });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not delete the folder.'), 500);
     }
   });
 
@@ -278,7 +279,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const attachment = db.prepare('SELECT * FROM attachments WHERE id = ?').get(id);
       sendJson({ success: true, attachment });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Tars could not attach the file.'), 500);
     }
   });
 
@@ -340,7 +341,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
         stream.pipe(req.res);
       });
     } catch (err) {
-      sendJson({ error: String(err) }, 500);
+      sendJson(answerError('vault', err, 'Could not read the file.'), 500);
     }
   });
 }

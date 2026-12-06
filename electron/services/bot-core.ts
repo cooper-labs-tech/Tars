@@ -26,6 +26,7 @@ import { noteWaker } from '../core/agent-asleep';
 import { noteLaunch, launchSettings } from '../core/agent-restart';
 import { sessionStarted, launchUnlessRunning, launchAbandoned, dialogShown, takeSlot } from '../core/agent-launch';
 import { handOffFrom, noteHandOff } from './task-ledger';
+import { Refusal } from '../utils/answer-error';
 import { guideForPrompt } from './agent-guide';
 import { mcpConfigPathFor } from './mcp-roles';
 
@@ -288,7 +289,8 @@ async function typeLaunch(
 function launchIn(agent: AgentStatus, ptyProcess: pty.IPty, workingDir: string, command: string): Launch {
   const launch = toLaunch(command, workingDir, agentPtyEnv(ptyProcess) ?? process.env);
   const refused = cliStartRefusal(agent, launch);
-  if (refused) throw new Error(refused);
+  // Tars's own sentence, which the bot says as it is (utils/answer-error.ts).
+  if (refused) throw new Refusal(refused);
   return launch;
 }
 
@@ -334,7 +336,7 @@ export async function startWithTask(
   // nothing is opened and the bot says why (core/agent-launch.ts; the Audit's
   // L2 on #379). Any other agent, or a runner whose CLI runs, passes at once.
   const slot = await takeSlot(agent.id);
-  if (!slot.ok) throw new Error(slot.error);
+  if (!slot.ok) throw new Refusal(slot.error);
   // Asleep, it wakes on its own conversation whatever this chat resumes, and
   // reads woken by the chat (core/agent-asleep.ts).
   const asleep = agent.status === 'asleep';

@@ -85,7 +85,7 @@ describe('R1, R2, R3. the scan', () => {
     try {
       const scan = await scanProject(project);
       expect(scan.repos.map((r) => path.basename(r))).toEqual(['ok']);
-      expect(scan.skipped).toEqual([{ path: locked, why: expect.stringMatching(/permission denied/i) }]);
+      expect(scan.skipped).toEqual([{ path: locked, why: 'the system did not allow it' }]);
     } finally {
       fs.chmodSync(locked, 0o755);
     }

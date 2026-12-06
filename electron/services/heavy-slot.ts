@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import * as path from 'path';
 import { redactSecrets } from '../utils/redact-secrets';
+import { Refusal } from '../utils/answer-error';
 
 /**
  * One heavy-run queue for the whole machine (2.0.5, lot 2 item A of the resources plan the owner approved on 28/10):
@@ -210,7 +211,7 @@ export class HeavySlot {
    */
   async ask(a: SlotAsk): Promise<SlotTicket> {
     if (a.terminalPid === undefined) {
-      throw new Error('you have no terminal to hold the lease under: a heavy run is asked for from an agent\'s terminal');
+      throw new Refusal('you have no terminal to hold the lease under: a heavy run is asked for from an agent\'s terminal');
     }
     const table = await this.world.processes();
     const parentOf = table ? new Map(table.map(r => [r.pid, r.ppid])) : undefined;
@@ -218,9 +219,9 @@ export class HeavySlot {
     for (const own of [...tars]) {
       for (let at = parentOf?.get(own); at !== undefined && at > 1 && !tars.has(at); at = parentOf?.get(at)) tars.add(at);
     }
-    if (tars.has(a.pid)) throw new Error(`process ${a.pid} is Tars's own, or one of its parents: a lease is held by one of your own processes`);
+    if (tars.has(a.pid)) throw new Refusal(`process ${a.pid} is Tars's own, or one of its parents: a lease is held by one of your own processes`);
     if (parentOf && a.pid !== a.terminalPid && !under(a.pid, a.terminalPid, parentOf)) {
-      throw new Error(`process ${a.pid} is not under your terminal: a lease is held by one of your own processes`);
+      throw new Refusal(`process ${a.pid} is not under your terminal: a lease is held by one of your own processes`);
     }
     const clamped = a.priority === 'gate' && !a.orchestrator;
     const ticket: SlotTicket = {

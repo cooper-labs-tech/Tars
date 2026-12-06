@@ -11,6 +11,7 @@ import { agents, saveAgents, initAgentPty } from '../core/agent-manager';
 import { ptyProcesses } from '../core/pty-manager';
 import { getMainWindow } from '../core/window-manager';
 import { getClaudeStats as readClaudeStats } from './claude-service';
+import { answerError } from '../utils/answer-error';
 import {
   findAgent, forwardToOrchestrator, listedAgents, projectsReport, startWithTask, statusReport, stopNow,
   type BotFleet, type StatusGroup,
@@ -344,8 +345,8 @@ async function startCommand(text: string, say: Say, appSettings: AppSettings): P
       },
     });
   } catch (err) {
-    console.error('Failed to start agent from Slack:', err);
-    await say(`:x: Failed to start agent: ${err}`);
+    // A start refused on purpose (no room for a chat's runner) is a Refusal, said as it is.
+    await say(`:x: ${answerError('slack', err, 'Tars could not start the agent.').error}`);
   }
 }
 
@@ -466,8 +467,7 @@ export async function sendToSuperAgentFromSlack(
       },
     });
   } catch (err) {
-    console.error('Failed to send to Super Agent:', err);
-    await say(`:x: Error: ${err}`);
+    await say(`:x: ${answerError('slack', err, 'Tars could not give the message to the orchestrator.').error}`);
   }
 }
 

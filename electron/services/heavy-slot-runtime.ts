@@ -4,6 +4,7 @@ import { HeavySlot, SLOTS_DEFAULT, type SlotAsk, type SlotMachine, type SlotSnap
 import { readMachine, swapOutMbPer10s } from './health/machine';
 import { readProcesses } from './stall-watch';
 import type { AppSettings } from '../types';
+import { Refusal } from '../utils/answer-error';
 
 /**
  * The heavy-run slot in the app (services/heavy-slot.ts holds the rules): its world read from the machine and the
@@ -238,7 +239,7 @@ export function stopHeavySlot(): void {
 
 /** Asked: queued, or granted at once inside its holder's lease; the pass that follows grants a free slot. */
 export async function askSlot(a: SlotAsk): Promise<SlotView> {
-  if (!slot) throw new Error('the heavy-run slot is not running');
+  if (!slot) throw new Refusal('the heavy-run slot is not running');
   const t = await slot.ask(a);
   await slot.pump();
   return view(slot.get(t.id) ?? t, slot.snapshot());

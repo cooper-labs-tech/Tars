@@ -9,6 +9,7 @@ import { App as SlackApp } from '@slack/bolt';
 import { AgentStatus, AppSettings } from '../types';
 import { API_PORT, API_TOKEN_FILE, DATA_DIR, privatePath } from '../constants';
 import { moveOutOfAgentReach } from './settings-secrets';
+import { answerError } from '../utils/answer-error';
 import { RouteApp, RouteContext, RouteRequest } from './api-routes';
 import { registerAllRoutes } from './api-routes';
 import { callerHeaderFrom } from './api-routes/utils';
@@ -500,10 +501,12 @@ export function startApiServer(
     server.listen(API_PORT, '127.0.0.1');
   };
 
-  const giveUp = (err: NodeJS.ErrnoException) => {
+  /** What the state says while the port is held, and once Tars gives up on it. */
+  const held = `Port ${API_PORT} is held by another process.`;
+  const giveUp = () => {
     setApiServerState({
       phase: 'failed',
-      lastError: err.message,
+      lastError: held,
       nextRetryInMs: null,
       listeningSince: null,
     });
@@ -553,22 +556,23 @@ export function startApiServer(
     if (apiServer !== server) return;
 
     if (err.code !== 'EADDRINUSE') {
-      console.error('API server error:', err);
       // An error raised while it is serving does not mean the bind is lost, so
       // only a server that is not listening is reported as down.
-      if (!server.listening) {
-        setApiServerState({
-          phase: 'failed',
-          lastError: err.message,
-          nextRetryInMs: null,
-          listeningSince: null,
-        });
+      if (server.listening) {
+        console.error('API server error:', err);
+        return;
       }
+      setApiServerState({
+        phase: 'failed',
+        lastError: answerError('api', err, `Tars could not open its local API on port ${API_PORT}.`).error,
+        nextRetryInMs: null,
+        listeningSince: null,
+      });
       return;
     }
 
     if (apiServerState.attempts >= MAX_ATTEMPTS) {
-      giveUp(err);
+      giveUp();
       return;
     }
     const delay = RETRY_DELAYS_MS[apiServerState.attempts - 1];
@@ -579,7 +583,7 @@ export function startApiServer(
     );
     setApiServerState({
       phase: 'retrying',
-      lastError: err.message,
+      lastError: held,
       nextRetryInMs: delay,
       listeningSince: null,
     });

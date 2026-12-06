@@ -326,7 +326,7 @@ interface VaultProjectFolder {
 interface VaultProjectFileEntry { name: string; size: number; mtimeMs: number; kind: 'markdown' | 'text' | 'code' | 'other'; runnable: boolean }
 /** A folder's place in a project's folder: its folder names, [] for the project's folder; or `sub`, the form of 2.0.4. */
 type VaultPlace = { sub: VaultSubfolder } | { place: string[] };
-/** A folder: its count of entries (not a walk), or the code that kept it from being read; a heavy one is only named, never opened. */
+/** A folder: its count of entries (not a walk), or why it could not be read, in words; a heavy one is only named, never opened. */
 interface VaultPlaceFolder { name: string; type: 'folder'; entries?: number; heavy?: true; error?: string }
 /** A file; `hardlink` when it has a second name elsewhere: never read. */
 interface VaultPlaceFile extends VaultProjectFileEntry { type: 'file'; hardlink?: true }
@@ -2423,9 +2423,9 @@ export interface ElectronAPI {
      * Each project's folder, ~/.tars/project-files/<key>: what its agents
      * produce, every folder of it (electron/services/vault-project-files.ts).
      * A file is named by its folder's key, a place and a name, never a path;
-     * every failure is `{ error, code }`, with `errno` when the system said
-     * why. Codes of a place: invalid_place, heavy, link, not_folder,
-     * no_folder, unreadable.
+     * every failure is `{ error, code }`, the sentence ending on why when
+     * Tars has words for it. Codes of a place: invalid_place, heavy, link,
+     * not_folder, no_folder, unreadable.
      */
     projectFolders: () => Promise<{ folders: VaultProjectFolder[] }>;
     projectFiles: (params: { key: string; sub: VaultSubfolder }) => Promise<{ files: VaultProjectFileEntry[]; more?: number } | VaultFailure>;
