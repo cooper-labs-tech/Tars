@@ -48,7 +48,7 @@ export default function TerminalsView() {
   const {
     agents,
     isLoading,
-    error: agentsError,
+    readFailed: agentsReadFailed,
     refresh: refreshAgents,
     startAgent,
     stopAgent,
@@ -736,9 +736,9 @@ export default function TerminalsView() {
 
         {/* Terminal grid - takes full space, relative for sidebar panel */}
         <div className="flex-1 min-h-0 relative mt-2">
-          {agentsError && agents.length === 0 ? (
+          {agentsReadFailed && agents.length === 0 ? (
             // Not "No agents for this project": the list could not be read.
-            <ErrorState title="Tars could not read your agents" detail={agentsError} onRetry={refreshAgents} className="h-full" />
+            <ErrorState title="Tars could not read your agents" onRetry={refreshAgents} className="h-full" />
           ) : (
             <TerminalGrid
               agents={filteredAgents}

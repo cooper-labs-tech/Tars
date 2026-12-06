@@ -25,6 +25,7 @@ import { groupThread } from '@/components/Overseer/echo-runs';
 import { Composer } from '@/components/Overseer/Composer';
 import { WatchControls } from '@/components/Overseer/WatchControls';
 import { describeHermesFailure } from '@/components/KanbanBoard/hermes-error';
+import { knownFleetIds } from '@/lib/fleet-ids';
 import type { BusDelivery, BusMessage, BusRoom, BusThread, OverseerAction, OverseerAttachment, OverseerMessage, OverseerSettings } from '@/types/electron';
 
 /** A message on its way: typed, with whatever was staged beside it. Held
@@ -258,10 +259,11 @@ export default function ChatPage() {
   // The fleet as the rest of the app reads it, kept current by the tick: the
   // room list counts from it and an approval card checks its agent is still
   // in it. The page used to read a second copy every 15 s beside it.
-  const { agents: fleetAgents, isLoading: fleetLoading, error: fleetError } = useElectronAgents();
+  // Unknown (null) until a read brings it: an approval card keeps itself then.
+  const { agents: fleetAgents, isLoading: fleetLoading, readFailed: fleetReadFailed } = useElectronAgents();
   const fleetIds = useMemo(
-    () => (fleetLoading ? null : new Set(fleetAgents.map(a => a.id))),
-    [fleetAgents, fleetLoading],
+    () => knownFleetIds(fleetAgents, fleetLoading, fleetReadFailed),
+    [fleetAgents, fleetLoading, fleetReadFailed],
   );
   const [recipient, setRecipient] = useState('');
   useEffect(() => { setRecipient(''); }, [roomId]);
@@ -383,7 +385,7 @@ export default function ChatPage() {
   // states, once both reads are in, and only while a message could change them.
   const nothingSaid = !historyLoading && messages.length === 0 && !pendingSend && queued.length === 0;
   // An unread fleet is not an empty one: Hermes then has only said nothing yet.
-  const nothingToWatch = nothingSaid && !fleetLoading && !fleetError && fleetAgents.length === 0;
+  const nothingToWatch = nothingSaid && !fleetLoading && !fleetReadFailed && fleetAgents.length === 0;
   const hermesItem: ConversationItem = {
     id: GLOBAL_ID,
     name: 'Hermes',
