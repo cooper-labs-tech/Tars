@@ -120,22 +120,30 @@ export interface SkillsPageResult {
   hasMore: boolean;
 }
 
+/** skills.sh did not answer and main keeps no listing of it: not the same as being outside the desktop app. */
+export interface SkillsUnreachable {
+  unreachable: true;
+}
+
 /**
  * Fetch skills with pagination and optional search: all of them over IPC,
- * then paginated and filtered here. Null outside the desktop app.
+ * then paginated and filtered here. Null outside the desktop app, whose only
+ * list is the one compiled in (SKILLS_DATABASE); `{ unreachable: true }` when
+ * skills.sh did not answer, which the page says rather than showing that list
+ * as if it were the catalogue.
  */
 export async function fetchSkillsPaginated(params: {
   page?: number;
   pageSize?: number;
   search?: string;
-}): Promise<SkillsPageResult | null> {
+}): Promise<SkillsPageResult | SkillsUnreachable | null> {
   const { page = 1, pageSize = 50, search } = params;
 
   // Electron path: fetch all via IPC, then paginate/filter client-side
   if (typeof window !== 'undefined' && window.electronAPI?.skill?.fetchMarketplace) {
     try {
       const result = await window.electronAPI.skill.fetchMarketplace();
-      if (!result.skills) return null;
+      if (!result.skills) return { unreachable: true };
 
       let filtered: Skill[] = result.skills as Skill[];
       if (search) {
@@ -157,8 +165,9 @@ export async function fetchSkillsPaginated(params: {
         pageSize,
         hasMore: start + pageSize < total,
       };
-    } catch {
-      return null;
+    } catch (err) {
+      console.error('Tars could not reach skills.sh.', err);
+      return { unreachable: true };
     }
   }
 

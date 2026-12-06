@@ -23,6 +23,9 @@ import { BrandSpinner, Button, DialogShell, ErrorState, Input, Label, LoadingPan
 /** Providers with a local CLI binary that have their own skill directory */
 const CLI_PROVIDER_IDS = PROVIDER_REGISTRY.filter((p) => p.requiresCli).map((p) => p.id);
 
+/** The list while skills.sh is down: one array, not a new one each render. */
+const NO_SKILLS: Skill[] = [];
+
 const COL_STYLES = {
   rank: { width: '4%' },
   skill: { width: '30%' },
@@ -58,6 +61,8 @@ export default function SkillsTab() {
   const [totalSkills, setTotalSkills] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [activeSearch, setActiveSearch] = useState('');
+  // skills.sh did not answer: said, never the compiled list shown as the catalogue.
+  const [unreachable, setUnreachable] = useState(false);
 
   const loadSkills = useCallback(async (page: number, searchQuery: string, append = false) => {
     if (page === 1) setLoadingSkills(true);
@@ -69,7 +74,10 @@ export default function SkillsTab() {
         pageSize: PAGE_SIZE,
         search: searchQuery || undefined,
       });
-      if (result) {
+      if (result && 'unreachable' in result) {
+        setUnreachable(true);
+      } else if (result) {
+        setUnreachable(false);
         if (append && page > 1) {
           setLiveSkills(prev => [...(prev || []), ...result.skills]);
         } else {
@@ -105,7 +113,8 @@ export default function SkillsTab() {
     };
   }, [search, loadSkills]);
 
-  const skillsDatabase = liveSkills || SKILLS_DATABASE;
+  // The compiled list is a browser's only list; in the desktop app, skills.sh down is said, not filled in with it.
+  const skillsDatabase = liveSkills ?? (unreachable ? NO_SKILLS : SKILLS_DATABASE);
 
   const installedPlugins = data?.plugins || [];
   const installedSkillsFromClaude = data?.skills || [];
@@ -261,7 +270,7 @@ export default function SkillsTab() {
               <span className="sm:hidden">Desktop only</span>
             </div>
           )}
-          <div className="text-xs lg:text-sm text-muted-foreground">
+          {!unreachable && <div className="text-xs lg:text-sm text-muted-foreground">
             {totalSkills > 0 ? (
               <>
                 Showing <span className="font-medium">{filteredSkills.length}</span>
@@ -274,7 +283,7 @@ export default function SkillsTab() {
               <><span className="font-medium">{skillsDatabase.length}</span> skills</>
             )}
             {liveSkills && <span className="text-muted-foreground/60"> (live from skills.sh)</span>}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -400,6 +409,16 @@ export default function SkillsTab() {
         <div className="flex-1 overflow-y-auto overflow-x-hidden">
           {loadingSkills && !liveSkills ? (
             <LoadingPanel what="Loading skills from skills.sh" />
+          ) : unreachable ? (
+            <ErrorState title="Could not reach skills.sh." onRetry={() => loadSkills(1, activeSearch)} />
+          ) : filteredSkills.length === 0 ? (
+            // A search that finds nothing says so, and offers the way back (Plugins' model).
+            <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+              <p className="text-sm text-muted-foreground">
+                {search ? `No skills match "${search}".` : 'skills.sh lists no skills.'}
+              </p>
+              {search && <Button size="sm" onClick={() => setSearch('')}>Clear search</Button>}
+            </div>
           ) : (
             <table className="w-full">
               <tbody>

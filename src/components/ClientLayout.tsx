@@ -10,6 +10,7 @@ import NewShell from '@/components/NewShell/NewShell';
 import { Splash } from '@/components/Splash';
 import { Button, BrandSpinner } from '@/components/ui';
 import { followErrorReportsSetting } from '@/lib/error-reports';
+import { useThemeFromStorage } from '@/hooks/useThemeFromStorage';
 
 /** Strip HTML tags and collapse whitespace so release notes render as plain text. */
 function stripHtml(html: string): string {
@@ -57,10 +58,16 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
 
   // Tray panel is a standalone Electron popup - render without sidebar/chrome
   if (pathname?.startsWith('/tray-panel')) {
-    return <>{children}</>;
+    return <TrayRoot>{children}</TrayRoot>;
   }
 
   return <ClientLayoutInner>{children}</ClientLayoutInner>;
+}
+
+/** The tray panel: no shell, and the theme the main window chooses, when it chooses it (useThemeFromStorage). */
+function TrayRoot({ children }: { children: React.ReactNode }) {
+  useThemeFromStorage();
+  return <>{children}</>;
 }
 
 function ClientLayoutInner({ children }: { children: React.ReactNode }) {
