@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'On Usage, the cost, tokens and messages charts work by the keyboard: Tab reaches each chart once, the arrows, Home and End move from bar to bar, and the bar with the focus shows its card as under the pointer. A screen reader hears each chart\'s name, then each bar\'s day and value.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

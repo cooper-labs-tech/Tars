@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useClaude } from '@/hooks/useClaude';
 import { getProviderDef } from '@/lib/providers';
 import { localDayKey } from '@/lib/usage-dates';
+import { barAfterKey, chartName } from '@/lib/chart-keys';
 import {
   TIMEFRAME_TEXT,
   dateLabel,
@@ -117,6 +118,24 @@ function hoverCardAnchor(index: number, count: number): string {
   return 'left-1/2 -translate-x-1/2';
 }
 
+/**
+ * One tab stop per chart: the bar last reached, else the latest. The arrows,
+ * Home and End move the focus between its bars, and a bar with the focus shows
+ * its card as it does under the pointer.
+ */
+function useBarStop() {
+  const [stop, setStop] = useState<number | null>(null);
+  const at = (count: number) => (stop === null || stop >= count ? count - 1 : stop);
+  const keyDown = (count: number) => (event: React.KeyboardEvent<HTMLElement>) => {
+    const next = barAfterKey(at(count), event.key, count);
+    if (next === null) return;
+    event.preventDefault();
+    setStop(next);
+    event.currentTarget.querySelectorAll<HTMLElement>('[data-bar]')[next]?.focus();
+  };
+  return { at, setStop, keyDown };
+}
+
 /** The models of a bar's tokens card, biggest first, as the card lists them. */
 function byTokens(models: ModelTotals[]) {
   return models
@@ -132,6 +151,9 @@ export default function UsagePage() {
   const [hoveredBar, setHoveredBar] = useState<string | null>(null);
   const [hoveredTokenBar, setHoveredTokenBar] = useState<string | null>(null);
   const [hoveredMessageBar, setHoveredMessageBar] = useState<string | null>(null);
+  const costStop = useBarStop();
+  const tokenStop = useBarStop();
+  const messageStop = useBarStop();
   const [ledger, setLedger] = useState<Ledger>({ daily: [], oldest: null, hourly: [] });
 
   // Per-turn usage reported by the agents themselves. This is the only source
@@ -383,7 +405,12 @@ export default function UsagePage() {
               transition={{ duration: 0.2 }}
               className="flex flex-col flex-1 min-h-0 mt-3"
             >
-              <div className="flex items-stretch gap-1 flex-1 min-h-0">
+              <div
+                role="group"
+                aria-label={chartName(text.unit, 'cost', text.length)}
+                onKeyDown={costStop.keyDown(bars.length)}
+                className="flex items-stretch gap-1 flex-1 min-h-0"
+              >
                 {bars.map((item, i) => {
                   const height = maxCost > 0 ? (item.cost / maxCost) * 100 : 0;
                   // Only the latest bucket carries the accent; the rest are
@@ -392,15 +419,21 @@ export default function UsagePage() {
                   return (
                     <div
                       key={item.key}
+                      data-bar
+                      role="img"
+                      aria-label={`${item.label}: ${fmtUsd(item.cost)}`}
+                      tabIndex={i === costStop.at(bars.length) ? 0 : -1}
                       className="group relative flex-1 min-w-0 flex flex-col items-center gap-1"
                       onMouseEnter={() => setHoveredBar(item.key)}
                       onMouseLeave={() => setHoveredBar(null)}
+                      onFocus={() => { costStop.setStop(i); setHoveredBar(item.key); }}
+                      onBlur={() => setHoveredBar(null)}
                     >
                       {/* The app's own card, not the operating system's
                           tooltip: `title` renders a grey system box in a
                           system font that ignores the palette entirely. */}
                       {hoveredBar === item.key && (
-                        <div className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-2.5 py-1.5 whitespace-nowrap`}>
+                        <div data-bar-card className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-2.5 py-1.5 whitespace-nowrap`}>
                           <p className="font-mono text-[10px] text-muted-foreground">{item.label}</p>
                           <p className="font-mono text-xs font-medium text-foreground">
                             {fmtUsd(item.cost)}
@@ -409,6 +442,7 @@ export default function UsagePage() {
                       )}
                       <div className="w-full flex flex-col justify-end flex-1 min-h-0">
                         <motion.div
+                          data-bar-fill
                           initial={{ height: 0 }}
                           animate={{ height: `${Math.max(height, 2)}%` }}
                           transition={{ delay: 0.05 + i * 0.02, duration: 0.35 }}
@@ -439,7 +473,12 @@ export default function UsagePage() {
 
           {reading ? <Reading what="Reading the tokens of each turn…" /> : (
           <div className="flex flex-col flex-1 min-h-0 mt-3">
-            <div className="flex items-stretch gap-1 flex-1 min-h-0">
+            <div
+              role="group"
+              aria-label={chartName(text.unit, 'tokens', text.length)}
+              onKeyDown={tokenStop.keyDown(bars.length)}
+              className="flex items-stretch gap-1 flex-1 min-h-0"
+            >
               {bars.map((bar, i) => {
                 const height = maxTokens > 0 ? (bar.tokens / maxTokens) * 100 : 0;
                 const isLatest = i === bars.length - 1;
@@ -448,11 +487,17 @@ export default function UsagePage() {
                   <div
                     key={bar.key}
                     className="relative flex-1 min-w-0 flex flex-col items-center gap-1"
+                    data-bar
+                    role="img"
+                    aria-label={`${bar.label}: ${fmtTokens(bar.tokens)} tokens`}
+                    tabIndex={i === tokenStop.at(bars.length) ? 0 : -1}
                     onMouseEnter={() => setHoveredTokenBar(bar.key)}
                     onMouseLeave={() => setHoveredTokenBar(null)}
+                    onFocus={() => { tokenStop.setStop(i); setHoveredTokenBar(bar.key); }}
+                    onBlur={() => setHoveredTokenBar(null)}
                   >
                     {open && (
-                      <div className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-3 py-2 min-w-[190px]`}>
+                      <div data-bar-card className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-3 py-2 min-w-[190px]`}>
                         <p className="font-mono text-[11px] font-medium text-foreground">
                           {bar.label} · {fmtTokens(bar.tokens)} tokens
                         </p>
@@ -482,6 +527,7 @@ export default function UsagePage() {
                     )}
                     <div className="w-full flex flex-col justify-end flex-1 min-h-0">
                       <div
+                        data-bar-fill
                         className={`w-full transition-colors ${
                           isLatest || open ? 'bg-primary' : 'bg-bg-tertiary'
                         }`}
@@ -511,7 +557,12 @@ export default function UsagePage() {
 
           {reading ? <Reading what="Counting the replies…" /> : (
           <div className="flex flex-col flex-1 min-h-0 mt-3">
-            <div className="flex items-stretch gap-1 flex-1 min-h-0">
+            <div
+              role="group"
+              aria-label={chartName(text.unit, 'messages', text.length)}
+              onKeyDown={messageStop.keyDown(bars.length)}
+              className="flex items-stretch gap-1 flex-1 min-h-0"
+            >
               {bars.map((bar, i) => {
                 const height = maxMessages > 0 ? (bar.messages / maxMessages) * 100 : 0;
                 const isLatest = i === bars.length - 1;
@@ -522,11 +573,17 @@ export default function UsagePage() {
                   <div
                     key={bar.key}
                     className="relative flex-1 min-w-0 flex flex-col items-center gap-1"
+                    data-bar
+                    role="img"
+                    aria-label={`${bar.label}: ${bar.messages.toLocaleString()} ${bar.messages === 1 ? 'message' : 'messages'}`}
+                    tabIndex={i === messageStop.at(bars.length) ? 0 : -1}
                     onMouseEnter={() => setHoveredMessageBar(bar.key)}
                     onMouseLeave={() => setHoveredMessageBar(null)}
+                    onFocus={() => { messageStop.setStop(i); setHoveredMessageBar(bar.key); }}
+                    onBlur={() => setHoveredMessageBar(null)}
                   >
                     {open && (
-                      <div className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-3 py-2 min-w-[190px]`}>
+                      <div data-bar-card className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-3 py-2 min-w-[190px]`}>
                         <p className="font-mono text-[11px] font-medium text-foreground">
                           {bar.label} · {bar.messages.toLocaleString()} {bar.messages === 1 ? 'message' : 'messages'}
                         </p>
@@ -544,6 +601,7 @@ export default function UsagePage() {
                     )}
                     <div className="w-full flex flex-col justify-end flex-1 min-h-0">
                       <div
+                        data-bar-fill
                         className={`w-full transition-colors ${
                           isLatest || open ? 'bg-primary' : 'bg-bg-tertiary'
                         }`}
