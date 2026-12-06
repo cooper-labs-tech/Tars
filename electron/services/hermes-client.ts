@@ -374,7 +374,10 @@ export async function signInHermes(
     if (status === 200 && hasHermesSession(baseUrl)) return { success: true };
     return { success: false, error: status === 200 ? 'Gateway accepted the login but set no session cookie.' : errorDetail(status, body) };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    // As the probe says it: the board's advice, a Refusal's words, otherwise Tars's sentence; the error to the log.
+    const advice = err instanceof Refusal ? undefined : gatewayAdvice(errorCode(err), conn);
+    if (advice) console.warn(`[hermes] ${advice}`, err);
+    return { success: false, error: advice ?? answerError('hermes', err, 'Tars could not sign in to Hermes.').error };
   }
 }
 

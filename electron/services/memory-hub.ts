@@ -462,7 +462,10 @@ export async function searchMemory(opts: {
           errors.push({ source: 'hermes', error: res.error });
         }
       } catch (err) {
-        errors.push({ source: 'hermes', error: err instanceof Error ? err.message : String(err) });
+        // What the Brain page and an agent's memory_search list: as the Hermes source says it, the error to the log.
+        const advice = err instanceof Refusal ? undefined : gatewayAdvice(errorCode(err), hermes);
+        if (advice) console.warn(`[memory-hub] ${advice}`, err);
+        errors.push({ source: 'hermes', error: advice ?? answerError('memory-hub', err, 'Tars could not search the Hermes memory.').error });
       }
     })());
   }

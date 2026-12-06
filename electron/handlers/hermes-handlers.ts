@@ -28,18 +28,22 @@ function gatewayView(gateway: HermesGateway) {
   return { id: gateway.id, label: gateway.label, projects: gateway.projects, path: webhookPathOf(gateway.id) };
 }
 
-/** A gateway call that may refuse (an id that is not one, a list that is not paths): its reason, never a throw. */
 /** A gateway's new secret, shown once by the main process: never answered to the page (the Audit's L3 on #469). */
 function showGatewaySecret(label: string, secret: string): void {
   void showSecretOnce(`Secret of the Hermes gateway "${label}"`, secret,
     'Set it as the webhook secret of this gateway\'s Hermes, in its .env and never in a command line. Tars shows it only here: Copy puts it on the clipboard, and Copy secret in Settings, Hermes does again.');
 }
 
-function refusing<T extends object>(call: () => T): ({ success: true } & T) | { success: false; error: string } {
+/**
+ * A gateway call that may refuse (an id that is not one, a list that is not paths): never a throw. Its own Refusal is
+ * answered word for word; any other failure, a file of the private folder that cannot be written, is `sentence` with
+ * its code, the error and its path to the log.
+ */
+function refusing<T extends object>(sentence: string, call: () => T): ({ success: true } & T) | { success: false; error: string; code?: ErrorCode } {
   try {
     return { success: true, ...call() };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, ...answerError('hermes', err, sentence) };
   }
 }
 import {
@@ -60,7 +64,7 @@ import {
   fetchHermesMemoryProviders,
   setHermesMemoryProvider,
 } from '../services/hermes-client';
-import { errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
+import { answerError, errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
 import {
   HermesConnection,
   defaultHermesConnection,
@@ -380,21 +384,22 @@ export function registerHermesHandlers(): void {
   // shows a new one once, in a dialog of its own, and copies it on request.
   handle('hermes:gateways:list', async () => ({ success: true, gateways: listGateways().map(gatewayView) }));
   handle('hermes:gateways:add', async (_event, params: { label: string }) =>
-    refusing(() => {
+    refusing('Tars could not add the gateway.', () => {
       const gateway = addGateway(params?.label);
       showGatewaySecret(gateway.label, gatewaySecret(gateway.id));
       return { gateway: gatewayView(gateway), set: true as const };
     }));
   handle('hermes:gateways:remove', async (_event, params: { id: string }) => ({ success: removeGateway(params?.id) }));
-  handle('hermes:gateways:copySecret', async (_event, params: { id: string }) => refusing(() => ({ copied: copySecret(gatewaySecret(params?.id)) })));
+  handle('hermes:gateways:copySecret', async (_event, params: { id: string }) =>
+    refusing('Tars could not copy the gateway\'s secret.', () => ({ copied: copySecret(gatewaySecret(params?.id)) })));
   handle('hermes:gateways:rotate', async (_event, params: { id: string }) =>
-    refusing(() => {
+    refusing('Tars could not give the gateway a new secret.', () => {
       const secret = rotateGatewaySecret(params?.id);
       showGatewaySecret(gatewayById(params.id)?.label ?? params.id, secret);
       return { set: true as const };
     }));
   handle('hermes:gateways:setProjects', async (_event, params: { id: string; projects: string[] }) =>
-    refusing(() => ({ gateway: gatewayView(setGatewayProjects(params?.id, params?.projects)) })));
+    refusing('Tars could not save the gateway\'s projects.', () => ({ gateway: gatewayView(setGatewayProjects(params?.id, params?.projects)) })));
   handle('hermes:webhookSecret:copy', async () => ({ copied: copySecret(provisionWebhookSecret()) }));
 
   // The relay to the user's Telegram through their Hermes, as Settings, Hermes
@@ -434,7 +439,8 @@ export function registerHermesHandlers(): void {
       resetLiveSession();
       return { success: true };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      // A file of the private folder that cannot be written: its path goes to the log, never to the window.
+      return { success: false, ...answerError('hermes', err, 'Tars could not save the Hermes connection.') };
     }
   });
 

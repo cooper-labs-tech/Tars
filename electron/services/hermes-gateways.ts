@@ -94,7 +94,7 @@ export function gatewayById(id: string): HermesGateway | undefined {
 /** A new gateway, reaching nothing, with its own secret. */
 export function addGateway(label: string): HermesGateway {
   const name = typeof label === 'string' ? label.trim().slice(0, MAX_LABEL) : '';
-  if (!name) throw new Error('A gateway is added with a name.');
+  if (!name) throw new Refusal('A gateway is added with a name.');
   const gateways = listGateways();
   let id: string;
   do id = `gw-${randomBytes(3).toString('hex')}`; while (gateways.some(g => g.id === id));
@@ -119,11 +119,11 @@ export function setGatewayProjects(id: string, projects: string[]): HermesGatewa
   assertGatewayId(id);
   if (!Array.isArray(projects) || projects.length > MAX_PROJECTS
     || !projects.every(p => typeof p === 'string' && p.length > 0 && path.isAbsolute(p))) {
-    throw new Error('A gateway reaches projects named by their absolute paths.');
+    throw new Refusal('A gateway reaches projects named by their absolute paths.');
   }
   const gateways = listGateways();
   const gateway = gateways.find(g => g.id === id);
-  if (!gateway) throw new Error('There is no such gateway.');
+  if (!gateway) throw new Refusal('There is no such gateway.');
   const seen = new Set<string>();
   gateway.projects = projects.filter(p => !seen.has(pathKey(p)) && seen.add(pathKey(p)));
   saveGateways(gateways);
@@ -139,14 +139,14 @@ export function gatewayReaches(gateway: HermesGateway, projectPath: string | und
 export function gatewaySecret(id: string): string {
   assertGatewayId(id);
   if (id === DEFAULT_GATEWAY) return provisionWebhookSecret();
-  if (!gatewayById(id)) throw new Error('There is no such gateway.');
+  if (!gatewayById(id)) throw new Refusal('There is no such gateway.');
   return readTrimmed(secretFileOf(id)) || rotateGatewaySecret(id);
 }
 
 /** A new secret for a gateway: the one before opens nothing from now on. */
 export function rotateGatewaySecret(id: string): string {
   const file = secretFileOf(id);
-  if (id !== DEFAULT_GATEWAY && !gatewayById(id)) throw new Error('There is no such gateway.');
+  if (id !== DEFAULT_GATEWAY && !gatewayById(id)) throw new Refusal('There is no such gateway.');
   const secret = randomBytes(32).toString('hex');
   writeSecretFileSync(file, secret);
   return secret;
