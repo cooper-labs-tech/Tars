@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pathName, tildePath } from '@/lib/display-path';
+import { askedRoom, forgetAsk } from '@/lib/project-links';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { BrandSpinner, PageHeader } from '@/components/ui';
@@ -243,11 +244,24 @@ export default function ChatPage() {
   /** The global room is Hermes: the super chat that watches every project and
    *  is already what this page was. A project room is the other level. */
   const [selectedId, setSelectedId] = useState<string>(GLOBAL_ID);
-  const { rooms, error: roomsError, reload: reloadRooms } = useBusRooms();
+  const { rooms, loading: roomsLoading, error: roomsError, reload: reloadRooms } = useBusRooms();
   /** A start or restart from a team row that failed, said in the room's
    *  composer until you act there again or open another room. */
   const [rowFailure, setRowFailure] = useState<ComposerFailure | null>(null);
   const selectRoom = useCallback((id: string) => { setSelectedId(id); setRowFailure(null); }, []);
+  // A project's page links here with `?room=project:<path>` (lib/project-links):
+  // open that room at the first read of the rooms, if it is one of them, and
+  // forget the ask either way, in the address too: a room that appears later
+  // never takes the page from the room the user is in.
+  const askedRoomRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (askedRoomRef.current === undefined) askedRoomRef.current = askedRoom(window.location.search);
+    const asked = askedRoomRef.current;
+    if (!asked || roomsLoading) return;
+    askedRoomRef.current = null;
+    forgetAsk();
+    if (rooms.some(room => room.id === asked)) selectRoom(asked);
+  }, [rooms, roomsLoading, selectRoom]);
   const router = useRouter();
 
   // The open room's hooks live here, not in the room: the left column draws
