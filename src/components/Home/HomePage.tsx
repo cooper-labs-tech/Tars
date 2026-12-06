@@ -89,12 +89,12 @@ function Focus({ agent }: { agent: AgentStatus }) {
  * states in design/modern-a.pen. Its date line names the project; its title counts the agents at work; the
  * question waiting longest is on top, answered here; the orchestrator's terminal is in front while it works, the
  * others listed beside it. With none at work, they are listed alone; with no agent, Add a project and Talk to
- * Tars; with none read because the read failed, why, and Retry, and the same when it has no agent and the projects
- * could not be read. What it says is src/lib/home.ts's.
+ * Tars; with none read because the read failed, that it could not read them, and Retry, and the same when it has no
+ * agent and the projects could not be read. What it says is src/lib/home.ts's.
  */
 export default function HomePage() {
   const router = useRouter();
-  const { agents, isLoading, error, refresh } = useElectronAgents();
+  const { agents, isLoading, readFailed, refresh } = useElectronAgents();
   const { projects, isLoading: projectsLoading, readFailed: projectsReadFailed, refresh: refreshProjects } = useElectronFS();
   // The project on screen stays while it has an agent: nothing elsewhere moves the page.
   const [kept, setKept] = useState<string | null>(null);
@@ -110,8 +110,8 @@ export default function HomePage() {
   if (isLoading || projectsLoading) return null;
   // A list that could not be read is not an empty one: "No agent yet" would ask
   // someone to make again the projects they have. Agents read earlier stay.
-  if (error && agents.length === 0) {
-    return <ErrorState title="Tars could not read your agents" detail={error} onRetry={refresh} />;
+  if (readFailed && agents.length === 0) {
+    return <ErrorState title="Tars could not read your agents" onRetry={refresh} />;
   }
   // The same for the projects, which only the page with no agent counts: "no project yet" and Add a project would
   // ask for them again. With agents, the page shows them and says nothing of the projects. Tars's sentence alone:

@@ -42,7 +42,7 @@ export default function AgentsPage() {
   const {
     agents,
     isLoading: agentsLoading,
-    error: agentsError,
+    readFailed: agentsReadFailed,
     refresh: refreshAgents,
     isElectron: hasElectron,
     createAgent,
@@ -381,9 +381,9 @@ export default function AgentsPage() {
               </section>
             ))}
           </div>
-        ) : agentsError && agents.length === 0 ? (
+        ) : agentsReadFailed && agents.length === 0 ? (
           // Not "No agents yet": the list could not be read.
-          <ErrorState title="Tars could not read your agents" detail={agentsError} onRetry={refreshAgents} />
+          <ErrorState title="Tars could not read your agents" onRetry={refreshAgents} />
         ) : (
           <div className="flex flex-col items-center justify-center py-20">
             <Bot className="w-12 h-12 text-muted-foreground/30 mb-4" />

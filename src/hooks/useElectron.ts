@@ -19,11 +19,13 @@ const programKey = (p: AgentStatus['programStatus']) => (p ? `${p.state}\u0000${
 export function useElectronAgents() {
   const [agents, setAgents] = useState<AgentStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  // Why the last read of the list failed, null once one succeeds. A read that
-  // fails leaves `agents` as the last read left it, empty if none ever came
-  // back: a page tells "no agent" from "could not read" by this, never by the
-  // length alone (board 3 of the design review).
-  const [error, setError] = useState<string | null>(null);
+  // Whether the last read of the list failed, false once one succeeds. A read
+  // that fails leaves `agents` as the last read left it, empty if none ever
+  // came back: a page tells "no agent" from "could not read" by this, never by
+  // the length alone (board 3 of the design review). Only a flag: what main
+  // rejected with (Electron's "Error invoking remote method", a path, a
+  // TypeError) goes to the console, never on screen (the Audit's M1 on #795).
+  const [readFailed, setReadFailed] = useState(false);
 
   // Mirror of `agents`, readable from event callbacks without making them
   // depend on the current state. Kept in sync after every commit so the
@@ -43,7 +45,7 @@ export function useElectronAgents() {
 
     try {
       const list = await window.electronAPI!.agent.list();
-      setError(null);
+      setReadFailed(false);
       // Only update state if data has actually changed to prevent unnecessary re-renders
       setAgents(prev => {
         // Quick length check first
@@ -86,7 +88,7 @@ export function useElectronAgents() {
       });
     } catch (err) {
       console.error('Failed to fetch agents:', err);
-      setError(err instanceof Error ? err.message : String(err));
+      setReadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -344,7 +346,7 @@ export function useElectronAgents() {
   return {
     agents,
     isLoading,
-    error,
+    readFailed,
     isElectron: isElectron(),
     createAgent,
     updateAgent,
