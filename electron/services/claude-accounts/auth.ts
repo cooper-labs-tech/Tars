@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'child_process';
 import { buildFullPath } from '../../utils/path-builder';
 import { refuseWhileQuitting } from '../../core/quit-state';
-import { endProbe } from '../../core/version-probe';
+import { endProbe, watchProbe } from '../../core/version-probe';
 
 /**
  * Asking Claude Code about an account, never its credential.
@@ -87,6 +87,7 @@ function run(binary: string, args: string[], configDir: string | null): Promise<
     const child = spawn(binary, args, {
       env: withPath(accountEnv(configDir)), detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
+    watchProbe(child);
     running.add(child);
     let stdout = '';
     let stderr = '';

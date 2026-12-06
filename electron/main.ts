@@ -188,6 +188,7 @@ import {
   migrateFromClaudeManager,
 } from './utils';
 import { endVersionProbes } from './core/version-probe';
+import { endCliProbes } from './providers/cli-exec';
 import { endAuthCommands } from './services/claude-accounts/auth';
 import { TOOL_TOPIC } from './services/agent-guide';
 import { getAllProviders } from './providers';
@@ -1094,6 +1095,9 @@ app.on('before-quit', (event) => {
       // A CLI's --version asked for by Settings just before the quit: amp's
       // kept writing into the home after Tars was gone (gate of #298).
       ['endVersionProbes', endVersionProbes],
+      // A CLI execCli asked something just before the quit (codex login status, claude mcp list...): a stand-in
+      // that hung on `login status` was alive 15 h after Tars quit (QA, 02/12).
+      ['endCliProbes', endCliProbes],
       // A `claude auth status` the accounts list started just before the
       // quit: it wrote .claude.json into the home after Tars was gone.
       ['endAuthCommands', endAuthCommands],

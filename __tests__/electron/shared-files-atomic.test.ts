@@ -48,9 +48,22 @@ vi.mock('electron', () => ({
 // it is started with, which is what darwin/linux pass; on win32 the name is
 // resolved to a real file first (a claude.exe the PATH may well hold), so the
 // suites that reach the CLI run as linux: see cliAsGiven below.
-const { claudeRuns, claudeOptions } = vi.hoisted(() => ({ claudeRuns: [] as string[][], claudeOptions: [] as unknown[] }));
+const { claudeRuns, claudeOptions, claudeAsked } = vi.hoisted(() => ({ claudeRuns: [] as string[][], claudeOptions: [] as unknown[], claudeAsked: [] as unknown[] }));
+// What the setup asks of execCli for claude: its bound is read there, since execCli spawns the CLI itself and ends its
+// whole group with SIGKILL at that bound (cli-exec-probes.test.ts).
+vi.mock('../../electron/providers/cli-exec', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../electron/providers/cli-exec')>();
+  return {
+    ...actual,
+    execCli: (name: string, args: readonly string[], options: Parameters<typeof actual.execCli>[2]) => {
+      if (name === 'claude') claudeAsked.push(options);
+      return actual.execCli(name, args, options);
+    },
+  };
+});
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
+  const { EventEmitter } = await import('node:events');
   return {
     ...actual,
     execFileSync: (file: string, ...rest: unknown[]) => {
@@ -60,16 +73,17 @@ vi.mock('child_process', async (importOriginal) => {
       }
       return (actual.execFileSync as (...args: unknown[]) => unknown)(file, ...rest);
     },
-    // The orchestrator setup runs `claude mcp ...` asynchronously, with an argv.
-    execFile: (file: string, args: unknown, ...rest: unknown[]) => {
+    // The orchestrator setup runs `claude mcp ...` asynchronously, with an argv: through execCli, which spawns it in a
+    // process group of its own (providers/cli-exec.ts), so it is stood in for at spawn.
+    spawn: (file: string, args: unknown, ...rest: unknown[]) => {
       if (file === 'claude') {
         claudeRuns.push(args as string[]);
         claudeOptions.push(rest.find(r => typeof r === 'object'));
-        const done = rest.find(r => typeof r === 'function') as ((err: Error) => void) | undefined;
-        setImmediate(() => done?.(new Error('claude: command not found')));
-        return {};
+        const child = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null, signalCode: null, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
+        setImmediate(() => child.emit('error', Object.assign(new Error('claude: command not found'), { code: 'ENOENT' })));
+        return child;
       }
-      return (actual.execFile as (...a: unknown[]) => unknown)(file, args, ...rest);
+      return (actual.spawn as (...a: unknown[]) => unknown)(file, args, ...rest);
     },
   };
 });
@@ -904,9 +918,12 @@ describe('~/.claude/mcp.json, from the orchestrator setup when `claude mcp add` 
     // packaged Tars and no launcher was written, so `node`.
     const launcher = 'node';
     expect(claudeRuns).toContainEqual(['mcp', 'add', '-s', 'user', 'claude-mgr-orchestrator', launcher, bundle]);
-    // Bounded for good: the default SIGTERM leaves a child that ignores it
-    // running, and the setup waiting on it (the gate of #128).
-    expect(claudeOptions.at(-1)).toMatchObject({ timeout: 15_000, killSignal: 'SIGKILL' });
+    // Bounded for good: the default SIGTERM left a child that ignores it
+    // running, and the setup waiting on it (the gate of #128). execCli ends
+    // the CLI's whole group with SIGKILL at the bound asked; it runs in a group
+    // of its own.
+    expect(claudeAsked.at(-1)).toMatchObject({ timeout: 15_000 });
+    expect(claudeOptions.at(-1)).toMatchObject({ detached: process.platform !== 'win32' });
     expect(readAsJson(mcpJson())).toEqual({
       mcpServers: { ...mcpServersNow.mcpServers, 'claude-mgr-orchestrator': { command: launcher, args: [bundle] } },
     });

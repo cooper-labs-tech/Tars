@@ -1,7 +1,8 @@
 import {
-  execFile, execFileSync, type ExecFileOptionsWithStringEncoding, type ExecFileSyncOptionsWithStringEncoding,
+  execFileSync, spawn, type ChildProcess, type ExecFileOptionsWithStringEncoding, type ExecFileSyncOptionsWithStringEncoding,
 } from 'child_process';
-import { promisify } from 'util';
+import { endProbe, watchProbe } from '../core/version-probe';
+import { refuseWhileQuitting } from '../core/quit-state';
 import {
   cliEnv, realFs, resolveCliBinary,
   type CliBinaryFailure, type Env, type FsProbe,
@@ -66,14 +67,74 @@ export function execCliSync(name: string, args: readonly string[], options: Exec
   return execFileSync(run.file, run.args, run.options);
 }
 
-/** execFile (promisified) for a CLI. Rejects with CliNotRunnableError before any spawn. */
+/** The CLIs execCli started and has not heard the end of, each with what ends it: the quit ends them all (endCliProbes). */
+const running = new Map<ChildProcess, (why: string) => void>();
+
+/** What execFile holds of an answer by default, which execCli keeps. */
+const MAX_BUFFER = 1024 * 1024;
+
+type CliError = Error & { code?: number | string | null; signal?: NodeJS.Signals | null; killed?: boolean; stdout?: string; stderr?: string };
+
+/**
+ * A CLI asked something outside a terminal (`codex login status`, `codex --help`, `claude mcp list`, `gws auth status`),
+ * answered as execFile answered: stdout and stderr, or an error with the exit code, stdout and stderr. It runs in a
+ * process group of its own (macOS, Linux), so its timeout and the quit end it with what it started (endProbe: the
+ * group, or taskkill /T on Windows, by its own id). execFile's timeout signalled the CLI alone, with SIGTERM, and its
+ * timer died with the app: QA found stand-in CLIs alive 15 h after Tars quit mid-probe. Rejects with
+ * CliNotRunnableError before any spawn, and once the quit has begun (core/quit-state.ts).
+ */
 export async function execCli(
   name: string, args: readonly string[], options: ExecFileOptionsWithStringEncoding,
 ): Promise<{ stdout: string; stderr: string }> {
+  refuseWhileQuitting(`${name} ${args[0] ?? ''}`.trim());
   const run = prepare(name, args, options);
-  // Promisified here, not at load: a module that only needs the sync path
-  // (the providers) does not need execFile to exist.
-  return promisify(execFile)(run.file, run.args, run.options);
+  const { timeout, maxBuffer = MAX_BUFFER, encoding, cwd, env, windowsHide } = run.options;
+  return new Promise((resolve, reject) => {
+    // detached: a group of its own, which endProbe signals whole. Not on Windows, where it would open a console of its
+    // own and taskkill ends the tree.
+    const child = spawn(run.file, run.args, { cwd, env, windowsHide, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+    // At its exit, its group ended once and its pipes closed after a drain; never signalled after (the Audit's M1).
+    watchProbe(child);
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let held = 0;
+    let endedBecause: string | undefined;
+    const end = (why: string) => {
+      endedBecause ??= why;
+      endProbe(child);
+    };
+    running.set(child, end);
+    const timer = timeout ? setTimeout(() => end(`did not answer in ${timeout} ms`), timeout) : undefined;
+    const take = (into: Buffer[]) => (chunk: Buffer) => {
+      held += chunk.length;
+      if (held > maxBuffer) end(`answered more than ${maxBuffer} bytes`);
+      else into.push(chunk);
+    };
+    child.stdout?.on('data', take(out));
+    child.stderr?.on('data', take(err));
+    let settled = false;
+    const settle = (error: CliError | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      running.delete(child);
+      const stdout = Buffer.concat(out).toString(encoding ?? 'utf8');
+      const stderr = Buffer.concat(err).toString(encoding ?? 'utf8');
+      if (error) reject(Object.assign(error, { stdout, stderr }));
+      else resolve({ stdout, stderr });
+    };
+    child.on('error', error => settle(error));
+    child.on('close', (code, signal) => {
+      if (endedBecause) settle(Object.assign(new Error(`${name} ${args.join(' ')} ${endedBecause}`), { code: null, signal, killed: true }));
+      else if (code === 0) settle(null);
+      else settle(Object.assign(new Error(`Command failed: ${[run.file, ...run.args].join(' ')}\n${Buffer.concat(err).toString(encoding ?? 'utf8')}`), { code, signal, killed: false }));
+    });
+  });
+}
+
+/** Ends every CLI execCli started that is still running, with what it started. For the quit (main.ts). */
+export function endCliProbes(): void {
+  for (const end of [...running.values()]) end('was ended by the quit');
 }
 
 /** One line for a log: the resolver's reason, or the first line of the spawn error. */

@@ -202,12 +202,11 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
 
       const env = withPath(process.env, fullPath, process.platform) as NodeJS.ProcessEnv;
 
-      // win32: an argv, never a line for cmd.exe, which would read a `"`, `&`
-      // or %VAR% in the path; execCli resolves an npm gws.cmd to node and its
-      // script. darwin/linux: the line /bin/sh has always run.
-      const { stdout } = process.platform === 'win32'
-        ? await execCli(gwsPath, ['auth', 'status', '--json'], { env, timeout: 10000, encoding: 'utf-8' })
-        : await execAsync(`"${gwsPath}" auth status --json`, { env, timeout: 10000 });
+      // An argv, never a line for a shell, which would read a `"`, `&` or a
+      // %VAR% in the path; execCli resolves an npm gws.cmd to node and its
+      // script on Windows, and ends gws at its timeout and at the quit
+      // (the Audit on #740: /bin/sh ran it where the quit could not).
+      const { stdout } = await execCli(gwsPath, ['auth', 'status', '--json'], { env, timeout: 10000, encoding: 'utf-8' });
 
       const data = JSON.parse(stdout.trim());
       // Real gws auth status output:

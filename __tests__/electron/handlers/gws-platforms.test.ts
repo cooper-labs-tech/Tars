@@ -21,8 +21,9 @@ import { CMD_SHIM_NODE, GCLOUD_CMD, SH_SHIM, pinPlatform } from '../providers/wi
  * 5. win32: gws.cmd is registered as the MCP server's command, which the CLIs
  *    cannot start; it must be node.exe with the shim's script.
  * 6. darwin/linux: the folders probed, the `which` asked and the PATH handed
- *    to gws differ from before, or `auth status` is not the line /bin/sh has
- *    always run.
+ *    to gws differ from before; or `auth status` is a line for /bin/sh, run
+ *    where the quit cannot end it, where it must be gws with its argv through
+ *    execCli, as on Windows (the Audit on #740).
  * Found with 5 (ETHOS 8, the sibling in the same file), written before its fix:
  * 7. win32: the MCP status asks the providers for the .cmd, which setup no
  *    longer writes: "not configured" after every setup.
@@ -73,6 +74,7 @@ vi.mock('../../../electron/providers', () => ({
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
   const { promisify } = await import('util');
+  const { EventEmitter } = await import('node:events');
   type Cb = (e: Error | null, r?: { stdout: string; stderr: string }) => void;
   const recordOrRun = (file: string, args: string[], opts: { env?: Record<string, string> }, cb: Cb) => {
     spawned.push({ file, args, ...(opts?.env ? { PATH: opts.env.PATH } : {}) });
@@ -93,8 +95,24 @@ vi.mock('child_process', async (importOriginal) => {
         : promisify(actual.execFile)(file, args, { ...opts, encoding: 'utf-8' })),
     },
   );
+  // execCli's: with a capture set, recorded and answered from it; with none, the real spawn.
+  const spawn = (file: string, args: string[], opts: { env?: Record<string, string> }) => {
+    if (!capture) return actual.spawn(file, args, opts as Parameters<typeof actual.spawn>[2]);
+    spawned.push({ file, args, ...(opts?.env ? { PATH: opts.env.PATH } : {}) });
+    const out = capture(file, args);
+    const stream = () => Object.assign(new EventEmitter(), { destroy: () => undefined });
+    const child = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null as number | null, signalCode: null, stdout: stream(), stderr: stream(), kill: () => true });
+    setImmediate(() => {
+      if (out === undefined) child.stderr.emit('data', Buffer.from(`${file}: not found\n`));
+      else child.stdout.emit('data', Buffer.from(out));
+      child.exitCode = out === undefined ? 1 : 0;
+      child.emit('close', child.exitCode, null);
+    });
+    return child;
+  };
   return {
     ...actual,
+    spawn,
     exec: (cmd: string, opts: { env?: Record<string, string> }, cb: Cb) => {
       shellLines.push({ cmd, ...(opts?.env ? { PATH: opts.env.PATH } : {}) });
       const out = captureLine?.(cmd);
@@ -247,20 +265,20 @@ describe.each(['darwin', 'linux'] as const)('%s: as before', (platform) => {
     expect(spawned).toEqual([]);
   });
 
-  it('auth status: the line /bin/sh has always run, the PATH as before', async () => {
+  it('auth status: gws with its argv through execCli, no shell, the PATH as before', async () => {
     unpin = pinPlatform(platform);
     const nvmBin = path.join(tmpDir, '.nvm/versions/node', 'v 22 (x)', 'bin');
     fs.mkdirSync(nvmBin, { recursive: true });
     fs.writeFileSync(path.join(nvmBin, 'gws'), '#!/bin/sh\n');
     fakeExisting = new Set([path.join('/usr/local/bin', 'gcloud')]);
-    captureLine = (cmd) => (cmd.endsWith(' auth status --json') ? JSON.stringify(AUTH) : undefined);
+    const gwsPath = path.join(nvmBin, 'gws');
+    capture = (file, args) => (file === gwsPath && args.join(' ') === 'auth status --json' ? JSON.stringify(AUTH) : undefined);
     await register();
 
     const status = await handlers.get('gws:authStatus')!({}) as { authenticated: boolean };
 
-    const gwsPath = path.join(nvmBin, 'gws');
-    expect(shellLines).toEqual([{ cmd: `"${gwsPath}" auth status --json`, PATH: `${path.dirname(path.join('/usr/local/bin', 'gcloud'))}:/full/path` }]);
-    expect(spawned).toEqual([]);
+    expect(shellLines.filter(l => l.cmd.includes('auth status'))).toEqual([]);
+    expect(spawned).toEqual([{ file: gwsPath, args: ['auth', 'status', '--json'], PATH: `${path.dirname(path.join('/usr/local/bin', 'gcloud'))}:/full/path` }]);
     expect(status.authenticated).toBe(true);
   });
 

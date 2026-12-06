@@ -2757,6 +2757,24 @@ osascript -e 'quit app "Tars"'     # graceful, runs before-quit
 pgrep -fl 'Tars' ; pgrep -fl 'node-pty'   # verify nothing is orphaned
 ```
 
+**The CLIs Tars asks something outside a terminal** run in a process group of their own on macOS and Linux:
+- `<cli> --version` (`core/version-probe.ts`);
+- `claude auth` (`services/claude-accounts/auth.ts`);
+- `get_usage` (`usage-probe.ts`);
+- everything that goes through `execCli` (`providers/cli-exec.ts`): `codex login status`, `codex --help`,
+  `claude mcp`, `gws auth status`.
+
+Each is ended with what it started:
+- at its timeout;
+- at the quit's first pass (`endVersionProbes`, `endAuthCommands`, `endUsageProbes`, `endCliProbes`);
+- at its own exit: its group, once, while the group's id still names it.
+
+After it exits, its id is never signalled again: the system may have given it to another process. A descendant
+that left its group (`setsid`, a daemon) is out of reach, and its hold on the probe's output is cut after 200 ms.
+
+**On Windows** there are no groups: `taskkill /PID <pid> /T /F` ends a probe's tree while the probe runs. What a
+probe that has already exited left running is not reached, since its id may be another process's by then.
+
 ### Stdout hardening
 
 `main.ts` installs an `error` handler on `process.stdout` and `process.stderr` that swallows
