@@ -29,11 +29,13 @@
 // words, "(grep exited 2)", so that the output reads as it always did.
 //
 // Comments: the hex rule and the shadow rule leave out a line of a .ts or .tsx
-// file that is a comment, from its first character to its last (`// ...`,
-// `/** ...`, ` * ...`). A comment after code on the same line, or a JSX comment
-// (`{/* ... */}`), is still read: telling it from a string that holds `//` or
-// `/*` needs a parser, not a pattern. So a comment that names a shadow or a
-// colour goes on a line of its own, or is reworded.
+// file that is a comment, from its first character to its last: `// ...`, and
+// ` * ...`, a line inside a block comment. The line that opens a block comment
+// (`/* ...` or `/** ...`) is still read, and so are a comment after code on the
+// same line and a JSX comment (`{/* ... */}`): telling them from a string that
+// holds `//` or `/*` needs a parser, not a pattern. So a comment that names a
+// shadow or a colour goes on a line of its own, below the opening one, or is
+// reworded.
 //
 // Next, once Frontend's CodePanel change (#766) is on main: white and black
 // in the palette rule (`bg-white/5` and the like), which main's
