@@ -135,7 +135,7 @@ function scan(files: Array<{ name: string; text: string }>): string[] {
       if (call?.event) {
         const type = checker.getTypeAtLocation(call.event);
         const name = type.isStringLiteral() ? type.value : undefined;
-        if (name && POSITIONAL_EVENTS.has(name) && mayBeElectrons(checker.getTypeAtLocation(call.receiver), electronDts)) {
+        if (name && POSITIONAL_EVENTS.has(name) && mayBeElectrons(checker.getTypeAtLocation(call.receiver), electronDts, checker)) {
           const { listener } = call;
           const inline = listener && (ts.isArrowFunction(listener) || ts.isFunctionExpression(listener)) ? listener : undefined;
           const eventAlone = inline && inline.parameters.length <= 1 && !inline.parameters.some(p => p.dotDotDotToken)
@@ -170,12 +170,25 @@ function listenerCall(call: ts.CallExpression, checker: ts.TypeChecker) {
 /**
  * Whether a listener's receiver may be one of Electron's emitters (the Audit's N3, P6): a type electron.d.ts declares,
  * or one the compiler cannot name (any, unknown), which may be one. A socket's or an EventEmitter's 'reply' is not.
+ * A class or an interface of Tars's own is Electron's when one of its bases is, however far down, and a type parameter
+ * when its constraint is (the Audit's N5, P9).
  */
-function mayBeElectrons(type: ts.Type, electronDts: ts.SourceFile): boolean {
+function mayBeElectrons(type: ts.Type, electronDts: ts.SourceFile, checker: ts.TypeChecker, seen = new Set<ts.Type>()): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  const again = (t: ts.Type) => mayBeElectrons(t, electronDts, checker, seen);
   if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return true;
-  if (type.isUnionOrIntersection()) return type.types.some(t => mayBeElectrons(t, electronDts));
+  if (type.isUnionOrIntersection()) return type.types.some(again);
+  // By its flag: isTypeParameter() would narrow every other type to never, TypeParameter having Type's shape.
+  if (type.flags & ts.TypeFlags.TypeParameter) {
+    const constraint = checker.getBaseConstraintOfType(type);
+    return !!constraint && again(constraint);
+  }
   const declarations = (type.getSymbol() ?? type.aliasSymbol)?.declarations ?? [];
-  return declarations.some(d => d.getSourceFile() === electronDts);
+  if (declarations.some(d => d.getSourceFile() === electronDts)) return true;
+  // A generic class's instance is a reference to it: its bases are the generic class's.
+  const declared = (type as ts.TypeReference).target ?? type;
+  return declared.isClassOrInterface() && checker.getBaseTypes(declared).some(again);
 }
 
 /**
