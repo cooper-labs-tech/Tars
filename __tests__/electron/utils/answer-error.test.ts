@@ -36,6 +36,11 @@ import { Refusal, errorCode, because, answerError, answerStatus, type ErrorCode 
  *    on its side (`server-error`); any other status, the request was refused, and no code.
  * 12. The body is lost to the developer, or logged at error level, where error reports would take a service's words, or
  *    logged whole however long it is (a service's error page).
+ * Written before the `tls` code:
+ * 13. A certificate the system refuses (self-signed, expired, from an issuer it does not know, made for another host),
+ *    on its own or as a fetch's cause, gets no clause, so the person cannot tell it from any other failure. It must
+ *    read "the server's certificate was refused", code `tls`. Or, over-read, a handshake that failed for another
+ *    reason (a protocol the server does not speak) is called a refused certificate.
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';
