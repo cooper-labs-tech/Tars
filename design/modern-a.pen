@@ -55367,7 +55367,7 @@
                             {
                               "type": "frame",
                               "id": "i0ZFFS",
-                              "name": "step Ran npm run probe, green",
+                              "name": "step Ran the inbox probe",
                               "width": "fill_container",
                               "height": 30,
                               "gap": 10,
@@ -55376,10 +55376,10 @@
                                 {
                                   "type": "icon",
                                   "id": "Bbciq",
-                                  "name": "terminal",
+                                  "name": "circle-check",
                                   "width": 15,
                                   "height": 15,
-                                  "icon": "terminal",
+                                  "icon": "circle-check",
                                   "library": "lucide",
                                   "fill": "#8A857D"
                                 },
@@ -55388,7 +55388,7 @@
                                   "id": "ZfoG5",
                                   "name": "t",
                                   "fill": "#ABA79F",
-                                  "content": "Ran npm run probe, green",
+                                  "content": "Ran the inbox probe: it passes",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 15,
@@ -57715,7 +57715,7 @@
                 {
                   "type": "frame",
                   "id": "PWRFN",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -57728,7 +57728,7 @@
                       "id": "n0tz7X",
                       "name": "t",
                       "fill": "#ABA79F",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -57906,7 +57906,7 @@
                           "fill": "#ABA79F",
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
-                          "content": "Dark or light, for the whole window. The terminals keep their own theme.",
+                          "content": "Dark or light, for the whole window.",
                           "lineHeight": 1.55,
                           "fontFamily": "Geist",
                           "fontSize": 15.5,
@@ -100002,33 +100002,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "OZBpa",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "uLOqN",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "IDIyz",
                   "name": "button ",
                   "height": 40,
@@ -100437,7 +100410,7 @@
                         {
                           "type": "frame",
                           "id": "POrcD",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -100445,10 +100418,10 @@
                             {
                               "type": "icon",
                               "id": "nR8c4",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -100457,7 +100430,7 @@
                               "id": "fFLIV",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -109767,7 +109740,7 @@
                 {
                   "type": "frame",
                   "id": "K8o6bB",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -109780,7 +109753,7 @@
                       "id": "t9ewTc",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -109957,7 +109930,7 @@
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
-                          "content": "Dark or light, for the whole window. The terminals keep their own theme.",
+                          "content": "Dark or light, for the whole window.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -111889,7 +111862,7 @@
                 {
                   "type": "frame",
                   "id": "B9uWg3",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -111902,7 +111875,7 @@
                       "id": "aoGlk",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -118877,7 +118850,7 @@
                       "id": "nsWHz",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "It joins atlas-api, with a terminal of its own that stays.",
+                      "content": "It joins atlas-api, with a chat of its own that stays.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 16,
@@ -126646,33 +126619,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "g2V8tR",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "hHdSP",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "S2LWyp",
                   "name": "button ",
                   "height": 40,
@@ -127081,7 +127027,7 @@
                         {
                           "type": "frame",
                           "id": "WGglf",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -127089,10 +127035,10 @@
                             {
                               "type": "icon",
                               "id": "j0CwAo",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -127101,7 +127047,7 @@
                               "id": "N5ynSg",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -136411,7 +136357,7 @@
                 {
                   "type": "frame",
                   "id": "YOa7A",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -136424,7 +136370,7 @@
                       "id": "vsFPW",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -136601,7 +136547,7 @@
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
-                          "content": "Dark or light, for the whole window. The terminals keep their own theme.",
+                          "content": "Dark or light, for the whole window.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -138533,7 +138479,7 @@
                 {
                   "type": "frame",
                   "id": "Bc4iF",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -138546,7 +138492,7 @@
                       "id": "AWmZC",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -145521,7 +145467,7 @@
                       "id": "cnfHF",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "It joins atlas-api, with a terminal of its own that stays.",
+                      "content": "It joins atlas-api, with a chat of its own that stays.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 16,
@@ -150732,7 +150678,7 @@
               "fill": "$b-text-3",
               "textGrowth": "fixed-width",
               "width": "fill_container",
-              "content": "The answer goes to Frontend's terminal, as if you clicked it on the Mac.",
+              "content": "The answer goes to Frontend's chat, as if you clicked it on the Mac.",
               "lineHeight": 1.45,
               "fontFamily": "Geist",
               "fontSize": 13.5,
@@ -153384,7 +153330,7 @@
               "fill": "$b-text-3",
               "textGrowth": "fixed-width",
               "width": "fill_container",
-              "content": "The answer goes to Frontend's terminal, as if you clicked it on the Mac.",
+              "content": "The answer goes to Frontend's chat, as if you clicked it on the Mac.",
               "lineHeight": 1.45,
               "fontFamily": "Geist",
               "fontSize": 13.5,
@@ -157349,7 +157295,7 @@
             {
               "type": "frame",
               "id": "IimZJ",
-              "name": "tab Terminal",
+              "name": "tab Chats",
               "height": 36,
               "padding": [
                 0,
@@ -157362,7 +157308,7 @@
                   "id": "YfY17",
                   "name": "t",
                   "fill": "$b-text-2",
-                  "content": "Terminal",
+                  "content": "Chats",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 15,
@@ -161135,7 +161081,7 @@
             {
               "type": "frame",
               "id": "K2AKN",
-              "name": "tab Terminal",
+              "name": "tab Chats",
               "height": 36,
               "padding": [
                 0,
@@ -161148,7 +161094,7 @@
                   "id": "g71EUf",
                   "name": "t",
                   "fill": "$b-text-2",
-                  "content": "Terminal",
+                  "content": "Chats",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 15,
@@ -189051,7 +188997,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 640,
-                      "content": "Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its terminal.",
+                      "content": "Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its chat.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13.5,
@@ -192191,7 +192137,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 640,
-                      "content": "Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its terminal.",
+                      "content": "Tars was not shown what it would write, so it cannot be allowed here: decline it, or answer in its chat.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13.5,
@@ -202364,33 +202310,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "M6LT9",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "vPcX0",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "IYDhS",
                   "name": "button ",
                   "height": 40,
@@ -202857,7 +202776,7 @@
                         {
                           "type": "frame",
                           "id": "tZHXc",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -202865,10 +202784,10 @@
                             {
                               "type": "icon",
                               "id": "v7fkDh",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -202877,7 +202796,7 @@
                               "id": "xWCJK",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -205128,33 +205047,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "U8pnt",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "cIReM",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "Q1f7Y",
                   "name": "button ",
                   "height": 40,
@@ -205621,7 +205513,7 @@
                         {
                           "type": "frame",
                           "id": "Xdeil",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -205629,10 +205521,10 @@
                             {
                               "type": "icon",
                               "id": "xHlVz",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -205641,7 +205533,7 @@
                               "id": "cUs3X",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -207852,7 +207744,7 @@
                       "id": "q1QxxU",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "atlas-api · 4 terminals open",
+                      "content": "atlas-api · 4 agents · one asks you",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -207875,7 +207767,7 @@
                       "id": "G3GQn",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Every terminal you have open, side by side. Two at work, one asks you.",
+                      "content": "Each agent's chat, side by side. Two at work, one asks you.",
                       "lineHeight": 1.4,
                       "fontFamily": "Geist",
                       "fontSize": 17,
@@ -208250,106 +208142,12 @@
                               ]
                             },
                             {
-                              "type": "frame",
-                              "id": "sqi1v",
-                              "name": "what it did",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": 5,
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "xs4Sd",
-                                  "name": "did",
-                                  "gap": 8,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "sEsZA",
-                                      "name": "file-search",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "file-search",
-                                      "library": "lucide",
-                                      "fill": "$b-text-3"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "qJwoC",
-                                      "fill": "$b-text-2",
-                                      "content": "Read 3 files",
-                                      "fontFamily": "Geist",
-                                      "fontSize": 12.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "pXJ50",
-                                  "name": "did",
-                                  "gap": 8,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "vzNpb",
-                                      "name": "pencil",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "pencil",
-                                      "library": "lucide",
-                                      "fill": "$b-text-3"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "tTt8R",
-                                      "fill": "$b-text-2",
-                                      "content": "Changed Inbox.tsx, 48 lines in and 3 out",
-                                      "fontFamily": "Geist",
-                                      "fontSize": 12.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "NbRYk",
-                                  "name": "did",
-                                  "gap": 8,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "C5JkR",
-                                      "name": "circle-check",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "circle-check",
-                                      "library": "lucide",
-                                      "fill": "$b-text-3"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "LrFHQ",
-                                      "fill": "$b-text-2",
-                                      "content": "Ran the inbox probe: it passes",
-                                      "fontFamily": "Geist",
-                                      "fontSize": 12.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
                               "type": "text",
                               "id": "BPHq8",
                               "fill": "$b-text",
                               "textGrowth": "fixed-width",
                               "width": "fill_container",
-                              "content": "The panel is wired: the inbox opens with its 6 messages. I asked Frontend for the empty state.",
+                              "content": "Wired: the inbox opens with its 6 messages.",
                               "lineHeight": 1.55,
                               "fontFamily": "Geist",
                               "fontSize": 14,
@@ -208768,41 +208566,6 @@
                             20
                           ],
                           "children": [
-                            {
-                              "type": "frame",
-                              "id": "aUJIf",
-                              "name": "you",
-                              "width": "fill_container",
-                              "justifyContent": "end",
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "C2AMGR",
-                                  "name": "bubble you",
-                                  "width": 240,
-                                  "fill": "$b-raised",
-                                  "layout": "vertical",
-                                  "padding": [
-                                    9,
-                                    13
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "wi2Zp",
-                                      "fill": "$b-text",
-                                      "textGrowth": "fixed-width",
-                                      "width": "fill_container",
-                                      "content": "The empty inbox, please.",
-                                      "lineHeight": 1.5,
-                                      "fontFamily": "Geist",
-                                      "fontSize": 13.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
                             {
                               "type": "text",
                               "id": "lmUGt",
@@ -211183,7 +210946,7 @@
                       "id": "JA9mW",
                       "name": "t",
                       "fill": "$b-text-3",
-                      "content": "atlas-api · 4 terminals open",
+                      "content": "atlas-api · 4 agents · one asks you",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist Mono",
                       "fontSize": 12,
@@ -211206,7 +210969,7 @@
                       "id": "cn2cc",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Every terminal you have open, side by side. Two at work, one asks you.",
+                      "content": "Each agent's chat, side by side. Two at work, one asks you.",
                       "lineHeight": 1.4,
                       "fontFamily": "Geist",
                       "fontSize": 17,
@@ -211581,106 +211344,12 @@
                               ]
                             },
                             {
-                              "type": "frame",
-                              "id": "wLagG",
-                              "name": "what it did",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": 5,
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "lcCMD",
-                                  "name": "did",
-                                  "gap": 8,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "jbcgd",
-                                      "name": "file-search",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "file-search",
-                                      "library": "lucide",
-                                      "fill": "$b-text-3"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "qzwmP",
-                                      "fill": "$b-text-2",
-                                      "content": "Read 3 files",
-                                      "fontFamily": "Geist",
-                                      "fontSize": 12.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "VmvFU",
-                                  "name": "did",
-                                  "gap": 8,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "EghG0",
-                                      "name": "pencil",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "pencil",
-                                      "library": "lucide",
-                                      "fill": "$b-text-3"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "tg3cK",
-                                      "fill": "$b-text-2",
-                                      "content": "Changed Inbox.tsx, 48 lines in and 3 out",
-                                      "fontFamily": "Geist",
-                                      "fontSize": 12.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "zdX0d",
-                                  "name": "did",
-                                  "gap": 8,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "OzAVM",
-                                      "name": "circle-check",
-                                      "width": 13,
-                                      "height": 13,
-                                      "icon": "circle-check",
-                                      "library": "lucide",
-                                      "fill": "$b-text-3"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "IZ5Mu",
-                                      "fill": "$b-text-2",
-                                      "content": "Ran the inbox probe: it passes",
-                                      "fontFamily": "Geist",
-                                      "fontSize": 12.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
                               "type": "text",
                               "id": "HIteW",
                               "fill": "$b-text",
                               "textGrowth": "fixed-width",
                               "width": "fill_container",
-                              "content": "The panel is wired: the inbox opens with its 6 messages. I asked Frontend for the empty state.",
+                              "content": "Wired: the inbox opens with its 6 messages.",
                               "lineHeight": 1.55,
                               "fontFamily": "Geist",
                               "fontSize": 14,
@@ -212099,41 +211768,6 @@
                             20
                           ],
                           "children": [
-                            {
-                              "type": "frame",
-                              "id": "d8rTh8",
-                              "name": "you",
-                              "width": "fill_container",
-                              "justifyContent": "end",
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "k72pg2",
-                                  "name": "bubble you",
-                                  "width": 240,
-                                  "fill": "$b-raised",
-                                  "layout": "vertical",
-                                  "padding": [
-                                    9,
-                                    13
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "CUXGh",
-                                      "fill": "$b-text",
-                                      "textGrowth": "fixed-width",
-                                      "width": "fill_container",
-                                      "content": "The empty inbox, please.",
-                                      "lineHeight": 1.5,
-                                      "fontFamily": "Geist",
-                                      "fontSize": 13.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
                             {
                               "type": "text",
                               "id": "X9cCsm",
@@ -216255,7 +215889,7 @@
                 {
                   "type": "frame",
                   "id": "Ux0yU",
-                  "name": "tab Terminal rest",
+                  "name": "tab Chats rest",
                   "width": 112,
                   "height": 40,
                   "layout": "none",
@@ -216281,7 +215915,7 @@
                           "id": "F9FWRU",
                           "name": "t",
                           "fill": "$b-text-2",
-                          "content": "Terminal",
+                          "content": "Chats",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -216304,7 +215938,7 @@
                 {
                   "type": "frame",
                   "id": "lSNKZ",
-                  "name": "tab Terminal hover",
+                  "name": "tab Chats hover",
                   "width": 112,
                   "height": 40,
                   "layout": "none",
@@ -216340,7 +215974,7 @@
                           "id": "e0H4Ff",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Terminal",
+                          "content": "Chats",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -216371,7 +216005,7 @@
                     {
                       "type": "frame",
                       "id": "BhvH5",
-                      "name": "tab Terminal rest",
+                      "name": "tab Chats rest",
                       "width": 112,
                       "height": 40,
                       "layout": "none",
@@ -216397,7 +216031,7 @@
                               "id": "f1gdp",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Terminal",
+                              "content": "Chats",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 15,
@@ -216422,7 +216056,7 @@
                 {
                   "type": "frame",
                   "id": "V2jFMk",
-                  "name": "tab Terminal pressed",
+                  "name": "tab Chats pressed",
                   "width": 112,
                   "height": 40,
                   "layout": "none",
@@ -216458,7 +216092,7 @@
                           "id": "UbHq3",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Terminal",
+                          "content": "Chats",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -225240,7 +224874,7 @@
                           "id": "fvtwP",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "stopped: no terminal left",
+                          "content": "stopped: no room left on this machine",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -228422,7 +228056,7 @@
                         {
                           "type": "frame",
                           "id": "j7nnWF",
-                          "name": "tab Terminal rest",
+                          "name": "tab Chats rest",
                           "width": 112,
                           "height": 40,
                           "layout": "none",
@@ -228448,7 +228082,7 @@
                                   "id": "q6Wu3D",
                                   "name": "t",
                                   "fill": "$b-text-2",
-                                  "content": "Terminal",
+                                  "content": "Chats",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 15,
@@ -228642,7 +228276,7 @@
                         {
                           "type": "frame",
                           "id": "h1JIS",
-                          "name": "tab Terminal rest",
+                          "name": "tab Chats rest",
                           "width": 112,
                           "height": 40,
                           "layout": "none",
@@ -228668,7 +228302,7 @@
                                   "id": "P6nvBo",
                                   "name": "t",
                                   "fill": "$b-text-2",
-                                  "content": "Terminal",
+                                  "content": "Chats",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 15,
@@ -231933,7 +231567,7 @@
                 {
                   "type": "frame",
                   "id": "R8qWD8",
-                  "name": "tab Terminal rest",
+                  "name": "tab Chats rest",
                   "width": 112,
                   "height": 40,
                   "layout": "none",
@@ -231959,7 +231593,7 @@
                           "id": "m0thrC",
                           "name": "t",
                           "fill": "$b-text-2",
-                          "content": "Terminal",
+                          "content": "Chats",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -231982,7 +231616,7 @@
                 {
                   "type": "frame",
                   "id": "I4KyM",
-                  "name": "tab Terminal hover",
+                  "name": "tab Chats hover",
                   "width": 112,
                   "height": 40,
                   "layout": "none",
@@ -232018,7 +231652,7 @@
                           "id": "WQbBm",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Terminal",
+                          "content": "Chats",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -232049,7 +231683,7 @@
                     {
                       "type": "frame",
                       "id": "q5Zv1",
-                      "name": "tab Terminal rest",
+                      "name": "tab Chats rest",
                       "width": 112,
                       "height": 40,
                       "layout": "none",
@@ -232075,7 +231709,7 @@
                               "id": "H61Ixy",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Terminal",
+                              "content": "Chats",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 15,
@@ -232100,7 +231734,7 @@
                 {
                   "type": "frame",
                   "id": "N9SmF",
-                  "name": "tab Terminal pressed",
+                  "name": "tab Chats pressed",
                   "width": 112,
                   "height": 40,
                   "layout": "none",
@@ -232136,7 +231770,7 @@
                           "id": "q9Pg6f",
                           "name": "t",
                           "fill": "$b-text",
-                          "content": "Terminal",
+                          "content": "Chats",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 15,
@@ -240918,7 +240552,7 @@
                           "id": "sST0z",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "stopped: no terminal left",
+                          "content": "stopped: no room left on this machine",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -244100,7 +243734,7 @@
                         {
                           "type": "frame",
                           "id": "Y1Al3U",
-                          "name": "tab Terminal rest",
+                          "name": "tab Chats rest",
                           "width": 112,
                           "height": 40,
                           "layout": "none",
@@ -244126,7 +243760,7 @@
                                   "id": "HfkPG",
                                   "name": "t",
                                   "fill": "$b-text-2",
-                                  "content": "Terminal",
+                                  "content": "Chats",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 15,
@@ -244320,7 +243954,7 @@
                         {
                           "type": "frame",
                           "id": "qs6Cr",
-                          "name": "tab Terminal rest",
+                          "name": "tab Chats rest",
                           "width": 112,
                           "height": 40,
                           "layout": "none",
@@ -244346,7 +243980,7 @@
                                   "id": "Gbfll",
                                   "name": "t",
                                   "fill": "$b-text-2",
-                                  "content": "Terminal",
+                                  "content": "Chats",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 15,
@@ -245910,33 +245544,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "w6GU2",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "iaZIl",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "K5KqrB",
                   "name": "button ",
                   "height": 40,
@@ -246346,7 +245953,7 @@
                         {
                           "type": "frame",
                           "id": "ugMOp",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -246354,10 +245961,10 @@
                             {
                               "type": "icon",
                               "id": "acGmK",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -246366,7 +245973,7 @@
                               "id": "e97Tfg",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -248963,33 +248570,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "LcUj1",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "Nbo0g",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "uEVTc",
                   "name": "button ",
                   "height": 40,
@@ -249399,7 +248979,7 @@
                         {
                           "type": "frame",
                           "id": "iKXUp",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -249407,10 +248987,10 @@
                             {
                               "type": "icon",
                               "id": "mKQcm",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -249419,7 +248999,7 @@
                               "id": "K5EnLl",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -252016,33 +251596,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "zyCTD",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "f60J28",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "O3vbx9",
                   "name": "button ",
                   "height": 40,
@@ -254271,33 +253824,6 @@
                   "name": "sp",
                   "width": "fill_container",
                   "height": 1
-                },
-                {
-                  "type": "frame",
-                  "id": "iFR1V",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "E33h4G",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
                 },
                 {
                   "type": "frame",
@@ -256532,33 +256058,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "zC4l3",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "kLJI0",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "VQRZi",
                   "name": "button ",
                   "height": 40,
@@ -256643,7 +256142,7 @@
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
                           "width": 560,
-                          "content": "Its transcript could not be opened. The chat itself is fine: its terminal shows everything.",
+                          "content": "Its transcript could not be opened. The agent itself is fine and keeps working.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -256677,42 +256176,6 @@
                                   "name": "t",
                                   "fill": "$b-text",
                                   "content": "Retry",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist",
-                                  "fontSize": 13.5,
-                                  "fontWeight": "500"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "y9o6y4",
-                              "name": "button Open its terminal",
-                              "height": 40,
-                              "gap": 8,
-                              "padding": [
-                                0,
-                                16
-                              ],
-                              "justifyContent": "center",
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "icon",
-                                  "id": "YuVUK",
-                                  "name": "square-terminal",
-                                  "width": 15,
-                                  "height": 15,
-                                  "icon": "square-terminal",
-                                  "library": "lucide",
-                                  "fill": "$b-text-2"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "iJYWZ",
-                                  "name": "t",
-                                  "fill": "$b-text-2",
-                                  "content": "Open its terminal",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 13.5,
@@ -258764,33 +258227,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "W9vz1",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "vI0Ph",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "kPd7w",
                   "name": "button ",
                   "height": 40,
@@ -258875,7 +258311,7 @@
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
                           "width": 560,
-                          "content": "Its transcript could not be opened. The chat itself is fine: its terminal shows everything.",
+                          "content": "Its transcript could not be opened. The agent itself is fine and keeps working.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 14.5,
@@ -258909,42 +258345,6 @@
                                   "name": "t",
                                   "fill": "$b-text",
                                   "content": "Retry",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist",
-                                  "fontSize": 13.5,
-                                  "fontWeight": "500"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "Exhmd",
-                              "name": "button Open its terminal",
-                              "height": 40,
-                              "gap": 8,
-                              "padding": [
-                                0,
-                                16
-                              ],
-                              "justifyContent": "center",
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "icon",
-                                  "id": "Ch9p8",
-                                  "name": "square-terminal",
-                                  "width": 15,
-                                  "height": 15,
-                                  "icon": "square-terminal",
-                                  "library": "lucide",
-                                  "fill": "$b-text-2"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "BrBGS",
-                                  "name": "t",
-                                  "fill": "$b-text-2",
-                                  "content": "Open its terminal",
                                   "lineHeight": 1.45,
                                   "fontFamily": "Geist",
                                   "fontSize": 13.5,
@@ -260996,33 +260396,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "C18Tq9",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "wIhLA",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "rSjTU",
                   "name": "button ",
                   "height": 40,
@@ -261432,7 +260805,7 @@
                         {
                           "type": "frame",
                           "id": "PFl2x",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -261440,10 +260813,10 @@
                             {
                               "type": "icon",
                               "id": "zOcUV",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -261452,7 +260825,7 @@
                               "id": "mGkNz",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -263567,33 +262940,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "vK8jm",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "tLhV9",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "TIS8i",
                   "name": "button ",
                   "height": 40,
@@ -264003,7 +263349,7 @@
                         {
                           "type": "frame",
                           "id": "p0eGd",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -264011,10 +263357,10 @@
                             {
                               "type": "icon",
                               "id": "Fsyn1",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -264023,7 +263369,7 @@
                               "id": "b3yGNt",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -266138,33 +265484,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "ZzwLN",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "rwEwo",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "Hj3eA",
                   "name": "button ",
                   "height": 40,
@@ -266574,7 +265893,7 @@
                         {
                           "type": "frame",
                           "id": "o8wRJ",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -266582,10 +265901,10 @@
                             {
                               "type": "icon",
                               "id": "bBvRc",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -266594,7 +265913,7 @@
                               "id": "hVmd2",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -266705,7 +266024,7 @@
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
                           "width": 712,
-                          "content": "Its CLI exited during the turn (exit code 1). Its terminal keeps the last lines it wrote.",
+                          "content": "The agent stopped during the turn (exit code 1). Its last words stay in the chat.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 13.5,
@@ -266718,44 +266037,6 @@
                           "gap": 10,
                           "alignItems": "center",
                           "children": [
-                            {
-                              "type": "frame",
-                              "id": "IuKxP",
-                              "name": "button Open its terminal",
-                              "height": 32,
-                              "stroke": "$b-line-strong",
-                              "strokeWidth": 1,
-                              "gap": 8,
-                              "padding": [
-                                0,
-                                12
-                              ],
-                              "justifyContent": "center",
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "icon",
-                                  "id": "bOFn7",
-                                  "name": "square-terminal",
-                                  "width": 15,
-                                  "height": 15,
-                                  "icon": "square-terminal",
-                                  "library": "lucide",
-                                  "fill": "$b-text"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "Ym7QM",
-                                  "name": "t",
-                                  "fill": "$b-text",
-                                  "content": "Open its terminal",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist",
-                                  "fontSize": 13,
-                                  "fontWeight": "500"
-                                }
-                              ]
-                            },
                             {
                               "type": "frame",
                               "id": "Fjq2V",
@@ -268826,33 +268107,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "G8ZVp",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "Qhwei",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "au56Z",
                   "name": "button ",
                   "height": 40,
@@ -269262,7 +268516,7 @@
                         {
                           "type": "frame",
                           "id": "N24zT3",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -269270,10 +268524,10 @@
                             {
                               "type": "icon",
                               "id": "Jk5F6",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -269282,7 +268536,7 @@
                               "id": "v3RGs",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -269393,7 +268647,7 @@
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
                           "width": 712,
-                          "content": "Its CLI exited during the turn (exit code 1). Its terminal keeps the last lines it wrote.",
+                          "content": "The agent stopped during the turn (exit code 1). Its last words stay in the chat.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 13.5,
@@ -269406,44 +268660,6 @@
                           "gap": 10,
                           "alignItems": "center",
                           "children": [
-                            {
-                              "type": "frame",
-                              "id": "Y5Kbh",
-                              "name": "button Open its terminal",
-                              "height": 32,
-                              "stroke": "$b-line-strong",
-                              "strokeWidth": 1,
-                              "gap": 8,
-                              "padding": [
-                                0,
-                                12
-                              ],
-                              "justifyContent": "center",
-                              "alignItems": "center",
-                              "children": [
-                                {
-                                  "type": "icon",
-                                  "id": "b1XBz",
-                                  "name": "square-terminal",
-                                  "width": 15,
-                                  "height": 15,
-                                  "icon": "square-terminal",
-                                  "library": "lucide",
-                                  "fill": "$b-text"
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "Ag44S",
-                                  "name": "t",
-                                  "fill": "$b-text",
-                                  "content": "Open its terminal",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist",
-                                  "fontSize": 13,
-                                  "fontWeight": "500"
-                                }
-                              ]
-                            },
                             {
                               "type": "frame",
                               "id": "jd44S",
@@ -271560,33 +270776,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "G2a0h",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "AKyFd",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "r8sDye",
                   "name": "button ",
                   "height": 40,
@@ -271996,7 +271185,7 @@
                         {
                           "type": "frame",
                           "id": "g6G10I",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -272004,10 +271193,10 @@
                             {
                               "type": "icon",
                               "id": "nue3y",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -272016,7 +271205,7 @@
                               "id": "Pdlmg",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -275591,33 +274780,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "HteS9",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "atFB0",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "Ez4lH",
                   "name": "button ",
                   "height": 40,
@@ -276027,7 +275189,7 @@
                         {
                           "type": "frame",
                           "id": "Q4yyM",
-                          "name": "step Ran npm run probe, green",
+                          "name": "step Ran the inbox probe",
                           "width": "fill_container",
                           "gap": 10,
                           "alignItems": "center",
@@ -276035,10 +275197,10 @@
                             {
                               "type": "icon",
                               "id": "hDIuw",
-                              "name": "square-terminal",
+                              "name": "circle-check",
                               "width": 15,
                               "height": 15,
-                              "icon": "square-terminal",
+                              "icon": "circle-check",
                               "library": "lucide",
                               "fill": "$b-text-3"
                             },
@@ -276047,7 +275209,7 @@
                               "id": "PeHdJ",
                               "name": "t",
                               "fill": "$b-text-2",
-                              "content": "Ran npm run probe, green",
+                              "content": "Ran the inbox probe: it passes",
                               "lineHeight": 1.45,
                               "fontFamily": "Geist",
                               "fontSize": 14.5,
@@ -278788,7 +277950,7 @@
                   "fill": "$b-text-2",
                   "textGrowth": "fixed-width",
                   "width": 300,
-                  "content": "Something is typed in the orchestrator's terminal; Tars waits for that field to clear rather than mix the two.",
+                  "content": "Something is typed in the orchestrator's chat; Tars waits for that field to clear rather than mix the two.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 13,
@@ -278844,7 +278006,7 @@
                           "id": "C9jkM",
                           "name": "t",
                           "fill": "$b-text-2",
-                          "content": "Held: something is typed in the orchestrator's terminal. Your message goes in once that field is clear.",
+                          "content": "Held: something is typed in the orchestrator's chat. Your message goes in once that field is clear.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 12,
@@ -280656,7 +279818,7 @@
                   "fill": "$b-text-2",
                   "textGrowth": "fixed-width",
                   "width": 300,
-                  "content": "Something is typed in the orchestrator's terminal; Tars waits for that field to clear rather than mix the two.",
+                  "content": "Something is typed in the orchestrator's chat; Tars waits for that field to clear rather than mix the two.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 13,
@@ -280712,7 +279874,7 @@
                           "id": "VhUtG",
                           "name": "t",
                           "fill": "$b-text-2",
-                          "content": "Held: something is typed in the orchestrator's terminal. Your message goes in once that field is clear.",
+                          "content": "Held: something is typed in the orchestrator's chat. Your message goes in once that field is clear.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 12,
@@ -283393,33 +282555,6 @@
                         },
                         {
                           "type": "frame",
-                          "id": "Ch2M4",
-                          "name": "button ",
-                          "height": 40,
-                          "stroke": "$b-line-strong",
-                          "strokeWidth": 1,
-                          "gap": 8,
-                          "padding": [
-                            0,
-                            16
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "h7ScMb",
-                              "name": "square-terminal",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "square-terminal",
-                              "library": "lucide",
-                              "fill": "$b-text"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
                           "id": "zp71x",
                           "name": "button ",
                           "height": 40,
@@ -283829,7 +282964,7 @@
                                 {
                                   "type": "frame",
                                   "id": "Mx8Wr",
-                                  "name": "step Ran npm run probe, green",
+                                  "name": "step Ran the inbox probe",
                                   "width": "fill_container",
                                   "gap": 10,
                                   "alignItems": "center",
@@ -283837,10 +282972,10 @@
                                     {
                                       "type": "icon",
                                       "id": "n79PJr",
-                                      "name": "square-terminal",
+                                      "name": "circle-check",
                                       "width": 15,
                                       "height": 15,
-                                      "icon": "square-terminal",
+                                      "icon": "circle-check",
                                       "library": "lucide",
                                       "fill": "$b-text-3"
                                     },
@@ -283849,7 +282984,7 @@
                                       "id": "DmEzm",
                                       "name": "t",
                                       "fill": "$b-text-2",
-                                      "content": "Ran npm run probe, green",
+                                      "content": "Ran the inbox probe: it passes",
                                       "lineHeight": 1.45,
                                       "fontFamily": "Geist",
                                       "fontSize": 14.5,
@@ -286158,33 +285293,6 @@
                         },
                         {
                           "type": "frame",
-                          "id": "H7iPw",
-                          "name": "button ",
-                          "height": 40,
-                          "stroke": "$b-line-strong",
-                          "strokeWidth": 1,
-                          "gap": 8,
-                          "padding": [
-                            0,
-                            16
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "I12m7",
-                              "name": "square-terminal",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "square-terminal",
-                              "library": "lucide",
-                              "fill": "$b-text"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
                           "id": "hGeUs",
                           "name": "button ",
                           "height": 40,
@@ -286594,7 +285702,7 @@
                                 {
                                   "type": "frame",
                                   "id": "vw8yK",
-                                  "name": "step Ran npm run probe, green",
+                                  "name": "step Ran the inbox probe",
                                   "width": "fill_container",
                                   "gap": 10,
                                   "alignItems": "center",
@@ -286602,10 +285710,10 @@
                                     {
                                       "type": "icon",
                                       "id": "k6oPX3",
-                                      "name": "square-terminal",
+                                      "name": "circle-check",
                                       "width": 15,
                                       "height": 15,
-                                      "icon": "square-terminal",
+                                      "icon": "circle-check",
                                       "library": "lucide",
                                       "fill": "$b-text-3"
                                     },
@@ -286614,7 +285722,7 @@
                                       "id": "Iu4Mn",
                                       "name": "t",
                                       "fill": "$b-text-2",
-                                      "content": "Ran npm run probe, green",
+                                      "content": "Ran the inbox probe: it passes",
                                       "lineHeight": 1.45,
                                       "fontFamily": "Geist",
                                       "fontSize": 14.5,
@@ -288361,33 +287469,6 @@
                         },
                         {
                           "type": "frame",
-                          "id": "gWOTv",
-                          "name": "button ",
-                          "height": 40,
-                          "stroke": "$b-line-strong",
-                          "strokeWidth": 1,
-                          "gap": 8,
-                          "padding": [
-                            0,
-                            16
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "UwfEI",
-                              "name": "square-terminal",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "square-terminal",
-                              "library": "lucide",
-                              "fill": "$b-text"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
                           "id": "KfBv1",
                           "name": "button ",
                           "height": 40,
@@ -289041,7 +288122,7 @@
                                 {
                                   "type": "frame",
                                   "id": "uAZqK",
-                                  "name": "step Ran npm run probe, green",
+                                  "name": "step Ran the inbox probe",
                                   "width": "fill_container",
                                   "gap": 10,
                                   "alignItems": "center",
@@ -289049,10 +288130,10 @@
                                     {
                                       "type": "icon",
                                       "id": "u4ILe",
-                                      "name": "square-terminal",
+                                      "name": "circle-check",
                                       "width": 15,
                                       "height": 15,
-                                      "icon": "square-terminal",
+                                      "icon": "circle-check",
                                       "library": "lucide",
                                       "fill": "$b-text-3"
                                     },
@@ -289061,7 +288142,7 @@
                                       "id": "rQWlX",
                                       "name": "t",
                                       "fill": "$b-text-2",
-                                      "content": "Ran npm run probe, green",
+                                      "content": "Ran the inbox probe: it passes",
                                       "lineHeight": 1.45,
                                       "fontFamily": "Geist",
                                       "fontSize": 14.5,
@@ -290853,33 +289934,6 @@
                         },
                         {
                           "type": "frame",
-                          "id": "MUIeB",
-                          "name": "button ",
-                          "height": 40,
-                          "stroke": "$b-line-strong",
-                          "strokeWidth": 1,
-                          "gap": 8,
-                          "padding": [
-                            0,
-                            16
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "Lkzhf",
-                              "name": "square-terminal",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "square-terminal",
-                              "library": "lucide",
-                              "fill": "$b-text"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
                           "id": "HWXlJ",
                           "name": "button ",
                           "height": 40,
@@ -291289,7 +290343,7 @@
                                 {
                                   "type": "frame",
                                   "id": "FMwyR",
-                                  "name": "step Ran npm run probe, green",
+                                  "name": "step Ran the inbox probe",
                                   "width": "fill_container",
                                   "gap": 10,
                                   "alignItems": "center",
@@ -291297,10 +290351,10 @@
                                     {
                                       "type": "icon",
                                       "id": "d0GUrl",
-                                      "name": "square-terminal",
+                                      "name": "circle-check",
                                       "width": 15,
                                       "height": 15,
-                                      "icon": "square-terminal",
+                                      "icon": "circle-check",
                                       "library": "lucide",
                                       "fill": "$b-text-3"
                                     },
@@ -291309,7 +290363,7 @@
                                       "id": "T8tZj",
                                       "name": "t",
                                       "fill": "$b-text-2",
-                                      "content": "Ran npm run probe, green",
+                                      "content": "Ran the inbox probe: it passes",
                                       "lineHeight": 1.45,
                                       "fontFamily": "Geist",
                                       "fontSize": 14.5,
@@ -293618,33 +292672,6 @@
                         },
                         {
                           "type": "frame",
-                          "id": "MIBcH",
-                          "name": "button ",
-                          "height": 40,
-                          "stroke": "$b-line-strong",
-                          "strokeWidth": 1,
-                          "gap": 8,
-                          "padding": [
-                            0,
-                            16
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "SXBck",
-                              "name": "square-terminal",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "square-terminal",
-                              "library": "lucide",
-                              "fill": "$b-text"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
                           "id": "t8AZR",
                           "name": "button ",
                           "height": 40,
@@ -294054,7 +293081,7 @@
                                 {
                                   "type": "frame",
                                   "id": "laEPY",
-                                  "name": "step Ran npm run probe, green",
+                                  "name": "step Ran the inbox probe",
                                   "width": "fill_container",
                                   "gap": 10,
                                   "alignItems": "center",
@@ -294062,10 +293089,10 @@
                                     {
                                       "type": "icon",
                                       "id": "EJyqR",
-                                      "name": "square-terminal",
+                                      "name": "circle-check",
                                       "width": 15,
                                       "height": 15,
-                                      "icon": "square-terminal",
+                                      "icon": "circle-check",
                                       "library": "lucide",
                                       "fill": "$b-text-3"
                                     },
@@ -294074,7 +293101,7 @@
                                       "id": "VJCWo",
                                       "name": "t",
                                       "fill": "$b-text-2",
-                                      "content": "Ran npm run probe, green",
+                                      "content": "Ran the inbox probe: it passes",
                                       "lineHeight": 1.45,
                                       "fontFamily": "Geist",
                                       "fontSize": 14.5,
@@ -295821,33 +294848,6 @@
                         },
                         {
                           "type": "frame",
-                          "id": "kEvrx",
-                          "name": "button ",
-                          "height": 40,
-                          "stroke": "$b-line-strong",
-                          "strokeWidth": 1,
-                          "gap": 8,
-                          "padding": [
-                            0,
-                            16
-                          ],
-                          "justifyContent": "center",
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "icon",
-                              "id": "P8IKlj",
-                              "name": "square-terminal",
-                              "width": 15,
-                              "height": 15,
-                              "icon": "square-terminal",
-                              "library": "lucide",
-                              "fill": "$b-text"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
                           "id": "bA45D",
                           "name": "button ",
                           "height": 40,
@@ -296501,7 +295501,7 @@
                                 {
                                   "type": "frame",
                                   "id": "GAMJH",
-                                  "name": "step Ran npm run probe, green",
+                                  "name": "step Ran the inbox probe",
                                   "width": "fill_container",
                                   "gap": 10,
                                   "alignItems": "center",
@@ -296509,10 +295509,10 @@
                                     {
                                       "type": "icon",
                                       "id": "e2l6g",
-                                      "name": "square-terminal",
+                                      "name": "circle-check",
                                       "width": 15,
                                       "height": 15,
-                                      "icon": "square-terminal",
+                                      "icon": "circle-check",
                                       "library": "lucide",
                                       "fill": "$b-text-3"
                                     },
@@ -296521,7 +295521,7 @@
                                       "id": "v9QKO",
                                       "name": "t",
                                       "fill": "$b-text-2",
-                                      "content": "Ran npm run probe, green",
+                                      "content": "Ran the inbox probe: it passes",
                                       "lineHeight": 1.45,
                                       "fontFamily": "Geist",
                                       "fontSize": 14.5,
@@ -298256,7 +297256,7 @@
                 {
                   "type": "frame",
                   "id": "a9OPp2",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -298269,7 +297269,7 @@
                       "id": "FTDbM",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -301020,7 +300020,7 @@
                 {
                   "type": "frame",
                   "id": "l66EJ",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -301033,7 +300033,7 @@
                       "id": "MEnCA",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -303784,7 +302784,7 @@
                 {
                   "type": "frame",
                   "id": "Lvk3n",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -303797,7 +302797,7 @@
                       "id": "QZLry",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -306551,7 +305551,7 @@
                 {
                   "type": "frame",
                   "id": "FETSU",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -306564,7 +305564,7 @@
                       "id": "tSbit",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -309318,7 +308318,7 @@
                 {
                   "type": "frame",
                   "id": "OH1To",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -309331,7 +308331,7 @@
                       "id": "SdJ6p",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -313499,7 +312499,7 @@
                 {
                   "type": "frame",
                   "id": "tDJj7",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -313512,7 +312512,7 @@
                       "id": "smB4f",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -317680,7 +316680,7 @@
                 {
                   "type": "frame",
                   "id": "ELHFo",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -317693,7 +316693,7 @@
                       "id": "ZJgHJ",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -320017,7 +319017,7 @@
                 {
                   "type": "frame",
                   "id": "krBzu",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -320030,7 +319030,7 @@
                       "id": "MDIWZ",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -322354,7 +321354,7 @@
                 {
                   "type": "frame",
                   "id": "ySpa8",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -322367,7 +321367,7 @@
                       "id": "ylqvD",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -324755,7 +323755,7 @@
                 {
                   "type": "frame",
                   "id": "vM0xh",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -324768,7 +323768,7 @@
                       "id": "HTOWk",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -327156,7 +326156,7 @@
                 {
                   "type": "frame",
                   "id": "qCx3g",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -327169,7 +326169,7 @@
                       "id": "RVv5i",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -330018,7 +329018,7 @@
                 {
                   "type": "frame",
                   "id": "rmxvN",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -330031,7 +329031,7 @@
                       "id": "s5eoJ",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -332856,33 +331856,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "T53POB",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "Z0BOr",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "aqrs6",
                   "name": "button ",
                   "height": 40,
@@ -335622,33 +334595,6 @@
                 },
                 {
                   "type": "frame",
-                  "id": "ywm60",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "t7GEG",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
                   "id": "rrcJi",
                   "name": "button ",
                   "height": 40,
@@ -338385,33 +337331,6 @@
                   "name": "sp",
                   "width": "fill_container",
                   "height": 1
-                },
-                {
-                  "type": "frame",
-                  "id": "u1WsmF",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "ceUZZ",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
                 },
                 {
                   "type": "frame",
@@ -341383,33 +340302,6 @@
                   "name": "sp",
                   "width": "fill_container",
                   "height": 1
-                },
-                {
-                  "type": "frame",
-                  "id": "W3jik",
-                  "name": "button ",
-                  "height": 40,
-                  "stroke": "$b-line-strong",
-                  "strokeWidth": 1,
-                  "gap": 8,
-                  "padding": [
-                    0,
-                    16
-                  ],
-                  "justifyContent": "center",
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "icon",
-                      "id": "l7HIi",
-                      "name": "square-terminal",
-                      "width": 15,
-                      "height": 15,
-                      "icon": "square-terminal",
-                      "library": "lucide",
-                      "fill": "$b-text"
-                    }
-                  ]
                 },
                 {
                   "type": "frame",
@@ -344408,7 +343300,7 @@
                 {
                   "type": "frame",
                   "id": "iNR2u",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -344421,7 +343313,7 @@
                       "id": "P7gFO",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -347174,7 +346066,7 @@
                 {
                   "type": "frame",
                   "id": "A7JwB",
-                  "name": "tab Terminal",
+                  "name": "tab Chats",
                   "height": 36,
                   "padding": [
                     0,
@@ -347187,7 +346079,7 @@
                       "id": "m1wokc",
                       "name": "t",
                       "fill": "$b-text-2",
-                      "content": "Terminal",
+                      "content": "Chats",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 15,
@@ -380336,7 +379228,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "under the focused terminal, side by side",
+                      "content": "under the focused chat, side by side",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
@@ -380782,7 +379674,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "the terminals beside each other",
+                      "content": "the chats beside each other",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
@@ -381849,7 +380741,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "under the focused terminal, side by side",
+                      "content": "under the focused chat, side by side",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
@@ -382295,7 +381187,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "the terminals beside each other",
+                      "content": "the chats beside each other",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
