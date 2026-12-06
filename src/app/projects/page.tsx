@@ -18,7 +18,6 @@ import { openPtyHeard, type PtyBacklog } from '@/lib/pty-backlog';
 import { ipcReason } from '@/lib/ipc-error';
 import { PROJECTS_CHANGED } from '@/lib/add-project';
 import { currentOpener, openLayer } from '@/lib/layer-stack';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
 import type { AgentPermissionMode } from '@/types/agent';
 
 // xterm touches `window` at import time, so the terminal only ever loads in the
@@ -93,7 +92,6 @@ export default function ProjectsPage() {
     if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
     return shut;
   }, [panelFor]);
-  const reduceMotion = useReducedMotion();
   // Project terminal dialog: the id of the live PTY, plus the folder it opened in
   const [terminalPty, setTerminalPty] = useState<{ id: string; cwd: string; backlog: PtyBacklog } | null>(null);
   const [terminalOpening, setTerminalOpening] = useState(false);
@@ -605,11 +603,10 @@ export default function ProjectsPage() {
               aria-modal="true"
               aria-labelledby="project-panel-title"
               tabIndex={-1}
-              // Reduced motion: no slide; the panel is where it rests from its first frame.
-              initial={reduceMotion ? false : { x: '100%' }}
+              initial={{ x: '100%' }}
               animate={{ x: 0 }}
-              exit={reduceMotion ? { opacity: 0 } : { x: '100%' }}
-              transition={reduceMotion ? { duration: 0 } : { type: 'spring', damping: 25, stiffness: 200 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
               className="fixed right-0 top-0 bottom-0 w-full max-w-lg bg-background border-l border-border z-50 overflow-y-auto outline-none"
             >
               {/* Header - no coloured rule under it (R2), no icon-only close (R7) */}
