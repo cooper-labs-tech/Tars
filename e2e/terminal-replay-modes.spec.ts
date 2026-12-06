@@ -94,7 +94,7 @@ test('a panel remounted after a long turn, and the agent window, still send the 
 
   try {
     const page = await app.firstWindow();
-    await hideDevIndicator(page);
+    const pageErrors = await hideDevIndicator(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForLoadState('domcontentloaded');
     await page.goto(`${DEV_URL}/`, { waitUntil: 'domcontentloaded' });
@@ -190,6 +190,7 @@ test('a panel remounted after a long turn, and the agent window, still send the 
     expect.soft(windowWheel, 'the wheel over the agent window').toMatch(WHEEL_REPORTS);
     const windowPaste = await sent('agent window, a paste of three lines', () => paste(agentWindow, PASTED));
     expect.soft(windowPaste, 'a paste into the agent window').toBe(`\x1b[200~${TYPED}\x1b[201~`);
+    expect(pageErrors, 'an uncaught error on the page').toEqual([]);
   } finally {
     await app.close();
     await removeHome(home);
