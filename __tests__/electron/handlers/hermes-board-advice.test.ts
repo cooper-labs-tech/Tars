@@ -41,7 +41,29 @@ import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 type Listener = (event: unknown, ...args: unknown[]) => Promise<unknown>;
-const { handlers, failure } = vi.hoisted(() => ({ handlers: new Map<string, Listener>(), failure: { next: undefined as unknown } }));
+const { handlers, failure, socket } = vi.hoisted(() => ({
+  handlers: new Map<string, Listener>(),
+  failure: { next: undefined as unknown },
+  socket: { next: undefined as unknown },
+}));
+// The next https request fails, once, with the error the case gives, as a socket's own: a host that does not resolve,
+// a gateway gone quiet, a certificate refused. The probe reaches the gateway through hermesRequest, never mocked here.
+vi.mock('https', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('https')>();
+  const { EventEmitter } = await import('node:events');
+  const request = (...args: Parameters<typeof actual.request>) => {
+    const err = socket.next;
+    socket.next = undefined;
+    if (err === undefined) return actual.request(...args);
+    const req = Object.assign(new EventEmitter(), {
+      write: () => true,
+      end: () => { setImmediate(() => req.emit('error', err)); },
+      destroy: () => {},
+    });
+    return req;
+  };
+  return { ...actual, default: { ...actual, request }, request };
+});
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: Listener) => { handlers.set(channel, fn); } },
   app: { getPath: () => '/tmp', getAppPath: () => process.cwd(), isPackaged: false, getVersion: () => '2.0.6' },
@@ -129,6 +151,7 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(() => {
   failure.next = undefined;
+  socket.next = undefined;
   logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -230,5 +253,63 @@ describe('a connection file Tars cannot use: Tars\'s sentence and a code, the pa
     } finally {
       fs.chmodSync(file, 0o600);
     }
+  });
+});
+
+describe('the gateway\'s probe: the board\'s advice, from main (9)', () => {
+  /** The advice as an answered value carries it: the sentence, without the "Error: " a rejection is shown with. */
+  const advice = (shown: string) => shown.replace(/^Error: /, '');
+  /** What Settings sends to its Test: the connection as typed in the form, nothing saved. */
+  const typed = (connection: Record<string, unknown>) => ({ authMode: 'token', ...connection });
+  const probed = async (channel: string, arg: unknown) => (await theWindowGets(channel, arg)) as { success: boolean; error?: string };
+  const AT = 'hermes.example-company.invalid:8443';
+
+  it('Settings\' Test, nothing listening: Hermes does not answer there', async () => {
+    const port = await closedPort();
+    const r = await probed('hermes:connection:test', typed({ mode: 'local', localPort: port }));
+    expect(r.success).toBe(false);
+    expect(r.error).toBe(advice(NOT_ANSWERING(`127.0.0.1:${port}`)));
+  });
+
+  it.each([
+    ['a host that does not resolve', Object.assign(new Error(`getaddrinfo ENOTFOUND ${AT}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' }), NOT_ANSWERING(AT)],
+    ['a gateway gone quiet', Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }), NOT_IN_TIME(AT)],
+    ['a certificate the system refuses', Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), CERTIFICATE(AT)],
+  ])('Settings\' Test, %s: the same advice as the board', async (_what, cause, shown) => {
+    socket.next = cause;
+    const r = await probed('hermes:connection:test', typed({ mode: 'remote', url: `https://${AT}` }));
+    expect(r.error).toBe(advice(shown));
+  });
+
+  it('a failure with no advice: Tars\'s sentence, not the error\'s words', async () => {
+    socket.next = Object.assign(new Error('write EPROTO 8:error:0A00010B:SSL routines:ssl3_get_record:wrong version number'), { code: 'ERR_SSL_WRONG_VERSION_NUMBER' });
+    const r = await probed('hermes:connection:test', typed({ mode: 'remote', url: `https://${AT}` }));
+    expect(r.error).toBe('Tars could not reach Hermes.');
+  });
+
+  it('an address that is not a URL: the Refusal\'s words, as they are', async () => {
+    const r = await probed('hermes:connection:test', typed({ mode: 'remote', url: 'my hermes box' }));
+    expect(r.error).toBe(advice(NOT_A_URL));
+  });
+
+  it('the gateway check names the gateway by its host and port only: no path, no name or password', async () => {
+    const port = await closedPort();
+    const r = await probed('hermes:testGateway', `http://someone:hunter2@127.0.0.1:${port}/hermes`);
+    expect(r.error).toBe(advice(NOT_ANSWERING(`127.0.0.1:${port}`)));
+    for (const leak of ['someone', 'hunter2', '/hermes']) expect(r.error, leak).not.toContain(leak);
+  });
+
+  it('the Chat\'s send, nothing listening: the same advice', async () => {
+    const port = await closedPort();
+    gatewayAt({ mode: 'local', localPort: port });
+    const { askOverseer } = await import('../../../electron/services/overseer-turn');
+    expect(await askOverseer('hello')).toEqual({ ok: false, reason: 'gateway_unreachable', error: advice(NOT_ANSWERING(`127.0.0.1:${port}`)) });
+  });
+
+  it('the error\'s words go to the log', async () => {
+    const port = await closedPort();
+    await probed('hermes:connection:test', typed({ mode: 'local', localPort: port }));
+    const said = [...warned.mock.calls, ...logged.mock.calls].flat().map(x => (x instanceof Error ? x.message : String(x))).join('\n');
+    expect(said).toContain('ECONNREFUSED');
   });
 });
