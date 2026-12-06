@@ -424,8 +424,13 @@ async function askWhatWaits(deps: TriageDeps, relay: TriageRelay, now: number, l
   const file = goAheadFileOf(deps);
   const read = readGoAheads(file);
   if ('broken' in read) return;
-  for (const [id, g] of Object.entries(read.goAheads.issues)) {
-    if (g.state !== 'asking') continue;
+  for (const id of Object.keys(read.goAheads.issues)) {
+    // Read again before each request, with no wait before the send: a go-ahead a phone decided while an earlier
+    // request waited for the relay is not asked about from the copy read before (the Audit's N3 on #806).
+    const current = readGoAheads(file);
+    if ('broken' in current) return;
+    const g = current.goAheads.issues[id];
+    if (g?.state !== 'asking') continue;
     const expired = g.askedAt > 0 && g.askedAt < now - ASK_WAITS_MS && !relay.wasSent(`sentry:${id}`);
     if (g.askedAt > 0 && !expired) continue;
     let result: RelaySendResult;
@@ -502,6 +507,10 @@ export type GoAheadAnswer =
  */
 const deciding = new Set<string>();
 
+/** An answer refused because the list of go-aheads cannot be read: nothing decided. */
+const unreadable = (broken: string): GoAheadAnswer =>
+  ({ ok: false, refused: 'broken', why: `Tars cannot read its list of Sentry go-aheads (${broken}), so your reply changes nothing.` });
+
 /**
  * The user's answer to a request, from Telegram or a phone: hands the task on, archives it, or is refused. An answer
  * that is neither word is asked again on Telegram (`askAgain`); a phone is told, and nothing is sent.
@@ -509,7 +518,7 @@ const deciding = new Set<string>();
 async function decide(deps: TriageDeps, id: string, text: string, now: number, askAgain?: TriageRelay): Promise<GoAheadAnswer> {
   const file = goAheadFileOf(deps);
   const read = readGoAheads(file);
-  if ('broken' in read) return { ok: false, refused: 'broken', why: `Tars cannot read its list of Sentry go-aheads (${read.broken}), so your reply changes nothing.` };
+  if ('broken' in read) return unreadable(read.broken);
   const g = /^\d{1,20}$/.test(id) ? read.goAheads.issues[id] : undefined;
   if (!g) return { ok: false, refused: 'unknown', why: 'Tars is not waiting for an answer to that Sentry message, so your reply changes nothing.' };
   const project = path.basename(g.project);
@@ -566,8 +575,10 @@ async function decide(deps: TriageDeps, id: string, text: string, now: number, a
     }
     return { ok: true, state: 'archived', said: `Sentry ${g.name}: its task ${g.task} is archived.`, projectPath: g.project };
   }
-  // In the same stretch as the read above, with no wait: a second answer, on either channel, finds it released.
-  updateGoAheads(file, now, (goAheads) => { goAheads.issues[id] = { ...g, state: 'released', decidedAt: now, noteOwed: true }; });
+  // In the same stretch as the read above, with no wait: a second answer, on either channel, finds it released. A list
+  // that cannot be read again hands nothing on, the file still saying it asks (the Audit's N4 on #806).
+  const released = updateGoAheads(file, now, (goAheads) => { goAheads.issues[id] = { ...g, state: 'released', decidedAt: now, noteOwed: true }; });
+  if ('broken' in released) return { ...unreadable(released.broken), projectPath: g.project };
   // Owed on disk from here: whatever happens to Tars, it is given once typed.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const delivery = await Promise.race([

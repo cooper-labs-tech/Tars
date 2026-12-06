@@ -1238,7 +1238,9 @@ given while another waits for the board to archive the task is refused and told
 to reply again should that one fail, and a later one is a 409 saying what was
 decided. Each write of the go-aheads reads the file again and changes only what
 it owns, with no wait in between, so an answer given while the triage waits for
-Sentry, the board or the relay is never written over. Neither word is a 400,
+Sentry, the board or the relay is never written over; a request goes only while
+the file still says its go-ahead asks, and a "oui" the file cannot record hands
+nothing on. Neither word is a 400,
 and nothing is sent on the relay for a phone's answer. A reply to a word from Tars reaches
 nobody (409), and so does one to an item kept before Tars kept where a reply
 goes.
