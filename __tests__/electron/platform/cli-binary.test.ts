@@ -318,7 +318,14 @@ describe('win32: typed failures, never a guess', () => {
     expect(resolveCliBinary('C:\\ads\\evil.cmd', env(''), 'win32', probing)).toMatchObject({ ok: false, reason: 'unrecognised-shim' });
   });
 
-  it.todo('10b. a shim that cannot be read: the cause in words, not the error\'s text');
+  it('10b. a shim that cannot be read: the cause in words, not the error\'s text', () => {
+    const shim = 'C:\\locked\\tool.cmd';
+    const probing = fakeWinFs({ [shim]: CMD_SHIM_NODE('x.js') });
+    probing.readFile = (p) => { throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: 'EACCES', errno: -13 }); };
+    const out = resolveCliBinary(shim, env(''), 'win32', probing) as { detail: string };
+    expect(out).toMatchObject({ ok: false, reason: 'unrecognised-shim', path: shim });
+    expect(out.detail).toBe(`${shim} is not an npm shim Tars can read through: it could not be read (the system did not allow it).`);
+  });
 });
 
 describe('win32: shim folders with $ patterns in their name (16)', () => {

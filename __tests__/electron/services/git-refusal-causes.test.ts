@@ -108,8 +108,8 @@ afterEach(() => {
 describe("a chat's first send, whose worktree git cannot make", () => {
   // One store for the file: the chats' runners keep the first one they are given.
   let project = '';
-  /** A chat with no runner yet, of a project with an orchestrator; git answers as `add` says for the worktree. */
-  async function send(add: Planted): Promise<unknown> {
+  /** A chat with no runner yet, of a project with an orchestrator; git answers each call as `answer` says. */
+  async function sendWith(answer: (args: string[]) => Planted): Promise<unknown> {
     if (!project) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-refusal-causes-'));
       project = path.join(dir, 'project');
@@ -117,15 +117,19 @@ describe("a chat's first send, whose worktree git cannot make", () => {
       registerChatHandlers({ agents, file: path.join(dir, 'chats.json') });
     }
     put('lead', project, { role: 'orchestrator' });
-    h.git = (args) => {
+    h.git = answer;
+    const chat = (await h.handlers.get('chat:create')!({}, { projectPath: project, title: 'Release' })) as { id: string };
+    return sendToChat(chat.id, 'rebase onto main');
+  }
+  /** The same, in a repository with origin, its fetch failing; git answers as `add` says for the worktree. */
+  function send(add: Planted): Promise<unknown> {
+    return sendWith((args) => {
       if (args[0] === 'remote') return { stdout: 'origin\n' };
       if (args[0] === 'fetch') return { err: refused(128, `fatal: unable to access 'https://someone:${TOKEN}@github.com/o/r.git/': Could not resolve host: github.com\n`) };
       if (args[0] === 'rev-parse' && args.includes('main^{commit}')) return { stdout: 'abc\n' };
       if (args[0] === 'worktree') return add;
       return { err: refused(1, '') };
-    };
-    const chat = (await h.handlers.get('chat:create')!({}, { projectPath: project, title: 'Release' })) as { id: string };
-    return sendToChat(chat.id, 'rebase onto main');
+    });
   }
 
   it.each([
@@ -149,8 +153,29 @@ describe("a chat's first send, whose worktree git cannot make", () => {
     expect(answer).toEqual({ error: 'runner_failed', reason: "Its worktree could not be made: 'chat-x' already exists." });
   });
 
-  it.todo("6. git that cannot read the project at all: git's reason or the cause in words, not the default branch");
-  it.todo('6. a repository with no remote still starts its chat from its own main');
+  it.each([
+    ['git that is not installed', () => notStarted('ENOENT'), 'the program is not installed'],
+    ['a folder that is no repository', () => refused(128, 'fatal: not a git repository (or any of the parent directories): .git\n'), 'not a git repository (or any of the parent directories): .git'],
+  ])("6. %s: git's reason or the cause in words, not the default branch", async (_label, err, why) => {
+    const answer = await sendWith(() => ({ err: err() }));
+    expect(answer).toEqual({ error: 'runner_failed', reason: `This project's git could not be read: ${why}.` });
+    expect(JSON.stringify(answer)).not.toMatch(new RegExp(`ENOENT|spawn|${os.homedir()}`));
+  });
+
+  it('6. a repository with no remote still starts its chat from its own main', async () => {
+    let added: string[] = [];
+    const answer = await sendWith((args) => {
+      if (args[0] === 'remote') return { stdout: '' };
+      if (args[0] === 'rev-parse' && args.includes('main^{commit}')) return { stdout: 'abc\n' };
+      if (args[0] === 'worktree') {
+        added = args;
+        return { err: refused(128, 'fatal: stopped here by the test\n') };
+      }
+      return { err: refused(1, '') };
+    });
+    expect(added.at(-1)).toBe('main');
+    expect(answer).toEqual({ error: 'runner_failed', reason: 'Its worktree could not be made: stopped here by the test.' });
+  });
 });
 
 describe("an agent's removal, whose worktree git cannot remove", () => {

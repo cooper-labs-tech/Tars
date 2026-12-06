@@ -1,7 +1,21 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+
+/** A9: the one file the system will not let Tars read, as it refuses one (EACCES); every other read is the real one. */
+const plant = vi.hoisted(() => ({ unreadable: null as string | null }));
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>();
+  const readFileSync = ((file: unknown, ...rest: unknown[]) => {
+    if (plant.unreadable !== null && String(file) === plant.unreadable) {
+      throw Object.assign(new Error(`EACCES: permission denied, open '${plant.unreadable}'`), { code: 'EACCES', errno: -13, syscall: 'open', path: plant.unreadable });
+    }
+    return (actual.readFileSync as (...a: unknown[]) => unknown)(file, ...rest);
+  }) as typeof actual.readFileSync;
+  const mocked = { ...actual, readFileSync };
+  return { ...mocked, default: mocked };
+});
 
 /**
  * Tars's settings file for a Qwen Code agent and the administrator's (the
@@ -42,6 +56,7 @@ import * as path from 'node:path';
  */
 
 import { qwenSystemSettingsFile, writeQwenAgentSettings, saveQwenHooks, setQwenMcpServer, underAdministrator } from '../../../electron/services/qwen-code';
+import { answerError } from '../../../electron/utils/answer-error';
 
 let dataDir: string;
 let admin: string;
@@ -129,5 +144,24 @@ describe('an agent of Qwen Code, and the administrator\'s system settings', () =
     expect(merged.hooks.Stop.map((e) => e.hooks[0].command)).toEqual(['audit-log stop', 'tars-stop']);
   });
 
-  it.todo('A9. a file the system will not let Tars read: a refusal in words that names the file, the error in the log');
+  it('A9. a file the system will not let Tars read: a refusal in words that names the file, the error in the log', () => {
+    write(admin, ADMIN);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let thrown: unknown;
+    plant.unreadable = admin;
+    try {
+      writeQwenAgentSettings('a1', { systemFile: admin }, dataDir);
+    } catch (e) {
+      thrown = e;
+    } finally {
+      plant.unreadable = null;
+    }
+    const said = `Qwen Code's system settings file ${admin} cannot be read (the system did not allow it): its administrator's controls would be lost, so Tars does not start a Qwen Code agent.`;
+    expect(answerError('start', thrown, 'Tars could not start the agent.')).toEqual({ error: said });
+    expect(warned.mock.calls.flat().map(String).join('\n')).toContain('permission denied');
+    expect(errored).not.toHaveBeenCalled();
+    warned.mockRestore();
+    errored.mockRestore();
+  });
 });
