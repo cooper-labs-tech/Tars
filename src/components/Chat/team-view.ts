@@ -182,6 +182,12 @@ export interface RoomState {
   detail?: string;
   /** Stop is offered only while the room relays: at rest there is nothing to stop. */
   relaying: boolean;
+  /**
+   * The state waits for the user: the head reads it out when it comes, as it
+   * does an error. Every other state is shown and never announced (board 6 of
+   * the design review, item 9).
+   */
+  asks?: boolean;
 }
 
 /**
@@ -194,7 +200,7 @@ export function roomState(agents: RoomAgent[], thread: BusThread | null, message
     return { tone: 'hollow', word: 'stopped', detail: 'nobody in this room is running', relaying: false };
   }
   if (thread?.state === 'bounded') {
-    return { tone: 'idle', word: 'paused', detail: `${thread.agentMessageCount} agent messages without you`, relaying: false };
+    return { tone: 'idle', word: 'paused', detail: `${thread.agentMessageCount} agent messages without you`, relaying: false, asks: true };
   }
   if (messages.length === 0) return { tone: 'idle', word: 'quiet', detail: 'nothing said yet', relaying: false };
   const working = agents.filter(a => !a.stopped && a.status === 'running').length;

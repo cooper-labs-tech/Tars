@@ -51,7 +51,7 @@ export function OverseerAutonomy() {
           key={rule.id}
           label={rule.label}
           description={rule.description}
-          control={<Toggle enabled={enabled.includes(rule.id)} onChange={() => toggle(rule.id)} />}
+          control={<Toggle label={rule.label} enabled={enabled.includes(rule.id)} onChange={() => toggle(rule.id)} />}
         />
       ))}
       <div className="px-4 py-3">

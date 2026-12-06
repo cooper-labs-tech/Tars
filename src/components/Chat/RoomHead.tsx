@@ -33,6 +33,13 @@ export const ROOM_RULES: Array<[string, string]> = [
  * name and the path share the free space, the name keeps its width and the
  * path is cut at its end; only once the path is gone is the name cut. The
  * state and the buttons keep their size, and no label wraps.
+ *
+ * The state is shown, and read out only when it asks for the user (the room
+ * paused until they speak) or is an error: one live region, in the page from
+ * the start so its first words are heard, and empty otherwise. As a
+ * role="status" the state read out every passive change, an agent ending its
+ * turn or the count before the pause going down, in every room (board 6 of the
+ * design review, item 9).
  */
 export function RoomHead({
   title,
@@ -56,6 +63,7 @@ export function RoomHead({
   const [howOpen, setHowOpen] = useState(false);
   const how = useRef<HTMLButtonElement>(null);
   const button = state.relaying && onStop ? { label: 'stop', title: stopTitle, onClick: onStop, disabled: false } : action;
+  const announce = state.asks || state.tone === 'error' ? [state.word, state.detail].filter(Boolean).join(', ') : '';
 
   return (
     <div data-room-head className={`h-[52px] shrink-0 flex items-center gap-2 pl-6 border-b border-border ${button || !rules ? 'pr-6' : 'pr-3.5'}`}>
@@ -64,7 +72,8 @@ export function RoomHead({
         {/* 1px low: the 11px mono baseline sits a pixel above the 15px title's. */}
         {path && <span className="relative top-px min-w-0 font-mono text-[11px] leading-4 text-text-muted truncate">{path}</span>}
       </div>
-      <span className="flex items-center gap-2 shrink-0" role="status">
+      <span role="status" className="sr-only">{announce}</span>
+      <span data-room-state className="flex items-center gap-2 shrink-0">
         {state.tone === 'hollow' ? <StatusSquare hollow /> : state.tone !== 'none' && <StatusSquare tone={state.tone} />}
         <span className="text-[12px] leading-4 text-text-secondary">{state.word}</span>
         {state.detail && (

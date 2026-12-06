@@ -528,7 +528,7 @@ export default function ProjectsPage() {
                   size="sm"
                   className={ROW_ACTION}
                   disabled={!custom}
-                  title={custom ? undefined : 'Only folders you added yourself can be removed'}
+                  reason="Only folders you added yourself can be removed"
                   onClick={(e) => handleRemoveProject(project.path, e)}
                 >
                   remove

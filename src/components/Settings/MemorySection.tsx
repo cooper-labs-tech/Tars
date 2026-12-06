@@ -72,7 +72,7 @@ function BackendRows({
             </a>
           </>
         }
-        control={<Toggle enabled={enabled} onChange={() => onToggle(!enabled)} />}
+        control={<Toggle label={title} enabled={enabled} onChange={() => onToggle(!enabled)} />}
       />
 
       <SettingsRow

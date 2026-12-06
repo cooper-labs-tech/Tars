@@ -1,10 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-
-const ITEMS = '[role="menuitem"]:not([disabled])';
+import { useMenuKeys } from '@/components/ui/menu-keys';
 
 /**
  * A menu or popover opened from a control, drawn over the page.
@@ -68,18 +67,9 @@ export function AnchoredMenu({
 
   // Into it once it is on the page, and back to the control when it closes
   // with the focus inside it: by then it has left the page, and the focus
-  // with it, to the body.
+  // with it, to the body. The keys are ui/menu-keys', which B's menus share.
   const shown = open && at !== null;
-  useEffect(() => {
-    if (!shown) return;
-    const el = box.current;
-    const control = anchor.current;
-    (el?.querySelector<HTMLElement>(ITEMS) ?? el)?.focus({ preventScroll: true });
-    return () => {
-      const active = document.activeElement;
-      if (!active || active === document.body || el?.contains(active)) control?.focus({ preventScroll: true });
-    };
-  }, [shown, anchor]);
+  const onKeyDown = useMenuKeys({ open: shown, menu: box, anchor, onClose, role });
 
   useEffect(() => {
     if (!open) return;
@@ -113,26 +103,6 @@ export function AnchoredMenu({
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, anchor, place]);
-
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Tab') {
-      // Not prevented: from the control, Tab goes on to whatever follows it.
-      anchor.current?.focus({ preventScroll: true });
-      close.current();
-      return;
-    }
-    if (role !== 'menu') return;
-    const items = Array.from(box.current?.querySelectorAll<HTMLElement>(ITEMS) ?? []);
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    const to = e.key === 'ArrowDown' ? (i + 1) % items.length
-      : e.key === 'ArrowUp' ? (i <= 0 ? items.length - 1 : i - 1)
-        : e.key === 'Home' ? 0
-          : e.key === 'End' ? items.length - 1
-            : -1;
-    if (to < 0 || !items.length) return;
-    e.preventDefault();
-    items[to].focus();
-  };
 
   if (!open || !at || typeof document === 'undefined') return null;
   return createPortal(

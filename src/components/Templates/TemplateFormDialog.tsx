@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { AgentTemplate, AgentTemplateInput, AgentCharacter, AgentProvider } from '@/types/electron';
-import { Button, Chip, DialogShell, Dropdown, Input, Label, SegmentedControl, Textarea } from '@/components/ui';
+import { Button, Chip, DialogShell, Dropdown, Field, Input, Label, SegmentedControl, Textarea } from '@/components/ui';
 import type { SegmentedOption } from '@/components/ui';
 
 const PROVIDERS: AgentProvider[] = ['claude', 'codex', 'gemini'];
@@ -117,7 +117,7 @@ export function TemplateFormDialog({ initialTemplate, installedSkills, onClose, 
       }
     >
       <div className="space-y-4">
-        <div>
+        <Field>
           <Label>Name</Label>
           <Input
             value={displayName}
@@ -125,9 +125,9 @@ export function TemplateFormDialog({ initialTemplate, installedSkills, onClose, 
             maxLength={40}
             placeholder="e.g. Mobile App Engineer"
           />
-        </div>
+        </Field>
 
-        <div>
+        <Field>
           <Label>Short description</Label>
           <Input
             value={description}
@@ -135,7 +135,7 @@ export function TemplateFormDialog({ initialTemplate, installedSkills, onClose, 
             maxLength={120}
             placeholder="What does this agent do? (one sentence)"
           />
-        </div>
+        </Field>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -215,7 +215,7 @@ export function TemplateFormDialog({ initialTemplate, installedSkills, onClose, 
           )}
         </div>
 
-        <div>
+        <Field>
           <Label>System prompt (optional)</Label>
           <Textarea
             value={savedPrompt}
@@ -223,7 +223,7 @@ export function TemplateFormDialog({ initialTemplate, installedSkills, onClose, 
             rows={4}
             placeholder="Tell the agent how to behave. e.g. 'You are a senior frontend engineer…'"
           />
-        </div>
+        </Field>
 
         {error && (
           <p className="text-[11px] text-danger bg-danger/10 border border-danger/30 px-2 py-1.5">{error}</p>

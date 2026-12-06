@@ -75,7 +75,7 @@ export const AgentDialogHeader = memo(function AgentDialogHeader({
           className="font-mono font-normal"
           onClick={onStop}
           disabled={!onStop || !!stop}
-          title={!onStop ? 'Not wired yet' : stop ? 'Already stopped' : undefined}
+          reason={!onStop ? 'Not wired yet' : 'Already stopped'}
         >
           stop
         </Button>
@@ -97,7 +97,7 @@ export const AgentDialogHeader = memo(function AgentDialogHeader({
             className="font-mono font-normal"
             onClick={onRestart}
             disabled={!onRestart}
-            title={onRestart ? undefined : 'Not wired yet'}
+            reason="Not wired yet"
           >
             restart
           </Button>
@@ -108,7 +108,7 @@ export const AgentDialogHeader = memo(function AgentDialogHeader({
           className="font-mono font-normal"
           onClick={onEdit}
           disabled={!onEdit}
-          title={onEdit ? undefined : 'Not wired yet'}
+          reason="Not wired yet"
         >
           edit
         </Button>
@@ -118,7 +118,7 @@ export const AgentDialogHeader = memo(function AgentDialogHeader({
           className="font-mono font-normal"
           onClick={onOpenInReview}
           disabled={!onOpenInReview}
-          title={onOpenInReview ? undefined : 'Not wired yet'}
+          reason="Not wired yet"
         >
           open in Review
         </Button>

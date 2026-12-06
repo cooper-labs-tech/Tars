@@ -14,6 +14,7 @@ export const GitSection = ({ settings, onUpdateSettings }: GitSectionProps) => {
       description="Claude Code adds a Co-Authored-By: Claude trailer to commits it makes. This is its own setting, kept in ~/.claude/settings.json, so it does not reach Codex, Gemini, Grok, OpenCode or Pi."
       control={
         <Toggle
+          label="Co-authored-by"
           enabled={settings?.includeCoAuthoredBy ?? false}
           onChange={() => onUpdateSettings({ includeCoAuthoredBy: !settings?.includeCoAuthoredBy })}
         />
