@@ -184,11 +184,15 @@ describe('writeMemory against an MCP backend', () => {
   });
 
   it('reports a backend that throws instead of failing the whole write', async () => {
-    hoisted.listMcpTools.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    // As fetch rejects for a server nobody answers on: its cause one level down.
+    hoisted.listMcpTools.mockRejectedValue(new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8080'), { code: 'ECONNREFUSED' }),
+    }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const results = await writeMemory({ ...withGbrain, targets: ['project', 'gbrain'] });
 
-    expect(results.find(r => r.target === 'gbrain')?.error).toMatch(/ECONNREFUSED/);
+    expect(results.find(r => r.target === 'gbrain')?.error).toBe('The note could not be written to gbrain: the server could not be reached.');
     // The project write still happened: one dead backend does not lose the note.
     expect(results.find(r => r.target === 'project')).toBeDefined();
   });

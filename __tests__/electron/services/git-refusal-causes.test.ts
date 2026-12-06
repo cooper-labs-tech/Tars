@@ -173,8 +173,45 @@ describe("an agent's removal, whose worktree git cannot remove", () => {
 });
 
 describe("an agent's removal whose save fails", () => {
-  it.todo("5. git's reason, cut, or the cause in words, and the worktree's path");
-  it.todo('5. no free wip name: Tars\'s own reason');
+  /** A repository, and an agent's worktree in it holding work it has not committed. */
+  function dirtyWorktree(): string {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'git-refusal-save-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: { ...process.env, LC_ALL: 'C' } }).toString().trim();
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 't@t.example');
+    git('config', 'user.name', 'T');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one');
+    git('add', '-A');
+    git('commit', '-qm', 'init');
+    const wt = path.join(repo, '.worktrees', 'feat-x');
+    git('worktree', 'add', '-q', wt, '-b', 'feat/x');
+    fs.writeFileSync(path.join(wt, 'a.txt'), 'not committed');
+    put('w1', repo, { worktreePath: wt, branchName: 'feat/x' });
+    return wt;
+  }
+  const kept = async () => (await removeAgent('w1') as { success: boolean; worktreeKept?: string }).worktreeKept;
+
+  it("5. git's reason, cut, or the cause in words, and the worktree's path", async () => {
+    const wt = dirtyWorktree();
+    const stderr = `error: could not lock '${os.homedir()}/private/index.lock' for https://bot:${TOKEN}@git.example.com/r.git\nfatal: index file corrupt`;
+    h.git = (args) => (args[0] === 'read-tree' ? { err: refused(128, stderr) } : undefined);
+    const said = await kept();
+    expect(said).toBe("its uncommitted work could not be saved (could not lock 'index.lock' for https://git.example.com/r.git; index file corrupt), so its worktree was kept at " + wt);
+    expect(said).not.toContain(TOKEN);
+    expect(said).not.toContain('read-tree');
+    expect(fs.readFileSync(path.join(wt, 'a.txt'), 'utf8')).toBe('not committed');
+
+    put('w1', path.dirname(path.dirname(wt)), { worktreePath: wt, branchName: 'feat/x' });
+    h.git = (args) => (args[0] === 'read-tree' ? { err: notStarted('EACCES') } : undefined);
+    expect(await kept()).toBe(`its uncommitted work could not be saved (the system did not allow it), so its worktree was kept at ${wt}`);
+    expect(logged()).toContain(TOKEN);
+  });
+
+  it("5. no free wip name: Tars's own reason", async () => {
+    const wt = dirtyWorktree();
+    h.git = (args) => (args[0] === 'rev-parse' && args.includes('--verify') ? { stdout: 'taken' } : undefined);
+    expect(await kept()).toBe(`its uncommitted work could not be saved (no free name for wip/w1), so its worktree was kept at ${wt}`);
+  });
 });
 
 describe('a folder that is gone', () => {

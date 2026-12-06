@@ -93,12 +93,14 @@ describe('searchMemory', () => {
   });
 
   it('reports a failing backend without losing the others', async () => {
-    mcpMock.listMcpTools.mockRejectedValue(new Error('401 unauthorised'));
+    // As the MCP client refuses a token the backend turned down: Tars's own sentence.
+    const { Refusal } = await import('../../../electron/utils/answer-error');
+    mcpMock.listMcpTools.mockRejectedValue(new Refusal('Honcho: not authorised (check the token)'));
 
     const { hits, errors } = await hub.searchMemory({ query: 'deploy key', projectPath: PROJECT, settings, hermes: hermesConn });
 
     expect(hits.some(h => h.source === 'project')).toBe(true);
-    expect(errors).toEqual([{ source: 'honcho', error: '401 unauthorised' }]);
+    expect(errors).toEqual([{ source: 'honcho', error: 'Honcho: not authorised (check the token)' }]);
   });
 
   it('honours a source filter', async () => {

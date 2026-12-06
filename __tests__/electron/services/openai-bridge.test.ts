@@ -301,5 +301,27 @@ describe('translating a turn', () => {
     }
   });
 
-  it.todo("a vendor that cannot be reached: Tars's sentence and the cause in words, never fetch's text");
+  it("a vendor that cannot be reached: Tars's sentence and the cause in words, never fetch's text", async () => {
+    // A port that was free a moment ago: nothing listens on it.
+    const closed = http.createServer();
+    await new Promise<void>(r => closed.listen(0, '127.0.0.1', r));
+    const port = (closed.address() as AddressInfo).port;
+    await new Promise<void>(r => closed.close(() => r()));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const saved = upstreamUrl;
+    upstreamUrl = `http://127.0.0.1:${port}/v1`;
+    try {
+      const r = await callBridge('/custom/v1/messages', { model: 'm', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] });
+      expect(r.status).toBe(500);
+      expect(JSON.parse(r.text)).toEqual({
+        type: 'error',
+        error: { type: 'api_error', message: 'The bridge could not reach the provider: the server could not be reached.' },
+      });
+      expect(r.text).not.toMatch(/fetch failed|TypeError|ECONNREFUSED|127\.0\.0\.1/);
+      expect(errors.mock.calls.flat().map(String).join('\n')).toMatch(/fetch failed|ECONNREFUSED/);
+    } finally {
+      upstreamUrl = saved;
+      errors.mockRestore();
+    }
+  });
 });
