@@ -10,7 +10,8 @@ import type { Lesson, LessonRefusal } from '../../../electron/services/lessons';
  *     setting out of range (weekday 7 or -1, hour 24, a fraction, a string, half of one) is taken instead of the default.
  * Y2. The due moment is later than now, or not the latest at or before it; across a change of daylight saving time it
  *     moves off the owner's hour.
- * Y3. A test build's week (DOROTHY_LESSON_WEEK_MS) is taken outside a test run, or under 2 s.
+ * Y3. A test build's week (DOROTHY_LESSON_WEEK_MS) is taken outside a test run (no DOROTHY_E2E=1), in a packaged build
+ *     (a packaged test build runs with DOROTHY_E2E=1 too), or under 2 s.
  * Y4. A week with nothing learned, drawn again, refused or failing the check gives a summary; a week with refusals only,
  *     or a forged entry only, gives none.
  * Y5. A lesson learned before the period, at its end, or in another project is in it; a lesson promoted from another
@@ -102,13 +103,14 @@ describe('Y1 to Y3. when it is due', () => {
     }
   });
 
-  it("Y3: a test build's week only under DOROTHY_E2E, 2 s at least, and its due moments its multiples", () => {
-    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: '3000' })).toBe(3000);
-    expect(testWeekOf({ DOROTHY_LESSON_WEEK_MS: '3000' })).toBeUndefined();
-    expect(testWeekOf({ DOROTHY_E2E: 'true', DOROTHY_LESSON_WEEK_MS: '3000' })).toBeUndefined();
-    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: '1999' })).toBeUndefined();
-    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: 'soon' })).toBeUndefined();
-    expect(testWeekOf({ DOROTHY_E2E: '1' })).toBeUndefined();
+  it("Y3: a test build's week only under DOROTHY_E2E, never packaged, 2 s at least, and its due moments its multiples", () => {
+    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: '3000' }, false)).toBe(3000);
+    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: '3000' }, true)).toBeUndefined();
+    expect(testWeekOf({ DOROTHY_LESSON_WEEK_MS: '3000' }, false)).toBeUndefined();
+    expect(testWeekOf({ DOROTHY_E2E: 'true', DOROTHY_LESSON_WEEK_MS: '3000' }, false)).toBeUndefined();
+    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: '1999' }, false)).toBeUndefined();
+    expect(testWeekOf({ DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: 'soon' }, false)).toBeUndefined();
+    expect(testWeekOf({ DOROTHY_E2E: '1' }, false)).toBeUndefined();
     expect(lastDueAt(10_500, { weekday: 1, hour: 9 }, 3000)).toBe(9000);
   });
 });

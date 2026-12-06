@@ -3,8 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+const build = vi.hoisted(() => ({ packaged: false }));
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
-vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] }, app: { getPath: () => '/tmp', isPackaged: false } }));
+vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] }, app: { getPath: () => '/tmp', get isPackaged() { return build.packaged; } } }));
 
 import { agents } from '../../../electron/core/agent-manager';
 import { createLessons, type LessonInput, type Lessons } from '../../../electron/services/lessons';
@@ -35,6 +36,8 @@ import type { AgentStatus, AppSettings } from '../../../electron/types';
  *     is missing from another project's summary.
  * D8. The summaries kept grow without bound: 12 a project at most, the oldest dropped.
  * D9. The lessons said to be dropped for size are not the ones an agent's guide drops.
+ * D10. A packaged Tars, or one outside a test run, takes its summary's week from DOROTHY_LESSON_WEEK_MS instead of the
+ *     owner's day and hour.
  */
 
 const A = '/projects/alpha';
@@ -98,6 +101,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-lesson-delivery-'));
   clock = MONDAY - 3 * DAY;
   key = KEY;
+  build.packaged = false;
   store = open();
   resetLessonsStore(store);
   settings = {};
@@ -266,5 +270,29 @@ describe('D5 to D9. the weekly summary', () => {
     expect(given).toBeLessThan(34);
     expect(store.droppedForSize(A)).toBe(34 - given);
     expect(store.droppedForSize(B)).toBe(0);
+  });
+});
+
+describe("D10. a test build's week", () => {
+  const TEST_WEEK = { DOROTHY_E2E: '1', DOROTHY_LESSON_WEEK_MS: '3000' };
+  /** Where the period of the summary made now ends, given the build and its environment. */
+  const endsAt = async (env: NodeJS.ProcessEnv, packaged: boolean): Promise<string | undefined> => {
+    build.packaged = packaged;
+    fs.rmSync(path.join(dir, 'lessons.json'), { force: true });
+    store = open();
+    resetLessonsStore(store);
+    clock = MONDAY - 2 * DAY;
+    record();
+    // The period starts here whatever the week: only where it ends tells which week was taken.
+    store.setSummarisedTo(MONDAY - 3 * DAY);
+    clock = MONDAY + 3_600_000 + 1234;
+    const [made] = await runLessonSummaries({ ...deps(), env });
+    return made?.to;
+  };
+
+  it("D10: only an unpackaged test run takes it; a packaged Tars, or one outside a test run, keeps the owner's day", async () => {
+    expect(await endsAt(TEST_WEEK, false)).toBe(iso(Math.floor((MONDAY + 3_600_000 + 1234) / 3000) * 3000));
+    expect(await endsAt(TEST_WEEK, true)).toBe(iso(MONDAY));
+    expect(await endsAt({ DOROTHY_LESSON_WEEK_MS: '3000' }, false)).toBe(iso(MONDAY));
   });
 });
