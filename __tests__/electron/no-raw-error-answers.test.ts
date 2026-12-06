@@ -73,7 +73,7 @@ describe('no error\'s own text leaves main', () => {
     ['git\'s stderr', CATCH("return { error: String((err as { stderr?: unknown }).stderr ?? '') };")],
     ['a catch binding of any name', "handle('x:a', async () => { try { await f(); } catch (failure) { return { error: (failure as Error).message }; } });"],
     ['a .catch parameter', "handle('x:a', async () => { f().catch((problem) => send({ kind: 'done', error: (problem as Error).message })); });"],
-    ['an error listener', "handle('x:a', async () => new Promise((resolve) => { req.on('error', (err: Error) => resolve({ success: false, error: err.message })); }));"],
+    ['an error listener', "handle('x:a', async () => new Promise((resolve) => { req.on('error', (failure: Error) => resolve({ success: false, error: failure.message })); }));"],
     ['a helper\'s err parameter', 'function failure(err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) }; }'],
     ['an arrow helper', 'const refusing = (call: () => void) => { try { call(); } catch (err) { return { error: String(err) }; } };'],
     ['a node callback\'s stderr', "execFile('git', args, (err, stdout, stderr) => { if (err) return done({ error: stderr }); done({ out: stdout }); });"],
