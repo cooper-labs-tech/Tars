@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getVaultDb, ftsSearch } from '../services/vault-db';
 import { VAULT_DIR } from '../constants';
 import { unlinkRetryingSync } from '../platform/rename-replacing';
+import { answerError } from '../utils/answer-error';
 
 // Types
 export interface VaultFolder {
@@ -80,8 +81,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       const documents = db.prepare(query).all(...queryParams) as VaultDocument[];
       return { documents };
     } catch (err) {
-      console.error('Failed to list vault documents:', err);
-      return { documents: [], error: String(err) };
+      return { documents: [], ...answerError('vault', err, 'Tars could not read the Vault\'s documents.') };
     }
   });
 
@@ -96,8 +96,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       const attachments = db.prepare('SELECT * FROM attachments WHERE document_id = ? ORDER BY created_at DESC').all(id) as VaultAttachment[];
       return { document, attachments };
     } catch (err) {
-      console.error('Failed to get vault document:', err);
-      return { error: String(err) };
+      return answerError('vault', err, 'Tars could not read this document.');
     }
   });
 
@@ -125,8 +124,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       emitVaultEvent(getMainWindow(), 'vault:document-created', document);
       return { success: true, document };
     } catch (err) {
-      console.error('Failed to create vault document:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('vault', err, 'Tars could not save the document.') };
     }
   });
 
@@ -173,8 +171,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       emitVaultEvent(getMainWindow(), 'vault:document-updated', document);
       return { success: true, document };
     } catch (err) {
-      console.error('Failed to update vault document:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('vault', err, 'Tars could not save the changes.') };
     }
   });
 
@@ -199,8 +196,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       emitVaultEvent(getMainWindow(), 'vault:document-deleted', { id });
       return { success: true };
     } catch (err) {
-      console.error('Failed to delete vault document:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('vault', err, 'Tars could not delete the document.') };
     }
   });
 
@@ -212,8 +208,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       const results = ftsSearch(db, params.query, limit);
       return { results };
     } catch (err) {
-      console.error('Failed to search vault:', err);
-      return { results: [], error: String(err) };
+      return { results: [], ...answerError('vault', err, 'Tars could not search the Vault.') };
     }
   });
 
@@ -224,8 +219,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       const folders = db.prepare('SELECT * FROM folders ORDER BY name').all() as VaultFolder[];
       return { folders };
     } catch (err) {
-      console.error('Failed to list vault folders:', err);
-      return { folders: [], error: String(err) };
+      return { folders: [], ...answerError('vault', err, 'Tars could not read the Vault\'s folders.') };
     }
   });
 
@@ -244,8 +238,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       const folder = db.prepare('SELECT * FROM folders WHERE id = ?').get(id) as VaultFolder;
       return { success: true, folder };
     } catch (err) {
-      console.error('Failed to create vault folder:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('vault', err, 'Tars could not create the folder.') };
     }
   });
 
@@ -284,8 +277,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       db.prepare('DELETE FROM folders WHERE id = ?').run(params.id);
       return { success: true };
     } catch (err) {
-      console.error('Failed to delete vault folder:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('vault', err, 'Tars could not delete the folder.') };
     }
   });
 
@@ -332,8 +324,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
       const attachment = db.prepare('SELECT * FROM attachments WHERE id = ?').get(id) as VaultAttachment;
       return { success: true, attachment };
     } catch (err) {
-      console.error('Failed to attach file:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('vault', err, 'Tars could not attach the file.') };
     }
   });
 }

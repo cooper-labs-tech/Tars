@@ -1142,7 +1142,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
         onProgress: progress => broadcastToAllWindows('system:orphanFolders:progress', progress),
       });
     } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err) };
+      return answerError('orphan-folders', err, 'Tars could not remove the folders.');
     }
   });
 
@@ -1895,7 +1895,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
     try {
       return { success: true as const, diff: await reviewDiff(repoPath, { baseBranch, listOnly: listOnly === true }) };
     } catch (err) {
-      return { success: false as const, error: err instanceof Error ? err.message : String(err) };
+      return { success: false as const, ...answerError('review', err, 'Tars could not read the changes.') };
     }
   });
 
@@ -1940,7 +1940,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
     try {
       return { success: true as const, summary: await repoSummary(repoPath) };
     } catch (err) {
-      return { success: false as const, error: err instanceof Error ? err.message : String(err) };
+      return { success: false as const, ...answerError('review', err, 'Tars could not read this repository.') };
     }
   });
 
@@ -1953,7 +1953,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
     try {
       return { success: true as const, patch: await fileDiff(repoPath, file, baseBranch) };
     } catch (err) {
-      return { success: false as const, error: err instanceof Error ? err.message : String(err) };
+      return { success: false as const, ...answerError('review', err, 'Tars could not read this file\'s changes.') };
     }
   });
 
@@ -2327,7 +2327,7 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
       if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return { content: '', error: 'Not found' };
       return { content: fs.readFileSync(target, 'utf-8') };
     } catch (err) {
-      return { content: '', error: err instanceof Error ? err.message : String(err) };
+      return { content: '', ...answerError('files', err, 'Tars could not read this file.') };
     }
   });
 
@@ -2338,7 +2338,7 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
       fs.writeFileSync(target, String(params?.content ?? ''), 'utf-8');
       return { success: true };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, ...answerError('files', err, 'Tars could not save this file.') };
     }
   });
 
