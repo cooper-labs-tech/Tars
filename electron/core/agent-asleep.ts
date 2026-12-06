@@ -2,6 +2,7 @@ import type { AgentStatus, AgentWakeVia, AgentWaking } from '../types';
 import { resumeOnNextStart } from '../utils/resume-session';
 import { launchAgent, sessionStarting } from './agent-launch';
 import { isKeystroke } from './input-draft';
+import { answerError } from '../utils/answer-error';
 
 /**
  * An agent asleep, and how it wakes (JeanBrasse's choices 5 and 6 of 2026-10-05;
@@ -147,6 +148,6 @@ export async function wakeAgent(agent: AgentStatus, by: string, via: AgentWakeVi
     return { success: false, error: result.error };
   } catch (err) {
     wakers.delete(agent.id);
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    return { success: false, error: answerError('wake', err, `Tars could not wake ${name}.`).error };
   }
 }

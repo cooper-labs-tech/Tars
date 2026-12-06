@@ -4,6 +4,7 @@ import { spawnPty } from './pty-spawn';
 import type { BrowserWindow } from 'electron';
 import { toLaunch, LaunchError, type DirectLaunch, type Env } from '../platform';
 import { refuseWhileQuitting } from './quit-state';
+import { answerError } from '../utils/answer-error';
 
 /**
  * The skill and plugin installers on Windows: each program started by its
@@ -70,7 +71,7 @@ export function startPluginInstallOnWindows(
     starts = steps.map(step => toLaunch(step, os.homedir(), env));
   } catch (err) {
     if (!(err instanceof LaunchError)) throw err;
-    return { error: err.message };
+    return { error: answerError('plugin-install', err, 'Tars could not start the install.').error };
   }
   if (starts[0].platform !== 'win32') return undefined;
   runSteps(id, starts as DirectLaunch[], 0, size, terminals, getMainWindow);

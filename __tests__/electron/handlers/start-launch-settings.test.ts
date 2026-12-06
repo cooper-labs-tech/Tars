@@ -647,7 +647,7 @@ describe('a changed model or effort', () => {
 
     expect(agent.status).toBe('error');
     expect(agent.error).toContain('the restart failed');
-    expect(agent.error).toContain('posix_spawnp failed.');
+    expect(agent.error).toContain('its CLI could not be started');
     expect(broadcasts.some(b => b.channel === 'agent:status' && (b.payload as { status?: string }).status === 'error')).toBe(true);
   });
 
@@ -931,7 +931,7 @@ describe('a restart asked for from the Dashboard', () => {
     const result = await settled(restart(agent.id));
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('posix_spawnp failed.');
+    expect(result.error).toContain('its CLI could not be started');
     expect(agent.status).toBe('error');
     expect(agent.error).toContain('The restart asked for');
   });

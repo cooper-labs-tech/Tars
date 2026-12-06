@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-/** A9: the one file the system will not let Tars read, as it refuses one (EACCES); every other read is the real one. */
+/** A5b: the one file the system will not let Tars read, as it refuses one (EACCES); every other read is the real one. */
 const plant = vi.hoisted(() => ({ unreadable: null as string | null }));
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs')>();
@@ -40,6 +40,10 @@ vi.mock('fs', async (importOriginal) => {
  *  A5. An administrator's file that cannot be read (broken, a folder) is
  *      ignored and the agent starts without its controls; it must be refused,
  *      with why.
+ *  A5b. One the system will not let Tars read: the refusal holds the system's code (EACCES), where the cause in words
+ *      must be; and it is a plain error, as A5's is for a broken file, which the window's start answers as "Tars could
+ *      not start the agent.", losing which file and why, and reports as a fault. It must be a refusal in words that
+ *      names the file, the error in the log. Written in a later PR than the others.
  *  A6. The administrator's file is looked for where qwen does not look: the
  *      platform's default, or QWEN_CODE_SYSTEM_SETTINGS_PATH when the user's
  *      environment sets it, unless that names one of Tars's own files.
@@ -49,10 +53,6 @@ vi.mock('fs', async (importOriginal) => {
  *      lists widens an administrator's allowlist (tools.allowed, tools.core,
  *      mcp.allowed) the day Tars writes the same key: only hooks are joined,
  *      every other list is the administrator's alone.
- *  A9. An administrator's file the system will not let Tars read: the refusal holds the system's code (EACCES), where
- *      the cause in words must be; and it is a plain error, as A5's is for a broken file, which the window's start
- *      answers as "Tars could not start the agent.", losing which file and why, and reports as a fault. It must be a
- *      refusal in words that names the file, the error in the log. Written in a later PR than A1 to A8.
  */
 
 import { qwenSystemSettingsFile, writeQwenAgentSettings, saveQwenHooks, setQwenMcpServer, underAdministrator } from '../../../electron/services/qwen-code';
@@ -144,7 +144,7 @@ describe('an agent of Qwen Code, and the administrator\'s system settings', () =
     expect(merged.hooks.Stop.map((e) => e.hooks[0].command)).toEqual(['audit-log stop', 'tars-stop']);
   });
 
-  it('A9. a file the system will not let Tars read: a refusal in words that names the file, the error in the log', () => {
+  it('A5b. a file the system will not let Tars read, or a broken one: a refusal in words that names the file, the error in the log', () => {
     write(admin, ADMIN);
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errored = vi.spyOn(console, 'error').mockImplementation(() => {});

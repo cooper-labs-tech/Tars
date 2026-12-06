@@ -142,7 +142,7 @@ describe('a restart whose launch fails', () => {
 describe('a command Windows cannot launch', () => {
   it('3. a command Windows cannot launch: its sentence, word for word, as a refusal', () => {
     const refused = launchRefused();
-    expect(refused.code).toBe('command-grammar');
+    expect(refused.reason).toBe('command-grammar');
     expect(refused.message).toMatch(/^The CLI command cannot be launched without a shell: /);
     expect(answerError('start', refused, 'Tars could not start the agent.')).toEqual({ error: refused.message });
     expect(errored).not.toHaveBeenCalled();

@@ -114,3 +114,13 @@ export function posixWords(command: string): string[] {
   if (words.length === 0) refuse('empty', 0, 'no word');
   return words;
 }
+
+/** posixWords, its refusal handed back rather than thrown: the words, or why the command is not one simple command. */
+export function readPosixWords(command: string): string[] | PosixWordsError {
+  try {
+    return posixWords(command);
+  } catch (err) {
+    if (err instanceof PosixWordsError) return err;
+    throw err;
+  }
+}

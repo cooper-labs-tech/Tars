@@ -221,7 +221,13 @@ async function makeRunner(chat: Chat, lead: AgentStatus): Promise<{ runner: Agen
     if ((await git(project, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0) refs.push(ref);
   }
   const start = startPointOf({ originHead: head.code === 0 && head.stdout.trim() ? head.stdout.trim() : null, refs });
-  if (!start) return failed('This project has no default branch to start a chat from (no origin/main, origin/master, main or master).');
+  if (!start) {
+    // No ref found reads the same when git cannot read the project at all (git not installed, the folder no
+    // repository): then git's reason, or the cause in words, not a missing branch.
+    const repository = await git(project, ['rev-parse', '--git-dir']);
+    if (repository.code !== 0) return failed(`This project's git could not be read: ${repository.refusal}.`);
+    return failed('This project has no default branch to start a chat from (no origin/main, origin/master, main or master).');
+  }
   fs.mkdirSync(path.dirname(place.worktreePath), { recursive: true });
   const added = await git(project, ['worktree', 'add', '-b', place.branchName, place.worktreePath, start]);
   if (added.code !== 0) return failed(`Its worktree could not be made: ${added.refusal}.`);

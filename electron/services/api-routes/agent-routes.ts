@@ -423,7 +423,7 @@ async function spawnAgentSessionInSlot(
     start = toLaunch(cliCommand, rawWorkingDir, spawnEnv);
   } catch (err) {
     if (!(err instanceof LaunchError)) throw err;
-    sendJson({ error: err.message }, 400);
+    sendJson({ error: answerError('agent', err, 'Tars could not start the agent.').error }, 400);
     return false;
   }
 

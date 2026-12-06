@@ -73,3 +73,14 @@ export function buildWindowsCommandLine(argv: string[]): string {
   }
   return line;
 }
+
+/** Why [program, ...args] cannot be one Windows command line, or null when it can: buildWindowsCommandLine's refusal, handed back. */
+export function windowsCommandLineRefusal(argv: string[]): WindowsCommandLineError | null {
+  try {
+    buildWindowsCommandLine(argv);
+    return null;
+  } catch (err) {
+    if (err instanceof WindowsCommandLineError) return err;
+    throw err;
+  }
+}
