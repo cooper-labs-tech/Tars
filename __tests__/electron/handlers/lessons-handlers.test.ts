@@ -27,6 +27,8 @@ import type { AgentStatus } from '../../../electron/types';
  * W3. The correctors are not set for that project alone, or an id that is no agent of the project is kept.
  * W4. The listing hands the window the tripwire, or a refusal's unmasked text.
  * W5. An unknown id is reported done.
+ * W6. A project's thread (the notices and weekly summaries the window shows in its inbox chat) holds another project's,
+ *     or a refusal the owner was not told of; or answers anything but an empty thread for a project that is no string.
  */
 
 const A = '/projects/alpha';
@@ -119,5 +121,21 @@ describe('W4. the listing', () => {
     expect(out.lessons[0]).not.toHaveProperty('tripwire');
     expect(JSON.stringify(out)).not.toContain('Zorvana');
     expect(out.untrusted).toBe(0);
+  });
+});
+
+describe("W6. a project's thread", () => {
+  it("its notices only, that project's; empty for anything but a string", async () => {
+    const at = '2026-12-07T09:00:00.000Z';
+    store.refuse({ id: 'lr-a', agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'code: x', text: 'Run it first.' });
+    store.refuse({ id: 'lr-quiet', agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_stale', detail: 'stale', text: 'Run it first.' });
+    store.refuse({ id: 'lr-b', agentId: 'beta', agentName: 'BETA', projectPath: B, code: 'lesson_refused', detail: 'code: x', text: 'Run it first.' });
+    expect(store.noteRefusal('lr-a', { notifiedAt: at })).toBe(true);
+    expect(store.noteRefusal('lr-b', { notifiedAt: at })).toBe(true);
+    expect(store.noteRefusal('lr-none', { notifiedAt: at })).toBe(false);
+    const out = await invoke('lessons:thread', A) as { notices: Array<{ id: string; notifiedAt: string }>; summaries: unknown[] };
+    expect(out.notices.map(n => [n.id, n.notifiedAt])).toEqual([['lr-a', at]]);
+    expect(out.summaries).toEqual([]);
+    for (const bad of [42, undefined, null, { projectPath: A }]) expect(await invoke('lessons:thread', bad)).toEqual({ notices: [], summaries: [] });
   });
 });
