@@ -37,6 +37,9 @@ import * as path from 'node:path';
  *    start of the body, a third party's text, which can echo a key or name a model's path under the home folder. No
  *    error carries it, so the flow guard does not see it. Each must answer its sentence and the status in words, with
  *    its code.
+ * 9. The orchestrator's setup, its server not in the app, answers the path it looked at: under the app's resources,
+ *    which hold the account's name in a development run, or for a Tars kept in ~/Applications. No error carries it
+ *    either. It must say the server is missing and that reinstalling Tars puts it back, with its code, and log the path.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
