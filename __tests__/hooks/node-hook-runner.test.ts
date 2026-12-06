@@ -74,10 +74,17 @@ import * as path from 'node:path';
  *     "Tool <title> requires execution"), which is the route's
  *     permission_prompt. A type it does not know, or none, posts nothing, as
  *     notification.sh does for Claude Code. Both runners.
+ * 19. (06/12, the Audit's N1 on #797, written before the code) On macOS and
+ *     Linux, gemini/notification.sh pasted the agent id, the session id and
+ *     the project path raw into its JSON: a path holding `"` or `\` made the
+ *     body invalid, the route answered 400, and no notice was raised. The
+ *     node runner, which Windows runs, already built it with JSON.stringify.
+ *     Both runners, the case no longer node-only.
  *
  * Where bash, curl and jq exist (CI on Linux and macOS) the .sh runs too,
- * against the same server, on every case but the two Windows fixes: the same
- * requests, compared the same way, and the same stdout as parsed JSON. On
+ * against the same server, on every case but the Windows fix of the query
+ * string: the same requests, compared the same way, and the same stdout as
+ * parsed JSON. On
  * Windows that half is skipped: `bash` on PATH is the WSL launcher, and
  * Git Bash has no jq and its curl cannot read `-H @<(...)`.
  */
@@ -734,7 +741,7 @@ const CASES: Case[] = [
     stdout: CONTINUE,
   },
   {
-    name: 'Gemini Notification keeps a Windows project path valid JSON',
+    name: 'Gemini Notification keeps a project path with a backslash and a quote valid JSON',
     event: 'gemini/notification',
     payload: { session_id: S, notification_type: 'ToolPermission', message: 'm' },
     env: { ...GEMINI_AGENT, DOROTHY_PROJECT_PATH: 'C:\\Users\\owner\\new "proj"' },
@@ -742,7 +749,6 @@ const CASES: Case[] = [
       { method: 'POST', path: '/api/hooks/notification', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, type: 'permission_prompt', message: 'm\n', project_path: 'C:\\Users\\owner\\new "proj"' } },
     ],
     stdout: CONTINUE,
-    nodeOnly: 'the .sh pastes the path raw into the JSON body, which then does not parse (400)',
   },
 ];
 
