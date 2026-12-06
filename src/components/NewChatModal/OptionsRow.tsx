@@ -1,7 +1,9 @@
 'use client';
 
+import { useId } from 'react';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { NamedBy } from '@/components/ui';
 
 /**
  * The single collapsed row that replaced three of the four wizard steps.
@@ -45,13 +47,18 @@ export function OptionsRow({ open, onToggle, summary, children }: {
  * the control - always in that order, always inside the same bordered list.
  */
 export function OptionRow({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
+  // Its label names the field in it and its hint describes it, as a settings
+  // row's do (ui/Field's NamedBy): the branch field was named by its placeholder.
+  const id = useId();
   return (
     <div className={OPTION_ROW}>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] text-foreground">{label}</p>
-        <p className="text-[11px] text-muted-foreground">{hint}</p>
+        <p id={`${id}-label`} className="text-[13px] text-foreground">{label}</p>
+        <p id={`${id}-hint`} className="text-[11px] text-muted-foreground">{hint}</p>
       </div>
-      <div className="shrink-0">{children}</div>
+      <NamedBy label={`${id}-label`} hint={`${id}-hint`}>
+        <div className="shrink-0">{children}</div>
+      </NamedBy>
     </div>
   );
 }

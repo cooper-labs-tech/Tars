@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, DialogShell, Label, Textarea } from '../ui';
+import { Button, DialogShell, Field, Label, Textarea } from '../ui';
 
 interface StartPromptModalProps {
   open: boolean;
@@ -48,22 +48,24 @@ export function StartPromptModal({
         </>
       }
     >
-      <Label>TASK</Label>
-      <Textarea
-        rows={4}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          // Enter sends, as it did when this was a single line. Shift+Enter is
-          // the newline now that there is room for one.
-          if (e.key === 'Enter' && !e.shiftKey && value.trim()) {
-            e.preventDefault();
-            handleSubmit();
-          }
-        }}
-        placeholder="e.g., Fix the bug in login.tsx..."
-        autoFocus
-      />
+      <Field>
+        <Label>TASK</Label>
+        <Textarea
+          rows={4}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter sends, as it did when this was a single line. Shift+Enter is
+            // the newline now that there is room for one.
+            if (e.key === 'Enter' && !e.shiftKey && value.trim()) {
+              e.preventDefault();
+              handleSubmit();
+            }
+          }}
+          placeholder="e.g., Fix the bug in login.tsx..."
+          autoFocus
+        />
+      </Field>
     </DialogShell>
   );
 }

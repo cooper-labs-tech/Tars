@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useId } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { useMemory, formatBytes, timeAgo } from '@/hooks/useMemory';
@@ -72,6 +72,7 @@ function FilePane({
 }) {
   const [content, setContent] = useState(file.content);
   const dirty = content !== file.content;
+  const editorId = useId();
   const notice = file.isEntrypoint ? guardNotice(guard) : null;
 
   return (
@@ -93,7 +94,7 @@ function FilePane({
             className="font-mono"
             onClick={onDelete}
             disabled={file.isEntrypoint || deleting}
-            title={file.isEntrypoint ? 'The entrypoint file cannot be deleted' : undefined}
+            reason={file.isEntrypoint ? 'The entrypoint file cannot be deleted' : undefined}
           >
             delete
           </Button>
@@ -105,8 +106,11 @@ function FilePane({
           <p data-memory-file-notice={notice.state} className="flex-1 min-w-0 text-[11.5px] leading-[1.45] text-foreground">{notice.text}</p>
         </div>
       )}
+      <label htmlFor={editorId} className="sr-only">Contents of {file.name}</label>
+      {/* The fields' own focus mark: the accent border, transparent at rest. */}
       <textarea
-        className="flex-1 w-full resize-none bg-card font-mono text-xs leading-relaxed p-3 focus:outline-none text-foreground"
+        id={editorId}
+        className="flex-1 w-full resize-none bg-card font-mono text-xs leading-relaxed p-3 border border-transparent transition-colors focus:border-primary text-foreground"
         value={content}
         onChange={e => setContent(e.target.value)}
         spellCheck={false}
@@ -456,6 +460,8 @@ export default function MemoryPage() {
   const [activeTab, setActiveTab] = useState<Tab>('projects');
   const [showNewFileDialog, setShowNewFileDialog] = useState(false);
   const [deletingFile, setDeletingFile] = useState<string | null>(null);
+  /** The file whose delete waits for an answer: it cannot be undone, so it is asked first. */
+  const [pendingDelete, setPendingDelete] = useState<{ path: string; name: string } | null>(null);
   // Remounting the canvas is how the graph re-reads; it owns its own fetch.
   const [graphKey, setGraphKey] = useState(0);
 
@@ -685,7 +691,7 @@ export default function MemoryPage() {
                 deleting={deletingFile === selectedFile.path}
                 onSave={(content) => { void saveFile(selectedFile.path, content); }}
                 onNewFile={() => setShowNewFileDialog(true)}
-                onDelete={() => handleDelete(selectedFile.path)}
+                onDelete={() => setPendingDelete({ path: selectedFile.path, name: selectedFile.name })}
                 guard={selectedProject?.guard}
               />
             ) : (
@@ -704,6 +710,30 @@ export default function MemoryPage() {
             )}
           </Panel>
         </div>
+
+        {pendingDelete && (
+          <DialogShell
+            onClose={() => setPendingDelete(null)}
+            width={460}
+            title={`Delete ${pendingDelete.name}?`}
+            subtitle="The file is deleted from the project's memory, and its agents no longer read it. This cannot be undone."
+            footerRight={
+              <>
+                <Button variant="secondary" onClick={() => setPendingDelete(null)}>Cancel</Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    const { path } = pendingDelete;
+                    setPendingDelete(null);
+                    void handleDelete(path);
+                  }}
+                >
+                  {`Delete ${pendingDelete.name}`}
+                </Button>
+              </>
+            }
+          />
+        )}
 
         {showNewFileDialog && (
           <NewFileDialog

@@ -18,6 +18,12 @@ export interface DropdownOption<T extends string = string> {
   dividerBefore?: boolean;
 }
 
+// The ids of a list's rows, one list to a number. Not useId: the unit suite
+// calls this component outside React (__tests__/components/hook-runtime.ts),
+// which serves no useId; and the ids reach the page only while the list is
+// open, which no prerendered page is, so they cannot differ between the two.
+let lists = 0;
+
 /**
  * Themed replacement for <select>. Native selects render their popup through
  * the OS, so they ignore the app's palette entirely: every model, provider and
@@ -26,10 +32,17 @@ export interface DropdownOption<T extends string = string> {
  *
  * Replacing a native control means re-earning what it gave for free, so the
  * panel keeps the keyboard: Up/Down move the highlight, Enter commits, Escape
- * closes without changing anything, Home/End jump the ends, and the highlighted
- * row is scrolled into view. `searchable` adds a filter field for lists too long
- * to scan - the model catalogue runs to fifty entries and the project list grows
- * without bound.
+ * closes without changing anything, Home/End jump the ends, Tab closes it and
+ * goes on from the trigger, and the highlighted row is scrolled into view.
+ * `searchable` adds a filter field for lists too long to scan - the model
+ * catalogue runs to fifty entries and the project list grows without bound.
+ *
+ * A screen reader hears the highlight: the list takes the focus when it opens
+ * and names its highlighted row by aria-activedescendant, as the filter does
+ * while it holds the focus, and a pick or Escape gives the focus back to the
+ * trigger (the collapsible listbox of the ARIA practices). The arrows used to
+ * move a highlight while the focus stayed on the trigger, and nothing said
+ * which row Enter would take (board 1 of the design review, piece 13).
  */
 export function Dropdown<T extends string = string>({
   value,
@@ -90,7 +103,9 @@ export function Dropdown<T extends string = string>({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [listId] = useState(() => `dropdown-${(lists += 1)}`);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -100,6 +115,8 @@ export function Dropdown<T extends string = string>({
     () => (searchable ? filterOptions(options, query) : options),
     [options, query, searchable],
   );
+  const optionId = (i: number) => `${listId}-${i}`;
+  const highlighted = activeIndex >= 0 && visible[activeIndex] ? optionId(activeIndex) : undefined;
 
   const close = useCallback(() => {
     setOpen(false);
@@ -121,10 +138,27 @@ export function Dropdown<T extends string = string>({
     // The filter is not focused on open. It used to be, which meant clicking a
     // picker put the caret in a search box the user had not asked for: in the
     // Chat composer that reads as being dropped into a field mid-sentence. The
-    // trigger keeps focus, arrow keys and Enter still work from it, and typing
+    // list takes the focus instead (below), the keys work from it, and typing
     // a filter is a click away for the lists long enough to need one.
     // Only when the panel opens: re-running on `visible` would fight the filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // The list takes the focus once it is on the page. When it closes with the
+  // focus inside it, or on the page it left, the focus goes back to the
+  // trigger; a click elsewhere keeps the focus where it went.
+  useEffect(() => {
+    if (!open) return;
+    const wrapper = ref.current;
+    const trigger = triggerRef.current;
+    listRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (!wrapper || !trigger) return;
+      const active = wrapper.ownerDocument.activeElement;
+      if (!active || active === wrapper.ownerDocument.body || (wrapper.contains(active) && active !== trigger)) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
   }, [open]);
 
   // Filtering invalidates the highlight, so put it back on the first match.
@@ -165,7 +199,14 @@ export function Dropdown<T extends string = string>({
     }
     switch (e.key) {
       case 'Escape':
+        // Kept here: a dialog around it closes on Escape too.
         e.preventDefault();
+        e.stopPropagation();
+        close();
+        break;
+      case 'Tab':
+        // Not prevented: from the trigger, Tab goes on to whatever follows it.
+        triggerRef.current?.focus({ preventScroll: true });
         close();
         break;
       case 'ArrowDown':
@@ -189,9 +230,9 @@ export function Dropdown<T extends string = string>({
         e.preventDefault();
         if (activeIndex >= 0 && visible[activeIndex]) commit(visible[activeIndex]);
         break;
-      // Space types into the filter field, so it can only commit without one.
+      // Space types into the filter field, so it commits only from the list.
       case ' ':
-        if (searchable) break;
+        if (e.target === searchRef.current) break;
         e.preventDefault();
         if (activeIndex >= 0 && visible[activeIndex]) commit(visible[activeIndex]);
         break;
@@ -201,9 +242,11 @@ export function Dropdown<T extends string = string>({
   return (
     <div ref={ref} className={`relative ${className}`} onKeyDown={onKeyDown}>
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         aria-label={ariaLabel}
         onClick={e => {
           // Take the caret out of whatever was focused before opening. The
@@ -250,6 +293,12 @@ export function Dropdown<T extends string = string>({
               <Search className="w-3 h-3 text-muted-foreground shrink-0" />
               <input
                 ref={searchRef}
+                role="combobox"
+                aria-label={searchPlaceholder}
+                aria-expanded
+                aria-autocomplete="list"
+                aria-controls={listId}
+                aria-activedescendant={highlighted}
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 placeholder={searchPlaceholder}
@@ -261,22 +310,33 @@ export function Dropdown<T extends string = string>({
           {caption && (
             <p className="h-7 px-3 flex items-center text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{caption}</p>
           )}
-          <div ref={listRef} role="listbox" className="max-h-64 overflow-y-auto">
+          {/* Focused, it draws no ring of its own: the highlighted row is where the focus shows. */}
+          <div
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            aria-label={ariaLabel}
+            tabIndex={-1}
+            aria-activedescendant={highlighted}
+            className="max-h-64 overflow-y-auto outline-none"
+          >
             {visible.length === 0 ? (
               <p className="px-3 py-2 text-xs text-muted-foreground">No match for “{query}”.</p>
             ) : visible.map((o, i) => (
               <Fragment key={o.value}>
               {o.dividerBefore && <div role="separator" className="h-px bg-border" />}
               <button
+                id={optionId(i)}
                 data-index={i}
                 data-value={o.value}
                 role="option"
                 aria-selected={o.value === value}
+                aria-disabled={o.disabled || undefined}
                 type="button"
-                disabled={o.disabled}
-                onMouseEnter={() => setActiveIndex(i)}
+                tabIndex={-1}
+                onMouseEnter={() => { if (!o.disabled) setActiveIndex(i); }}
                 onClick={() => commit(o)}
-                className={`w-full h-8 px-3 flex items-center gap-2 text-left text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                className={`w-full h-8 px-3 flex items-center gap-2 text-left text-xs transition-colors aria-disabled:opacity-40 aria-disabled:cursor-not-allowed ${
                   o.value === value
                     ? 'bg-accent-dim text-foreground'
                     : i === activeIndex

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle } from 'lucide-react';
 import {
-  Button, DialogShell, FieldError, Input, Label, LoadingState, PageHeader, StatusSquare, Textarea,
+  Button, DialogShell, Field, FieldError, Input, Label, LoadingState, PageHeader, StatusSquare, Textarea,
 } from '@/components/ui';
 // Hermes sends `schedule` as an object, not a string. Putting it straight into
 // JSX threw React error #31 and killed the whole document - see schedule-text.ts.
@@ -322,16 +322,16 @@ export default function CronsPage() {
           }
         >
           <div className="space-y-3">
-            <div>
+            <Field>
               <Label>Name</Label>
               <Input
                 value={draft.name}
                 onChange={e => setDraft({ ...draft, name: e.target.value })}
                 placeholder={draft.job.id}
               />
-            </div>
+            </Field>
 
-            <div>
+            <Field>
               <Label>Schedule</Label>
               <Input
                 mono
@@ -343,9 +343,9 @@ export default function CronsPage() {
               <p className="mt-1 text-[11px] text-muted-foreground">
                 A cron expression (0 9 * * *), an interval (every 30m), a delay (2h), or a timestamp.
               </p>
-            </div>
+            </Field>
 
-            <div>
+            <Field>
               <Label>Prompt</Label>
               <Textarea
                 rows={6}
@@ -353,7 +353,7 @@ export default function CronsPage() {
                 onChange={e => setDraft({ ...draft, prompt: e.target.value })}
                 placeholder="What Hermes should run"
               />
-            </div>
+            </Field>
 
             <label className="flex items-center gap-2 cursor-pointer">
               <input

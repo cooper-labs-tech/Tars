@@ -320,6 +320,7 @@ export const AIProvidersSection = ({ appSettings, onSaveAppSettings, onUpdateLoc
                   description="Starts agents with --verbose for detailed output."
                   control={
                     <Toggle
+                      label="Verbose mode"
                       enabled={!!appSettings.verboseModeEnabled}
                       onChange={() => onSaveAppSettings({ verboseModeEnabled: !appSettings.verboseModeEnabled })}
                     />
@@ -343,6 +344,7 @@ export const AIProvidersSection = ({ appSettings, onSaveAppSettings, onUpdateLoc
                   }
                   control={
                     <Toggle
+                      label="Chrome browser sharing"
                       enabled={!!appSettings.chromeEnabled}
                       onChange={() => onSaveAppSettings({ chromeEnabled: !appSettings.chromeEnabled })}
                     />
@@ -353,6 +355,7 @@ export const AIProvidersSection = ({ appSettings, onSaveAppSettings, onUpdateLoc
                   description="Model, context, branch, session time and tokens, live inside the CLI."
                   control={
                     <Toggle
+                      label="Status line"
                       enabled={appSettings.statusLineEnabled === true}
                       onChange={() => onSaveAppSettings({ statusLineEnabled: !appSettings.statusLineEnabled })}
                     />
@@ -434,7 +437,7 @@ export const AIProvidersSection = ({ appSettings, onSaveAppSettings, onUpdateLoc
               }
               description={<span className="font-mono">{p.detail}</span>}
               control={<ConfigureButton open={open} onClick={() => toggleExpanded(p.id)} />}
-              secondaryControl={<Toggle enabled={p.enabled} onChange={p.onToggle} />}
+              secondaryControl={<Toggle label={p.name} enabled={p.enabled} onChange={p.onToggle} />}
             />
 
             {open && (

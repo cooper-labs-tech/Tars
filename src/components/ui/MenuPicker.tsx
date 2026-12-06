@@ -4,6 +4,10 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { initialIndex, stepIndex } from './dropdown-logic';
+import { UNAVAILABLE } from './unavailable';
+
+// The ids of a list's rows, one list to a number: not useId, as Dropdown says.
+let lists = 0;
 
 export interface MenuPickerOption<T extends string = string> {
   value: T;
@@ -33,7 +37,7 @@ export interface MenuPickerOption<T extends string = string> {
  * darker border, and never the accent: in the composer, orange is send.
  */
 export function pickerTriggerClass(open: boolean): string {
-  return `inline-flex items-center gap-1.5 h-8 px-2 max-w-[260px] shrink-0 border text-xs font-medium text-foreground transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+  return `inline-flex items-center gap-1.5 h-8 px-2 max-w-[260px] shrink-0 border text-xs font-medium text-foreground transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${UNAVAILABLE} ${
     open ? 'bg-secondary border-border-accent' : 'border-transparent hover:bg-secondary'
   }`;
 }
@@ -45,7 +49,10 @@ export function pickerTriggerClass(open: boolean): string {
  * Not `Dropdown`, whose selection is an accent square on an accent tint, which
  * is right for a form and wrong beside a send button that is the only orange
  * thing in its card. The keyboard is the same one: Up/Down move, Enter or
- * Space pick, Escape closes, Home/End jump, and the trigger keeps focus.
+ * Space pick, Escape closes, Home/End jump, Tab closes and goes on from the
+ * trigger. The list takes the focus and names its highlighted row by
+ * aria-activedescendant; a pick or Escape gives the focus back to the trigger.
+ * Disabled, the trigger stays in the Tab order (aria-disabled) and opens nothing.
  * Frames: `Chat · A · Composer · states` > `RECIPIENT PICKER OPEN`.
  */
 export function MenuPicker<T extends string = string>({
@@ -73,8 +80,12 @@ export function MenuPicker<T extends string = string>({
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const [listId] = useState(() => `menu-picker-${(lists += 1)}`);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const current = options.find(o => o.value === value);
+  const highlighted = active >= 0 && options[active] ? `${listId}-${active}` : undefined;
 
   // Where the pointer last was, as the rows heard it: null until they hear of
   // it. A row takes the highlight from the pointer only once the pointer has
@@ -124,7 +135,24 @@ export function MenuPicker<T extends string = string>({
   // A picker that turns disabled while open (the room stopped under it) closes.
   useEffect(() => { if (disabled) close(); }, [disabled, close]);
 
+  // The list takes the focus once it is on the page, and gives it back to the
+  // trigger when it closes with the focus inside it or on the page it left.
+  useEffect(() => {
+    if (!open) return;
+    const wrapper = ref.current;
+    const trigger = triggerRef.current;
+    listRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (!wrapper || !trigger) return;
+      const focused = wrapper.ownerDocument.activeElement;
+      if (!focused || focused === wrapper.ownerDocument.body || (wrapper.contains(focused) && focused !== trigger)) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+
   function onKeyDown(e: React.KeyboardEvent) {
+    if (disabled) return;
     if (!open) {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -165,6 +193,8 @@ export function MenuPicker<T extends string = string>({
         if (active >= 0 && options[active]) commit(options[active]);
         break;
       case 'Tab':
+        // Not prevented: from the trigger, Tab goes on to whatever follows it.
+        triggerRef.current?.focus({ preventScroll: true });
         close();
         break;
     }
@@ -173,13 +203,16 @@ export function MenuPicker<T extends string = string>({
   return (
     <div ref={ref} className="relative shrink-0 min-w-0" onKeyDown={onKeyDown}>
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         aria-label={ariaLabel}
         title={title}
-        disabled={disabled}
+        aria-disabled={disabled || undefined}
         onClick={e => {
+          if (disabled) return;
           // Take the caret out of the message box: typing after opening the
           // picker would otherwise go into the message.
           if (open) { close(); return; }
@@ -199,19 +232,26 @@ export function MenuPicker<T extends string = string>({
 
       {open && (
         <div
+          ref={listRef}
+          id={listId}
           role="listbox"
           aria-label={ariaLabel}
-          className="absolute z-[90] bottom-full mb-1.5 left-0 w-max min-w-[220px] max-w-[min(24rem,calc(100vw-2rem))] max-h-[320px] overflow-y-auto border border-border bg-card p-1"
+          tabIndex={-1}
+          aria-activedescendant={highlighted}
+          // Focused, it draws no ring of its own: the highlighted row is where the focus shows.
+          className="absolute z-[90] bottom-full mb-1.5 left-0 w-max min-w-[220px] max-w-[min(24rem,calc(100vw-2rem))] max-h-[320px] overflow-y-auto border border-border bg-card p-1 outline-none"
         >
           {options.map((o, i) => (
             <Fragment key={o.value}>
               {o.dividerBefore && i > 0 && <div className="my-1 h-px bg-border" />}
               <button
+                id={`${listId}-${i}`}
                 type="button"
                 role="option"
                 aria-selected={o.value === value}
+                aria-disabled={o.disabled || undefined}
+                tabIndex={-1}
                 data-index={i}
-                disabled={o.disabled}
                 onMouseEnter={e => { if (!pointer.current) pointer.current = { x: e.screenX, y: e.screenY }; }}
                 onMouseMove={e => { if (pointerMoved(e) && !o.disabled && i !== active) setActive(i); }}
                 onClick={() => commit(o)}
@@ -219,7 +259,7 @@ export function MenuPicker<T extends string = string>({
                 // its check, as the frame draws it: when both carried the fill,
                 // two rows looked highlighted and the keys could not tell which
                 // one Enter would take.
-                className={`w-full h-8 pl-2.5 pr-2 flex items-center gap-2 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                className={`w-full h-8 pl-2.5 pr-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${UNAVAILABLE} ${
                   i === active ? 'bg-secondary' : ''
                 }`}
               >

@@ -192,7 +192,7 @@ export const AgentDialogSidebar = memo(function AgentDialogSidebar({
               options={[
                 hasPlanMode(agent.provider)
                   ? { value: 'plan', label: 'Plan', disabled: isSavingSettings }
-                  : { value: 'plan', label: 'Plan', disabled: true, title: noPlanReason(agent.provider) },
+                  : { value: 'plan', label: 'Plan', disabled: true, reason: noPlanReason(agent.provider) },
                 { value: 'normal', label: 'Manual', disabled: isSavingSettings },
                 { value: 'auto', label: 'Auto', disabled: isSavingSettings },
                 { value: 'bypass', label: 'Bypass', disabled: isSavingSettings },

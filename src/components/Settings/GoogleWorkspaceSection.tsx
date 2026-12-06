@@ -279,6 +279,7 @@ export const GoogleWorkspaceSection = ({ appSettings, onSaveAppSettings }: Googl
         }
         secondaryControl={
           <Toggle
+            label="Enable Google Workspace MCP"
             enabled={appSettings.gwsEnabled}
             onChange={handleToggleEnabled}
           />

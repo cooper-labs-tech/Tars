@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { ChatList } from './ChatList';
 import { BrandGrid } from '@/components/Brand';
+import { useMenuKeys, useUnavailable } from '@/components/ui';
 import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
@@ -73,12 +74,23 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
   // Why Tars refused the last folder picked with Add a project, until closed or the next one.
   const [refusal, setRefusal] = useState<string | null>(null);
   const moreArea = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreMenu = useRef<HTMLDivElement>(null);
+  // Its keys: the focus in on open, the arrows, Escape and a pick back to More.
+  const onMoreKeyDown = useMenuKeys({ open: moreOpen, menu: moreMenu, anchor: moreButton, onClose: () => setMoreOpen(false) });
   const searchField = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { openFolderDialog } = useElectronFS();
   // A chat is with a project's orchestrator: with none in any project, New chat has nothing to make.
   const { agents } = useElectronAgents();
   const canMakeChat = agents.some(agent => agent.role === 'orchestrator' && !!agent.projectPath);
+  // Without one it stays in the Tab order and says why (ui/unavailable), its tooltip as before.
+  const newChat = useUnavailable<HTMLButtonElement>({
+    disabled: !canMakeChat,
+    reason: 'A chat is with the orchestrator of a project, and no project has one yet.',
+    title: canMakeChat ? 'New chat' : undefined,
+    onClick: () => router.push('/chats?new=1'),
+  });
 
   // A click anywhere else, or Escape, puts the menu away.
   useEffect(() => {
@@ -147,13 +159,12 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         <button
           type="button"
           aria-label="New chat"
-          title={canMakeChat ? 'New chat' : 'A chat is with the orchestrator of a project, and no project has one yet.'}
-          disabled={!canMakeChat}
-          onClick={() => router.push('/chats?new=1')}
-          className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+          {...newChat.props}
+          className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors aria-disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent"
         >
           <SquarePen className="w-[18px] h-[18px]" />
         </button>
+        {newChat.reason}
       </div>
 
       {refusal && (
@@ -174,12 +185,16 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         </div>
       )}
 
-      <label className="flex items-center gap-2.5 h-10 px-3 bg-card shrink-0 cursor-text">
+      {/* A field's focus, the 1px accent border (DESIGN.md, Fields), drawn on the label: the field inside
+          has none, and the focus was invisible (board 2 of the design review, piece 2; WCAG 2.4.7). Transparent
+          at rest, the padding a pixel less, so nothing moves. */}
+      <label className="flex items-center gap-2.5 h-10 px-[11px] bg-card border border-transparent focus-within:border-primary transition-colors shrink-0 cursor-text">
         <Search className="w-4 h-4 text-text-muted shrink-0" />
         <input
           ref={searchField}
           type="search"
           aria-label="Search chats"
+          aria-keyshortcuts="/"
           placeholder="Search chats"
           value={query}
           onChange={event => setQuery(event.target.value)}
@@ -228,10 +243,29 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         })}
 
         <div ref={moreArea} className="relative">
+          <button
+            ref={moreButton}
+            type="button"
+            // The dot says it to the eye; the name says it to a screen reader (board 2, piece 6; Audit #758 N3).
+            aria-label={whatsNewHasNew ? "More, What's New has something new" : 'More'}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            aria-current={place === 'more' && openPage === null ? 'page' : undefined}
+            onClick={() => setMoreOpen(open => !open)}
+            className={iconBox(moreCurrent || moreOpen)}
+          >
+            <Ellipsis className="w-[18px] h-[18px]" />
+            {/* Something new came in: What's New has an entry not yet read. */}
+            {whatsNewHasNew && <span aria-hidden className="absolute top-[5px] right-1 w-1.5 h-1.5 bg-primary" />}
+            {!moreOpen && <Tip label="More" />}
+          </button>
+          {/* After its button, where the document reads it next (board 2, piece 7): drawn above it all the same. */}
           {moreOpen && (
             <div
+              ref={moreMenu}
               role="menu"
               aria-label="More"
+              onKeyDown={onMoreKeyDown}
               className="absolute left-0 bottom-full mb-2 w-[232px] p-1 bg-card border border-border-accent flex flex-col gap-px z-20"
             >
               <button
@@ -249,6 +283,7 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
                   key={page.id}
                   type="button"
                   role="menuitem"
+                  aria-label={page.id === 'whats-new' && whatsNewHasNew ? "What's New, something new" : undefined}
                   onPointerEnter={() => hoverStart(ROUTE_OF[page.id])}
                   onPointerLeave={hoverEnd}
                   onClick={() => { setMoreOpen(false); onOpenPage(page.id); }}
@@ -263,20 +298,6 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
               ))}
             </div>
           )}
-          <button
-            type="button"
-            aria-label="More"
-            aria-haspopup="menu"
-            aria-expanded={moreOpen}
-            aria-current={place === 'more' && openPage === null ? 'page' : undefined}
-            onClick={() => setMoreOpen(open => !open)}
-            className={iconBox(moreCurrent || moreOpen)}
-          >
-            <Ellipsis className="w-[18px] h-[18px]" />
-            {/* Something new came in: What's New has an entry not yet read. */}
-            {whatsNewHasNew && <span aria-hidden className="absolute top-[5px] right-1 w-1.5 h-1.5 bg-primary" />}
-            {!moreOpen && <Tip label="More" />}
-          </button>
         </div>
 
         <span className="flex-1" />

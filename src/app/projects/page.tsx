@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { comparablePath, lastPathPart, pathsNest, splitPath } from '@/lib/display-path';
+import { comparablePath, lastPathPart, pathsNest, rendererPlatform, splitPath } from '@/lib/display-path';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
@@ -17,6 +17,7 @@ import { lastActiveLabel } from '@/lib/last-active';
 import { openPtyHeard, type PtyBacklog } from '@/lib/pty-backlog';
 import { ipcReason } from '@/lib/ipc-error';
 import { PROJECTS_CHANGED } from '@/lib/add-project';
+import { currentOpener, openLayer } from '@/lib/layer-stack';
 import type { AgentPermissionMode } from '@/types/agent';
 
 // xterm touches `window` at import time, so the terminal only ever loads in the
@@ -26,6 +27,13 @@ const Terminal = dynamic(() => import('@/components/Terminal'), { ssr: false });
 // Row actions are words, not glyphs (R7): one 26px bordered lowercase-mono
 // button each.
 const ROW_ACTION = 'font-mono lowercase';
+
+/** The file manager's own name for showing a folder, as its system says it. */
+function showFolderLabel(platform: string): string {
+  if (platform === 'darwin') return 'Show in Finder';
+  if (platform === 'win32') return 'Show in Explorer';
+  return 'Show in folder';
+}
 
 // Storage key (custom projects still use localStorage, hidden/default use app settings)
 const CUSTOM_PROJECTS_KEY = 'dorothy-custom-projects';
@@ -68,6 +76,36 @@ export default function ProjectsPage() {
   const [showAgentDialog, setShowAgentDialog] = useState(false);
   // Default project confirmation dialog
   const [pendingDefaultPath, setPendingDefaultPath] = useState<string | null>(null);
+  // The folder Remove asks about, before it goes.
+  const [pendingRemove, setPendingRemove] = useState<{ path: string; name: string } | null>(null);
+  // Where focus goes once a removed project's card, and the panel or question
+  // that had it, are gone: the card still there if Tars found the folder too,
+  // else the next card's Open, the one before, or "+ Project". Never the body.
+  const [refocus, setRefocus] = useState<{ paths: string[] } | null>(null);
+  const addProject = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!refocus) return;
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-project-card]')];
+    const target = refocus.paths
+      .map(p => cards.find(c => c.dataset.projectCard === p)?.querySelector<HTMLElement>('[data-project-open]'))
+      .find(Boolean) ?? addProject.current;
+    target?.focus({ preventScroll: false });
+    setRefocus(null);
+  }, [refocus]);
+
+  // A project's panel slides over the page on a scrim, so it is a dialog and a
+  // layer (lib/layer-stack), as every dialog is: Escape closes the top layer (a
+  // dialog opened from the panel before the panel), Tab and Shift+Tab stay in
+  // it, and focus goes back to what opened it (board 10, gap 1).
+  const panel = useRef<HTMLDivElement>(null);
+  const panelFor = selectedProject?.id ?? null;
+  useEffect(() => {
+    if (!panelFor) return;
+    const el = panel.current;
+    const shut = openLayer({ element: () => panel.current, onClose: () => setSelectedProject(null), opener: currentOpener(el) });
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    return shut;
+  }, [panelFor]);
   // Project terminal dialog: the id of the live PTY, plus the folder it opened in
   const [terminalPty, setTerminalPty] = useState<{ id: string; cwd: string; backlog: PtyBacklog } | null>(null);
   const [terminalOpening, setTerminalOpening] = useState(false);
@@ -221,9 +259,10 @@ export default function ProjectsPage() {
     }
   };
 
-  // Remove a custom project
-  const handleRemoveProject = (projectPath: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  // Remove a custom project, once asked (confirmRemove)
+  const handleRemoveProject = (projectPath: string) => {
+    const at = projects.findIndex(p => p.path === projectPath);
+    setRefocus({ paths: [projectPath, ...(at >= 0 ? [projects[at + 1], projects[at - 1]] : [])].flatMap(p => (typeof p === 'string' ? [p] : p ? [p.path] : [])) });
     window.electronAPI?.fs?.removeCustomProject(projectPath);
     setCustomProjects(customProjects.filter(p => p.path !== projectPath));
     if (selectedProject?.path === projectPath) {
@@ -464,7 +503,7 @@ export default function ProjectsPage() {
         title="Projects"
         subtitle="Every folder Tars knows about, and what is running in it."
         actions={hasElectron ? (
-          <Button variant="primary" size="md" onClick={handleAddProject}>
+          <Button ref={addProject} variant="primary" size="md" onClick={handleAddProject}>
             + Project
           </Button>
         ) : undefined}
@@ -484,6 +523,7 @@ export default function ProjectsPage() {
           return (
             <div
               key={project.id}
+              data-project-card={project.path}
               className={`flex flex-col gap-2 border bg-card p-3 transition-colors ${
                 isSelected ? 'border-border-accent' : 'border-border'
               } ${hidden ? 'opacity-50' : ''}`}
@@ -513,6 +553,7 @@ export default function ProjectsPage() {
                 <Button
                   size="sm"
                   className={ROW_ACTION}
+                  data-project-open
                   onClick={() => setSelectedProject(isSelected ? null : project)}
                 >
                   open
@@ -528,8 +569,8 @@ export default function ProjectsPage() {
                   size="sm"
                   className={ROW_ACTION}
                   disabled={!custom}
-                  title={custom ? undefined : 'Only folders you added yourself can be removed'}
-                  onClick={(e) => handleRemoveProject(project.path, e)}
+                  reason="Only folders you added yourself can be removed"
+                  onClick={() => setPendingRemove({ path: project.path, name: project.name })}
                 >
                   remove
                 </Button>
@@ -575,17 +616,22 @@ export default function ProjectsPage() {
 
             {/* Panel */}
             <motion.div
+              ref={panel}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="project-panel-title"
+              tabIndex={-1}
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="fixed right-0 top-0 bottom-0 w-full max-w-lg bg-background border-l border-border z-50 overflow-y-auto"
+              className="fixed right-0 top-0 bottom-0 w-full max-w-lg bg-background border-l border-border z-50 overflow-y-auto outline-none"
             >
               {/* Header - no coloured rule under it (R2), no icon-only close (R7) */}
               <div className="sticky top-0 bg-card border-b border-border z-10">
                 <div className="p-4 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="font-serif text-2xl leading-[1.15] truncate">{selectedProject.name}</h2>
+                    <h2 id="project-panel-title" className="font-serif text-2xl leading-[1.15] truncate">{selectedProject.name}</h2>
                     <p className="text-xs text-muted-foreground font-mono truncate mt-0.5">
                       {selectedProject.path}
                     </p>
@@ -624,9 +670,8 @@ export default function ProjectsPage() {
                     size="md"
                     className="flex-1"
                     onClick={() => window.electronAPI?.shell?.reveal(selectedProject.path)}
-                    title="Reveal this folder in Finder"
                   >
-                    Reveal in Finder
+                    {showFolderLabel(rendererPlatform())}
                   </Button>
                   <Button
                     size="md"
@@ -857,7 +902,7 @@ export default function ProjectsPage() {
                     variant="danger"
                     size="md"
                     className="w-full"
-                    onClick={(e) => handleRemoveProject(selectedProject.path, e)}
+                    onClick={() => setPendingRemove({ path: selectedProject.path, name: selectedProject.name })}
                   >
                     Remove project
                   </Button>
@@ -889,6 +934,31 @@ export default function ProjectsPage() {
             <span className="text-foreground font-mono">{lastPathPart(pendingDefaultPath)}</span>?
           </p>
         </DialogShell>
+      )}
+
+      {/* Remove a folder you added: asked first, as the other removals are (board 10, gap 3). */}
+      {pendingRemove && (
+        <DialogShell
+          onClose={() => setPendingRemove(null)}
+          width={460}
+          title={`Remove ${pendingRemove.name}?`}
+          subtitle="Tars stops listing this folder. Nothing in it is deleted, and you can add it again."
+          footerRight={
+            <>
+              <Button variant="secondary" onClick={() => setPendingRemove(null)}>Cancel</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const { path } = pendingRemove;
+                  setPendingRemove(null);
+                  handleRemoveProject(path);
+                }}
+              >
+                {`Remove ${pendingRemove.name}`}
+              </Button>
+            </>
+          }
+        />
       )}
 
       {/* Project Terminal */}
