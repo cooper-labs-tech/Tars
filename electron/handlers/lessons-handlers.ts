@@ -7,17 +7,21 @@ import { lessonsStore } from '../services/lessons-runtime';
  * none an API route, so no agent can promote, withdraw or name a corrector.
  *
  * - lessons:list: every lesson with its provenance and whether it verifies, the refusals (their text masked when they
- *   were kept), the projects' correctors.
+ *   were kept), the projects' correctors; and why the lessons file could not be loaded, when it could not (by its
+ *   copy's name, none of its content), the file read again first, which is the window's Retry.
  * - lessons:promote: a project lesson applies to every project, the only way one does.
  * - lessons:withdraw: no longer given; named as withdrawn in every session start for 30 days, and to every running
  *   agent that was given it, at once, by a note from Tars.
- * - lessons:correctors, lessons:correctors:set: the agents whose direct corrections teach in a project.
+ * - lessons:correctors, lessons:correctors:set: the agents whose direct corrections teach in a project. A list naming
+ *   an agent that is not one of the project is refused whole, and nothing changes (the window says "Not named").
  * - lessons:thread: what the window shows in a project's inbox chat: the refusals the owner was told of at once, and the
  *   weekly summaries (services/lessons-runtime.ts). No agent receives them.
  */
 export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text: string) => boolean | Promise<boolean> }): void {
   ipcMain.handle('lessons:list', () => {
     const store = lessonsStore();
+    store.retryLoad();
+    const failure = store.loadFailure();
     const lessons = store.forOwner();
     const projects = new Set([...lessons.map(l => l.projectPath), ...[...agents.values()].map(a => a.projectPath)]);
     return {
@@ -25,6 +29,7 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
       refusals: store.refusals(),
       correctors: Object.fromEntries([...projects].map(p => [p, store.correctorsOf(p)])),
       untrusted: lessons.filter(l => !l.trusted).length,
+      ...(failure ? { loadFailure: failure } : {}),
     };
   });
 
@@ -50,10 +55,13 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
   ));
 
   ipcMain.handle('lessons:correctors:set', (_e, projectPath: unknown, ids: unknown) => {
-    if (typeof projectPath !== 'string' || !Array.isArray(ids)) return false;
-    // Agents of that project only: a corrector teaches where it works.
-    const ofProject = ids.filter((id): id is string => typeof id === 'string' && agents.get(id)?.projectPath === projectPath);
-    lessonsStore().setCorrectors(projectPath, ofProject);
+    if (typeof projectPath !== 'string' || !Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) return false;
+    const store = lessonsStore();
+    // Agents of that project only: a corrector teaches where it works. One named before its agent left may stay or
+    // go; any other id refuses the whole list, and nothing changes.
+    const named = new Set(store.correctorsOf(projectPath));
+    if (!ids.every(id => named.has(id) || agents.get(id)?.projectPath === projectPath)) return false;
+    store.setCorrectors(projectPath, ids);
     return true;
   });
 }

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import * as crypto from 'crypto';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { checkLessonText, normaliseLessonText, sameLesson, type NameLists } from './lesson-text';
@@ -25,6 +26,10 @@ import type { LessonSummary, LessonSummaryBody, PhoneSend } from './lesson-summa
  * and what the phone was sent), and the weekly summaries (services/lesson-summary.ts) with where the last one ended.
  * The window shows a project's notices and summaries in its inbox chat's thread (lessons:thread); no agent receives
  * them.
+ *
+ * A file Tars cannot read, or that is not the store it writes, is left as it is, with a byte for byte copy beside it
+ * (0600, once per content); the window is told by the copy's name (lessons:list), and nothing is written until the
+ * file reads again (retryLoad): no empty store ever replaces it without a word. The same rule as agents.json's.
  */
 
 export type LessonSource = 'reviewer' | 'owner';
@@ -74,6 +79,15 @@ export type RecordResult =
 
 export interface AgentRef { id: string; projectPath: string }
 
+/** Why the lessons file was not loaded: the window says so (lessons:list), and nothing is written while it holds. */
+export interface LessonsLoadFailure {
+  /** 'unreadable': Tars may not read it (`error`, the system's code); 'unparsable': it is not the store Tars writes. */
+  reason: 'unreadable' | 'unparsable';
+  /** The name of the byte for byte copy kept beside it, in the same folder; absent when none could be kept. */
+  setAside?: string;
+  error?: string;
+}
+
 export interface LessonsDeps {
   file: string;
   correctorsFile: string;
@@ -118,10 +132,12 @@ export function createLessons(deps: LessonsDeps) {
   const now = deps.now ?? Date.now;
   const delay = deps.writeDelayMs ?? 500;
   const iso = () => new Date(now()).toISOString();
-  const loaded = load(deps.file);
-  const lessons: Lesson[] = loaded.lessons;
+  const first = load(deps.file, now());
+  let failure: LessonsLoadFailure | undefined = first.ok ? undefined : first.failure;
+  const loaded = first.ok ? first.data : none();
+  let lessons: Lesson[] = loaded.lessons;
   let refusals: LessonRefusal[] = loaded.refusals;
-  const lastNotice: Record<string, number> = loaded.notices;
+  let lastNotice: Record<string, number> = loaded.notices;
   let summaries: LessonSummary[] = loaded.summaries;
   let summarisedTo: number | undefined = loaded.summarisedTo;
   let timer: NodeJS.Timeout | null = null;
@@ -150,6 +166,8 @@ export function createLessons(deps: LessonsDeps) {
   }
   function flush(): void {
     if (timer) { clearTimeout(timer); timer = null; }
+    // Never over a file that could not be loaded: an empty store would replace it.
+    if (failure) return;
     writeSecretFileSync(deps.file, `${JSON.stringify({ version: 1, lessons, refusals, notices: lastNotice, summaries, summarisedTo }, null, 2)}\n`);
   }
   function resign(id: string, change: (l: Lesson) => void): boolean {
@@ -192,6 +210,7 @@ export function createLessons(deps: LessonsDeps) {
   return {
     /** Keeps a lesson whose provenance and text were checked (api-routes/lessons-routes.ts), within the store's own rules. */
     record(input: LessonInput): RecordResult {
+      if (failure) return { ok: false, code: 'lesson_unavailable', detail: 'Tars could not read its lessons: nothing is recorded until the owner sees to it.' };
       const key = deps.tripwireKey();
       if (!key) return { ok: false, code: 'lesson_unavailable', detail: 'Tars cannot sign lessons yet: its key is not loaded.' };
       // Never kept in a form the rules would refuse on reading: the route checked it, the store checks it again.
@@ -230,6 +249,7 @@ export function createLessons(deps: LessonsDeps) {
     },
     /** A refusal, kept for the owner; true when the owner is to hear of it now (once per agent per day). */
     refuse(r: Omit<LessonRefusal, 'at'>): boolean {
+      if (failure) return false;
       refusals.push({ ...r, id: r.id ?? `lr-${crypto.randomBytes(6).toString('hex')}`, at: iso() });
       if (refusals.length > REFUSALS_KEPT) refusals = refusals.slice(-REFUSALS_KEPT);
       let tell = false;
@@ -346,6 +366,19 @@ export function createLessons(deps: LessonsDeps) {
     keyed(): boolean {
       return !!deps.tripwireKey();
     },
+    /** Why the lessons file was not loaded; undefined when it was, or when there was none (a first run). */
+    loadFailure(): LessonsLoadFailure | undefined {
+      return failure ? { ...failure } : undefined;
+    },
+    /** Reads the file again while its load has failed (the window's Retry): true once the store is loaded, at once when it was. */
+    retryLoad(): boolean {
+      if (!failure) return true;
+      const again = load(deps.file, now());
+      if (!again.ok) { failure = again.failure; return false; }
+      ({ lessons, refusals, notices: lastNotice, summaries, summarisedTo } = again.data);
+      failure = undefined;
+      return true;
+    },
     /** The names the content rules refuse today (the private list, the fleet's). */
     names(): NameLists {
       return deps.names();
@@ -383,24 +416,61 @@ interface Loaded {
   summarisedTo?: number;
 }
 
-function load(file: string): Loaded {
-  const none = (): Loaded => ({ lessons: [], refusals: [], notices: {}, summaries: [] });
-  let text: string;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return none(); }
+const none = (): Loaded => ({ lessons: [], refusals: [], notices: {}, summaries: [] });
+
+/** The store from its file: none at all is a first run; one Tars may not read, or that is not the store, a failure. */
+function load(file: string, now: number): { ok: true; data: Loaded } | { ok: false; failure: LessonsLoadFailure } {
+  let raw: Buffer;
   try {
-    const parsed = JSON.parse(text) as { lessons?: unknown; refusals?: unknown; notices?: unknown; summaries?: unknown; summarisedTo?: unknown };
-    return {
-      lessons: Array.isArray(parsed.lessons) ? (parsed.lessons as Lesson[]).filter(l => l && typeof l.id === 'string' && typeof l.text === 'string') : [],
-      refusals: Array.isArray(parsed.refusals) ? (parsed.refusals as LessonRefusal[]) : [],
-      notices: parsed.notices && typeof parsed.notices === 'object' ? (parsed.notices as Record<string, number>) : {},
-      summaries: Array.isArray(parsed.summaries)
-        ? (parsed.summaries as LessonSummary[]).filter(s => s && typeof s.id === 'string' && typeof s.projectPath === 'string') : [],
-      ...(typeof parsed.summarisedTo === 'number' && Number.isFinite(parsed.summarisedTo) ? { summarisedTo: parsed.summarisedTo } : {}),
-    };
-  } catch {
-    try { fs.renameSync(file, `${file}.unreadable-${Date.now()}`); } catch { /* left: the next write replaces it */ }
-    console.warn(`[lessons] ${file} does not parse: set aside, no lesson is given until it is fixed or replaced`);
-    return none();
+    raw = fs.readFileSync(file);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { ok: true, data: none() };
+    console.warn(`[lessons] ${file} cannot be read (${code ?? 'no code'}): left as it is, nothing is given or written until it reads`);
+    return { ok: false, failure: { reason: 'unreadable', error: code ?? 'EUNKNOWN' } };
+  }
+  const data = parse(raw.toString('utf8'));
+  if (data) return { ok: true, data };
+  const setAside = keepCopy(file, raw, now);
+  console.warn(`[lessons] ${file} is not the lessons store: left as it is${setAside ? `, a copy kept as ${setAside}` : ''}; nothing is given or written until it reads`);
+  return { ok: false, failure: { reason: 'unparsable', ...(setAside ? { setAside } : {}) } };
+}
+
+function parse(text: string): Loaded | undefined {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return undefined; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const parsed = value as { lessons?: unknown; refusals?: unknown; notices?: unknown; summaries?: unknown; summarisedTo?: unknown };
+  // Tars always writes its lessons: a file without the list is not one it wrote.
+  if (!Array.isArray(parsed.lessons)) return undefined;
+  return {
+    lessons: (parsed.lessons as Lesson[]).filter(l => l && typeof l.id === 'string' && typeof l.text === 'string'),
+    refusals: Array.isArray(parsed.refusals) ? (parsed.refusals as LessonRefusal[]) : [],
+    notices: parsed.notices && typeof parsed.notices === 'object' ? (parsed.notices as Record<string, number>) : {},
+    summaries: Array.isArray(parsed.summaries)
+      ? (parsed.summaries as LessonSummary[]).filter(s => s && typeof s.id === 'string' && typeof s.projectPath === 'string') : [],
+    ...(typeof parsed.summarisedTo === 'number' && Number.isFinite(parsed.summarisedTo) ? { summarisedTo: parsed.summarisedTo } : {}),
+  };
+}
+
+/** A byte for byte copy of a file that is not the store, beside it at 0600, once per content: its name, or undefined. */
+function keepCopy(file: string, raw: Buffer, now: number): string | undefined {
+  const dir = path.dirname(file);
+  const prefix = `${path.basename(file)}.unreadable-`;
+  try {
+    for (const name of fs.readdirSync(dir).filter(n => n.startsWith(prefix)).sort()) {
+      const copy = path.join(dir, name);
+      try {
+        if (fs.statSync(copy).size === raw.length && fs.readFileSync(copy).equals(raw)) return name;
+      } catch { /* another copy */ }
+    }
+    let name = `${prefix}${now}`;
+    for (let n = 2; fs.existsSync(path.join(dir, name)); n += 1) name = `${prefix}${now}-${n}`;
+    fs.writeFileSync(path.join(dir, name), raw, { flag: 'wx', mode: 0o600 });
+    return name;
+  } catch (err) {
+    console.warn(`[lessons] no copy of ${file} could be kept: ${(err as Error).message}`);
+    return undefined;
   }
 }
 

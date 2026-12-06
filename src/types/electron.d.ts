@@ -73,6 +73,16 @@ export interface LessonRefusal {
   phone?: LessonPhone;
 }
 
+/**
+ * Why the lessons file was not loaded (`~/.tars-private/lessons.json`): `unreadable`, Tars may not read it (`error`, the
+ * system's code); `unparsable`, it is not the store Tars writes, and `setAside` names its byte for byte copy beside it.
+ */
+export interface LessonsLoadFailure {
+  reason: 'unreadable' | 'unparsable';
+  setAside?: string;
+  error?: string;
+}
+
 /** The notice of a refusal that looks like steering (lessons.onNotice): once per agent per day; `id` is the refusal's. */
 export interface LessonNotice {
   id: string;
@@ -2779,13 +2789,20 @@ export interface ElectronAPI {
 
   /** The lessons agents draw from their corrections (electron/services/lessons.ts): the owner's acts, from the window only. */
   lessons?: {
-    list: () => Promise<{ lessons: LessonEntry[]; refusals: LessonRefusal[]; correctors: Record<string, string[]>; untrusted: number }>;
+    /**
+     * `loadFailure`: the lessons file could not be loaded, and is left as it is: nothing is listed from it, and nothing
+     * is recorded or written until it reads. Each call reads it again first (the window's Retry).
+     */
+    list: () => Promise<{ lessons: LessonEntry[]; refusals: LessonRefusal[]; correctors: Record<string, string[]>; untrusted: number; loadFailure?: LessonsLoadFailure }>;
     /** A project lesson applies to every project: false for an unknown or withdrawn one. */
     promote: (id: string) => Promise<boolean>;
     /** No longer given; named as withdrawn for 30 days, and to every running agent given it, at once. */
     withdraw: (id: string) => Promise<boolean>;
     correctors: (projectPath: string) => Promise<string[]>;
-    /** The agents whose direct corrections teach in that project: agents of that project only are kept. */
+    /**
+     * The agents whose direct corrections teach in that project. False, and nothing changed, when an id is no agent of
+     * that project (one named before its agent left may stay or go): the list is to be read again.
+     */
     setCorrectors: (projectPath: string, ids: string[]) => Promise<boolean>;
     /** What the window shows in the project's inbox chat (no agent receives it): the notices of refusals, the weekly summaries. */
     thread: (projectPath: string) => Promise<{ notices: LessonRefusal[]; summaries: LessonSummary[] }>;

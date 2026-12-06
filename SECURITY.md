@@ -1309,7 +1309,11 @@ item bound to Tars's signature, so another process of the account cannot
 unseal it without a prompt; on Windows (DPAPI) any process of the account
 unseals it, and on Linux without a secret service safeStorage keeps a fixed
 key: there it catches a careless or partial edit, not a deliberate one
-(section 1: a process of the account is not a boundary).
+(section 1: a process of the account is not a boundary). A file Tars may not
+read, or that is not the store, is left as it is, with a byte for byte copy
+beside it (`lessons.json.unreadable-<time>`, 0600, once per content). Nothing
+is given, recorded or written until it reads again, so an empty store never
+replaces it, and the window names the copy, none of its content.
 
 **What the owner hears.** Every refusal is kept, its text masked (tokens and
 private names). A refusal that looks like an agent being steered (refused text,
