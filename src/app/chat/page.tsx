@@ -24,7 +24,8 @@ import { useDesktopApi } from '@/hooks/useDesktopApi';
 import { groupThread } from '@/components/Overseer/echo-runs';
 import { Composer } from '@/components/Overseer/Composer';
 import { WatchControls } from '@/components/Overseer/WatchControls';
-import { describeHermesFailure } from '@/components/KanbanBoard/hermes-error';
+import { failureSentence, hermesAnswerSentence, hermesFailureSentence, answerSentence } from '@/lib/error-sentence';
+import { ipcReason } from '@/lib/ipc-error';
 import { knownFleetIds } from '@/lib/fleet-ids';
 import type { BusDelivery, BusMessage, BusRoom, BusThread, OverseerAction, OverseerAttachment, OverseerMessage, OverseerSettings } from '@/types/electron';
 
@@ -66,11 +67,10 @@ async function startAgents(ids: string[]): Promise<Array<{ id: string; error: st
     try {
       const r = await window.electronAPI?.agent?.start({ id, prompt: '', options: { resume: true } });
       if (!r) failed.push({ id, error: 'the app did not answer' });
-      else if (!r.success && !r.cliRunning) failed.push({ id, error: r.error ?? 'it did not start' });
+      else if (!r.success && !r.cliRunning) failed.push({ id, error: ipcReason(r.error, 'it did not start') });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      // IPC wraps the main-process message; keep only the part worth reading.
-      failed.push({ id, error: message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') });
+      // Main's own refusal of the start, Electron's words taken off (ipcReason, #417's rule).
+      failed.push({ id, error: ipcReason(err, 'it did not start') });
     }
   }
   return failed;
@@ -89,10 +89,9 @@ async function restartAgent(id: string): Promise<string | null> {
   try {
     const r = await window.electronAPI?.agent?.restart?.(id);
     if (!r) return 'the app did not answer';
-    return r.success ? null : (r.error || 'it did not restart');
+    return r.success ? null : ipcReason(r.error, 'it did not restart');
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+    return ipcReason(err, 'it did not restart');
   }
 }
 
@@ -232,7 +231,7 @@ export default function ChatPage() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendStartedAt, setSendStartedAt] = useState<number | null>(null);
-  const [sendError, setSendError] = useState<{ message: string; detail: string | null } | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   /** Files that could not be picked or uploaded. Not a failed send: the
    *  message was never sent, so it has its own words in the composer. */
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -314,13 +313,13 @@ export default function ChatPage() {
       if (test.needsSignIn) { setGatewayState('needs_sign_in'); return; }
       if (!test.success) {
         setGatewayState('unreachable');
-        setGatewayDetail(test.error ?? null);
+        setGatewayDetail(test.error ? hermesAnswerSentence(test.error, 'Hermes refused the connection.') : null);
         return;
       }
       setGatewayState('ok');
     } catch (err) {
       setGatewayState('unreachable');
-      setGatewayDetail(err instanceof Error ? err.message : String(err));
+      setGatewayDetail(hermesFailureSentence(err, { otherwise: 'Tars could not reach Hermes.' }));
     }
   }, []);
 
@@ -342,7 +341,7 @@ export default function ChatPage() {
     // takes, while the model has to be accepted by the gateway. Showing the
     // stored value with the error is more honest than reverting the control.
     if (r) setSettings(r.settings);
-    setSettingsError(r && !r.success ? (r.error ?? 'The gateway refused that model.') : null);
+    setSettingsError(r && !r.success ? hermesAnswerSentence(r.error, 'The gateway refused that model.') : null);
   }, []);
 
   useEffect(() => {
@@ -449,7 +448,7 @@ export default function ChatPage() {
       case 'start':
         setRowFailure(null);
         void startAgents([agent.id]).then(failed => {
-          if (failed.length) setRowFailure({ kind: 'start', message: `Could not start ${name}: ${failed[0].error}` });
+          if (failed.length) setRowFailure({ kind: 'start', message: `Could not start ${name}: ${ipcReason(failed[0].error, 'it did not start')}` });
         });
         break;
       case 'restart':
@@ -504,9 +503,9 @@ export default function ChatPage() {
       }
       // An error alongside successful uploads is the partial case: some landed,
       // some did not, and the ones that did not are named.
-      if (r.error) setAttachError(r.error);
+      if (r.error) setAttachError(answerSentence(r.error, 'Tars could not attach the files.'));
     } catch (err) {
-      setAttachError(err instanceof Error ? err.message : String(err));
+      setAttachError(failureSentence(err, 'Tars could not attach the files.'));
     } finally {
       setAttaching(false);
     }
@@ -539,18 +538,16 @@ export default function ChatPage() {
     const giveBack = () => { setDraft(text); setAttachments(staged); };
     try {
       const r = await window.electronAPI?.overseer?.send(text, staged);
-      if (!r) { setSendError({ message: 'Electron API unavailable.', detail: null }); giveBack(); return; }
+      if (!r) { setSendError('Electron API unavailable.'); giveBack(); return; }
       if (!r.ok) {
-        setSendError({ message: r.error, detail: null });
+        setSendError(hermesAnswerSentence(r.error, 'Tars could not send it to Hermes.'));
         giveBack(); // give the words and the files back so nothing is lost
         return;
       }
       await loadHistory();
       setPendingSend(null);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err);
-      const { message, detail } = describeHermesFailure(raw, null);
-      setSendError({ message, detail });
+      setSendError(hermesFailureSentence(err, { otherwise: 'Tars could not send it to Hermes.' }));
       giveBack();
     } finally {
       setSending(false);
@@ -584,7 +581,7 @@ export default function ChatPage() {
       ...prev,
       [actionId]: r?.success
         ? { sending: false, resolved: 'cancelled', error: null, at }
-        : { sending: false, resolved: null, error: r?.error ?? 'Could not cancel.', failedOn: 'cancel', at },
+        : { sending: false, resolved: null, error: hermesAnswerSentence(r?.error, 'Could not cancel.'), failedOn: 'cancel', at },
     }));
   };
 
@@ -599,7 +596,7 @@ export default function ChatPage() {
       ...prev,
       [actionId]: r?.success
         ? { sending: false, resolved: 'sent', error: null, at }
-        : { sending: false, resolved: null, error: r?.error ?? 'Could not send.', failedOn: 'send', at },
+        : { sending: false, resolved: null, error: hermesAnswerSentence(r?.error, 'Could not send.'), failedOn: 'send', at },
     }));
   };
 
@@ -785,7 +782,7 @@ export default function ChatPage() {
             busy={sending}
             // In the card now, as the room's is: the words and the files are
             // put back in it, so the line that says so sits with them.
-            error={sendError ? (sendError.detail ? `${sendError.message} (${sendError.detail})` : sendError.message) : null}
+            error={sendError}
             attachError={attachError}
             attachments={attachments}
             onAttach={handleAttach}

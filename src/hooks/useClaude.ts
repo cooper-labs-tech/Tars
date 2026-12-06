@@ -13,6 +13,7 @@ import type {
 } from '@/lib/claude-code';
 import type { ElectronAPI } from '@/types/electron';
 import { isElectron } from './useElectron';
+import { failureSentence } from '@/lib/error-sentence';
 
 type AccountCounters = NonNullable<Awaited<ReturnType<ElectronAPI['claude']['getData']>>>['accountRateLimits'];
 
@@ -208,7 +209,7 @@ function read(): Promise<void> {
       known = { data: fromPayload(known.data, result), error: null, at: Date.now() };
     } catch (err) {
       // A read that fails keeps what the pages already show.
-      known = { ...known, error: err instanceof Error ? err.message : 'Unknown error' };
+      known = { ...known, error: failureSentence(err, 'Tars could not read Claude Code\'s data.') };
     } finally {
       reading = null;
       for (const listener of listeners) listener();
@@ -301,7 +302,7 @@ export function useSessionMessages(projectId: string | null, sessionId: string |
       setMessages(result);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(failureSentence(err, 'Tars could not read the messages.'));
     } finally {
       setLoading(false);
     }

@@ -7,6 +7,7 @@ import { useClaudeAccounts } from '@/hooks/useClaudeAccounts';
 import { suggestLabel } from '@/lib/claude-accounts';
 import { createXtermOptions, TERMINAL_SURFACE_CLASS, useTerminalTheme } from '@/lib/terminal-theme';
 import { disposeTerminalSafely, stopWheelTyping, stripTerminalReplies } from '@/lib/terminal';
+import { ipcReason } from '@/lib/ipc-error';
 
 type LoginBridge = Pick<NonNullable<ElectronAPI['claudeAccounts']>,
   'loginStart' | 'loginWrite' | 'loginResize' | 'loginKill' | 'onLoginData' | 'onLoginExit'>;
@@ -49,7 +50,7 @@ export function connectLoginTerminal(api: LoginBridge, id: string, term: LoginTe
 
   void api.loginStart({ id, cols: term.cols, rows: term.rows }).then(r => {
     if (!r.success) {
-      term.write(`\r\n${r.error}\r\n`);
+      term.write(`\r\n${ipcReason(r.error, 'Tars could not start the sign-in.')}\r\n`);
       exit(-1);
       return;
     }
@@ -108,7 +109,7 @@ export function ClaudeAccountLoginModal({ accountId, onClose }: {
     setAdding(true);
     const r = await actions.add({ label: clean });
     setAdding(false);
-    if (!r.success) { setRefusal(r.error); return; }
+    if (!r.success) { setRefusal(ipcReason(r.error, 'Tars could not add the account.')); return; }
     setRefusal(null);
     setId(r.account.id);
   };

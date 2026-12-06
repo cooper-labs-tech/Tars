@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BusDelivery, BusMember, BusMessage, BusRoom, BusThread } from '@/types/electron';
 import { BUS_READ_MS, noAnswer, retryingRead, type RetryingRead } from '@/lib/bus-read';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /**
  * The agent bus, as the Chat page sees it.
@@ -48,9 +49,8 @@ function busRead<T>(channel: string, call: () => Promise<T>): Promise<T> {
   return Promise.race([call(), late]).finally(() => clearTimeout(timer));
 }
 
-/** What failed, without the wrapper IPC puts around the main process's words. */
-const readError = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+/** What failed, in Tars's words: the raw failure goes to the console (src/lib/error-sentence.ts). */
+const readError = (err: unknown): string => failureSentence(err, 'Tars could not read the rooms.');
 
 export function useBusRooms() {
   const [rooms, setRooms] = useState<BusRoom[]>([]);
@@ -68,7 +68,7 @@ export function useBusRooms() {
       failure: r => r?.error,
       onAnswer: r => {
         setRooms(r?.rooms ?? []);
-        setError(r?.error ?? null);
+        setError(r?.error ? answerSentence(r.error, 'Tars could not read the rooms.') : null);
         setLoading(false);
       },
       onFailure: err => {
@@ -137,7 +137,7 @@ export function useBusRoom(roomId: string | null) {
           messages: r?.messages ?? [],
           deliveries: r?.deliveries ?? [],
         });
-        setError(r?.success ? null : (r?.error ?? 'The bus did not answer.'));
+        setError(r?.success ? null : answerSentence(r?.error, 'The bus did not answer.'));
       } catch (err) {
         if (cancelled) return;
         // Not the room before it, shown as if it were this one.

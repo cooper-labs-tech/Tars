@@ -8,6 +8,7 @@ import { SettingsRow } from './SettingsRow';
 import { HermesRelayRow } from './HermesRelayRow';
 import type { AppSettings, } from './types';
 import type { HermesConnection, HermesMode } from '@/types/electron';
+import { hermesAnswerSentence, hermesFailureSentence } from '@/lib/error-sentence';
 
 /** Row actions are words, not glyphs: 26px bordered lowercase mono. */
 const ROW_ACTION = 'font-mono lowercase';
@@ -122,7 +123,7 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
       setTokenNotImported(!!r.tokenNotImported);
       setGatewayResult({ success: true, message: `Imported from Hermes Desktop - ${r.baseUrl}` });
     } else {
-      setGatewayResult({ success: false, message: r?.error || 'Import failed' });
+      setGatewayResult({ success: false, message: hermesAnswerSentence(r?.error, 'Tars could not import the Hermes Desktop connection.') });
     }
   }
 
@@ -137,7 +138,7 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
         setPassword('');
         setGatewayResult({ success: true, message: `Signed in - Hermes ${r.version ?? ''} ${r.gatewayState ?? ''}`.trim() });
       } else {
-        setGatewayResult({ success: false, message: r?.error || 'Sign-in failed' });
+        setGatewayResult({ success: false, message: hermesAnswerSentence(r?.error, 'Hermes did not sign you in.') });
       }
     } finally {
       setSigningIn(false);
@@ -146,7 +147,7 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
 
   async function handleSaveConn() {
     const r = await window.electronAPI?.hermes?.saveConnection(conn);
-    if (!r?.success) { setGatewayResult({ success: false, message: r?.error || 'Save failed' }); return; }
+    if (!r?.success) { setGatewayResult({ success: false, message: hermesAnswerSentence(r?.error, 'Tars could not save the connection.') }); return; }
     // Read back as main hands it: a token typed in comes back as the mask.
     const saved = await window.electronAPI?.hermes?.getConnection();
     const form = saved?.connection ?? conn;
@@ -177,7 +178,7 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
       if (!reachable) {
         setSignedIn(false);
         setNeedsSignIn(false);
-        setGatewayResult({ success: false, message: `${r.baseUrl || ''} - ${r.error || `HTTP ${r.status}`}` });
+        setGatewayResult({ success: false, message: hermesFailureSentence(r.error ?? `HTTP ${r.status}`, { at: r.baseUrl, otherwise: 'Hermes refused the connection.' }) });
         return;
       }
       const bits = [`Hermes ${r.version ?? '?'}`];

@@ -20,6 +20,7 @@ export const CHANGELOG: Release[] = [
       'Cmd and a digit (Ctrl on Windows) work as before: 1 Workspace, 3 Kanban, 4 Schedules and 8 Projects open their page, and 2 Agents, 5 Review, 6 Logs, 7 Vault, 9 Extensions and 0 Usage open their card.',
       'On Windows, the caption band works over the new interface: the window drags by its top, and the caption buttons follow the theme.',
       'A new look begins: warmer greys, square corners, the Geist typeface, larger page titles, and buttons, fields and menus a size up (32 and 40), in dark and light. The colours of a state are a little darker in light, so its word reads on every background.',
+      'A failure is said in a sentence of Tars\'s own, never in the machine\'s words (the prefix Electron puts before every error, an error code, a file\'s path): Schedules and Kanban say Hermes does not answer, Schedules with Try again and a way to Hermes\'s settings, and an agent\'s error or task line says "The service at 127.0.0.1:5432 does not answer." on two lines at most. A project\'s team says "No task." for an agent with none. Projects, Brain, New agent and New team say when Tars could not read your projects instead of showing none, and + Project on Projects says why when Tars refuses a folder. The Vault says when Tars could not read its documents or folders, with Retry, instead of "No documents yet", and Settings, Tasmania says when it could not read the models instead of "none detected". In a schedule\'s Edit, Name, Schedule and Prompt are named fields and Enabled is a switch.',
     ],
   },
   {

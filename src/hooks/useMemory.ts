@@ -1,11 +1,42 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import type { ProjectMemory, MemoryFile } from '@/types/electron';
+import type { ProjectMemory, MemoryFile, MemorySourceStatus } from '@/types/electron';
 import { useDesktopApi } from './useDesktopApi';
+import { failureSentence, hermesAnswerSentence, looksRaw, answerSentence } from '@/lib/error-sentence';
 
 export const isElectron = (): boolean =>
   typeof window !== 'undefined' && window.electronAPI !== undefined;
+
+const CLI_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', grok: 'Grok' };
+
+const inList = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
+/**
+ * What Brain could not read, in a sentence, or null when nothing is missing:
+ * the agents and projects whose folders it adds to the CLIs' own, and the CLIs
+ * whose memory folder could not be read (#807's `unreadable`). Their rows are
+ * missing; the others are listed.
+ */
+export function brainPartialNote(pathsUnread: boolean, unreadable: string[]): string | null {
+  const notes: string[] = [];
+  if (pathsUnread) notes.push('Tars could not read your agents and projects: a project with no memory yet may be missing here.');
+  const names = unreadable.map((id) => CLI_NAMES[id] ?? id);
+  if (names.length === 1) notes.push(`Tars could not read ${names[0]}'s memory folder: its projects are missing here.`);
+  else if (names.length > 1) notes.push(`Tars could not read the memory folders of ${inList(names)}: their projects are missing here.`);
+  return notes.length ? notes.join(' ') : null;
+}
+
+/**
+ * A Brain backend that does not answer, in Tars's words: main's detail, when it
+ * is raw (an errno code, an error's class, a path), goes to the console. One
+ * that answers keeps its own detail, which names its folder on purpose.
+ */
+export function sourceInWords<S extends MemorySourceStatus>(source: S): S {
+  if (!source.configured || source.reachable) return source;
+  if (source.id === 'hermes') return { ...source, detail: hermesAnswerSentence(source.detail, 'Hermes does not answer.') };
+  return looksRaw(source.detail) ? { ...source, detail: failureSentence(source.detail, `${source.label} does not answer.`) } : source;
+}
 
 export interface MemoryState {
   projects: ProjectMemory[];
@@ -28,6 +59,8 @@ export function useMemory() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What could not be read while the rest was: shown above the list, which stays.
+  const [partial, setPartial] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   /** `quiet`: read again behind a list already shown, without its loading state (after a save). */
@@ -41,8 +74,11 @@ export function useMemory() {
       setError(null);
       // Agents first: their project folders are part of what Brain must show,
       // even when Claude Code never wrote memory for them yet.
-      const agents = await window.electronAPI.agent.list().catch(() => []);
-      const allProjects = await window.electronAPI?.fs?.listProjects().catch(() => []) ?? [];
+      // Either read may fail: Brain still lists the CLIs' own folders, and says what it is missing.
+      let pathsUnread = false;
+      const unread = (what: string) => (err: unknown) => { console.error(`Tars could not read ${what} for Brain.`, err); pathsUnread = true; return []; };
+      const agents = await window.electronAPI.agent.list().catch(unread('the agents'));
+      const allProjects = await window.electronAPI?.fs?.listProjects().catch(unread('the projects')) ?? [];
       const customProjects: string[] = allProjects.map(p => p.path).filter(Boolean);
       const knownPaths = Array.from(new Set([
         ...agents.map(a => a.projectPath).filter(Boolean),
@@ -61,9 +97,10 @@ export function useMemory() {
       setAgentCountByPath(countMap);
 
       if (memResult.error) {
-        setError(memResult.error);
+        setError(answerSentence(memResult.error, 'Tars could not read the memory folders.'));
       } else {
         setProjects(memResult.projects);
+        setPartial(brainPartialNote(pathsUnread, memResult.unreadable ?? []));
         // Refresh selected project data if it was selected
         if (selectedProject) {
           const updated = memResult.projects.find(p => p.id === selectedProject.id);
@@ -71,7 +108,7 @@ export function useMemory() {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load memory projects');
+      setError(failureSentence(err, 'Tars could not read the memory folders.'));
     } finally {
       setLoading(false);
     }
@@ -103,10 +140,10 @@ export function useMemory() {
         await fetchProjects(true);
         return true;
       }
-      setError(result.error ?? 'Failed to save file');
+      setError(answerSentence(result.error, 'Tars could not save the file.'));
       return false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save file');
+      setError(failureSentence(err, 'Tars could not save the file.'));
       return false;
     } finally {
       setSaving(false);
@@ -121,10 +158,10 @@ export function useMemory() {
         await fetchProjects();
         return true;
       }
-      setError(result.error ?? 'Failed to create file');
+      setError(answerSentence(result.error, 'Tars could not create the file.'));
       return false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create file');
+      setError(failureSentence(err, 'Tars could not create the file.'));
       return false;
     }
   }, [fetchProjects]);
@@ -138,10 +175,10 @@ export function useMemory() {
         await fetchProjects();
         return true;
       }
-      setError(result.error ?? 'Failed to delete file');
+      setError(answerSentence(result.error, 'Tars could not delete the file.'));
       return false;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete file');
+      setError(failureSentence(err, 'Tars could not delete the file.'));
       return false;
     }
   }, [selectedFile, fetchProjects]);
@@ -181,6 +218,7 @@ export function useMemory() {
     loading,
     saving,
     error,
+    partial,
     searchQuery,
     setSearchQuery,
     totalFiles,

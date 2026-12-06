@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { changeChat, isChatError, refreshChats } from '@/hooks/useChats';
 import { clearsField, outcomeOf, titleOf, type SendOutcome } from '@/lib/chat-send';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * A chat's composer, kept per chat for the whole window: its words, the send
@@ -72,7 +73,7 @@ export async function sendComposer(chatId: string, options: { nameIt: boolean })
       ? await api.send({ chatId, text: words, clientRequestId: crypto.randomUUID(), mode: 'auto' })
       : new Error('The chats are not available in this window.'));
   } catch (error) {
-    read = outcomeOf(error instanceof Error ? error : new Error(String(error)));
+    read = outcomeOf(new Error(failureSentence(error, 'Tars could not send it.')));
   }
   const now = composerOf(chatId).text;
   change(chatId, { sending: false, outcome: read, text: clearsField(read) && now === words ? '' : now });

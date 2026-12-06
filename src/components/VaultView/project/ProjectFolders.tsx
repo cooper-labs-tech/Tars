@@ -38,7 +38,7 @@ export function ProjectFolders({ folders, place, levels, open, onToggle, onChoos
       return <div className="h-[30px] flex items-center" style={indent(depth + 1)}><BrandSpinner size={14} label="Reading" /></div>;
     }
     if (!('entries' in answer)) {
-      return <p className="py-1.5 pr-3 text-[11px] text-danger" style={indent(depth + 1)}>{`Cannot be read: ${answer.error}`}</p>;
+      return <p className="py-1.5 pr-3 text-[11px] text-danger" style={indent(depth + 1)}>{answer.error}</p>;
     }
     const shownFolders = answer.entries.filter((e): e is Extract<PlaceEntry, { type: 'folder' }> => e.type === 'folder');
     return (
@@ -83,7 +83,7 @@ export function ProjectFolders({ folders, place, levels, open, onToggle, onChoos
           onClick={() => onChoose({ key, place: at })}
           className={`w-full h-[30px] flex items-center gap-2 pr-3 text-left text-[12px] ${active ? 'bg-secondary' : 'hover:bg-secondary/60'}`}
           style={indent(depth)}
-          title={entry.error}
+          title={entry.error ? 'Tars cannot read this folder.' : undefined}
         >
           <span className="w-3 shrink-0" />
           <Lock className="w-3 h-3 shrink-0 text-muted-foreground" />

@@ -4,6 +4,8 @@ import { useState } from 'react';
 import type { AgentTemplate, AgentTemplateInput, AgentCharacter, AgentProvider } from '@/types/electron';
 import { Button, Chip, DialogShell, Dropdown, Input, Label, SegmentedControl, Textarea } from '@/components/ui';
 import type { SegmentedOption } from '@/components/ui';
+import { ipcReason } from '@/lib/ipc-error';
+import { answerSentence } from '@/lib/error-sentence';
 
 const PROVIDERS: AgentProvider[] = ['claude', 'codex', 'gemini'];
 
@@ -67,12 +69,12 @@ export function TemplateFormDialog({ initialTemplate, installedSkills, onClose, 
         savedPrompt: savedPrompt.trim() || undefined,
       });
       if (!result.success) {
-        setError(result.error ?? 'Failed to save template');
+        setError(answerSentence(result.error, 'Tars could not save the template.'));
         return;
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save template');
+      setError(ipcReason(err, 'Tars could not save the template.'));
     } finally {
       setSubmitting(false);
     }

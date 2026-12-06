@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isElectron } from './useElectron';
 import type { AgentTemplate, AgentTemplateInput, AgentTemplatePatch } from '@/types/electron';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 export function useElectronTemplates() {
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
@@ -17,10 +18,10 @@ export function useElectronTemplates() {
     try {
       const result = await window.electronAPI.template.list();
       setTemplates(result.templates);
-      setError(result.error ?? null);
+      setError(result.error ? answerSentence(result.error, 'Tars could not read the templates.') : null);
     } catch (err) {
       console.error('Failed to list templates:', err);
-      setError(err instanceof Error ? err.message : 'Failed to list templates');
+      setError(failureSentence(err, 'Tars could not read the templates.'));
     } finally {
       setIsLoading(false);
     }

@@ -15,6 +15,8 @@ import { agentStatusLabel, agentTone, needsRows } from './team-view';
 import type { NeedAction } from './team-view';
 import { currentThread, fileSize, threadItems } from './bus-view';
 import type { ThreadAgent, ThreadItem } from './bus-view';
+import { ipcReason } from '@/lib/ipc-error';
+import { answerSentence } from '@/lib/error-sentence';
 
 /**
  * One project's room: the log, what is still waiting under it, and the
@@ -188,7 +190,7 @@ export function RoomView({
       return { file, preview };
     });
     if (added.length) setStaged(prev => [...prev, ...added]);
-    if (r.error) setFailure({ kind: 'attach', message: r.error });
+    if (r.error) setFailure({ kind: 'attach', message: answerSentence(r.error, 'Tars could not keep the files.') });
   };
 
   // A failure is about what you last did: once you write again or pick
@@ -220,7 +222,7 @@ export function RoomView({
     // On a failure the words and the files stay where they were, which is
     // what the strip tells you: send again to retry.
     if (r.success) { setDraft(''); clearStaged(); }
-    else setFailure({ kind: 'send', message: r.error ?? '' });
+    else setFailure({ kind: 'send', message: answerSentence(r.error, 'The room did not take the message.') });
   };
 
   // Asked once in the strip before it is called: it stops the agent's turn.
@@ -233,7 +235,7 @@ export function RoomView({
     onClearRowFailure?.();
     const r = await onSendNow(target.id, text, files);
     setSending(false);
-    if (!r.success) { setFailure({ kind: 'send', message: r.error ?? '' }); return; }
+    if (!r.success) { setFailure({ kind: 'send', message: answerSentence(r.error, 'The room did not take the message.') }); return; }
     setDraft('');
     clearStaged();
     // Sent, but the turn went on: the message is in its queue like any other,
@@ -252,7 +254,7 @@ export function RoomView({
     setStarting(false);
     if (failed.length) {
       const names = failed.map(f => targets.find(t => t.id === f.id)?.label ?? f.id);
-      setFailure({ kind: 'start', message: `Could not start ${names.join(', ')}: ${failed[0].error}` });
+      setFailure({ kind: 'start', message: `Could not start ${names.join(', ')}: ${ipcReason(failed[0].error, 'it did not start')}` });
     }
   };
 

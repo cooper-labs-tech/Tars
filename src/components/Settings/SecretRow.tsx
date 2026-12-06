@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, PasswordInput, StatusSquare } from '@/components/ui';
 import { SettingsRow } from './SettingsRow';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /**
  * A secret of the settings as Settings shows it since #466 (2.0.4; frames `Secrets · states` and the pages drawn
@@ -39,13 +40,13 @@ export function SecretRow({ field, label, description, wrap, set, noun = 'key', 
     setError(null);
     try {
       const result = await window.electronAPI.secrets.set(field, value);
-      if (!result?.success) { setError(`Not saved: ${result?.error || 'Tars could not save it.'}`); return; }
+      if (!result?.success) { setError(answerSentence(result?.error && `Not saved: ${result.error}`, 'Not saved: Tars could not save it.')); return; }
       setDraft('');
       setReplacing(false);
       setConfirming(false);
       onChanged(field, result.set ?? value !== null);
     } catch (err) {
-      setError(`Not saved: ${err instanceof Error ? err.message : String(err)}`);
+      setError(failureSentence(err, 'Not saved: Tars could not write it.'));
     } finally {
       setBusy(false);
     }

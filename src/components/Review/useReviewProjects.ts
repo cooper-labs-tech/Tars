@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentStatus } from '@/types/electron';
 import { reviewProjects, searchRows, type SearchRow } from '@/lib/review-repositories';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /**
  * Every project Review reads and every repository in it (2.0.4, #472): the last scan of each at once, a scan's
@@ -17,6 +18,13 @@ export type ReviewRepository = Snapshot['repositories'][number];
 export type ReviewState = Snapshot['state'];
 type RepositoriesEvent = Parameters<Parameters<ReviewApi['onRepositoriesEvent']>[0]>[0];
 type SearchEvent = Parameters<Parameters<ReviewApi['onSearchEvent']>[0]>[0];
+
+// What a project, a repository or the search says when main could not read it: its own words, or Tars's when they are
+// raw (answerSentence), each the whole line the column shows.
+const SCAN_FAILED = 'Tars could not scan this project.';
+const SEARCH_FAILED = 'Tars could not search the repositories.';
+const said = (repo: ReviewRepository): ReviewRepository =>
+  (repo.error ? { ...repo, error: answerSentence(repo.error, 'Tars could not read this repository.') } : repo);
 
 export interface ProjectView {
   path: string;
@@ -80,18 +88,18 @@ export function useReviewProjects() {
     try {
       started = await review.repositories(path, refresh ? { refresh: true } : undefined);
     } catch (err) {
-      patch(path, (p) => ({ ...p, scanning: false, error: err instanceof Error ? err.message : String(err) }));
+      patch(path, (p) => ({ ...p, scanning: false, error: failureSentence(err, SCAN_FAILED) }));
       return;
     }
     if ('error' in started) {
-      patch(path, (p) => ({ ...p, scanning: false, error: started.error }));
+      patch(path, (p) => ({ ...p, scanning: false, error: answerSentence(started.error, SCAN_FAILED) }));
       return;
     }
     const cached = started.cached;
     if (started.scanId) scans.current.set(started.scanId, { project: path, found: [], replace: !!cached });
     patch(path, (p) => ({
       ...p,
-      ...(cached ? { state: cached.state, repositories: cached.repositories, skipped: cached.skipped } : {}),
+      ...(cached ? { state: cached.state, repositories: cached.repositories.map(said), skipped: cached.skipped } : {}),
       scanning: !!started.scanId,
       error: undefined,
     }));
@@ -120,8 +128,9 @@ export function useReviewProjects() {
       if (event.kind === 'progress') {
         patch(at.project, (p) => ({ ...p, progress: { foldersRead: event.foldersRead, repos: event.repos } }));
       } else if (event.kind === 'repository') {
-        at.found = upsert(at.found, event.repository);
-        if (!at.replace) patch(at.project, (p) => ({ ...p, repositories: upsert(p.repositories, event.repository) }));
+        const repository = said(event.repository);
+        at.found = upsert(at.found, repository);
+        if (!at.replace) patch(at.project, (p) => ({ ...p, repositories: upsert(p.repositories, repository) }));
       } else if (event.kind === 'done') {
         scans.current.delete(event.scanId);
         const found = at.found;
@@ -132,7 +141,7 @@ export function useReviewProjects() {
           state: event.state ?? p.state,
           skipped: event.skipped ?? p.skipped,
           repositories: event.error ? p.repositories : found,
-          error: event.error,
+          error: event.error ? answerSentence(event.error, SCAN_FAILED) : undefined,
         }));
       }
     };
@@ -141,7 +150,7 @@ export function useReviewProjects() {
       if (event.kind === 'batch') {
         setSearch((s) => (s ? { ...s, rows: [...s.rows, ...searchRows(event.groups)] } : s));
       } else {
-        setSearch((s) => (s ? { ...s, done: true, error: event.error } : s));
+        setSearch((s) => (s ? { ...s, done: true, error: event.error ? answerSentence(event.error, SEARCH_FAILED) : undefined } : s));
       }
     };
     const offScan = review.onRepositoriesEvent((event) => onScanEvent.current(event));
@@ -165,7 +174,7 @@ export function useReviewProjects() {
     if (!q || !review?.search) { setSearch(null); return; }
     setSearch({ query: q, rows: [], done: false });
     const started = await review.search(q);
-    if ('error' in started) { setSearch({ query: q, rows: [], done: true, error: started.error }); return; }
+    if ('error' in started) { setSearch({ query: q, rows: [], done: true, error: answerSentence(started.error, SEARCH_FAILED) }); return; }
     searchId.current = started.searchId;
     for (const event of takeEarly(earlySearches.current, started.searchId)) onSearch.current(event);
   }, []);

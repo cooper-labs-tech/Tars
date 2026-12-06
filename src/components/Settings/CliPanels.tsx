@@ -8,6 +8,7 @@ import { CLIS, type CliDef } from '@/lib/clis';
 import { tildePath } from '@/lib/display-path';
 import { SettingsRow } from './SettingsRow';
 import type { CLIPaths } from './types';
+import { answerSentence } from '@/lib/error-sentence';
 
 /** Each CLI as the one detection found it (useCliDetection): its path, the version that binary gave, or still checking. */
 export type CliVersions = Record<string, { path: string | null; version: string | null; loading: boolean }>;
@@ -120,7 +121,7 @@ function KeyRow({ cli, state, onChanged }: { cli: CliDef; state: CliKeyState | n
     setError(null);
     try {
       const result = await window.electronAPI?.cliKeys?.set(cli.keyId, patch);
-      if (!result?.success) { setError(`Not saved: ${result?.error || 'Tars could not save it.'}`); return; }
+      if (!result?.success) { setError(answerSentence(result?.error && `Not saved: ${result.error}`, 'Not saved: Tars could not save it.')); return; }
       setDraft('');
       setReplacing(false);
       setConfirming(false);

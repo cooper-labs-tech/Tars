@@ -60,6 +60,7 @@ export default function NewChatModal({
   onTeamDeployed,
   editAgent,
   projects,
+  projectsReadFailed = false,
   onBrowseFolder,
   // `installedSkills` is still accepted (all three call sites pass it) but
   // unused: the picker now reads `allInstalledSkills` plus the per-provider
@@ -342,7 +343,7 @@ export default function NewChatModal({
         });
         if (result === false) return;
         if (result && typeof result === 'object' && 'error' in result) {
-          setSaveRefusal(result.error);
+          setSaveRefusal(ipcReason(result.error, 'Tars did not save it.'));
           return;
         }
         onClose();
@@ -357,7 +358,7 @@ export default function NewChatModal({
       const result = await onSubmit(projectPath, selectedSkills, finalPrompt, model, worktreeConfig, agentCharacter, finalName, undefined, permissionMode, provider, undefined, undefined, effort, isOrchestrator ? 'orchestrator' : 'worker', cliPath || undefined);
       if (result === false) return;
       if (result && typeof result === 'object' && 'error' in result) {
-        setSaveRefusal(result.error);
+        setSaveRefusal(ipcReason(result.error, 'Tars could not make the agent.'));
         return;
       }
 
@@ -564,6 +565,7 @@ export default function NewChatModal({
               onNameChange={setAgentName}
               namePlaceholder={generatedAgentName(projectPath)}
               projects={projects}
+              projectsReadFailed={projectsReadFailed}
               projectPath={projectPath}
               onSelectProject={setProjectPath}
               onBrowseFolder={onBrowseFolder}
@@ -605,6 +607,7 @@ export default function NewChatModal({
           ) : (
             <TeamPanel
               projects={projects}
+              projectsReadFailed={projectsReadFailed}
               projectPath={projectPath}
               onSelectProject={setProjectPath}
               teams={teams}

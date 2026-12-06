@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button, Input, Select, Dropdown } from '@/components/ui';
 import { SettingsRow } from './SettingsRow';
 import { Toggle } from './Toggle';
 import type { AppSettings } from './types';
+import { answerSentence, failureSentence } from '@/lib/error-sentence';
 
 interface TasmaniaSectionProps {
   appSettings: AppSettings;
@@ -40,6 +41,9 @@ const ACTION = 'font-mono lowercase';
 /** A readout, not a control: the state of something Tars only reports on. */
 const READOUT = 'font-mono text-[11px] text-muted-foreground';
 
+const MODELS_UNREAD = 'Tars could not read Tasmania\'s models.';
+const STATUS_ERROR = 'Tasmania reports an error.';
+
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
   const k = 1024;
@@ -63,6 +67,8 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [models, setModels] = useState<LocalModel[]>([]);
+  // A read of the models that failed, answered or thrown: said, never "none detected" (the Audit's S1 on #818).
+  const [modelsFailure, setModelsFailure] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(false);
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
   const [stoppingModel, setStoppingModel] = useState(false);
@@ -92,8 +98,10 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
     try {
       const result = await window.electronAPI.tasmania.getModels();
       setModels(result.models || []);
-    } catch {
+      setModelsFailure(result.error ? answerSentence(result.error, MODELS_UNREAD) : null);
+    } catch (err) {
       setModels([]);
+      setModelsFailure(failureSentence(err, MODELS_UNREAD));
     } finally {
       setLoadingModels(false);
     }
@@ -136,7 +144,7 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
         setTestResult({ success: false, message: parts.join('. ') || 'Connection failed' });
       }
     } catch (err) {
-      setTestResult({ success: false, message: `Test failed: ${err instanceof Error ? err.message : String(err)}` });
+      setTestResult({ success: false, message: failureSentence(err, 'Test failed: Tars could not reach Tasmania.') });
     } finally {
       setTesting(false);
     }
@@ -222,18 +230,28 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
     'Where the Tasmania MCP server lives on disk.'
   );
 
-  // Raw status vocabulary, and the server's own words when it errors.
+  // The server's own words when it errors, or Tars's when they are raw: logged once for each error, not at every
+  // poll of the status (every 5 s).
+  const statusError = serverStatus?.status === 'error' ? serverStatus.error ?? '' : null;
+  const statusLine = useMemo(
+    () => (statusError === null ? null : answerSentence(statusError, STATUS_ERROR)),
+    [statusError],
+  );
+
+  // Raw status vocabulary, and the server's own words when it errors. A read of the models that failed says so first.
   const modelsDescription = !appSettings.tasmaniaEnabled
     ? 'Enable Tasmania to read the GGUF models on disk.'
-    : !serverStatus
-      ? 'Tasmania is not answering. Make sure the app is running.'
-      : serverStatus.status === 'running'
-        ? `running · ${serverStatus.modelName ?? 'model loaded'} · ${serverStatus.endpoint ?? ''} · ${formatUptime(serverStatus.startedAt)}`
-        : serverStatus.status === 'starting'
-          ? 'starting'
-          : serverStatus.status === 'error'
-            ? serverStatus.error || 'error'
-            : 'idle · nothing loaded';
+    : modelsFailure
+      ? modelsFailure
+      : !serverStatus
+        ? 'Tasmania is not answering. Make sure the app is running.'
+        : serverStatus.status === 'running'
+          ? `running · ${serverStatus.modelName ?? 'model loaded'} · ${serverStatus.endpoint ?? ''} · ${formatUptime(serverStatus.startedAt)}`
+          : serverStatus.status === 'starting'
+            ? 'starting'
+            : serverStatus.status === 'error'
+              ? statusLine ?? STATUS_ERROR
+              : 'idle · nothing loaded';
 
   return (
     <>
@@ -277,7 +295,7 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
         description={modelsDescription}
         control={
           models.length === 0 ? (
-            <span className={READOUT}>{loadingModels ? 'looking…' : 'none detected'}</span>
+            <span className={READOUT}>{loadingModels ? 'looking…' : modelsFailure ? 'unreadable' : 'none detected'}</span>
           ) : (
             <Dropdown
               className="w-[300px]"

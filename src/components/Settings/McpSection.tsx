@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { BrandSpinner, Button, Input, PanelCaption, PasswordInput, StatusBadge } from '@/components/ui';
 import { SettingsRow } from './SettingsRow';
+import { answerSentence, failureSentence } from '@/lib/error-sentence';
 
 interface McpServer {
   name: string;
@@ -44,7 +45,7 @@ export function McpSection() {
     try {
       const result = await window.electronAPI?.mcp?.list({ provider: MCP_PROVIDER });
       if (result?.error) {
-        setError(result.error);
+        setError(answerSentence(result.error, 'Tars could not read the MCP servers.'));
         setServers([]);
       } else {
         setServers(result?.servers || []);
@@ -56,7 +57,7 @@ export function McpSection() {
         setEditStates(states);
       }
     } catch (err) {
-      setError(String(err));
+      setError(failureSentence(err, 'Tars could not read the MCP servers.'));
       setServers([]);
     } finally {
       setLoading(false);
@@ -94,10 +95,10 @@ export function McpSection() {
         setSavedServer(name);
         setTimeout(() => setSavedServer(null), 2000);
       } else {
-        setError(result?.error || 'Failed to save');
+        setError(answerSentence(result?.error, 'Tars could not save the server.'));
       }
     } catch (err) {
-      setError(String(err));
+      setError(failureSentence(err, 'Tars could not save the server.'));
     } finally {
       setSavingServer(null);
     }
@@ -114,10 +115,10 @@ export function McpSection() {
         setEditStates(newStates);
         if (expandedServer === name) setExpandedServer(null);
       } else {
-        setError(result?.error || 'Failed to delete');
+        setError(answerSentence(result?.error, 'Tars could not delete the server.'));
       }
     } catch (err) {
-      setError(String(err));
+      setError(failureSentence(err, 'Tars could not delete the server.'));
     } finally {
       setDeletingServer(null);
     }

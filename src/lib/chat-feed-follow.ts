@@ -1,5 +1,6 @@
 import type { ChatError, ChatEvent, ChatHistory } from '@/types/electron';
 import { applyEarlier, applyEvent, applySnapshot, emptyFeed, type ChatFeed } from './chat-feed';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * How a chat's page reads its conversation and follows it: chat:events are
@@ -42,7 +43,7 @@ const realTimers: ChatFeedTimers = {
 const isError = (answer: ChatHistory | ChatError): answer is ChatError =>
   typeof (answer as ChatError).error === 'string';
 
-const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const reasonOf = (error: unknown) => failureSentence(error, 'Tars could not read the chat.');
 
 export function followChatFeed(
   chatId: string,

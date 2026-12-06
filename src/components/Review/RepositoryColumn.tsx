@@ -122,7 +122,7 @@ function ProjectBlock({ project, pick, onPick, onRemove }: {
           {project.progress ? progressLine(project.path, project.progress.foldersRead, project.progress.repos) : `Looking through ${tildePath(project.path)}. Each repository shows as it is found.`}
         </p>
       )}
-      {project.error && <p className="pb-1.5 text-[11.5px] text-danger">{`Could not read ${name}: ${project.error}`}</p>}
+      {project.error && <p className="pb-1.5 text-[11.5px] text-danger">{project.error}</p>}
       {project.skipped.map((s) => (
         <p key={s.path} className="pb-1.5 text-[11.5px] leading-[1.45] text-danger">{`Could not open ${tildePath(s.path)}: ${s.why}. It was skipped; the ${repos.length} other ${repos.length === 1 ? 'repository is' : 'repositories are'} listed.`}</p>
       ))}
@@ -185,7 +185,7 @@ export function RepositoryColumn({ projects, search, pick, onSearch, onPick, onR
         {search ? (
           <>
             <Caption>Results · every project, no limit</Caption>
-            {search.error && <p className="text-[11.5px] text-danger">{`Could not search: ${search.error}`}</p>}
+            {search.error && <p className="text-[11.5px] text-danger">{search.error}</p>}
             {search.done && !search.error && search.rows.length === 0 && (
               <p className="text-[11.5px] leading-[1.45] text-muted-foreground">{nothingFoundLine(search.query, repoCount, projects.length)}</p>
             )}

@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { ChatError, ChatLimit, ChatView, ChatsProblem } from '@/types/electron';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * The chats' records (chat:list, #361), one listing for the whole window: the
@@ -91,7 +92,7 @@ export async function changeChat<T>(run: (api: NonNullable<Window['electronAPI']
     await refreshChats();
     return answer;
   } catch (error) {
-    return { error: 'chats_unavailable', reason: error instanceof Error ? error.message : String(error) };
+    return { error: 'chats_unavailable', reason: failureSentence(error, 'Tars could not reach the chats.') };
   }
 }
 

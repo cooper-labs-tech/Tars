@@ -7,6 +7,7 @@ import { Toggle } from './Toggle';
 import { SettingsRow } from './SettingsRow';
 import { SecretRow } from './SecretRow';
 import type { AppSettings } from './types';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 interface SocialDataSectionProps {
   appSettings: AppSettings;
@@ -33,10 +34,10 @@ export const SocialDataSection = ({ appSettings, onSaveAppSettings, onSecretChan
       if (result.success) {
         setTestResult({ success: true, message: 'API key is valid! Connected to SocialData.' });
       } else {
-        setTestResult({ success: false, message: result.error || 'Connection failed' });
+        setTestResult({ success: false, message: answerSentence(result.error, 'Connection failed: Tars could not reach SocialData.') });
       }
     } catch (err) {
-      setTestResult({ success: false, message: `Connection failed: ${err instanceof Error ? err.message : String(err)}` });
+      setTestResult({ success: false, message: failureSentence(err, 'Connection failed: Tars could not reach SocialData.') });
     } finally {
       setTesting(false);
     }
@@ -55,10 +56,10 @@ export const SocialDataSection = ({ appSettings, onSaveAppSettings, onSecretChan
       if (result.success) {
         setTestXResult({ success: true, message: result.username ? `Authenticated as @${result.username}` : 'X API credentials are valid!' });
       } else {
-        setTestXResult({ success: false, message: result.error || 'Connection failed' });
+        setTestXResult({ success: false, message: answerSentence(result.error, 'Connection failed: Tars could not reach X.') });
       }
     } catch (err) {
-      setTestXResult({ success: false, message: `Connection failed: ${err instanceof Error ? err.message : String(err)}` });
+      setTestXResult({ success: false, message: failureSentence(err, 'Connection failed: Tars could not reach X.') });
     } finally {
       setTestingX(false);
     }

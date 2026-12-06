@@ -9,6 +9,7 @@ import { revealLine } from '@/lib/template-review';
 import { InstantiateDialog } from './InstantiateDialog';
 import { TemplateFormDialog } from './TemplateFormDialog';
 import { ImportDialog } from './ImportDialog';
+import { answerSentence } from '@/lib/error-sentence';
 
 interface TemplatesManagerDialogProps {
   open: boolean;
@@ -62,13 +63,13 @@ export function TemplatesManagerDialog({ open, onClose }: TemplatesManagerDialog
 
   async function handleCreate(input: AgentTemplateInput) {
     const result = await create(input);
-    return { success: result.success, error: result.error };
+    return { success: result.success, error: result.success ? undefined : answerSentence(result.error, 'Tars could not save the template.') };
   }
 
   async function handleUpdate(input: AgentTemplateInput) {
     if (!editTarget) return { success: false, error: 'No template selected' };
     const result = await update({ id: editTarget.id, ...input });
-    return { success: result.success, error: result.error };
+    return { success: result.success, error: result.success ? undefined : answerSentence(result.error, 'Tars could not save the template.') };
   }
 
   async function handleDelete(template: AgentTemplate) {

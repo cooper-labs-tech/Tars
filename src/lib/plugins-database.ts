@@ -2,6 +2,7 @@
 // Supports multiple data sources with per-source localStorage caching
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { failureSentence } from '@/lib/error-sentence';
 
 // ── Public types ──
 
@@ -349,7 +350,7 @@ export function usePluginsDatabase() {
       setAuthors(cachedAuthors!);
     } catch (err) {
       if (!mounted.current) return;
-      setError(err instanceof Error ? err.message : 'Failed to fetch plugins');
+      setError(failureSentence(err, 'Tars could not fetch the plugin catalogue.'));
     } finally {
       if (mounted.current) setLoading(false);
     }

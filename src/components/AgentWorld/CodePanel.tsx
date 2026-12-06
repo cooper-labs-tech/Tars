@@ -18,6 +18,7 @@ import {
 import { Highlight, themes } from 'prism-react-renderer';
 import { BrandSpinner } from '@/components/ui';
 import { getLanguageFromPath, type FileNode } from './constants';
+import { answerSentence, failureSentence } from '@/lib/error-sentence';
 
 interface CodePanelProps {
   projectPath: string;
@@ -240,10 +241,10 @@ export default function CodePanel({ projectPath, className = '' }: CodePanelProp
       if (result && !result.error) {
         setFileContent(result.content.split('\n').slice(0, 500).join('\n'));
       } else {
-        setFileContent(result?.error || 'Failed to load file');
+        setFileContent(answerSentence(result?.error, 'Tars could not read this file.'));
       }
     } catch (err) {
-      setFileContent('Error loading file');
+      setFileContent(failureSentence(err, 'Tars could not read this file.'));
     } finally {
       setFileLoading(false);
     }

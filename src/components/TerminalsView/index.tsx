@@ -57,7 +57,7 @@ export default function TerminalsView() {
     sendInput,
     createAgent,
   } = useElectronAgents();
-  const { projects, openFolderDialog } = useElectronFS();
+  const { projects, readFailed: projectsReadFailed, openFolderDialog } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
 
   // Read-only snapshot for callbacks that need the current agent list at call
@@ -383,9 +383,8 @@ export default function TerminalsView() {
     try {
       await startAgent(agentId, '', { resume: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      // IPC wraps the main-process message; keep only the part worth reading.
-      setStartError(message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, ''));
+      // Main's own refusal of the start, Electron's words taken off (ipcReason, #417's rule).
+      setStartError(ipcReason(err, 'The agent could not be started.'));
     }
   }, [startAgent]);
 
@@ -404,10 +403,9 @@ export default function TerminalsView() {
       const result = await window.electronAPI?.agent?.restart?.(agentId);
       // A launch that fails, or a restart already running, answers why: on
       // the line a failed start uses, rather than a click that did nothing.
-      if (result && !result.success) setStartError(result.error || 'The agent could not be restarted.');
+      if (result && !result.success) setStartError(ipcReason(result.error, 'The agent could not be restarted.'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setStartError(message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, ''));
+      setStartError(ipcReason(err, 'The agent could not be restarted.'));
     }
   }, []);
 
@@ -418,10 +416,9 @@ export default function TerminalsView() {
     setStartError(null);
     try {
       const result = await wakeAgent(agentId);
-      if (!result.success) setStartError(result.error || 'The agent could not be woken.');
+      if (!result.success) setStartError(ipcReason(result.error, 'The agent could not be woken.'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setStartError(message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, ''));
+      setStartError(ipcReason(err, 'The agent could not be woken.'));
     }
   }, [wakeAgent]);
 
@@ -805,6 +802,7 @@ export default function TerminalsView() {
             onClose={() => setShowNewChatModal(false)}
             onSubmit={handleNewAgent}
             projects={projects}
+            projectsReadFailed={projectsReadFailed}
             onBrowseFolder={openFolderDialog}
             installedSkills={installedSkills}
             onRefreshSkills={refreshSkills}

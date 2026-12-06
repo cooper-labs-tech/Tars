@@ -9,6 +9,7 @@ import type { DropdownOption } from '@/components/ui';
 import { Toggle } from '@/components/Settings/Toggle';
 import { revealLine, startsWithPromptByDefault, templateFacts } from '@/lib/template-review';
 import { PromptBlock, TemplateFactRows } from './TemplateReview';
+import { ipcReason } from '@/lib/ipc-error';
 
 interface InstantiateDialogProps {
   template: AgentTemplate;
@@ -93,7 +94,7 @@ export function InstantiateDialog({ template, onClose, onCreated }: InstantiateD
       onClose();
     } catch (err) {
       console.error('Failed to create agent from template:', err);
-      setError(err instanceof Error ? err.message : 'Failed to create agent');
+      setError(ipcReason(err, 'Tars could not create the agent.'));
       setSubmitting(false);
     }
   }

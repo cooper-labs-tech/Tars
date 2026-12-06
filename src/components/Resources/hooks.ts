@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { channel, type FleetResources, type HeavySlotStatus } from './contract';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /**
  * One data hook per view of the Resources page, each over its backend's channel (contract.ts): what it read, whether
@@ -40,7 +41,7 @@ function useReading<T>(read: (() => Promise<T>) | undefined, onChanged: ((cb: (s
     const once = () => {
       if (inFlight) return;
       inFlight = true;
-      read().then((s) => { if (live) { setState(s); setError(null); } }, (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)); })
+      read().then((s) => { if (live) { setState(s); setError(null); } }, (e: unknown) => { if (live) setError(failureSentence(e, 'Tars could not read it.')); })
         .finally(() => { inFlight = false; });
     };
     once();
@@ -78,7 +79,7 @@ export function useFleetResources(): Reading<FleetResources> & { measureDisk: ()
   const reading = useReading(api?.read, api?.onChanged, FLEET_READ_EVERY_MS);
   const measureDisk = useCallback(async () => {
     const res = await api?.measureDisk();
-    return res && !res.success ? res.error ?? 'The disk could not be measured.' : null;
+    return res && !res.success ? answerSentence(res.error, 'The disk could not be measured.') : null;
   }, [api]);
   return { ...reading, measureDisk };
 }
@@ -90,15 +91,21 @@ export function useFleetResources(): Reading<FleetResources> & { measureDisk: ()
  */
 export function useDiskJanitor() {
   const api = typeof window === 'undefined' ? undefined : window.electronAPI?.diskJanitor;
-  const reading = useReading(api?.state, api?.onChanged);
+  const read = useReading(api?.state, api?.onChanged);
+  // The scan's failure, `the scan failed: <err.message>` in main: its own words, or Tars's when they are raw, logged
+  // once for each failure rather than at every state main pushes.
+  const stateError = read.state?.error ?? null;
+  const saidError = useMemo(() => (stateError ? answerSentence(stateError, 'the scan failed.') : null), [stateError]);
+  const state = useMemo(() => (read.state ? { ...read.state, error: saidError } : read.state), [read.state, saidError]);
+  const reading = { ...read, state };
   const [actionError, setActionError] = useState<string | null>(null);
   const act = useCallback(async (call: () => Promise<{ success: boolean; error?: string }>, fallback: string) => {
     setActionError(null);
     try {
       const res = await call();
-      if (!res.success) setActionError(res.error ?? fallback);
+      if (!res.success) setActionError(answerSentence(res.error, fallback));
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
+      setActionError(failureSentence(e, fallback));
     }
   }, []);
   const scan = useCallback(() => (api ? act(() => api.scan(), 'The scan could not start.') : Promise.resolve()), [api, act]);

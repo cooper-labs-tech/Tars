@@ -6,6 +6,7 @@ import { OrphanFolders } from './OrphanFolders';
 import type { ClaudeInfo, AppSettings } from './types';
 import type { DiskSpace } from '@/types/electron';
 import { diskLine } from '@/lib/orphan-folders';
+import { failureSentence } from '@/lib/error-sentence';
 
 /** Strip HTML tags and collapse whitespace so release notes render as plain text. */
 function stripHtml(html: string): string {
@@ -132,7 +133,7 @@ export const SystemSection = ({ info }: SystemSectionProps) => {
       // Otherwise, wait for update-available / update-not-available / error events
     } catch (err) {
       setUpdateState('error');
-      setUpdateError(err instanceof Error ? err.message : 'Failed to check for updates');
+      setUpdateError(failureSentence(err, 'Tars could not check for updates.'));
     }
   };
 

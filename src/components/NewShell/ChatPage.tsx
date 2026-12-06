@@ -18,6 +18,7 @@ import { chatHead, durationWord, stepOf, stepTime, whoLine, type StepIcon } from
 import type { AgentStatus, ChatItem, ChatView } from '@/types/electron';
 import { ChatAsk } from './ChatAsk';
 import { clockOf } from './chat-bits';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * A chat's page, its conversation read from its runner's transcripts and followed live (src/hooks/useChatFeed.ts),
@@ -143,7 +144,7 @@ function LimitBlock({ outcome, chats }: { outcome: Extract<SendOutcome, { kind: 
       const answer = await window.electronAPI?.agent?.stop(runnerId);
       if (!answer?.success) setRefused('Tars did not stop it.');
     } catch (error) {
-      setRefused(error instanceof Error ? error.message : String(error));
+      setRefused(failureSentence(error, 'Tars did not stop it.'));
     }
     setStopping(null);
     void refreshChats();

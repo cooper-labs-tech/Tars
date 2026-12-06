@@ -9,6 +9,8 @@ import {
   type GatewayConnection, type KnownProject,
 } from '@/lib/hermes-gateways';
 import { SettingsRow } from './SettingsRow';
+import { ipcReason } from '@/lib/ipc-error';
+import { answerSentence } from '@/lib/error-sentence';
 
 /** Row actions are words, not glyphs: 26px bordered lowercase mono. */
 const ROW_ACTION = 'font-mono lowercase';
@@ -72,7 +74,7 @@ function NewGateway({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
       if (answer?.success) onAdded();
       else setError(notSavedLine(answer?.error));
     } catch (err) {
-      setError(notSavedLine(err instanceof Error ? err.message : String(err)));
+      setError(notSavedLine(ipcReason(err, 'no reason was given')));
     } finally {
       setBusy(false);
     }
@@ -174,7 +176,7 @@ function GatewayBlock({ gateway, info, known, onChanged }: {
       if (!answer?.success) { setError(refused(answer?.error)); return false; }
       return true;
     } catch (err) {
-      setError(refused(err instanceof Error ? err.message : String(err)));
+      setError(refused(ipcReason(err, 'no reason was given')));
       return false;
     } finally {
       setBusy(false);
@@ -187,14 +189,14 @@ function GatewayBlock({ gateway, info, known, onChanged }: {
       const answer = await window.electronAPI?.hermes?.gateways?.copySecret({ id: gateway.id });
       copiedNow = !!answer?.success && answer.copied;
       return answer;
-    }, (e) => (e ? `Not copied: ${e}` : 'Not copied.'));
+    }, (e) => (e ? `Not copied: ${answerSentence(e, 'Tars could not read the secret.')}` : 'Not copied.'));
     if (!ok || !copiedNow) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
 
   const replace = async () => {
-    const ok = await act(async () => window.electronAPI?.hermes?.gateways?.rotate({ id: gateway.id }), (e) => (e ? `Not replaced: ${e}` : 'Not replaced.'));
+    const ok = await act(async () => window.electronAPI?.hermes?.gateways?.rotate({ id: gateway.id }), (e) => (e ? `Not replaced: ${answerSentence(e, 'Tars could not write its private settings.')}` : 'Not replaced.'));
     if (ok) setAsking(null);
   };
 

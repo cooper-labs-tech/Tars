@@ -33,6 +33,7 @@ import {
 import type { AverageRow, FilterOption, TaskFilter } from '@/lib/task-costs';
 import { ROWS_CHOICES, ROWS_KEYS, pageButtons, pageRows, pagerShown, pagesShown, rangeText } from '@/lib/pager';
 import { useTablePages } from '@/hooks/useTablePages';
+import { failureSentence } from '@/lib/error-sentence';
 
 /** The value of "All projects" and "All agents" in the pickers. */
 const ALL = '__all__';
@@ -150,7 +151,7 @@ export const TaskCosts = memo(function TaskCosts({ start, length, control }: {
     const mine = ++asked.current;
     read({ sinceDays: sinceDaysFor(new Date(startMs), Date.now()) }).then(
       answer => { if (asked.current === mine) { setReport(answer); setError(null); } },
-      (err: unknown) => { if (asked.current === mine) setError(err instanceof Error ? err.message : String(err)); },
+      (err: unknown) => { if (asked.current === mine) setError(failureSentence(err, 'Tars could not read the tasks\' costs.')); },
     );
   }, [startMs, data]);
 
@@ -179,7 +180,7 @@ export const TaskCosts = memo(function TaskCosts({ start, length, control }: {
 
   let body: ReactNode;
   if (error) {
-    body = <p className="text-xs text-danger">{`The tasks could not be read: ${error}`}</p>;
+    body = <p className="text-xs text-danger">{error}</p>;
   } else if (!report) {
     body = <p className="text-xs text-muted-foreground">Reading the transcripts of the tasks…</p>;
   } else if (inTimeframe.length === 0) {

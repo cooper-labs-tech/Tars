@@ -7,6 +7,7 @@ import { DEFAULT_APP_SETTINGS } from '@/components/Settings/constants';
 import { readClaudeData } from '@/hooks/useClaude';
 import { followErrorReports } from '@/lib/error-reports';
 import { withoutSecrets, withSecretState } from '@/lib/secret-settings';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /** The settings a bot fills in itself, which the page shows as they change. */
 const BOT_WRITTEN = ['slackChannelId', 'discordChannelId'] as const;
@@ -67,7 +68,7 @@ export const useSettings = () => {
       // first, it ran ahead of them.
       void readClaudeData().then(claude => { if (claude?.skills) setSkills(claude.skills); });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load settings');
+      setError(failureSentence(err, 'Tars could not read the settings.'));
     } finally {
       setLoading(false);
     }
@@ -119,10 +120,10 @@ export const useSettings = () => {
         setChangedKeys(new Set());
         setTimeout(() => setSaved(false), 2000);
       } else {
-        setError(result.error || 'Failed to save settings');
+        setError(answerSentence(result.error, 'Tars could not save the settings.'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save settings');
+      setError(failureSentence(err, 'Tars could not save the settings.'));
     } finally {
       setSaving(false);
     }
@@ -149,7 +150,7 @@ export const useSettings = () => {
       // every unrelated toggle.
       const result = await window.electronAPI.appSettings.save(newSettings);
       if (!result.success) {
-        setError(result.error || 'Failed to save notification settings');
+        setError(answerSentence(result.error, 'Tars could not save the notification settings.'));
       } else {
         if (newSettings.errorReportsEnabled !== undefined) {
           // The window's half of error reports follows the switch at once.
@@ -157,7 +158,7 @@ export const useSettings = () => {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save notification settings');
+      setError(failureSentence(err, 'Tars could not save the notification settings.'));
     }
   };
 

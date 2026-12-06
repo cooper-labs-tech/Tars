@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandSpinner, Button, StatusSquare } from '@/components/ui';
 import { SimpleMarkdown } from '../components/MarkdownRenderer';
 import { changedAt, clockOf, extensionOf, runnerOf, sizeWords } from './file-words';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 type Read = Awaited<ReturnType<NonNullable<NonNullable<Window['electronAPI']>['vault']>['readProjectFile']>>;
 type FileRead = Extract<Read, { path: string }>;
@@ -54,7 +55,8 @@ export function ProjectFilePanel({ projectKey, place, name, names, changes, onOp
     const vault = window.electronAPI?.vault;
     if (!vault?.readProjectFile) return;
     const answer = await vault.readProjectFile({ key: projectKey, place, name });
-    setRead(answer);
+    // A refusal in main's words, or Tars's when it holds a code or a path: the panel shows it alone.
+    setRead('path' in answer ? answer : { ...answer, error: answerSentence(answer.error, 'Tars could not read this file.') });
     if ('path' in answer) setMtimeSeen(answer.mtimeMs);
   }, [projectKey, place, name]);
 
@@ -75,7 +77,7 @@ export function ProjectFilePanel({ projectKey, place, name, names, changes, onOp
     return <div className="flex h-full items-center justify-center"><BrandSpinner size={24} label={`Reading ${name}`} /></div>;
   }
   if (!('path' in read)) {
-    return <section aria-label="File" className="p-3.5 text-[11.5px] text-danger">{`Could not read ${name}: ${read.error}`}</section>;
+    return <section aria-label="File" className="p-3.5 text-[11.5px] text-danger">{read.error}</section>;
   }
   const file: FileRead = read;
   const ext = extensionOf(file.name);
@@ -96,10 +98,10 @@ export function ProjectFilePanel({ projectKey, place, name, names, changes, onOp
       } else if ('changed' in answer) {
         setChangedBy(answer.mtimeMs ?? Date.now());
       } else {
-        setSaveError(answer.error);
+        setSaveError(answerSentence(answer.error, 'Tars could not save the file.'));
       }
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
+      setSaveError(failureSentence(err, 'Tars could not save the file.'));
     } finally {
       setSaving(false);
     }

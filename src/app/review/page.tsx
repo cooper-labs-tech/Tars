@@ -9,6 +9,7 @@ import { insidePath } from '@/lib/review-repositories';
 import { pathName, tildePath } from '@/lib/display-path';
 import { RepositoryColumn, type ReviewPick } from '@/components/Review/RepositoryColumn';
 import { useReviewProjects, type ProjectView } from '@/components/Review/useReviewProjects';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /**
  * What the agents actually changed, in every repository of every project (2.0.4, #472; frames `Review · projects
@@ -81,12 +82,12 @@ export default function ReviewPage() {
       if (treeAsked.current !== path) return;
       if (!res?.success || !res.diff) {
         setDiff(null);
-        setError(res?.error || 'Could not read this repository');
+        setError(answerSentence(res?.error, 'Tars could not read the changes.'));
         return;
       }
       setDiff(res.diff);
     } catch (err) {
-      if (treeAsked.current === path) setError(err instanceof Error ? err.message : String(err));
+      if (treeAsked.current === path) setError(failureSentence(err, 'Tars could not read the changes.'));
     } finally {
       if (treeAsked.current === path) setLoading(false);
     }
@@ -104,9 +105,9 @@ export default function ReviewPage() {
     setFileError(null);
     const res: { success: boolean; patch?: string; error?: string } | undefined = await window.electronAPI?.review
       ?.file(diff.repo, file, diff.baseBranch ?? undefined)
-      .catch((err: unknown) => ({ success: false, error: err instanceof Error ? err.message : String(err) }));
+      .catch((err: unknown) => ({ success: false, error: failureSentence(err, 'Tars could not read the file\'s changes.') }));
     if (fileAsked.current !== file) return;
-    if (res && !res.success) setFileError(res.error || 'unknown error');
+    if (res && !res.success) setFileError(answerSentence(res.error, 'Tars could not read the file\'s changes.'));
     else setFilePatch(res?.patch || '');
   }, [diff]);
 

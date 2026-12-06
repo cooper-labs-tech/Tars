@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentQueue } from '@/types/electron';
+import { failureSentence, answerSentence } from '@/lib/error-sentence';
 
 /**
  * An agent's queue (2.0.5, lot 2, item I; frames `Agent queue (2.0.5) · in its panel` and `· states`, design PR 535),
@@ -31,10 +32,10 @@ export function useAgentQueue(agentId: string) {
       if (!res.success) {
         setError(res.code === 'already_started'
           ? 'That task has started: stop it from the banner with stop task.'
-          : res.error ?? 'The queue did not change.');
+          : answerSentence(res.error, 'The queue did not change.'));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(failureSentence(e, 'Tars could not read the queue.'));
     }
   }, []);
 

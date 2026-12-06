@@ -8,6 +8,8 @@
  * channel to the main process.
  */
 
+import { ipcReason } from '@/lib/ipc-error';
+
 /** Heard by a Projects page already on screen, which then reads its list again. */
 export const PROJECTS_CHANGED = 'tars:projects-changed';
 
@@ -47,10 +49,11 @@ export async function addProject(
   try {
     answer = await add?.(path);
   } catch (err) {
-    return { kind: 'refused', reason: sentence(err instanceof Error && err.message ? err.message : 'Tars could not add it') };
+    // Main's own refusal, Electron's words taken off (ipcReason, #417's rule).
+    return { kind: 'refused', reason: sentence(ipcReason(err, 'Tars could not add it')) };
   }
   if (!answer) return { kind: 'refused', reason: OUTSIDE_THE_APP };
-  if (!answer.success) return { kind: 'refused', reason: sentence(answer.error?.trim() || 'Tars could not add it') };
+  if (!answer.success) return { kind: 'refused', reason: sentence(ipcReason(answer.error, 'Tars could not add it')) };
   target.dispatchEvent(new Event(PROJECTS_CHANGED));
   return { kind: 'added', path };
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { comparablePath, lastPathPart, pathsNest, splitPath } from '@/lib/display-path';
+import { lastPathPart, pathsNest, splitPath } from '@/lib/display-path';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
@@ -16,7 +16,7 @@ import { wakingLine } from '@/lib/asleep-line';
 import { lastActiveLabel } from '@/lib/last-active';
 import { openPtyHeard, type PtyBacklog } from '@/lib/pty-backlog';
 import { ipcReason } from '@/lib/ipc-error';
-import { PROJECTS_CHANGED } from '@/lib/add-project';
+import { ADD_PROJECT_REQUEST, PROJECTS_CHANGED } from '@/lib/add-project';
 import type { AgentPermissionMode } from '@/types/agent';
 
 // xterm touches `window` at import time, so the terminal only ever loads in the
@@ -45,17 +45,28 @@ const stripAnsi = (str: string): string => {
 export default function ProjectsPage() {
   const { data, loading, error, refresh } = useClaude();
   const { agents, createAgent, startAgent, wakeAgent, isElectron: hasElectron } = useElectronAgents();
-  const { projects: electronProjects, openFolderDialog, refresh: refreshFolders } = useElectronFS();
+  const { projects: electronProjects, readFailed: projectsReadFailed, openFolderDialog, refresh: refreshFolders } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
   const [selectedProject, setSelectedProject] = useState<ClaudeProject | null>(null);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
   const [hiddenProjects, setHiddenProjects] = useState<string[]>([]);
   const [customProjects, setCustomProjects] = useState<CustomProject[]>([]);
+  // The folders you added could not be read: not the same as having added none.
+  const [customReadFailed, setCustomReadFailed] = useState(false);
 
   /** The custom projects as the main process keeps them (~/.tars/projects.json), unless the reader has gone. */
   const readCustomProjects = useCallback(async (gone: () => boolean) => {
-    const list = await window.electronAPI?.fs?.listProjects().catch(() => []);
+    let list: Awaited<ReturnType<NonNullable<NonNullable<Window['electronAPI']>['fs']>['listProjects']>> | undefined;
+    try {
+      list = await window.electronAPI?.fs?.listProjects();
+    } catch (err) {
+      // What main rejected with goes to the console; the page says it in its words.
+      console.error('Tars could not read the folders you added.', err);
+      if (!gone()) setCustomReadFailed(true);
+      return;
+    }
     if (gone() || !list) return;
+    setCustomReadFailed(false);
     setCustomProjects(list.filter(p => p.custom).map(p => ({
       path: p.path, name: p.name, addedAt: p.lastModified ?? '',
     })));
@@ -202,23 +213,16 @@ export default function ProjectsPage() {
     };
   }, [readCustomProjects, refreshFolders]);
 
-  // Add a new project
-  const handleAddProject = async () => {
-    if (!openFolderDialog) return;
-    try {
-      const selectedPath = await openFolderDialog();
-      if (selectedPath) {
-        const normalizedPath = selectedPath.replace(/\/+$/, '');
-        const existsInCustom = customProjects.some(p => comparablePath(p.path) === comparablePath(normalizedPath));
-        if (!existsInCustom) {
-          const name = lastPathPart(selectedPath) || 'Unknown Project';
-          await window.electronAPI?.fs?.addCustomProject(normalizedPath);
-          setCustomProjects([...customProjects, { path: normalizedPath, name, addedAt: new Date().toISOString() }]);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to add project:', err);
-    }
+  // Add a project: the sidebar's own add, as Home's does. It says a refusal in its words, under its
+  // brand row, and an added folder reaches this page through PROJECTS_CHANGED. The page's own add
+  // ignored add's success:false and listed a refused folder anyway.
+  const handleAddProject = () => {
+    window.dispatchEvent(new Event(ADD_PROJECT_REQUEST));
+  };
+
+  const readProjectsAgain = () => {
+    void readCustomProjects(() => false);
+    void refreshFolders();
   };
 
   // Remove a custom project
@@ -470,6 +474,13 @@ export default function ProjectsPage() {
         ) : undefined}
       />
 
+      {customReadFailed && (
+        <div role="alert" className="mb-3 flex items-center justify-between gap-3 border border-border bg-card px-3 py-2">
+          <p className="text-[12.5px] text-foreground">Tars could not read the folders you added.</p>
+          <Button size="sm" onClick={readProjectsAgain}>Retry</Button>
+        </div>
+      )}
+
       {/* Projects Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
         {projects.map((project) => {
@@ -545,7 +556,7 @@ export default function ProjectsPage() {
           The row is gone; the button here is the only place the header control
           is worth repeating, because an empty grid is the one case where the
           header is not the obvious next thing to look at. */}
-      {projects.length === 0 && (
+      {projects.length === 0 && !customReadFailed && (
         <div className="border border-border bg-card p-6 text-center">
           <p className="text-[12.5px] text-foreground">No projects yet</p>
           <p className="mt-1 text-[11px] text-muted-foreground">
@@ -914,6 +925,7 @@ export default function ProjectsPage() {
         onClose={() => setShowAgentDialog(false)}
         onSubmit={handleCreateAgent}
         projects={electronProjects.map(p => ({ path: p.path, name: p.name }))}
+        projectsReadFailed={projectsReadFailed}
         onBrowseFolder={isElectron() ? openFolderDialog : undefined}
         installedSkills={installedSkills}
         onRefreshSkills={refreshSkills}
