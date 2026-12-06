@@ -30,6 +30,13 @@ import { execFileSync } from 'node:child_process';
  *      with a dash for an option, or answers an empty query with everything.
  *  R6. (R2.4) Review reads a repository the window names that is not one Tars
  *      found in a project or an agent's worktree.
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before
+ * the code (2026-12-07):
+ *  R7. A repository git cannot read says why with the first line of git's
+ *      stderr, or the error's own message when git said nothing, which the
+ *      Review page shows: an absolute path, the home folder included. It must
+ *      say git's reason with each path cut to its last part, or the cause in
+ *      words (gitRefusal, core/chat-slots.ts).
  */
 
 import { scanProject, repositoryState, searchRepositories, mayReview } from '../../../electron/services/review-repositories';
@@ -102,6 +109,8 @@ describe('R1, R2, R3. the scan', () => {
 });
 
 describe('R4. a repository\'s state', () => {
+  it.todo('R7. a repository git cannot read: git\'s reason with its paths cut, never the home folder');
+
   it('its branch, changed files with their lines, commits ahead of main, and the agents working there; no program of its own runs', async () => {
     const r = repo(path.join(project, 'sdk'), { 'src/client.ts': 'a\nb\nc\n', 'src/index.ts': 'x\n' });
     git(r, 'checkout', '-q', '-b', 'feat/indexer');

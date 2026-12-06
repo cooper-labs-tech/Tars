@@ -40,6 +40,8 @@ import * as path from 'node:path';
  * 9. The orchestrator's setup, its server not in the app, answers the path it looked at: under the app's resources,
  *    which hold the account's name in a development run, or for a Tars kept in ~/Applications. No error carries it
  *    either. It must say the server is missing and that reinstalling Tars puts it back, with its code, and log the path.
+ * 10. (Batch 8, 2026-12-07.) A CLI's version in Settings (shell:version) is what the CLI wrote on stderr when it wrote
+ *    nothing on stdout: its error, a stack, a path under the home. The version is read from stdout alone.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
@@ -521,6 +523,8 @@ describe('Settings > CLI paths, Claude Code\'s settings, a program\'s version, a
     expect(answer).toEqual({ success: false, error: 'Tars could not read this program\'s version: the program is not installed.', code: 'not-installed' });
     clean(answer);
   });
+
+  it.todo("10. a CLI that wrote its error on stderr and nothing on stdout: no version, and nothing of what it wrote");
 
   it('1, 2. a skill linked into a folder that cannot be made, a real error with its path', async () => {
     fs.mkdirSync(path.join(skillsHome(), 'planted-skill'), { recursive: true });

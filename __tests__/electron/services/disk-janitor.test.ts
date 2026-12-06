@@ -49,6 +49,11 @@ import { shortIdOf } from '../../../electron/services/agent-tmp';
  * J21. (M1) Every path of every process is resolved again for each candidate folder: about 8 s of synchronous work
  *      on the main thread per scan (545 processes, 8,628 paths). The world gives the paths resolved once, and the
  *      rules compare strings: a scan over thousands of processes stays well under a second.
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before the code (2026-12-07):
+ * J22. A deletion that failed says why with the system's code (EBUSY), or with the error's own message when it has
+ *      none, which can name a path under the home: in the window ("failed: ...") and in logs/janitor.log, which is
+ *      under ~/.tars, where every agent reads. It must say the cause in words, in parentheses after its clause, or
+ *      the clause alone when Tars cannot name one, and log the error whole.
  */
 
 const DAY = 86_400_000;
@@ -235,6 +240,10 @@ describe('the approval', () => {
       ['ffffffffffffffff', { kind: 'kept', why: 'it is not in the scan the window showed' }],
     ]);
   });
+});
+
+describe('a deletion that failed', () => {
+  it.todo('J22. says the cause in words in the window and in janitor.log, never the error\'s text, and logs the error whole');
 });
 
 describe('the Audit\'s gate of #542, and the window\'s details', () => {

@@ -61,6 +61,13 @@
  * 20. (M2) A folder that could not be removed says why with Node's message,
  *     which carries its absolute path, the home folder included, to the
  *     window.
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before
+ * the code (2026-12-07):
+ * 21. A folder that could not be removed says why with the system's code
+ *     (EACCES) and a path read off the error, which the window shows: what
+ *     every other answer of Tars says in words. It must say the cause in
+ *     words, or that it could not be removed when Tars cannot name one, and
+ *     log the error whole.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
@@ -451,6 +458,8 @@ describe('what the window showed', () => {
     expect(git(wt, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/live');
     expect(fs.existsSync(path.join(outside, 'precious.txt'))).toBe(true);
   });
+
+  it.todo('21. says why a folder could not be removed in words, and logs the error whole');
 
   it('20. says why a folder could not be removed without its absolute path', async () => {
     file(wts('stuck', 'locked', 'f'), 10);

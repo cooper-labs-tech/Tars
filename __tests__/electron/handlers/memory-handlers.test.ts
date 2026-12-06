@@ -62,6 +62,9 @@ describe('memory-handlers', () => {
       expect(mockMemoryService.listProjectMemories).toHaveBeenCalled();
     });
 
+    // Way 4 of services/memory-errors-answered.test.ts: the listing that fails answers its error's text.
+    it.todo("4. a listing that fails: Tars's sentence and the cause in words, no path, the error logged");
+
     it('returns error on service failure', async () => {
       mockMemoryService.listProjectMemories.mockImplementationOnce(() => { throw new Error('Service down'); });
       await registerHandlers();
