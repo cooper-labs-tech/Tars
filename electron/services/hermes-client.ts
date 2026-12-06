@@ -692,7 +692,7 @@ export async function uploadHermesAttachment(
 
   if (status >= 300) {
     // The gateway's own words go to the log: they can name its paths, quote its stack or a key it read.
-    console.warn(`[hermes] the gateway refused ${name} with ${status}: ${errorDetail(status, body)}`);
+    console.warn(`[hermes] the gateway refused ${name} with ${status}: ${errorDetail(status, body).slice(0, 200)}`);
     // A refused session is a sign-in to make, as every other Hermes call says it, not a file the system kept locked.
     const code = refusalCause(status);
     const why = code === 'denied' ? 'sign in to Hermes in Settings' : code && because(code);
