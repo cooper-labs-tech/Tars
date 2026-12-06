@@ -41,8 +41,8 @@ export interface AgentLaunchOptions {
   /** Who sent that message: a retype of the launch's task types it under them, never as Tars (the Audit's L2 on #569). */
   sender?: MessageSender;
   /**
-   * A window's start (agent:start): a launch already on its way is waited for (launchSettled), never launched over.
-   * A restart ends the terminal before it launches, and a wake asks sessionStarting first.
+   * A window's start (agent:start) and a wake (core/agent-asleep.ts): a launch already on its way is waited for
+   * (launchSettled), never launched over. A restart ends the terminal before it launches.
    */
   waitForLaunch?: boolean;
 }
