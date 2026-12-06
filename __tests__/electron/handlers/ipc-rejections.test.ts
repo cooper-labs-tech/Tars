@@ -17,6 +17,9 @@ import * as path from 'path';
  * 3. git's reason for a worktree it would not make is lost (the dialog says why since #417), or it carries the
  *    project's absolute path.
  * 4. A git that cannot run at all answers its spawn error's text, or no reason.
+ * Written after the wrapper, for the channels the cases above do not reach:
+ * 5. A terminal the Dashboard opens (shell:startPty), or an installation started from Skills or Plugins, answers the
+ *    generic sentence instead of its own, or the error's text.
  */
 
 const { tmpHome, git, ptySpawn } = vi.hoisted(() => ({
@@ -126,6 +129,17 @@ describe('a machine\'s error, in Tars\'s words (1)', () => {
   it('pty:create, the same refusal', async () => {
     ptySpawn.mockImplementation(() => { throw refusedTerminal(); });
     readsExactly(await rejectionOf('pty:create', { cwd: project, cols: 80, rows: 24 }), 'Tars could not open a terminal: the system did not allow it.');
+  });
+
+  it('5. shell:startPty, and an installation from Skills or Plugins, each in its own sentence', async () => {
+    ptySpawn.mockImplementation(() => { throw refusedTerminal(); });
+    readsExactly(await rejectionOf('shell:startPty', { cwd: project, cols: 80, rows: 24 }), 'Tars could not open a terminal: the system did not allow it.');
+    // On Windows the launch can refuse before node-pty, with no cause to name: the sentence alone.
+    for (const [channel, params] of [['skill:install-start', { repo: 'owner/repo/a-skill' }], ['plugin:install-start', { command: 'claude plugin install a-plugin' }]] as const) {
+      const shown = await rejectionOf(channel, params);
+      expect(shown, channel).toMatch(/^Error: Tars could not start the installation[.:]/);
+      for (const leak of LEAKS) expect(shown, `${channel}: ${leak}`).not.toContain(leak);
+    }
   });
 });
 
