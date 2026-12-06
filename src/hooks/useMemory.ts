@@ -28,6 +28,9 @@ export function useMemory() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The CLIs whose memory folder main could not read, as the last answer named them: their rows are missing, the
+  // others' are listed. Never put into `error`, which lists none of an answer.
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
   /** `quiet`: read again behind a list already shown, without its loading state (after a save). */
@@ -59,6 +62,7 @@ export function useMemory() {
         }
       }
       setAgentCountByPath(countMap);
+      setUnreadable(Array.isArray(memResult.unreadable) ? memResult.unreadable : []);
 
       if (memResult.error) {
         setError(memResult.error);
@@ -181,6 +185,7 @@ export function useMemory() {
     loading,
     saving,
     error,
+    unreadable,
     searchQuery,
     setSearchQuery,
     totalFiles,

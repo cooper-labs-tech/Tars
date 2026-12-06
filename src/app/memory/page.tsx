@@ -8,6 +8,7 @@ import type { ProjectMemory, MemoryFile, HermesMcpServer, HermesMemoryProvider }
 import AgentKnowledgeGraph from '@/components/Memory/AgentKnowledgeGraph';
 import { useCardTitle } from '@/components/ui/CardTitle';
 import { olderCopyFolder } from '@/lib/older-copy';
+import { unreadableLine } from '@/lib/memory-unreadable';
 import {
   BrandSpinner,
   Button,
@@ -440,6 +441,7 @@ export default function MemoryPage() {
     loading,
     saving,
     error,
+    unreadable,
     isElectron,
     selectProject,
     selectFile,
@@ -448,6 +450,7 @@ export default function MemoryPage() {
     deleteFile,
     refresh,
   } = useMemory();
+  const unreadableSays = unreadableLine(unreadable);
 
   // In the card More opens (the new interface), the page fills the card
   // rather than the window: at the window's height, the bottom of the graph
@@ -640,6 +643,11 @@ export default function MemoryPage() {
                 </motion.div>
               )}
             </div>
+            {/* The CLIs whose memory folder main could not read: a reserve on the list, not an error, as Usage's
+                unread transcripts. The others' projects are listed above. */}
+            {unreadableSays && (
+              <p className="shrink-0 mt-2 px-1 text-[11.5px] leading-snug text-warning">{unreadableSays}</p>
+            )}
           </Panel>
 
           {/* ── Middle: files ── */}
