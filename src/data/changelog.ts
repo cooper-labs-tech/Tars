@@ -12,6 +12,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-06',
     updates: [
       'Starting an agent twice in a row, or from two pages at once, no longer types the second start\'s command into the CLI the first one is bringing up. The second start now waits for that CLI, up to 15 seconds, and types nothing into it.',
+      'Waking a chat\'s runner (its wake button, or a key typed into its pane) while a page starts it no longer starts it a second time over the first: the wake waits for that start\'s CLI and says the runner is already waking.',
     ],
   },
   {
