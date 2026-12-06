@@ -629,7 +629,9 @@ electron-builder config lives inline in `package.json` under `"build"`:
 - `appId: xyz.cooperlabs.tars`, `productName: Tars`, icon `public/icon.icns`
 - `directories.output: release`
 - `files`: `electron/dist`, `electron/resources`, `out`, `node_modules`
-  (minus `@next/swc*`, `@next/env`, `@next/eslint-plugin-next`, and `sharp` with its native
+  (minus `next` itself, about 7,700 files with the 153 packages it vendors: the renderer is a
+  static export and nothing in `electron/` or an MCP server loads next, which the same test
+  checks; minus `@next/swc*`, `@next/env`, `@next/eslint-plugin-next`, and `sharp` with its native
   `@img/*` packages, at any depth: `next` brings them as an optional dependency, nothing the app
   runs loads them, the export's images are unoptimized, and their libvips is under the LGPL;
   `third-party-licences.test.ts` reads the patterns through electron-builder's own matcher, and
@@ -672,14 +674,15 @@ electron-builder config lives inline in `package.json` under `"build"`:
 
   The packages next vendors in `node_modules/next/dist/compiled/<name>` (153 in next 16.4.2) are
   listed under next, as `<name> (vendored by next <version>)`, from each part that ships them:
-  the renderer's graph names some, and `app.asar` packs them all. Their own licence files go in
+  the renderer's graph names 20 (next itself is not packed into `app.asar`). Their own licence files go in
   whole. What a vendored folder does not say (no licence file, no `package.json`, or no declared
   licence, such as react's `react-builtin`) comes from `scripts/third-party/next-vendored.json`:
   licence, copyright, author and where each fact was found, reviewed for one exact next
-  version. A next bump stops the pack until the table is reviewed for the new version: list the
-  folders with no licence file or no declared licence, check each entry against them, and set
-  `next`. `__tests__/scripts/third-party-licences.test.ts` checks the table answers the next
-  installed
+  version, with an entry for each such package the renderer ships (8 in next 16.4.2). A next
+  bump stops the pack until the table is reviewed for the new version: check each entry against
+  its folder, and set `next`. A vendored package the renderer comes to ship with no entry, when
+  it needs one, stops the pack, named. `__tests__/scripts/third-party-licences.test.ts` checks
+  each entry against the next installed
 
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the
