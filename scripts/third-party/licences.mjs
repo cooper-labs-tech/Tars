@@ -17,6 +17,10 @@
  * gets its declared licence's standard text from licenses/, said so. A copyleft or unknown licence stops the build,
  * every one listed at once for review, unless scripts/third-party/reviewed.json records a decision for that package at
  * that version and that licence. Nothing in it depends on the run: sorted, no date.
+ *
+ * The packages next vendors (next/dist/compiled/<name>) are listed under next, as "<name> (vendored by next <v>)",
+ * with their own licence files; what a folder does not say comes from scripts/third-party/next-vendored.json, which
+ * holds for the one next version it was reviewed for: another next stops the build until it is reviewed again.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -35,14 +39,31 @@ export const MCP_METAFILE = 'dist/meta.json';
 
 const posix = p => String(p).replace(/\\/g, '/');
 
-/** The folder of the package a module's file belongs to (the last node_modules on its path), or null for Tars's own. */
+/** Where next vendors the packages of others, under its own folder. */
+const VENDORED = '/next/dist/compiled/';
+
+/**
+ * The folder of the package a module's file belongs to (the last node_modules on its path), or null for Tars's own.
+ * A package next vendors is its own folder under next/dist/compiled, scoped ones whole; a file beside them is next's.
+ */
 export function packageDir(file) {
   const segs = posix(file).replace(/^\[project\]\//, '').split('/');
   const at = segs.lastIndexOf('node_modules');
   if (at < 0 || at + 1 >= segs.length) return null;
   const scoped = segs[at + 1].startsWith('@');
   if (scoped && at + 2 >= segs.length) return null;
+  if (segs.slice(at + 1, at + 4).join('/') === 'next/dist/compiled') {
+    const vscoped = segs[at + 4]?.startsWith('@');
+    const end = at + (vscoped ? 6 : 5);
+    if (segs.length > end) return segs.slice(0, end).join('/');
+  }
   return segs.slice(0, at + (scoped ? 3 : 2)).join('/');
+}
+
+/** For a folder next vendors: next's own folder and the vendored package's name; else null. */
+function vendoredBy(dir) {
+  const at = dir.lastIndexOf(VENDORED);
+  return at < 0 ? null : { nextDir: dir.slice(0, at + '/next'.length), name: dir.slice(at + VENDORED.length) };
 }
 
 const sortedUnique = items => [...new Set(items)].sort();
@@ -53,11 +74,16 @@ export function packagesFromMetafile(meta, mcpDir) {
   return sortedUnique(dirs.map(d => path.posix.normalize(`${posix(mcpDir)}/${d}`)));
 }
 
-/** The main process's packages: the package roots app.asar holds (a package.json right under a node_modules name). */
+/**
+ * The main process's packages: the package roots app.asar holds (a package.json right under a node_modules name),
+ * and the folders next vendors, which may hold no package.json.
+ */
 export function packagesFromAsar(files) {
   const dirs = [];
   for (const f of files) {
     const p = posix(f).replace(/^\/+/, '');
+    const own = packageDir(p);
+    if (own && vendoredBy(own)) { dirs.push(own); continue; }
     if (!p.endsWith('/package.json')) continue;
     const dir = p.slice(0, -'/package.json'.length);
     if (packageDir(`${dir}/x`) === dir) dirs.push(dir);
@@ -340,12 +366,27 @@ export function listPath({ appOutDir, electronPlatformName, productFilename }) {
  * reviewed, when a package ships no licence text and licenses/ has no standard text for its licence, or when a carried
  * text could make a section of its own.
  */
-export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir }) {
+export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vendored = null }) {
   const problems = [];
   const packages = new Map();
+  const staleTable = new Set();
   for (const part of parts) {
     for (const dir of part.dirs) {
       const file = path.join(root, dir, 'package.json');
+      const by = vendoredBy(dir);
+      if (by) {
+        // A package next vendors: its name is its folder's, its version next's, its facts the reviewed table's
+        // where it has none of its own. The table holds for the one next it was reviewed for.
+        const next = JSON.parse(fs.readFileSync(path.join(root, by.nextDir, 'package.json'), 'utf8')).version;
+        if (vendored?.next !== next) { staleTable.add(`scripts/third-party/next-vendored.json was reviewed for next ${vendored?.next ?? '(none)'}, and next ${next} vendors packages the app ships: review it again for ${next}`); continue; }
+        const json = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+        const key = `vendored ${by.name} ${next}`;
+        const entry = packages.get(key) ?? { name: by.name, version: next, json, dirs: [], parts: new Set(), vendored: vendored.packages?.[by.name] ?? null, inNext: true };
+        entry.dirs.push(dir);
+        entry.parts.add(part.label);
+        packages.set(key, entry);
+        continue;
+      }
       if (!fs.existsSync(file)) { problems.push(`${dir} (shipped by ${part.label}) holds no package.json`); continue; }
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
       const key = `${json.name} ${json.version}`;
@@ -355,24 +396,39 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir }) {
       packages.set(key, entry);
     }
   }
+  problems.push(...staleTable);
   const byName = (a, b) => (a.name === b.name ? a.version.localeCompare(b.version, 'en', { numeric: true }) : a.name < b.name ? -1 : 1);
   const sections = [];
   for (const p of [...packages.values()].sort(byName)) {
-    const named = `${p.name} ${p.version}`;
+    const named = p.inNext ? `${p.name} (vendored by next ${p.version})` : `${p.name} ${p.version}`;
     const shippedBy = [...p.parts].sort().join(', ');
     const dir = path.join(root, p.dirs.sort()[0]);
-    const licence = declaredLicence(p.json);
+    const names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
+    const declared = declaredLicence(p.json);
+    let licence = declared;
+    if (p.inNext) {
+      // The reviewed table answers what the vendored folder does not say: its licence, or its copyright when it has
+      // no licence file. It must not contradict what the folder says.
+      const t = p.vendored;
+      const hasFile = names.some(n => LICENCE_FILE.test(n));
+      if (!t && (!declared || !hasFile)) { problems.push(`${named}: ${declared ? 'ships no licence file' : 'declares no licence'}, and scripts/third-party/next-vendored.json has no entry for it`); continue; }
+      if (t && declared && t.licence !== declared) { problems.push(`${named}: its package.json declares ${declared}, and scripts/third-party/next-vendored.json says ${t.licence}`); continue; }
+      licence = declared || t.licence;
+    }
     const { verdict, chosen } = classify(licence);
     const review = reviewed.find(r => r.package === p.name && r.version === p.version && r.licence === licence);
     if (verdict !== 'permissive' && !review) problems.push(`${named}: ${licence || '(no licence declared)'} (${verdict}), shipped by ${shippedBy}`);
-    const names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
     const read = name => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8') });
     // "SEE LICENSE IN <file>": the package names its licence's file itself.
     const namedFile = /^SEE LICEN[CS]E IN (.+)$/i.exec(licence)?.[1].trim();
     const own = names.filter(n => LICENCE_FILE.test(n) || n === namedFile);
     let files = [...own, ...names.filter(n => NOTICE_FILE.test(n) && !own.includes(n))].map(read);
-    const head = [`Shipped by: ${shippedBy}`, `Licence: ${licence || '(none declared)'}`, `Source: https://www.npmjs.com/package/${p.name}/v/${p.version}`];
+    const source = p.inNext
+      ? `Source: vendored in next ${p.version}, ${posix(path.relative(root, dir))}${p.vendored ? ` (reviewed facts: scripts/third-party/next-vendored.json, ${p.vendored.source})` : ''}`
+      : `Source: https://www.npmjs.com/package/${p.name}/v/${p.version}`;
+    const head = [`Shipped by: ${shippedBy}`, `Licence: ${licence || '(none declared)'}`, source];
     const found = copyrights(files);
+    if (p.inNext && found.length === 0 && own.length === 0) found.push(...(p.vendored?.copyright ?? []));
     if (own.length === 0) {
       const standard = chosen && path.join(licencesDir, `${chosen}.txt`);
       if (!standard || !fs.existsSync(standard)) {
@@ -383,7 +439,11 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir }) {
       files = [{ name: `licenses/${chosen}.txt`, text: fs.readFileSync(standard, 'utf8') }, ...files];
     }
     const by = author(p.json.author);
-    head.push(...(found.length ? found.map(c => `Copyright: ${c}`) : [by ? `Copyright: not stated in its files; author (package.json): ${by}` : 'Copyright: not stated']));
+    const tableAuthor = p.inNext ? p.vendored?.author : null;
+    head.push(...(found.length ? found.map(c => `Copyright: ${c}`)
+      : by ? [`Copyright: not stated in its files; author (package.json): ${by}`]
+      : tableAuthor ? [`Copyright: not stated in its files; author (scripts/third-party/next-vendored.json): ${tableAuthor}`]
+      : ['Copyright: not stated']));
     if (review) head.push(`Reviewed: ${review.decision}`);
     const forged = files.find(f => f.text.split('\n').some(l => TITLE.test(l)));
     if (forged) { problems.push(`${named}: its ${forged.name} holds a line of the form of the list's section titles, which would make a section of its own`); continue; }

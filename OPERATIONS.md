@@ -670,6 +670,17 @@ electron-builder config lives inline in `package.json` under `"build"`:
   decisions are the owner's. A package with no licence file gets its licence's standard text
   from `licenses/` (`MIT.txt`), and one whose licence has no text there stops the pack too
 
+  The packages next vendors in `node_modules/next/dist/compiled/<name>` (153 in next 16.4.2) are
+  listed under next, as `<name> (vendored by next <version>)`, from each part that ships them:
+  the renderer's graph names some, and `app.asar` packs them all. Their own licence files go in
+  whole. What a vendored folder does not say (no licence file, no `package.json`, or no declared
+  licence, such as react's `react-builtin`) comes from `scripts/third-party/next-vendored.json`:
+  licence, copyright, author and where each fact was found, reviewed for one exact next
+  version. A next bump stops the pack until the table is reviewed for the new version: list the
+  folders with no licence file or no declared licence, check each entry against them, and set
+  `next`. `__tests__/scripts/third-party-licences.test.ts` checks the table answers the next
+  installed
+
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the
 app would boot with no hooks and a blank window.

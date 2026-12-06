@@ -431,6 +431,8 @@ describe('15. the packages next vendors, under next', () => {
     });
     fs.mkdirSync(path.join(root, V, 'next-server'), { recursive: true });
     fs.writeFileSync(path.join(root, V, 'next-server', 'app-page.runtime.prod.js'), '// next\'s own\n');
+    fs.mkdirSync(path.join(root, V, 'hash.js'), { recursive: true });
+    fs.writeFileSync(path.join(root, V, 'hash.js', 'hash.js'), '// vendored\n');
     return root;
   };
   const TABLE = {
@@ -440,6 +442,7 @@ describe('15. the packages next vendors, under next', () => {
       'string-hash': { licence: 'CC0-1.0', copyright: [], author: 'The Dark Sky Company', source: 'its package.json' },
       'next-server': { licence: 'MIT', copyright: ['Copyright (c) 2025 Vercel, Inc.'], author: null, source: 'next\'s own code' },
       '@edge-runtime/cookies': { licence: 'MIT', copyright: [], author: null, source: 'its package.json' },
+      'hash.js': { licence: 'MIT', copyright: [], author: 'Fedor Indutny', source: 'the npm registry' },
     },
   };
   const all = [`${V}/react`, `${V}/string-hash`, `${V}/next-server`, `${V}/@edge-runtime/cookies`];
@@ -482,6 +485,8 @@ describe('15. the packages next vendors, under next', () => {
     expect(hash).toContain(fs.readFileSync(path.join(LICENCES, 'CC0-1.0.txt'), 'utf8'));
     expect(hash).toMatch(/The Dark Sky Company/);
     expect(hash).toMatch(/next-vendored\.json/);
+    const only = section(list(vendoredTree(), [{ label: 'the main process', dirs: [`${V}/hash.js`] }], { vendored: TABLE }), 'hash.js (vendored by next 16.4.2)');
+    expect(only).toMatch(/Copyright: not stated in its files; author \(scripts\/third-party\/next-vendored\.json\): Fedor Indutny/);
   });
 
   it('c. refuses a vendored package the table does not answer, and a table that contradicts the package.json', () => {

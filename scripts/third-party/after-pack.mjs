@@ -10,6 +10,8 @@
  * - The MCP servers: each mcp-* bundle's esbuild metafile (dist/meta.json).
  * - The fonts: out/'s stylesheets and woff2 files.
  * - scripts/third-party/reviewed.json: the decisions taken on copyleft or unknown licences.
+ * - scripts/third-party/next-vendored.json: the reviewed facts of the packages next vendors that say too little on
+ *   their own, for one exact next version.
  * A refusal throws, and electron-builder stops the pack with its message.
  */
 import fs from 'node:fs';
@@ -62,7 +64,8 @@ export default async function afterPack(context) {
     parts.push({ label: mcp, dirs: tp.packagesFromMetafile(JSON.parse(fs.readFileSync(meta, 'utf8')), mcp) });
   }
   const reviewed = JSON.parse(fs.readFileSync(new URL('./reviewed.json', import.meta.url), 'utf8')).reviewed;
-  const text = tp.thirdPartyList({ root, parts, fonts: tp.fontsFromExport(path.join(root, 'out')), reviewed, licencesDir: path.join(root, 'licenses') });
+  const vendored = JSON.parse(fs.readFileSync(new URL('./next-vendored.json', import.meta.url), 'utf8'));
+  const text = tp.thirdPartyList({ root, parts, fonts: tp.fontsFromExport(path.join(root, 'out')), reviewed, licencesDir: path.join(root, 'licenses'), vendored });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, text);
   console.log(`  • third-party list written: ${path.relative(context.appOutDir, target)} (${tp.sectionTitles(text).length} sections)`);
