@@ -181,7 +181,7 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
       // With a graph, the build saves its own: the one compile that writes out/ is the one the graph describes.
       const ran = graph ? { ...build, args: [...build.args, '--analyze'] } : build;
       const built = await step('next build', ran);
-      if (!graph || built.code !== 0 || built.signal) return built;
+      if (!graph) return built;
       // The graph is tied to out/ by construction, since it names the chunks before their final names: this
       // build's snapshot, the only one, and the out/ it wrote, unchanged until the graph is out.
       const history = fs.existsSync(at(SNAPSHOT_HISTORY)) ? JSON.parse(fs.readFileSync(at(SNAPSHOT_HISTORY), 'utf8')).snapshots ?? [] : [];
