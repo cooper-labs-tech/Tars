@@ -20,6 +20,26 @@ import * as path from 'node:path';
  *    > MCP refusing Qwen Code must still say so.
  * 4. A refusal answered before the operation (a missing key, a missing channel) changes.
  * 5. Or, fixed for one, it stays raw for another: every channel of the batch is planted.
+ * 6. A config file Tars chose not to write loses its words, for each file and each way: an mcp.json on an add and on a
+ *    removal, a CLI's config.toml on a save (codex's, grok's), Claude Code's settings.json on a save; each either not
+ *    JSON (not TOML), or rewritten by another program while Tars wrote it. The answer then names the file with the home
+ *    it sits in, or not at all; or leaves out what was not done (the server not added, the server still in the file,
+ *    nothing written); or gives the wrong cause, or none: not JSON or not TOML is `malformed`, rewritten meanwhile is
+ *    `busy`, and neither is Tars's sentence for a failure it cannot name.
+ * 7. The orchestrator's status, setup and removal answer the error's own text: the status a path it could not make
+ *    (a class's name, Node's code), the setup an mcp.json the system refuses on its fallback, when `claude mcp add`
+ *    failed (its path, so the home folder). Or an mcp.json that is not JSON there loses Tars's words to "Error: " before
+ *    them, and its code; or a Tars run from its disk image is no longer told so. The removal tries each of its two
+ *    steps on its own, so its last catch is reached by nothing it calls: the guard (no-raw-error-answers.test.ts)
+ *    reads that answer, and nothing here plants it.
+ * 8. A service that answered a request with a failure is shown its own answer: X's, SocialData's and Jira's tests, and
+ *    Tasmania starting or stopping a model, listing its models or giving its status, answered "HTTP <status>" and the
+ *    start of the body, a third party's text, which can echo a key or name a model's path under the home folder. No
+ *    error carries it, so the flow guard does not see it. Each must answer its sentence and the status in words, with
+ *    its code.
+ * 9. The orchestrator's setup, its server not in the app, answers the path it looked at: under the app's resources,
+ *    which hold the account's name in a development run, or for a Tars kept in ~/Applications. No error carries it
+ *    either. It must say the server is missing and that reinstalling Tars puts it back, with its code, and log the path.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
@@ -27,7 +47,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -68,19 +88,32 @@ vi.mock('../../../electron/utils/shared-file', async (importOriginal) => {
     },
   };
 });
+/** A CLI run that fails, as `claude mcp add` can; every other run is the real one. */
+vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../electron/providers/cli-exec')>();
+  return { ...actual, execCli: (...args: Parameters<typeof actual.execCli>) => (plant.cli ? Promise.reject(plant.cli) : actual.execCli(...args)) };
+});
 vi.mock('../../../electron/core/version-probe', () => ({
   probeVersion: async () => { if (plant.version) throw plant.version; return { stdout: 'v1.0.0', stderr: '' }; },
 }));
 vi.mock('https', async (importOriginal) => {
   const actual = await importOriginal<typeof import('https')>();
-  const request = () => {
+  const { EventEmitter } = await import('node:events');
+  /** A service that answers: its status, then its body. */
+  const answer = (onAnswer: ((res: unknown) => void) | undefined, { status, body }: { status: number; body: string }) => {
+    const res = Object.assign(new EventEmitter(), { statusCode: status });
+    onAnswer?.(res);
+    res.emit('data', body);
+    res.emit('end');
+  };
+  const request = (_options: unknown, onAnswer?: (res: unknown) => void) => {
     const listeners: Record<string, (err: unknown) => void> = {};
     const req = {
       on: (event: string, fn: (err: unknown) => void) => { listeners[event] = fn; return req; },
       setTimeout: () => req,
       write: () => true,
       destroy: () => req,
-      end: () => { setImmediate(() => listeners.error?.(plant.https)); return req; },
+      end: () => { setImmediate(() => (plant.httpsAnswer ? answer(onAnswer, plant.httpsAnswer) : listeners.error?.(plant.https))); return req; },
     };
     return req;
   };
@@ -98,6 +131,7 @@ import { registerIpcHandlers, type IpcHandlerDependencies } from '../../../elect
 import { registerMcpConfigHandlers } from '../../../electron/handlers/mcp-config-handlers';
 import { registerGwsHandlers } from '../../../electron/handlers/gws-handlers';
 import { registerCLIPathsHandlers } from '../../../electron/handlers/cli-paths-handlers';
+import { setupOrchestratorRemoveHandler, setupOrchestratorSetupHandler, setupOrchestratorStatusHandler } from '../../../electron/services/mcp-orchestrator';
 import type { AppSettings } from '../../../electron/types';
 
 const home = () => os.homedir();
@@ -108,10 +142,12 @@ const fetchFailed = (cause: unknown) => Object.assign(new TypeError('fetch faile
 const serverRefused = () => errno('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:31337', { address: '127.0.0.1', port: 31337 });
 const commandFailed = () => Object.assign(new Error(`Command failed: claude mcp add tasmania -e TASMANIA_TOKEN=tk-planted-0123 -- node ${home()}/srv.js\nerror: boom`), { code: 1 });
 const notInstalled = () => errno('ENOENT', `spawn ${home()}/bin/nocli ENOENT`, { syscall: `spawn ${home()}/bin/nocli`, path: `${home()}/bin/nocli` });
+/** A service's body: its words, a key it echoes, a model's path under the home folder. */
+const serviceBody = () => `{"error":"invalid key sk-planted-0123","model":"${home()}/models/m.gguf"}`;
 const slackRefused = (said: string) => Object.assign(new Error(`An API error occurred: ${said}`), { code: 'slack_webapi_platform_error', data: { ok: false, error: said } });
 
 /** What no answer may hold. */
-const leaks = () => [home(), 'EACCES', 'ENOTFOUND', 'ECONNREFUSED', 'ENOENT', 'ENOTDIR', 'getaddrinfo', 'planted-host', '127.0.0.1', '31337', 'tk-planted', 'sk-planted', 'Command failed', 'fetch failed', 'invalid_auth', 'channel_not_found', 'Error:', 'boom'];
+const leaks = () => [home(), 'EACCES', 'ENOTFOUND', 'ECONNREFUSED', 'ENOENT', 'ENOTDIR', 'getaddrinfo', 'planted-host', '127.0.0.1', '31337', 'tk-planted', 'sk-planted', 'Command failed', 'fetch failed', 'TypeError', 'ERR_INVALID_ARG_TYPE', 'HTTP ', 'invalid key', 'invalid_auth', 'channel_not_found', 'Error:', 'boom'];
 function clean(answer: Answer) {
   for (const leak of leaks()) expect(answer.error ?? '', leak).not.toContain(leak);
 }
@@ -145,6 +181,9 @@ beforeAll(() => {
   const small = { getAppSettings: () => settings as AppSettings, setAppSettings: (s: AppSettings) => { settings = s; }, saveAppSettings: () => { if (plant.saveApp) throw plant.saveApp; } };
   registerGwsHandlers(small as never);
   registerCLIPathsHandlers(small as never);
+  setupOrchestratorStatusHandler();
+  setupOrchestratorSetupHandler();
+  setupOrchestratorRemoveHandler();
 });
 beforeEach(() => {
   for (const key of Object.keys(plant)) delete plant[key as keyof typeof plant];
@@ -182,7 +221,7 @@ describe('Settings > MCP', () => {
     clean(answer);
   });
 
-  it('3. a removal from an mcp.json that is not JSON says the server is still in it', async () => {
+  it('3, 6. a removal from an mcp.json that is not JSON says the server is still in it', async () => {
     fs.mkdirSync(path.join(home(), '.claude'), { recursive: true });
     fs.writeFileSync(path.join(home(), '.claude', 'mcp.json'), '{"mcpServers": {"docs": {"env": {"API_KEY": sk-planted-0123}}}');
     const answer = await call('mcp:delete', { provider: 'claude', name: 'docs' });
@@ -191,7 +230,7 @@ describe('Settings > MCP', () => {
     fs.rmSync(path.join(home(), '.claude', 'mcp.json'), { force: true });
   });
 
-  it('3. a codex config.toml that is not TOML says so, naming it without the home folder', async () => {
+  it('3, 6. a codex config.toml that is not TOML says so, naming it without the home folder', async () => {
     fs.mkdirSync(path.join(home(), '.codex'), { recursive: true });
     fs.writeFileSync(path.join(home(), '.codex', 'config.toml'), '[mcp_servers.x]\nenv = { API_KEY = sk-planted-0123 }\n');
     const answer = await call('mcp:update', { provider: 'codex', name: 'docs', command: 'node', args: [], env: {} });
@@ -200,7 +239,7 @@ describe('Settings > MCP', () => {
     fs.rmSync(path.join(home(), '.codex', 'config.toml'), { force: true });
   });
 
-  it('3. a file another program kept rewriting: each of the three files says which, and what was not done', async () => {
+  it('6. a file another program kept rewriting: each of the three files says which, and what was not done', async () => {
     plant.sharedBusy = true;
     const added = await call('mcp:update', { provider: 'claude', name: 'docs', command: 'node', args: [], env: {} });
     expect(added).toEqual({ success: false, error: '.claude/mcp.json kept changing while Tars wrote it, so docs was not added.', code: 'busy' });
@@ -243,6 +282,30 @@ describe('Settings > X, SocialData, Jira', () => {
     vi.stubGlobal('fetch', async () => { throw fetchFailed(hostNotFound()); });
     const answer = await call('jira:test');
     expect(answer).toEqual({ success: false, error: 'The Jira test did not finish: the server could not be reached.', code: 'offline' });
+    clean(answer);
+  });
+
+  it('8. X: a key the service refused, without its body', async () => {
+    settings = { xApiKey: 'k', xApiSecret: 's', xAccessToken: 't', xAccessTokenSecret: 'ts' };
+    plant.httpsAnswer = { status: 401, body: serviceBody() };
+    const answer = await call('xapi:test');
+    expect(answer).toEqual({ success: false, error: 'The X API test failed: the key was refused.', code: 'denied' });
+    clean(answer);
+  });
+
+  it('8. SocialData: too many requests, without its body', async () => {
+    settings = { socialDataApiKey: 'k' };
+    plant.httpsAnswer = { status: 429, body: serviceBody() };
+    const answer = await call('socialdata:test');
+    expect(answer).toEqual({ success: false, error: 'The SocialData test failed: too many requests were made, so try again later.', code: 'busy' });
+    clean(answer);
+  });
+
+  it('8. Jira: a service that failed on its side, without its body', async () => {
+    settings = { jiraDomain: 'planted-host.atlassian.net', jiraEmail: 'a@b.c', jiraApiToken: 'tk-planted-0123' };
+    vi.stubGlobal('fetch', async () => new Response(serviceBody(), { status: 503 }));
+    const answer = await call('jira:test');
+    expect(answer).toEqual({ success: false, error: 'The Jira test failed: the service failed on its side.', code: 'server-error' });
     clean(answer);
   });
 
@@ -290,6 +353,22 @@ describe('Settings > Tasmania', () => {
     clean(answer);
   });
 
+  it('8. a model Tasmania would not start or stop, its models and its status, without its body', async () => {
+    const answers = (status: number) => vi.stubGlobal('fetch', async () => new Response(serviceBody(), { status }));
+    answers(404);
+    const started = await call('tasmania:loadModel', `${home()}/models/m.gguf`);
+    expect(started).toEqual({ success: false, error: 'Tasmania did not start the model: it was not found.', code: 'missing' });
+    answers(500);
+    const stopped = await call('tasmania:stopModel');
+    expect(stopped).toEqual({ success: false, error: 'Tasmania did not stop the model: the service failed on its side.', code: 'server-error' });
+    const models = await call('tasmania:getModels');
+    expect(models).toEqual({ models: [], error: 'Tasmania did not list its models: the service failed on its side.', code: 'server-error' });
+    answers(401);
+    const status = await call('tasmania:getStatus');
+    expect(status).toEqual({ status: 'stopped', backend: null, port: null, modelName: null, modelPath: null, endpoint: null, startedAt: null, error: 'Tasmania did not give its status: the key was refused.', code: 'denied' });
+    for (const answer of [started, stopped, models, status]) clean(answer as Answer);
+  });
+
   it('1, 2. starting and stopping a model', async () => {
     const started = await call('tasmania:loadModel', `${home()}/models/m.gguf`);
     expect(started).toEqual({ success: false, error: 'Tars could not ask Tasmania to start the model: the server could not be reached.', code: 'offline' });
@@ -314,6 +393,63 @@ describe('Settings > Tasmania', () => {
     const status = await call('tasmania:getMcpStatus');
     expect(status).toEqual({ configured: false, error: 'Tars could not tell whether Tasmania is set up in the CLIs.' });
     clean(status);
+  });
+});
+
+describe('Settings > the orchestrator', () => {
+  const withResources = process as NodeJS.Process & { resourcesPath?: string };
+  const resources = path.join(os.tmpdir(), `tars-resources-${process.pid}`);
+  const mcpJson = () => path.join(home(), '.claude', 'mcp.json');
+  let before: string | undefined;
+  beforeAll(() => {
+    fs.mkdirSync(path.join(resources, 'mcp-orchestrator', 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(resources, 'mcp-orchestrator', 'dist', 'bundle.js'), '');
+  });
+  beforeEach(() => {
+    before = withResources.resourcesPath;
+    withResources.resourcesPath = resources;
+    plant.cli = commandFailed();
+  });
+  afterEach(() => {
+    withResources.resourcesPath = before;
+    fs.rmSync(mcpJson(), { force: true });
+  });
+
+  it('1, 7. the status, when the path of its server cannot be made', async () => {
+    withResources.resourcesPath = undefined;
+    const status = await call('orchestrator:getStatus');
+    expect(status).toEqual({ configured: false, error: 'Tars could not tell whether the orchestrator is set up.' });
+    clean(status);
+  });
+
+  it('3, 7. the setup, when `claude mcp add` failed and the mcp.json it falls back on is not JSON', async () => {
+    fs.mkdirSync(path.dirname(mcpJson()), { recursive: true });
+    fs.writeFileSync(mcpJson(), '{"mcpServers": {"docs": {"env": {"API_KEY": sk-planted-0123}}}');
+    const answer = await call('orchestrator:setup');
+    expect(answer).toEqual({ success: false, error: '.claude/mcp.json is not valid JSON, so Tars left it as it is and did not add claude-mgr-orchestrator.', code: 'malformed' });
+    clean(answer);
+  });
+
+  it('1, 2, 7. the setup, when `claude mcp add` failed and the system refuses the mcp.json', async () => {
+    plant.sharedJson = refusedByTheSystem();
+    const answer = await call('orchestrator:setup');
+    expect(answer).toEqual({ success: false, error: 'Tars could not set the orchestrator up: the system did not allow it.', code: 'denied' });
+    clean(answer);
+  });
+
+  it('9. the setup, its server not in a Tars kept under the home folder, says so without the path, and logs it', async () => {
+    const kept = path.join(home(), 'Applications', 'Tars.app', 'Contents', 'Resources');
+    withResources.resourcesPath = kept;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const answer = await call('orchestrator:setup');
+    expect(answer).toEqual({ success: false, error: 'The orchestrator\'s server is missing from this copy of Tars: reinstalling Tars puts it back.', code: 'missing' });
+    clean(answer);
+    expect(logged.mock.calls.flat().map(String).join(' ')).toContain(kept);
+  });
+
+  it('4, 7. a Tars run from its disk image is told so, as before', async () => {
+    withResources.resourcesPath = '/Volumes/Tars/Tars.app/Contents/Resources';
+    expect(await call('orchestrator:setup')).toEqual({ success: false, error: 'Tars is running from its disk image or a temporary copy. Move it to Applications, open it from there, then set up the orchestrator.' });
   });
 });
 

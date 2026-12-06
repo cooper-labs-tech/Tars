@@ -82,7 +82,7 @@ import { spawnAgentPty, cliRunningIn, agentShell, agentPtyEnv } from '../core/ag
 import { resolveShell, shellArgs, childEnv, toLaunch, withPath, resolveCliBinary, cliEnv } from '../platform';
 import { spawnSkillInstallerOnWindows, startPluginInstallOnWindows } from '../core/installer-pty';
 import { updateSharedJsonSync } from '../utils/shared-file';
-import { answerError, Refusal, type ErrorCode } from '../utils/answer-error';
+import { answerError, answerStatus, Refusal, type ErrorCode } from '../utils/answer-error';
 import { terminalSnapshot, leftFullscreenIn, rememberPanelSize, resizeTerminalMirror } from '../core/terminal-mirror';
 import { probeVersion } from '../core/version-probe';
 import { readCodexModels } from '../providers/codex-cli';
@@ -2086,7 +2086,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
       const authHeader = 'OAuth ' + Object.keys(oauthParams).sort()
         .map(k => `${percentEncode(k)}="${percentEncode(oauthParams[k])}"`).join(', ');
 
-      const result = await new Promise<{ success: boolean; username?: string; error?: string }>((resolve, reject) => {
+      const result = await new Promise<{ success: boolean; username?: string; error?: string; code?: ErrorCode }>((resolve, reject) => {
         const req = https.request({
           hostname: 'api.x.com',
           port: 443,
@@ -2105,7 +2105,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
                 resolve({ success: false, error: 'Invalid response' });
               }
             } else {
-              resolve({ success: false, error: `HTTP ${res.statusCode}: ${data.slice(0, 200)}` });
+              resolve({ success: false, ...answerStatus('x', res.statusCode ?? 0, data, 'The X API test failed.') });
             }
           });
         });
@@ -2126,7 +2126,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
     }
 
     try {
-      const result = await new Promise<{ success: boolean; error?: string }>((resolve, reject) => {
+      const result = await new Promise<{ success: boolean; error?: string; code?: ErrorCode }>((resolve, reject) => {
         const req = https.request({
           hostname: 'api.socialdata.tools',
           port: 443,
@@ -2150,7 +2150,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
             } else if (res.statusCode === 402) {
               resolve({ success: false, error: 'Insufficient credits on your SocialData account' });
             } else {
-              resolve({ success: false, error: `HTTP ${res.statusCode}: ${data.slice(0, 200)}` });
+              resolve({ success: false, ...answerStatus('socialdata', res.statusCode ?? 0, data, 'The SocialData test failed.') });
             }
           });
         });
@@ -2245,7 +2245,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
         return { success: true, displayName: data.displayName, email: data.emailAddress };
       } else {
         const text = await res.text();
-        return { success: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` };
+        return { success: false, ...answerStatus('jira', res.status, text, 'The Jira test failed.') };
       }
     } catch (err) {
       return { success: false, ...answerError('jira', err, 'The Jira test did not finish.') };
@@ -2511,7 +2511,8 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
     try {
       const res = await tasmaniaFetch('/api/status');
       if (!res.ok) {
-        return { status: 'stopped' as const, backend: null, port: null, modelName: null, modelPath: null, endpoint: null, startedAt: null, error: `HTTP ${res.status}` };
+        const text = await res.text();
+        return { status: 'stopped' as const, backend: null, port: null, modelName: null, modelPath: null, endpoint: null, startedAt: null, ...answerStatus('tasmania', res.status, text, 'Tasmania did not give its status.') };
       }
       const data = await res.json();
       return {
@@ -2533,7 +2534,8 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
     try {
       const res = await tasmaniaFetch('/api/models');
       if (!res.ok) {
-        return { models: [], error: `HTTP ${res.status}` };
+        const text = await res.text();
+        return { models: [], ...answerStatus('tasmania', res.status, text, 'Tasmania did not list its models.') };
       }
       const models = await res.json();
       return { models: Array.isArray(models) ? models : [] };
@@ -2551,7 +2553,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
       });
       if (!res.ok) {
         const text = await res.text();
-        return { success: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` };
+        return { success: false, ...answerStatus('tasmania', res.status, text, 'Tasmania did not start the model.') };
       }
       return { success: true };
     } catch (err) {
@@ -2565,7 +2567,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
       const res = await tasmaniaFetch('/api/stop', { method: 'POST' });
       if (!res.ok) {
         const text = await res.text();
-        return { success: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` };
+        return { success: false, ...answerStatus('tasmania', res.status, text, 'Tasmania did not stop the model.') };
       }
       return { success: true };
     } catch (err) {

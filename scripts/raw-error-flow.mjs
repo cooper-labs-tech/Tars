@@ -3,17 +3,22 @@
  * Where an error's own text leaves main (the plan: answer-error.ts, and the guard that reads this:
  * __tests__/electron/no-raw-error-answers.test.ts).
  *
- * A flow, not a pattern. Tainted: a catch binding, whatever its name; the first parameter of a `.catch(...)`
- * callback or of an `'error'` listener; a parameter named `err` or `error` that is not typed as text; anything named
+ * A flow, not a pattern. Tainted: a catch binding, whatever its name; the first parameter of a `.catch(...)` callback,
+ * of `.then(...)`'s second, of an `'error'` listener, or of a child process's or an fs callback, whatever its name and
+ * destructured or not; a parameter named `err` or `error` that is not typed as text; anything named
  * `stderr` and any `.stderr`; and whatever is made from one of these (a property of it, a template or a `+` holding
  * it, `String()`, `JSON.stringify()`, a method called on it, a `new Error(...)` around it, an alias).
  *
  * A tainted value may reach only console.* (helpers called inside the line included), answerError (its error, never
  * its sentence), errorCode, reportHandledError, an instanceof, a comparison or a test (`.includes()`, `.test()`,
- * `is...()`, or any call whose answer is only tested), or the same value handed up (`throw err`, `return err`,
- * `reject(err)`, `callback(err)`, `Object.assign(err, ...)`). Anywhere else (a return, a throw, a stored property, a
- * call, the body of an arrow) is a use. So is a `new Refusal(...)` holding a tainted value or a path of Tars's own.
+ * `is...()`, or a function called by its name whose answer is only tested), or the same value handed up (`throw err`,
+ * `return err`, `reject(err)`, `callback(err)`, `emit('error', err)`, `Object.assign(err, ...)`). Anywhere else (a return, a throw, a stored property, a
+ * call, the body of an arrow) is a use. So is a `new Refusal(...)` holding a tainted value or a path of Tars's own,
+ * or a name made from one in its scope.
  * gitRefusal (core/chat-slots.ts) is allowed too: git's reason, each path cut to its last segment, without credentials.
+ *
+ * Not followed (planted as known limits in the guard's test): an allSettled result's `.reason`, and a child's stdout
+ * read on a failure path (`if (r.status !== 0) throw ... r.stdout`).
  *
  * A handler registered with ipcMain.handle itself is a use: what it throws reaches the window in its own words.
  * Through handle() (core/ipc-handle.ts), a throw is answered by answerError, and the use is named by its channel.
@@ -36,6 +41,10 @@ const ALLOWED = new Set(['errorCode', 'reportHandledError', 'gitRefusal']);
 const INVOKES = new Set(['handle', 'handleOnce']);
 const PREDICATES = new Set(['test', 'includes', 'startsWith', 'endsWith', 'has', 'some', 'every', 'indexOf', 'lastIndexOf', 'Boolean', 'Number']);
 const RETHROWS = new Set(['reject', 'callback', 'cb', 'done', 'next']);
+/** Calls whose last argument is a node-style callback, the error first: a child process's, and fs's but its watchers. */
+const NODE_CALLBACKS = new Set(['exec', 'execFile']);
+const NODE_CALLBACK_MODULES = new Set(['fs', 'child_process', 'cp']);
+const NOT_NODE_CALLBACKS = new Set(['watch', 'watchFile', 'unwatchFile', 'exists']);
 const PURE = new Set(['String', 'JSON.stringify', 'Array.from', 'Buffer.from', 'Object.assign']);
 const COMPARES = new Set([
   ts.SyntaxKind.InstanceOfKeyword, ts.SyntaxKind.InKeyword,
@@ -109,16 +118,22 @@ function functionOf(node) {
 
 /** Whether a function's parameter at `index` carries an error: see the header. */
 function carriesError(param, index, fn) {
+  // By its place, whatever its name and destructured or not: a rejection handler's, an 'error' listener's, a node
+  // callback's first parameter.
+  const call = fn.parent;
+  if (index === 0 && call && ts.isCallExpression(call) && call.arguments.includes(fn)) {
+    const { name: method, dotted } = calleeNames(call.expression);
+    if (method === 'catch' && call.arguments[0] === fn) return true;
+    if (method === 'then' && call.arguments[1] === fn) return true;
+    const [event] = call.arguments;
+    if (['on', 'once', 'addListener', 'prependListener'].includes(method) && event && ts.isStringLiteral(event) && event.text === 'error') return true;
+    const module = dotted && dotted !== method ? dotted.slice(0, dotted.indexOf('.')) : null;
+    const nodeStyle = NODE_CALLBACKS.has(method) || (NODE_CALLBACK_MODULES.has(module) && !NOT_NODE_CALLBACKS.has(method));
+    if (nodeStyle && call.arguments[call.arguments.length - 1] === fn) return true;
+  }
   if (!ts.isIdentifier(param.name)) return false;
   const name = param.name.text;
   if (name === 'stderr') return true;
-  const call = fn.parent;
-  if (index === 0 && call && ts.isCallExpression(call) && call.arguments.includes(fn)) {
-    const { name: method } = calleeNames(call.expression);
-    if (method === 'catch' && call.arguments[0] === fn) return true;
-    const [event] = call.arguments;
-    if (['on', 'once', 'addListener', 'prependListener'].includes(method) && event && ts.isStringLiteral(event) && event.text === 'error') return true;
-  }
   if (name !== 'err' && name !== 'error') return false;
   return !param.type || ERROR_TYPE.test(param.type.getText());
 }
@@ -149,15 +164,30 @@ export function rawErrorUses(text, fileName) {
   /** Above zero while visiting what a log line or an allowed call takes: nothing there is a use. */
   let quiet = 0;
   const quietly = (fn) => { quiet += 1; try { return fn(); } finally { quiet -= 1; } };
-  const declare = (nameNode, taint) => {
+  /** Beside each name, per scope: whether it holds a path of Tars's own, which a Refusal must not name. */
+  const PATH_OF = '\0path:';
+  const holdsTarsPath = (node) => {
+    let found = false;
+    const look = (n) => {
+      if (found) return;
+      const named = n.parent && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
+      if (ts.isIdentifier(n) && (TARS_PATH.test(n.text) || (!named && lookup(PATH_OF + n.text) === true))) found = true;
+      else if (ts.isCallExpression(n) && TARS_PATH_CALLS.has(calleeNames(n.expression).name)) found = true;
+      else ts.forEachChild(n, look);
+    };
+    look(node);
+    return found;
+  };
+  const declare = (nameNode, taint, tarsPath = false) => {
     if (ts.isIdentifier(nameNode)) {
       scopes[scopes.length - 1].set(nameNode.text, nameNode.text === 'stderr' ? 'source' : taint);
+      scopes[scopes.length - 1].set(PATH_OF + nameNode.text, tarsPath);
       return;
     }
     for (const element of nameNode.elements) {
       if (ts.isOmittedExpression(element)) continue;
       if (element.initializer) visit(element.initializer);
-      declare(element.name, taint);
+      declare(element.name, taint, tarsPath);
     }
   };
   const taintName = (name) => {
@@ -238,10 +268,13 @@ export function rawErrorUses(text, fileName) {
     if (PREDICATES.has(name) || /^is[A-Z]/.test(name ?? '')) { args.forEach(visit); return false; }
     if (receiver && ts.isPropertyAccessExpression(callee)) { args.forEach(visit); return !isTested(node); }
     const taints = args.map(visit);
-    if (!taints.some(Boolean) || isTested(node)) return false;
+    if (!taints.some(Boolean)) return false;
+    // A helper's answer only tested (missing(err), code(err)) shows nothing; a method's call may send it on its way.
+    if (isTested(node) && ts.isIdentifier(callee)) return false;
     if (PURE.has(dotted)) return true;
     const sameError = args.every((arg, i) => !taints[i] || isSameError(arg));
-    if ((RETHROWS.has(name) || name === 'emit') && sameError) return false;
+    const toErrorListeners = name === 'emit' && args.length > 0 && ts.isStringLiteralLike(args[0]) && args[0].text === 'error';
+    if ((RETHROWS.has(name) || toErrorListeners) && sameError) return false;
     note(node);
     return false;
   }
@@ -251,14 +284,7 @@ export function rawErrorUses(text, fileName) {
     const args = node.arguments ?? [];
     const taint = any(args);
     if (name !== 'Refusal') return taint;
-    let holdsPath = false;
-    const look = (n) => {
-      if (ts.isIdentifier(n) && TARS_PATH.test(n.text)) holdsPath = true;
-      if (ts.isCallExpression(n) && TARS_PATH_CALLS.has(calleeNames(n.expression).name)) holdsPath = true;
-      ts.forEachChild(n, look);
-    };
-    args.forEach(look);
-    if (taint || holdsPath) note(node);
+    if (taint || args.some(holdsTarsPath)) note(node);
     return false;
   }
 
@@ -306,7 +332,7 @@ export function rawErrorUses(text, fileName) {
         inScope(() => ts.forEachChild(node, visit));
         return false;
       case ts.SyntaxKind.VariableDeclaration:
-        declare(node.name, visit(node.initializer) ? 'alias' : false);
+        declare(node.name, visit(node.initializer) ? 'alias' : false, Boolean(node.initializer) && holdsTarsPath(node.initializer));
         return false;
       case ts.SyntaxKind.CatchClause:
         inScope(() => {

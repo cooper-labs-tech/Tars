@@ -27,6 +27,11 @@ import * as path from 'node:path';
  *    without which Discord refuses the bot's channel.send there;
  * 10. (gate of #200) discord:inviteUrl splits whatever the renderer sends: 50 MB
  *    of dots held the main process 3.3 s.
+ * 11. "test token" shows the error's own text when Discord cannot be reached or
+ *    does not answer in time ("fetch failed", a host, an errno), or says nothing
+ *    of the cause Tars can name: it must say the test did not finish, and why in
+ *    words, with its code. A token Discord refuses, and no token, are said as
+ *    before. Written before the change that answers it.
  *
  * Written after the adapter, not before it, against the repo's rule: each
  * test was then shown to bite by a mutant of the code it holds (see the PR).
@@ -439,14 +444,24 @@ describe('Settings > Discord: test token and send test', () => {
     expect(asked).toEqual([['https://discord.com/api/v10/users/@me', 'Bot dc-bot-token']]);
   });
 
-  it('says so when Discord refuses the token, when there is none, and when Discord does not answer', async () => {
+  it('says so when Discord refuses the token, and when there is none', async () => {
     registerDiscordHandlers({ getAppSettings: () => settings });
     globalThis.fetch = (async () => new Response('{"message":"401: Unauthorized"}', { status: 401 })) as typeof fetch;
     expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'Discord refused the token: reset it in the Developer Portal and paste the new one.' });
-    globalThis.fetch = (async () => { throw new Error('getaddrinfo ENOTFOUND discord.com'); }) as typeof fetch;
-    expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'Discord did not answer: getaddrinfo ENOTFOUND discord.com' });
     settings.discordBotToken = '';
     expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'Set the bot token first.' });
+  });
+
+  it('11. says the test did not finish, and why in words, when Discord cannot be reached or does not answer in time', async () => {
+    registerDiscordHandlers({ getAppSettings: () => settings });
+    const notFound = Object.assign(new Error('getaddrinfo ENOTFOUND discord.com'), { code: 'ENOTFOUND', syscall: 'getaddrinfo', hostname: 'discord.com' });
+    globalThis.fetch = (async () => { throw Object.assign(new TypeError('fetch failed'), { cause: notFound }); }) as typeof fetch;
+    expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'The Discord test did not finish: the server could not be reached.', code: 'offline' });
+    globalThis.fetch = (async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); }) as typeof fetch;
+    expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'The Discord test did not finish: it took too long to answer.', code: 'timeout' });
+    // A failure Tars cannot name: the sentence alone, nothing of the error's words.
+    globalThis.fetch = (async () => { throw new Error('getaddrinfo EAI_AGAIN discord.com'); }) as typeof fetch;
+    expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'The Discord test did not finish.' });
   });
 
   it('sends a test message to the detected channel, and waits for one', async () => {

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Refusal, errorCode, because, answerError, type ErrorCode } from '../../../electron/utils/answer-error';
+import { Refusal, errorCode, because, answerError, answerStatus, type ErrorCode } from '../../../electron/utils/answer-error';
 
 /**
  * What a handler answers when something fails (electron/utils/answer-error.ts): Tars's sentence, never the error's
@@ -27,6 +27,15 @@ import { Refusal, errorCode, because, answerError, type ErrorCode } from '../../
  * 9. A Refusal thrown across IPC reads "Refusal: <sentence>": Electron rejects with the error's
  *    toString(), and the window strips only "Error: ". Its name stays Error; main tells it by instanceof.
  * 10. Or, fixed, an Error whose message happens to read like a sentence is shown: only a Refusal passes as it is.
+ *
+ * A service that answers a request with a failure status (answerStatus) is no error, and the flow guard cannot see its
+ * body. Written before answerStatus:
+ * 11. The service's own answer reaches the person: its body (its words, a key it echoes, a path it names), or
+ *    "HTTP <status>". The answer must be the handler's sentence and the status in words, with its code: 401 and 403
+ *    the key was refused (`denied`), 404 not found (`missing`), 429 too many requests (`busy`), 5xx the service failed
+ *    on its side (`server-error`); any other status, the request was refused, and no code.
+ * 12. The body is lost to the developer, or logged at error level, where error reports would take a service's words, or
+ *    logged whole however long it is (a service's error page).
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';
@@ -63,7 +72,7 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
 ];
 /** What none of the answers may hold. */
 const LEAKS = [/\/Users\//, /sk-live/, /SECRET123/, /--token/, /ghp_/, /github\.com/, /example-company/, /127\.0\.0\.1/, /11434/, /\bE[A-Z]{3,}\b/, /SQLITE/, /SyntaxError/, /Command failed/, /database/, /tars-answer-error-none/, /fetch failed/, /aborted/, /\/Volumes\//];
-const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed'];
+const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed', 'server-error'];
 
 afterEach(() => { vi.restoreAllMocks(); });
 const quiet = () => ({ error: vi.spyOn(console, 'error').mockImplementation(() => {}), warn: vi.spyOn(console, 'warn').mockImplementation(() => {}) });
@@ -161,5 +170,57 @@ describe('the answer', () => {
     const answer = answerError('mcp', PLANTS[3][1], SENTENCE);
     expect(answer).toEqual({ error: SENTENCE });
     expect(answer).not.toHaveProperty('code');
+  });
+});
+
+describe('a service\'s failure status (answerStatus)', () => {
+  const SAID = 'The X API test failed.';
+  /** A service's body: its words, a key it echoes, a path it names. */
+  const BODY = '{"error":"invalid key sk-planted-0123","model":"/Users/someone/models/m.gguf"}';
+
+  it.each([
+    [401, 'the key was refused', 'denied'],
+    [403, 'the key was refused', 'denied'],
+    [404, 'it was not found', 'missing'],
+    [429, 'too many requests were made, so try again later', 'busy'],
+    [500, 'the service failed on its side', 'server-error'],
+    [503, 'the service failed on its side', 'server-error'],
+    [599, 'the service failed on its side', 'server-error'],
+  ] as const)('11. %i: the handler\'s sentence and the status in words, with its code', (status, words, code) => {
+    quiet();
+    expect(answerStatus('x', status, BODY, SAID)).toEqual({ error: `The X API test failed: ${words}.`, code });
+  });
+
+  it('11. any other status: the request was refused, and no code key', () => {
+    quiet();
+    for (const status of [400, 402, 405, 418, 422]) {
+      const answer = answerStatus('x', status, BODY, SAID);
+      expect(answer, String(status)).toEqual({ error: 'The X API test failed: the request was refused.' });
+      expect(answer, String(status)).not.toHaveProperty('code');
+    }
+  });
+
+  it('11. nothing of the body, nor the status\'s number', () => {
+    quiet();
+    for (const status of [400, 401, 404, 429, 500]) {
+      const { error } = answerStatus('x', status, BODY, SAID);
+      for (const leak of ['sk-planted', '/Users/someone', 'invalid key', 'HTTP', String(status)]) expect(error, `${status} ${leak}`).not.toContain(leak);
+    }
+  });
+
+  it('12. the body goes to the log at warn level, with the scope and the status, never at error level', () => {
+    const { error, warn } = quiet();
+    answerStatus('x', 401, BODY, SAID);
+    expect(error).not.toHaveBeenCalled();
+    const logged = warn.mock.calls.flat().map(String).join(' ');
+    for (const part of ['[x]', '401', BODY]) expect(logged).toContain(part);
+  });
+
+  it('12. a long body is logged up to its first 2,000 characters', () => {
+    const { warn } = quiet();
+    answerStatus('x', 502, 'x'.repeat(10_000), SAID);
+    const logged = warn.mock.calls.flat().map(String).join(' ');
+    expect(logged).toContain('x'.repeat(2_000));
+    expect(logged).not.toContain('x'.repeat(2_001));
   });
 });
