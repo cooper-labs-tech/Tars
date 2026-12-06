@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { closeTopLayer, openLayer, openLayerCount, pickOpener, topLayerIs, trapTarget, type LayerKey } from '../../src/lib/layer-stack';
 
 /**
@@ -46,6 +46,15 @@ import { closeTopLayer, openLayer, openLayerCount, pickOpener, topLayerIs, trapT
  *     (autofocus, the terminal), is taken for the opener, and gone with it;
  * 22. a menu walked with the arrows (several items focused in turn) returns
  *     focus to its last item instead of its trigger.
+ *
+ * Added after QA's mutant bench on #781 (reports/qa-batch-0612b.md, N3: L4
+ * and L5 stayed green), each through the window's own keydown, red on its
+ * mutant:
+ * 23. Shift+Tab is read as Tab: from the first control it does not wrap to
+ *     the last (L4, `trapTarget(..., false)`);
+ * 24. a control under `[inert]` counts as one Tab reaches: from the last
+ *     control the page can reach, Tab is left to the browser and leaves the
+ *     dialog, and Shift+Tab from outside lands on the inert one (L5).
  *
  * What only the real window can show (focus moved in on open, back to what
  * opened it on close, the dialog named by its title) is driven by
@@ -187,6 +196,78 @@ describe('Tab stays inside the top layer', () => {
     expect(trapTarget(4, 2, false)).toBeNull();
     expect(trapTarget(4, 3, true)).toBeNull();
     expect(trapTarget(4, 1, true)).toBeNull();
+  });
+});
+
+describe('Tab and Shift+Tab, through the window\'s keydown', () => {
+  // The suite runs without a DOM: a window that keeps its keydown listeners, a document with a focused element,
+  // and a layer's box holding controls that say whether they sit under `[inert]`.
+  type Control = { name: string; inert: boolean; focus: () => void; getClientRects: () => unknown[]; closest: (s: string) => unknown };
+  const g = globalThis as unknown as { window?: unknown; document?: unknown };
+  let listeners: Set<(e: unknown) => void>;
+  let focused: string[];
+
+  const control = (name: string, inert = false): Control => ({
+    name,
+    inert,
+    focus: () => { focused.push(name); },
+    getClientRects: () => [{}],
+    closest: (s: string) => (s === '[inert]' && inert ? {} : null),
+  });
+  const boxOf = (controls: Control[]) => ({
+    querySelectorAll: () => controls,
+    contains: (el: unknown) => controls.includes(el as Control),
+    focus: () => { focused.push('box'); },
+  });
+  function press(shiftKey: boolean, active: unknown) {
+    g.document = { activeElement: active, body: {} };
+    const event = {
+      key: 'Tab', shiftKey, altKey: false, ctrlKey: false, metaKey: false, isComposing: false,
+      defaultPrevented: false, preventDefault() { event.defaultPrevented = true; },
+    };
+    for (const l of [...listeners]) l(event);
+    return event;
+  }
+
+  beforeEach(() => {
+    listeners = new Set();
+    focused = [];
+    g.window = {
+      addEventListener: (type: string, l: (e: unknown) => void) => { if (type === 'keydown') listeners.add(l); },
+      removeEventListener: (type: string, l: (e: unknown) => void) => { if (type === 'keydown') listeners.delete(l); },
+    };
+  });
+
+  afterEach(() => {
+    while (opened.length) opened.pop()!();
+    delete g.window;
+    delete g.document;
+  });
+
+  it('goes back on Shift+Tab: from the first control to the last (23)', () => {
+    const [name, model, save] = [control('Name'), control('Model'), control('Save')];
+    opened.push(openLayer({ element: () => boxOf([name, model, save]) as unknown as HTMLElement, onClose: () => {} }));
+    expect(listeners.size).toBe(1);
+    const back = press(true, name);
+    expect(focused).toEqual(['Save']);
+    expect(back.defaultPrevented).toBe(true);
+    // The same key without Shift, from the last control, wraps forward.
+    focused = [];
+    expect(press(false, save).defaultPrevented).toBe(true);
+    expect(focused).toEqual(['Name']);
+  });
+
+  it('counts no control under [inert] (24)', () => {
+    const [name, save, behind] = [control('Name'), control('Save'), control('Field of a closed panel', true)];
+    opened.push(openLayer({ element: () => boxOf([name, save, behind]) as unknown as HTMLElement, onClose: () => {} }));
+    // Save is the last control Tab can reach: Tab wraps to the first, the browser would leave the dialog.
+    const forward = press(false, save);
+    expect(focused).toEqual(['Name']);
+    expect(forward.defaultPrevented).toBe(true);
+    // From the page under the dialog, Shift+Tab comes in on the last control Tab can reach.
+    focused = [];
+    press(true, control('On the page'));
+    expect(focused).toEqual(['Save']);
   });
 });
 
