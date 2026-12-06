@@ -79,6 +79,16 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *        refuses the pack, naming both versions, once, until the table is reviewed again;
  *     f. not said to be next's: each is listed as "<name> (vendored by next <version>)", once per folder and version,
  *        with the parts that ship it.
+ *     g. the table in the repo out of step with the next installed: reviewed for another version, an entry for a
+ *        folder that is not there or says enough on its own, a licence that is not permissive, a fact with no source.
+ *        Whether it answers every vendored folder that ships is the pack's own check (c), on the graph of the build.
+ * 16. (06/12, the orchestrator's decision, as for sharp: do not ship code Tars does not run) next itself is packed into
+ *     app.asar because `files` takes all of node_modules, though the main process never loads it and the renderer is a
+ *     static export: about 7,700 files, among them 153 vendored packages, @vercel/og under MPL-2.0. Ways it fails:
+ *     left in `files` (the folder, its package.json, a vendored file deep inside), a neighbour dropped with it
+ *     (next-x, @next/x), unpacked by asarUnpack; or left out while the main process or an MCP server loads next (an
+ *     import, a require, a dynamic import of next or next/<path>, in electron/, electron/dist when it is built, or an
+ *     mcp-* server's src).
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -505,7 +515,7 @@ describe('15. the packages next vendors, under next', () => {
     expect(message.match(/next-vendored\.json was reviewed/g)).toHaveLength(1);
   });
 
-  it('the table in the repo answers next 16.4.2 as installed: every vendored folder with no licence file or no declared licence', () => {
+  it('g. the table in the repo is reviewed for the next installed, each entry a vendored folder that needs it, permissive, with its source', () => {
     const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/third-party/next-vendored.json'), 'utf8'));
     const installed = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/next/package.json'), 'utf8')).version;
     expect(table.next).toBe(installed);
@@ -519,7 +529,8 @@ describe('15. the packages next vendors, under next', () => {
       const file = fs.readdirSync(dir).some(n => /^((un)?licen[cs]e|copying)([-._].*)?$/i.test(n));
       return !declared || !file;
     });
-    expect(needs.filter(f => !table.packages[f])).toEqual([]);
+    expect(Object.keys(table.packages).filter(f => !needs.includes(f))).toEqual([]);
+    expect(Object.keys(table.packages).length).toBeGreaterThan(0);
     for (const [name, e] of Object.entries(table.packages) as Array<[string, { licence: string; source: string }]>) {
       expect(tp.classify(e.licence).verdict, name).toBe('permissive');
       expect(e.source, name).toBeTruthy();
@@ -601,7 +612,7 @@ describe('13. sharp and @img, which nothing the app runs loads, are not packed',
     expect(packed(p)).toBe(false);
   });
 
-  it.for(['node_modules/@imgix/x/index.js', 'node_modules/sharp-x/index.js', 'node_modules/next/package.json', 'node_modules/better-sqlite3/package.json', 'out/index.html'])('still packs %s', p => {
+  it.for(['node_modules/@imgix/x/index.js', 'node_modules/sharp-x/index.js', 'node_modules/better-sqlite3/package.json', 'out/index.html'])('still packs %s', p => {
     expect(packed(p)).toBe(true);
   });
 
@@ -616,5 +627,37 @@ describe('13. sharp and @img, which nothing the app runs loads, are not packed',
     const loads = sources.filter(f => /(from\s+|require\(\s*|import\(\s*)['"](sharp|@img\/[^'"]+)['"]/.test(fs.readFileSync(f, 'utf8')));
     expect(loads.map(f => path.relative(ROOT, f))).toEqual([]);
     expect(fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf8')).toMatch(/unoptimized:\s*true/);
+  });
+});
+
+describe('16. next, which the main process never loads, is not packed', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { FileMatcher } = require('app-builder-lib/out/fileMatcher') as { FileMatcher: new (from: string, to: string, expand: (s: string) => string, patterns: string[]) => { createFilter(): (file: string, stat: { isDirectory(): boolean }) => boolean } };
+  const packs = new FileMatcher('/app', '/out', s => s, BUILD.files).createFilter();
+  const packed = (p: string) => packs(`/app/${p}`, { isDirectory: () => !/\.[a-z0-9]+$/i.test(p) });
+
+  it.for([
+    'node_modules/next', 'node_modules/next/package.json', 'node_modules/next/dist/server/next.js',
+    'node_modules/next/dist/compiled/@vercel/og/index.node.js', 'node_modules/next/dist/compiled/react/cjs/react.production.js',
+  ])('leaves out %s', p => {
+    expect(packed(p)).toBe(false);
+  });
+
+  it.for(['node_modules/next-x/index.js', 'node_modules/@next/x/index.js', 'node_modules/x/node_modules/next-y/index.js', 'electron/dist/main.js'])('still packs %s', p => {
+    expect(packed(p)).toBe(true);
+  });
+
+  it('unpacks none of it', () => {
+    expect(BUILD.asarUnpack.filter(p => /(^|\/)next(\/|\{|$)/.test(p))).toEqual([]);
+  });
+
+  it('only while neither the main process, built or not, nor an MCP server loads next', () => {
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.name === 'node_modules' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : /\.(ts|tsx|js|mjs|cjs)$/.test(e.name) ? [path.join(d, e.name)] : []));
+    const sources = [path.join(ROOT, 'electron'), ...fs.readdirSync(ROOT).filter(d => /^mcp-/.test(d)).map(d => path.join(ROOT, d, 'src'))].filter(d => fs.existsSync(d)).flatMap(walk);
+    expect(sources.length).toBeGreaterThan(100);
+    const LOADS = /(from\s+|require\(\s*|import\(\s*)['"]next(\/[^'"]*)?['"]/;
+    for (const sample of ["import x from 'next'", 'require("next/dist/server/next")', "await import('next/og')", "export { y } from 'next/headers'"]) expect(sample, sample).toMatch(LOADS);
+    for (const sample of ["import x from 'next-themes'", "require('@next/env')", "import y from './next'"]) expect(sample, sample).not.toMatch(LOADS);
+    expect(sources.filter(f => LOADS.test(fs.readFileSync(f, 'utf8'))).map(f => path.relative(ROOT, f))).toEqual([]);
   });
 });
