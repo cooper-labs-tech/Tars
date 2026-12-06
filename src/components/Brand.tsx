@@ -48,7 +48,7 @@ export function BrandMark({ size = 11 }: { size?: BrandMarkSize }) {
 
 /** The name beside the mark in the sidebar, in sans serif. */
 export function BrandWordmark({ className = 'text-[22px]' }: { className?: string }) {
-  return <span className={`font-sans font-semibold tracking-tight leading-none text-foreground ${className}`}>{BRAND_NAME}</span>;
+  return <span className={`font-sans font-semibold tracking-[-0.3px] leading-none text-foreground ${className}`}>{BRAND_NAME}</span>;
 }
 
 export function Brand({
