@@ -499,8 +499,11 @@ variable, a variable the `.pen` lacks, and a `b-*` colour no row names are each 
 colour spelt two ways is the same: case, `` `#000000` @ 70% ``, `#000000B3`, `rgba()`. A colour
 written another way (a name, `transparent`, `hsl()`, `oklch()`, `color-mix()`) is still a colour:
 listed, it is reported as a spelling the check cannot compare; unlisted, as a colour no token
-lists. Only what is plainly not a colour (a length, a number, a duration, a font, a keyword) is
-left alone.
+lists. A colour `@theme` writes for Tailwind's `bg-*`, `text-*` and `border-*` is accounted for
+only when its `var()` chain reaches a listed variable, as `--color-accent: var(--accent)` does.
+Only what is plainly not a colour (a length, a number, a duration, a font, a keyword) is
+left alone, and so is a colour written as bare channels, `--x: 12 80% 50%` used through
+`hsl(var(--x))`: it reads as three numbers. `globals.css` has none today.
 
 It prints every difference and exits 1 on any. It exits 2 when a copy cannot be read or is not
 what it should be: a missing file, a `.pen` that is not JSON or has no variables, a DESIGN.md

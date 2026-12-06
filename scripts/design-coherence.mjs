@@ -21,7 +21,9 @@
 //      @theme, var() chains followed to the colour they end on), equals the
 //      front matter's value;
 //   3. globals.css to DESIGN.md: every colour :root or .dark defines is listed
-//      by a row, or is a link of a listed variable's var() chain;
+//      by a row, or is a link of a listed variable's var() chain; and every
+//      colour @theme defines (bg-*, text-* and border-* read it) reaches a
+//      listed variable, or a link of one, through its own var() chain;
 //   4. DESIGN.md to the .pen: every row names its variable in the `.pen`
 //      column, and the .pen has it, with the front matter's value in each theme;
 //   5. the .pen to DESIGN.md: every b-* colour variable is named by a row.
@@ -101,13 +103,16 @@ const IDENT = /^-?[a-z][a-z0-9-]*$/i;
  * compare it, 'colour' when it is a colour written another way, 'not' when it
  * is plainly not a colour (a length, a number, a duration, a font, a keyword).
  * Anything it cannot place is a colour: a quiet green is the worse mistake.
+ * A var() inside a longer value decides nothing (a font stack naming the font
+ * next/font sets at run time): the variable it names is read where it is
+ * defined, on its own.
  */
 function kindOf(value) {
   const v = String(value).trim();
   if (canon(v)) return 'hex';
   if (COLOUR_IN.test(v)) return 'colour';
   if (NOT_COLOUR_FN.test(v)) return 'not';
-  const parts = v.replace(/"[^"]*"|'[^']*'/g, ' ').split(/[\s,/]+/).filter(Boolean);
+  const parts = v.replace(/"[^"]*"|'[^']*'|var\(\s*--[A-Za-z0-9-]+\s*\)/g, ' ').split(/[\s,/]+/).filter(Boolean);
   return parts.every((p) => NUMBER.test(p) || (IDENT.test(p) && !COLOUR_WORDS.has(p.toLowerCase()))) ? 'not' : 'colour';
 }
 
@@ -361,8 +366,9 @@ function compare({ front, rows }, css, pen) {
     }
   }
 
-  // 3. globals.css to DESIGN.md: a colour of :root or .dark that no row accounts for.
-  for (const name of new Set([...css.light.keys(), ...css.dark.keys()])) {
+  // 3. globals.css to DESIGN.md: a colour of :root or .dark that no row accounts for, and one of
+  //    @theme (which Tailwind's bg-*, text-* and border-* read) whose var() chain reaches none.
+  for (const name of new Set([...css.light.keys(), ...css.dark.keys(), ...css.theme.keys()])) {
     if (covered.has(name)) continue;
     const got = THEMES.map((th) => ({ th, g: resolve(css, th, name) }));
     const loop = got.find((x) => x.g.loop);
@@ -370,11 +376,16 @@ function compare({ front, rows }, css, pen) {
       out.push(`${name}: ${C} defines it, and its var() chain loops: ${loop.g.loop.join(' → ')}`);
       continue;
     }
-    const colour = got.find((x) => !x.g.missing && kindOf(x.g.value) !== 'not');
+    const themeOnly = !css.light.has(name) && !css.dark.has(name);
+    // A re-export (--color-accent: var(--accent)) is the listed variable's colour, accounted for.
+    const reaches = (g) => g.chain.slice(1).some((link) => covered.has(link));
+    const colour = got.find((x) => !x.g.missing && kindOf(x.g.value) !== 'not' && !(themeOnly && reaches(x.g)));
     if (!colour) continue; // plainly not a colour: a radius, a length, a font
-    const line = (css.light.get(name) ?? css.dark.get(name)).line;
+    const line = (css.light.get(name) ?? css.dark.get(name) ?? css.theme.get(name)).line;
     const shown = canon(colour.g.value) ?? `"${colour.g.value}"`;
-    out.push(`${name}: ${C}:${line} defines a colour (${shown} in ${colour.th}) that no token in DESIGN.md's Colors table lists`);
+    out.push(themeOnly
+      ? `${name}: ${C}:${line} defines a colour in @theme (${shown} in ${colour.th}) that reaches no variable DESIGN.md's Colors table lists`
+      : `${name}: ${C}:${line} defines a colour (${shown} in ${colour.th}) that no token in DESIGN.md's Colors table lists`);
   }
 
   // 4. DESIGN.md to the .pen, through the table's `.pen` column.
