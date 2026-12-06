@@ -128,14 +128,17 @@ export function pageShortcutDigit(e: KeyLike, platform: string, target: Shortcut
 /**
  * The Dashboard panel a shortcut focuses, as an index, or null. darwin/linux:
  * Ctrl plus 1..9 without Shift, as always. win32: Alt plus 1..9 alone, since
- * Ctrl plus a digit is the page there.
+ * Ctrl plus a digit is the page there. The digit is the key's place on the row
+ * (digitRowKey) on every platform: read from the character, as it was on
+ * macOS and Linux, an AZERTY keyboard, whose row types & é " ' (, never
+ * focused a panel (the Audit of #802, N3).
  */
 export function panelShortcutIndex(e: KeyLike, platform: string): number | null {
   if (platform !== 'win32') {
     if (!e.ctrlKey || e.shiftKey) return null;
-    return e.key >= '1' && e.key <= '9' && e.key.length === 1 ? parseInt(e.key, 10) - 1 : null;
+  } else if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) {
+    return null;
   }
-  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return null;
   const digit = digitRowKey(e);
   return digit && digit !== '0' ? parseInt(digit, 10) - 1 : null;
 }

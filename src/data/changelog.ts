@@ -11,7 +11,7 @@ export const CHANGELOG: Release[] = [
     version: '2.0.7',
     date: '2026-12-06',
     updates: [
-      'The Workspace\'s shortcuts work while you type in a terminal. On macOS and Linux, Ctrl+3 to Ctrl+8 focus their panel, and everywhere Ctrl+Tab moves to the next tab. Until now the terminal took these keys and sent them to the agent: Ctrl+3 reached Claude Code as Escape, which interrupted its turn. Escape itself still goes to the agent.',
+      'The Workspace\'s shortcuts work while you type in a terminal. On macOS and Linux, Ctrl and a digit focus that panel when it is on screen, on an AZERTY keyboard too, and everywhere Ctrl+Tab moves to the next tab. Until now the terminal took these keys and sent them to the agent: Ctrl+3 reached Claude Code as Escape, which interrupted its turn. It still does when no third panel is on screen and in a terminal outside the Workspace, and Escape itself still goes to the agent.',
     ],
   },
   {
