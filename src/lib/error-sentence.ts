@@ -35,58 +35,37 @@ function rawText(err: unknown): string {
   }
 }
 
-/**
- * What main's handle() throws for a call that failed (#826), past Electron's prefix: its sentence, with the cause's
- * clause when main can name one ("Tars could not finish that: the server could not be reached."), or a Refusal, a
- * sentence Tars wrote for the person, as it is.
- */
+/** Electron's words before what main's handle() threw. */
 const HANDLED = /^Error invoking remote method '[^']*': Error: /;
-const HANDLE_SENTENCE = /^Tars could not finish that[.:]/;
+/** handle()'s sentence for a channel with none of its own and a cause it cannot name: it says less than the page. */
+const HANDLE_FAILED = 'Tars could not finish that.';
 
 /**
  * A Hermes call that failed, thrown or answered `{ success: false, error }`,
- * in words: down, slow, not found, refusing TLS, not set up, or its connection
- * unreadable, each with what to do. `at` is the gateway's address as the user
- * set it, named when it is known; `otherwise` is the sentence for any other
- * refusal (an HTTP status, a gateway's own detail). The raw failure is logged,
- * never shown: main's answer for an unreadable connection holds its file's
- * path. Under main's handle() (#826) the errno is gone and its clause says the
- * cause; a Refusal it passes, a sentence of Tars's, is shown as it is.
+ * in words. Main says what happened and what to do (#826): a Refusal chosen
+ * by the error's code, which names the gateway's host ("Hermes does not
+ * answer at 127.0.0.1:8642. Start Hermes, or check its address in
+ * Settings."), or its sentence with the cause's clause. Those words are shown
+ * as they are, past Electron's prefix. `otherwise` is the page's sentence for
+ * the rest: anything raw (a path among it), nothing, or main's bare "Tars
+ * could not finish that.". The failure is logged, always.
  */
-export function hermesFailureSentence(err: unknown, { at, otherwise }: { at?: string | null; otherwise: string }): string {
-  const raw = rawText(err);
-  const where = at ? ` at ${at}` : '';
-  const said = HANDLED.test(raw) ? raw.replace(HANDLED, '').trim() : '';
-  // A Refusal first: it carries its own cause and advice, which the branches below, reading raw words, would rewrite.
+export function hermesFailureSentence(err: unknown, { otherwise }: { otherwise: string }): string {
+  const said = rawText(err).replace(HANDLED, '').trim();
   // A sentence, as Tars writes one: a node error's words seldom start with a capital and end on a full stop.
-  if (/^[A-Z][\s\S]*\.$/.test(said) && !HANDLE_SENTENCE.test(said) && !looksRaw(said)) return failureSentence(err, said);
-  let sentence = otherwise;
-  if (/not configured|Invalid gateway URL|ERR_INVALID_URL/i.test(raw)) {
-    sentence = 'No Hermes gateway is set up yet. Add one in Settings.';
-  } else if (/save the connection again/i.test(raw)) {
-    sentence = 'Tars could not read the Hermes connection. Save it again in Settings, Hermes.';
-  } else if (/ECONNREFUSED|: the server could not be reached\.$/.test(raw)) {
-    sentence = `Hermes does not answer${where}. Start Hermes, or check its address in Settings.`;
-  } else if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|\btimeout\b|timed out|: it took too long to answer\.$/i.test(raw)) {
-    sentence = `Hermes did not answer in time${where}. It may be offline, or out of the network's reach.`;
-  } else if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(raw)) {
-    sentence = `Tars could not find the Hermes host${where}. Check its address in Settings.`;
-  } else if (/CERT|SSL|self.signed|DEPTH_ZERO/i.test(raw)) {
-    // CERT, read without case, takes handle()'s clause too: "the server's certificate was refused".
-    sentence = `Hermes refused the secure connection${where}. Check its certificate, or use http for a tunnelled port.`;
-  }
-  return failureSentence(err, sentence);
+  const main = /^[A-Z][\s\S]*\.$/.test(said) && said !== HANDLE_FAILED && !looksRaw(said);
+  return failureSentence(err, main ? said : otherwise);
 }
 
 /**
  * A Hermes answer `{ success: false, error }`: the gateway's own words when
  * they are words (a bad expression's list of the forms it takes, "Task not
- * found"), shown as they are; a bare status, main's sentence naming the
- * connection's file, anything raw, or nothing, through hermesFailureSentence.
+ * found"), shown as they are; a bare status, anything raw (a sentence that
+ * names a file among it), or nothing, through hermesFailureSentence.
  */
 export function hermesAnswerSentence(error: string | null | undefined, otherwise: string): string {
   const words = error?.trim() ?? '';
-  const theirs = words && !looksRaw(words) && !/^HTTP \d+$/.test(words) && !/save the connection again/i.test(words);
+  const theirs = words && !looksRaw(words) && !/^HTTP \d+$/.test(words);
   return theirs ? words : hermesFailureSentence(error, { otherwise });
 }
 
