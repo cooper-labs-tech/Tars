@@ -1312,7 +1312,7 @@ function registerSkillHandlers(deps: IpcHandlerDependencies): void {
     });
 
     return { id, repo };
-  });
+  }, 'Tars could not start the installation.');
 
   // Write to skill installation PTY
   handle('skill:install-write', async (_event, { id, data }: { id: string; data: string }) => {
@@ -1505,7 +1505,7 @@ function registerPluginHandlers(deps: IpcHandlerDependencies): void {
     });
 
     return { id };
-  });
+  }, 'Tars could not start the installation.');
 
   // Write to plugin installation PTY
   handle('plugin:install-write', async (_event, { id, data }: { id: string; data: string }) => {
@@ -2889,7 +2889,7 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
     });
 
     return id;
-  });
+  }, 'Tars could not open a terminal.');
 
   // Write to quick terminal PTY
   handle('shell:writePty', async (_event, { ptyId, data }: { ptyId: string; data: string }) => {

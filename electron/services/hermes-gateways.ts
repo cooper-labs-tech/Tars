@@ -43,7 +43,7 @@ export function isGatewayId(id: unknown): id is string {
 }
 
 function assertGatewayId(id: unknown): asserts id is string {
-  if (!isGatewayId(id)) throw new Error('Not a gateway: an id is "default" or "gw-" and 6 hex.');
+  if (!isGatewayId(id)) throw new Refusal('Not a gateway: an id is "default" or "gw-" and 6 hex.');
 }
 
 /** A gateway's secret file: the default's as it always was, another's beside it. */

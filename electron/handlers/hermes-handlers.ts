@@ -490,7 +490,7 @@ export function registerHermesHandlers(): void {
 
   // ── Kanban (the board lives in Hermes; Tars is a client) ──
   handle('hermes:kanban:board', async (_event, params: { board?: string } = {}) => {
-    return fetchHermesBoard(readConnection(), params?.board);
+    return viaGateway(conn => fetchHermesBoard(conn, params?.board));
   });
 
   handle('hermes:kanban:createTask', async (_event, task: Record<string, unknown>) => {
