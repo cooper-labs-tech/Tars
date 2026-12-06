@@ -8,6 +8,8 @@ import { ownerWords } from '../owner-words';
 import { projectKeyOf } from './phone-state';
 import { inboxItemForReply } from '../owner-inbox';
 import { twoZones } from '../../utils/two-zones';
+import { NOT_PAIRED_FOR } from './device-auth';
+import type { MobileRight } from './device-registry';
 import type { Chat } from '../chats';
 
 /**
@@ -203,8 +205,11 @@ const GO_AHEAD_REFUSED: Record<string, number> = { neither: 400, unknown: 404, d
  * - to a question: its answer (`answerQuestion`); to a Sentry go-ahead: its answer, "oui" or "non" (error-triage.ts);
  *   the first answer wins on whichever channel, and a later one is 409 with what it was (S13);
  * - to a word from Tars: 409, it reaches nobody; to an item kept before Tars kept where a reply goes: 409.
+ * The route asks for the right to write, which a reply to a report or a message needs; a question's answer and a
+ * go-ahead's need the right to answer too, as their own routes do, or they are 403 before anything is decided (the
+ * Audit's M1 on #806).
  */
-export async function replyToInbox(id: string, body: unknown, now = Date.now()): Promise<Answer> {
+export async function replyToInbox(id: string, body: unknown, now: number, phone: { rights: readonly MobileRight[] }): Promise<Answer> {
   const said = ownersWords(body, 'A reply');
   if ('status' in said) return said;
   const { words } = said;
@@ -216,6 +221,7 @@ export async function replyToInbox(id: string, body: unknown, now = Date.now()):
   const type = split < 0 ? ref : ref.slice(0, split);
   const refId = split < 0 ? '' : ref.slice(split + 1);
 
+  if ((type === 'question' || type === 'sentry') && !phone.rights.includes('answer')) return { status: 403, body: { error: NOT_PAIRED_FOR } };
   if (type === 'question') return answerQuestion(refId, { text: words }, now);
   if (type === 'sentry') {
     // Loaded here: the triage brings the board and Sentry's client with it.

@@ -127,9 +127,9 @@ const ROUTES: Route[] = [
   {
     // A reply to an item of the owner's inbox, where a reply on Telegram to the same message goes: the chat or the
     // project it came from, the question it asked, the Sentry go-ahead it asked for, the first answer winning (S13).
-    // By the act key.
+    // By the act key; a question's answer and a go-ahead's need the right to answer too (phone-acts.ts, the Audit's M1).
     method: 'POST', path: /^\/api\/mobile\/v1\/inbox\/([0-9a-f-]{36})\/reply$/, need: 'act', right: 'write',
-    run: (_device, { param, body }) => replyToInbox(param ?? '', body),
+    run: (device, { param, body }) => replyToInbox(param ?? '', body, Date.now(), device),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).

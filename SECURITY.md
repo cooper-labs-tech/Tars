@@ -1230,11 +1230,16 @@ item, never where its reply goes. A reply to Tars's report goes to the
 project's inbox chat; to a message a chat sent, to that chat, or to the inbox
 chat once that chat is gone; both after the phone's line, under what they
 answer, the owner's words alone recorded as theirs. A reply to a question is
-its answer, as above. A reply to a Sentry go-ahead is its "oui" or "non",
+its answer, as above, and a reply to a Sentry go-ahead its "oui" or "non": both
+need the right to answer as well, as the questions' own route does, and a phone
+paired without it is refused (403) before anything is decided. A go-ahead is
 decided as on Telegram: the first answer wins on whichever channel, an answer
-given while another waits for the board to archive the task is refused, and a
-later one is a 409 saying what was decided. Neither word is a 400, and nothing
-is sent on the relay for a phone's answer. A reply to a word from Tars reaches
+given while another waits for the board to archive the task is refused and told
+to reply again should that one fail, and a later one is a 409 saying what was
+decided. Each write of the go-aheads reads the file again and changes only what
+it owns, with no wait in between, so an answer given while the triage waits for
+Sentry, the board or the relay is never written over. Neither word is a 400,
+and nothing is sent on the relay for a phone's answer. A reply to a word from Tars reaches
 nobody (409), and so does one to an item kept before Tars kept where a reply
 goes.
 

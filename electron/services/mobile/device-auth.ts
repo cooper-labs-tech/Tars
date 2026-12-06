@@ -21,6 +21,9 @@ const SKEW_S = 60;
 const NONCE_KEEP_MS = 120_000;
 const DEVICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** A phone refused a right it was not paired with: by a route, here, or by an act that needs more than its route (phone-acts.ts). */
+export const NOT_PAIRED_FOR = 'This phone was not paired with that right.';
+
 export interface ProofCheck {
   method: string;
   /** The path and query as received (`req.url`), never a decoded form. */
@@ -102,7 +105,7 @@ export function proofVerifier(deps: { now(): number; startedAt: number; find(id:
       const standing = device.revokedAt !== undefined ? 'revoked' : now - device.lastSeenAt > LAPSE_MS ? 'lapsed' : 'live';
       if (standing !== 'live') return { ok: false, status: 410, error: standing, standing, device, canonical };
       if (c.need === 'act' && kid !== 'act') return { ok: false, status: 403, error: 'This act is signed with the key that asks for Face ID.', device, canonical };
-      if (c.right && !device.rights.includes(c.right)) return { ok: false, status: 403, error: 'This phone was not paired with that right.', device, canonical };
+      if (c.right && !device.rights.includes(c.right)) return { ok: false, status: 403, error: NOT_PAIRED_FOR, device, canonical };
       return { ok: true, device, kid, canonical };
     },
   };
