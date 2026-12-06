@@ -193,15 +193,17 @@ export function relayWasSent(ref: string): boolean {
 
 type Answer = { status: number; body: unknown };
 
+/** No Hermes connection to call through: a call that got no answer otherwise means Hermes is unreachable. */
+class NoConnection extends Error {}
+
 async function call(method: 'GET' | 'POST', route: string, body?: unknown): Promise<Answer> {
   const conn = usableHermesConnection();
-  if (!conn) throw Object.assign(new Error(STATE_WORDS['no-connection']), { relayState: 'no-connection' as RelayState });
+  if (!conn) throw new NoConnection(STATE_WORDS['no-connection']);
   return hermesRequest(resolveHermesBaseUrl(conn), `${ROUTES}/${route}`, { method, body, token: sessionToken(conn), timeoutMs: 10_000 });
 }
 
-/** What an answer, or the lack of one, says about the relay. */
-function stateOf(answer: Answer | null, err?: unknown): RelayState {
-  if (!answer) return (err as { relayState?: RelayState } | undefined)?.relayState ?? 'unreachable';
+/** What an answer says about the relay. */
+function stateOf(answer: Answer): RelayState {
   if (answer.status === 404) return 'plugin-missing';
   if (answer.status === 401 || answer.status === 403) return 'unauthorized';
   if (answer.status === 503) return 'not-configured';
@@ -215,7 +217,7 @@ async function trySend(message: RelayMessage, now: number): Promise<{ messageId?
   try {
     answer = await call('POST', 'send', { text: message.text, kind: message.kind, ref: message.ref, project: projectWord(message.projectPath) });
   } catch (err) {
-    return { state: stateOf(null, err) };
+    return { state: err instanceof NoConnection ? 'no-connection' : 'unreachable' };
   }
   if (answer.status === 400) {
     const detail = (answer.body as { detail?: unknown } | null)?.detail;
@@ -374,7 +376,8 @@ export async function relayTick(now: number = Date.now()): Promise<void> {
     try {
       answer = await call('GET', 'status');
     } catch (err) {
-      setStatus({ state: stateOf(null, err), lastError: STATE_WORDS[stateOf(null, err)], checkedAt: new Date(now).toISOString() });
+      const state: RelayState = err instanceof NoConnection ? 'no-connection' : 'unreachable';
+      setStatus({ state, lastError: STATE_WORDS[state], checkedAt: new Date(now).toISOString() });
       return;
     }
     const state = stateOf(answer) === 'ready' && (answer.body as { configured?: unknown } | null)?.configured === false

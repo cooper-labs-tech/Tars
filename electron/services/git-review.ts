@@ -73,10 +73,9 @@ async function tryGit(cwd: string, args: string[]): Promise<string> {
  */
 async function gitPatch(cwd: string, args: string[], limit: number): Promise<{ text: string; cut: boolean }> {
   try {
-    return { text: await git(cwd, args, limit), cut: false };
-  } catch (err) {
-    const { code, stdout } = err as { code?: string; stdout?: string };
-    if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return { text: stdout ?? '', cut: true };
+    const { stdout, cut } = await safeGit(cwd, args, { maxBuffer: limit, timeout: 30_000, cut: true });
+    return { text: stdout, cut: cut === true };
+  } catch {
     return { text: '', cut: false };
   }
 }

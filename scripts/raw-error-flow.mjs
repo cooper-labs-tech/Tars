@@ -17,6 +17,10 @@
  * or a name made from one in its scope.
  * gitRefusal (core/chat-slots.ts) is allowed too: git's reason, each path cut to its last segment, without credentials,
  * or the cause in Tars's words. So is describeSecretFileError (utils/secret-file.ts): a file's failure in Tars's words.
+ * And NoTerminalLeft's three helpers, markNoTerminal and noTerminalAnswer (core/no-terminal.ts) and apiAnswerForError
+ * (core/pty-pool.ts): a full machine's sentence, Tars's own count, and nothing of any other error.
+ * An allowed helper's own body, in the file named beside it in ALLOWED, is not read: it is where an error becomes
+ * Tars's words, and its own tests say what it lets through. The same name in another file is read as any function.
  *
  * Not followed (planted as known limits in the guard's test): an allSettled result's `.reason`, and a child's stdout
  * read on a failure path (`if (r.status !== 0) throw ... r.stdout`).
@@ -40,7 +44,16 @@ import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript';
 
 const LISTENS = new Set(['handle', 'handleOnce', 'on', 'once']);
-const ALLOWED = new Set(['errorCode', 'reportHandledError', 'gitRefusal', 'describeSecretFileError']);
+/** The helpers a tainted value may be handed to, each with the file whose own body of it is not read: see the header. */
+const ALLOWED = new Map([
+  ['errorCode', 'electron/utils/answer-error.ts'],
+  ['reportHandledError', 'electron/services/error-reports/handled.ts'],
+  ['gitRefusal', 'electron/core/chat-slots.ts'],
+  ['describeSecretFileError', 'electron/utils/secret-file.ts'],
+  ['markNoTerminal', 'electron/core/no-terminal.ts'],
+  ['noTerminalAnswer', 'electron/core/no-terminal.ts'],
+  ['apiAnswerForError', 'electron/core/pty-pool.ts'],
+]);
 /** What registers a handler whose throw rejects the window's call (ipcMain.on's listeners answer nothing). */
 const INVOKES = new Set(['handle', 'handleOnce']);
 const PREDICATES = new Set(['test', 'includes', 'startsWith', 'endsWith', 'has', 'some', 'every', 'indexOf', 'lastIndexOf', 'Boolean', 'Number']);
@@ -262,7 +275,9 @@ export function rawErrorUses(text, fileName) {
   }
 
   function visitFunction(fn) {
-    inScope(() => {
+    // An allowed helper's own body, in its own file, is where an error becomes Tars's words: its tests read it.
+    const own = ALLOWED.get(functionOf(fn)) === fileName;
+    const body = () => inScope(() => {
       fn.parameters.forEach((param, index) => {
         if (param.initializer) visit(param.initializer);
         declare(param.name, carriesError(param, index, fn) ? 'source' : false);
@@ -271,6 +286,8 @@ export function rawErrorUses(text, fileName) {
       if (ts.isBlock(fn.body)) fn.body.statements.forEach(visit);
       else sink(fn.body);
     });
+    if (own) quietly(body);
+    else body();
     return false;
   }
 

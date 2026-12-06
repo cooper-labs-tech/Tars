@@ -53,7 +53,8 @@ import { fileId, isUnderSafeRoot, withoutHomeCover, type HomeRootDeps } from './
  * one name.
  */
 
-const code = (err: unknown) => (err as NodeJS.ErrnoException | undefined)?.code;
+/** Whether a name on the way does not exist: any other failure ends the walk. */
+const isMissing = (err: unknown) => (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
 
 /**
  * The real path of `target`, links followed; for a target that does not exist,
@@ -65,7 +66,7 @@ export function realTarget(target: string): string | undefined {
   try {
     return fs.realpathSync.native(target);
   } catch (err) {
-    if (code(err) !== 'ENOENT') return undefined;
+    if (!isMissing(err)) return undefined;
   }
   const missing: string[] = [];
   for (let dir = target; ;) {
@@ -74,7 +75,7 @@ export function realTarget(target: string): string | undefined {
       fs.lstatSync(dir);
       return undefined;
     } catch (err) {
-      if (code(err) !== 'ENOENT') return undefined;
+      if (!isMissing(err)) return undefined;
     }
     const parent = path.dirname(dir);
     if (parent === dir) return undefined;
@@ -83,7 +84,7 @@ export function realTarget(target: string): string | undefined {
     try {
       return path.join(fs.realpathSync.native(dir), ...missing);
     } catch (err) {
-      if (code(err) !== 'ENOENT') return undefined;
+      if (!isMissing(err)) return undefined;
     }
   }
 }

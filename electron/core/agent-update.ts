@@ -8,6 +8,7 @@ import { orchestratorMoved } from './chat-identity';
 import { launchSettings, changedLaunchSettings, restartForSettings, type RestartOutcome } from './agent-restart';
 import { assignRole, requestedRole } from './agent-role';
 import { planModeRefusal } from '../providers/plan-mode';
+import { answerError } from '../utils/answer-error';
 import { skillsProblem } from '../utils/skill-name';
 import { handedFolderProblem } from '../utils/handed-folder';
 import type { AgentStatus, WorktreeConfig, AgentCharacter, AgentProvider, AgentPermissionMode, AgentEffort, AgentRole } from '../types';
@@ -111,7 +112,8 @@ export async function updateAgent(params: AgentUpdate, opts: AgentUpdateOptions 
   try {
     role = requestedRole(params);
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    // A role it does not know: the Refusal's own sentence.
+    return { success: false, error: answerError('agent:update', err, 'The role could not be read.').error };
   }
   // Every check first, git's included: a save refused changes nothing on the record and kills no terminal, as
   // the Agents page tells the user ("Not saved: <reason>. Your changes are still here."). The name, the CLI and

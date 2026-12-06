@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import type { PreviousRun } from './run-state';
 import { envelopeValue } from '../utils/envelope-value';
 import { twoZones } from '../utils/two-zones';
+import { answerError } from '../utils/answer-error';
 
 /**
  * After Tars stopped abruptly, the agents that were working are resumed with a
@@ -174,7 +175,8 @@ export async function resumeInterrupted(previous: PreviousRun, deps: ResumeDeps)
     try {
       result = await deps.launch(agent.id, note);
     } catch (err) {
-      result = { success: false, error: (err as Error).message };
+      // Its cause in words, a full machine's sentence as it is; the error itself goes to the log.
+      result = { success: false, error: answerError('resume', err, 'The launch failed.').error };
     }
     if (!result.success) {
       log(`[resume] ${agent.id}: could not be resumed: ${result.error ?? 'the launch failed'}`);

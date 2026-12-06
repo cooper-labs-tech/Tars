@@ -1,4 +1,4 @@
-import { execFile, execFileSync, type ExecFileOptions, type StdioOptions } from 'child_process';
+import { execFile, execFileSync, type StdioOptions } from 'child_process';
 import * as os from 'os';
 import { gitCommand } from '../platform/git-command';
 
@@ -137,15 +137,21 @@ export interface SafeGitOptions {
   env?: GitEnv;
   maxBuffer?: number;
   timeout?: number;
+  /** Past maxBuffer, what was read, marked `cut`, rather than a failure: a patch shown up to a size. */
+  cut?: boolean;
 }
 
-/** git, asynchronously, with no program of the repository's: what execFile('git', ...) promisified gave. */
-export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions = {}): Promise<{ stdout: string; stderr: string }> {
+/**
+ * git, asynchronously, with no program of the repository's: what execFile('git', ...) promisified gave, but for a
+ * success's stderr (git's warnings, which nobody read). A failure keeps both on the error, as execFile's did.
+ */
+export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions = {}): Promise<{ stdout: string; cut?: true }> {
   const env = safeGitEnv(process.env, opts.env);
-  const call = (argv: string[], o: ExecFileOptions = {}) => new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    execFile(gitCommand(), argv, { cwd, env, encoding: 'utf8', maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024, timeout: opts.timeout ?? 30_000, windowsHide: true, ...o }, (err, stdout, stderr) => {
-      if (err) reject(Object.assign(err, { stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }));
-      else resolve({ stdout: String(stdout), stderr: String(stderr) });
+  const call = (argv: string[], cut = false) => new Promise<{ stdout: string; cut?: true }>((resolve, reject) => {
+    execFile(gitCommand(), argv, { cwd, env, encoding: 'utf8', maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024, timeout: opts.timeout ?? 30_000, windowsHide: true }, (err, stdout, stderr) => {
+      if (err && cut && (err as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') resolve({ stdout: String(stdout ?? ''), cut: true });
+      else if (err) reject(Object.assign(err, { stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }));
+      else resolve({ stdout: String(stdout) });
     });
   });
   let filters: string[] = [];
@@ -153,7 +159,7 @@ export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions 
     // No filter configured: git config exits 1 with nothing to say.
     filters = filterOverrides(await call(['--no-optional-locks', ...globals(), ...LOOKUP]).then((r) => r.stdout, () => ''));
   }
-  return call(argvOf(args, filters));
+  return call(argvOf(args, filters), opts.cut === true);
 }
 
 /** git, synchronously, the same way: what execFileSync('git', ...) gave (a Buffer, unless an encoding is asked for). */

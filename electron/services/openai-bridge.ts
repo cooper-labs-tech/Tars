@@ -5,6 +5,7 @@ import { OPENAI_BRIDGE_PORT } from '../constants';
 import { bridgeAuthorized } from './bridge-token';
 import { readAppSettingsFromDisk, isValidOpenAIBaseUrl } from '../providers/cli-provider';
 import type { AppSettings } from '../types';
+import { Refusal, answerError } from '../utils/answer-error';
 
 /**
  * WHY THIS FILE EXISTS
@@ -165,7 +166,7 @@ function blockToOpenAIContentPart(block: Json): Record<string, unknown> {
   }
   // Fail loudly rather than silently drop: a block Tars doesn't understand
   // is a turn the agent will misinterpret if it goes through half-translated.
-  throw new Error(`Unsupported Anthropic content block type for Venice: ${block.type}`);
+  throw new Refusal(`Unsupported Anthropic content block type for Venice: ${block.type}`);
 }
 
 function anthropicMessagesToOpenAI(messages: Json[]): OAMessage[] {
@@ -212,7 +213,7 @@ function anthropicMessagesToOpenAI(messages: Json[]): OAMessage[] {
           // back, so it is dropped rather than failed (see file header).
           break;
         default:
-          throw new Error(`Unsupported Anthropic content block type for Venice: ${block.type}`);
+          throw new Refusal(`Unsupported Anthropic content block type for Venice: ${block.type}`);
       }
     }
 
@@ -467,7 +468,8 @@ async function handleMessages(
   try {
     openAIBody = anthropicRequestToOpenAI(anthropicBody);
   } catch (err) {
-    sendError(res, 400, 'invalid_request_error', (err as Error).message);
+    // A block it cannot translate says so in its own words (a Refusal); anything else, Tars's sentence.
+    sendError(res, 400, 'invalid_request_error', answerError('openai-bridge', err, 'The request could not be translated for the provider.').error);
     return;
   }
 
