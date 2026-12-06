@@ -123,6 +123,7 @@ vi.mock('../../../electron/utils/broadcast', () => ({
 import { registerClaudeAccountsHandlers, CLAUDE_ACCOUNTS_CHANNELS } from '../../../electron/handlers/claude-accounts-handlers';
 import { accountsFile } from '../../../electron/services/claude-accounts/registry';
 import { resetAccountState } from '../../../electron/services/claude-accounts/state';
+import { useTestPtyMax } from '../../../electron/core/pty-spawn';
 import type { ClaudeAccountsView, ClaudeAccountState } from '../../../electron/types';
 
 let fake: FakeClaude;
@@ -311,7 +312,20 @@ describe.skipIf(claudeAccountsNotPorted())('adding and signing in', () => {
     expect(await call('claude-accounts:login-start', { id: 'acct-ffffff' })).toMatchObject({ success: false });
   });
 
-  it.todo('says a machine with no terminal left word for word, and opens none');
+  it('says a machine with no terminal left word for word, and opens none', async () => {
+    const a = await add('Max two');
+    const before = spawned.length;
+    // The pool of a spec: full once Tars's own terminals reach 0, so spawnPty throws a real NoTerminalLeft.
+    useTestPtyMax(0);
+    try {
+      const r = await call<{ success: boolean; error?: string; code?: string }>('claude-accounts:login-start', { id: a.id });
+      expect(r).toEqual({ success: false, error: expect.stringMatching(/^No terminal can be opened on this machine: 0 of 0 are in use/) });
+      expect(r.error).not.toMatch(/sign-in terminal|NoTerminalLeft/);
+      expect(spawned.length).toBe(before);
+    } finally {
+      useTestPtyMax(null);
+    }
+  });
 });
 
 describe.skipIf(claudeAccountsNotPorted())('removing', () => {

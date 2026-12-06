@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Refusal, errorCode, because, answerError, answerStatus, type ErrorCode } from '../../../electron/utils/answer-error';
+import { NoTerminalLeft } from '../../../electron/core/pty-pool';
 
 /**
  * What a handler answers when something fails (electron/utils/answer-error.ts): Tars's sentence, never the error's
@@ -153,7 +154,21 @@ describe('a Refusal, a sentence Tars throws on purpose', () => {
 });
 
 describe('a full machine\'s sentence (NoTerminalLeft)', () => {
-  it.todo('14. passes as it is, with no code, logged at warn level; another error that reads like it does not');
+  it('14. passes as it is, with no code, logged at warn level; another error that reads like it does not', () => {
+    const { error, warn } = quiet();
+    const full = new NoTerminalLeft({ inUse: 255, max: 256, tars: 250, open: 250 }, 'darwin');
+    const answer = answerError('accounts', full, SENTENCE);
+    expect(answer).toEqual({ error: full.message });
+    expect(answer.error).toMatch(/^No terminal can be opened on this machine: 255 of 256 are in use/);
+    expect(answer.error).not.toMatch(/^NoTerminalLeft/);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain(full.message);
+
+    // Its words, not its name, on another error: a machine's error all the same.
+    const alike = new Error(full.message);
+    expect(answerError('accounts', alike, SENTENCE)).toEqual({ error: SENTENCE });
+  });
 });
 
 describe('the code', () => {
