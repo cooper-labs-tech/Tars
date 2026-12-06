@@ -32,8 +32,38 @@ export function normaliseLessonText(raw: string): { text: string } | { refusal: 
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A word of the text, whole: not inside a longer word (letters, digits, `_` and `-` count as inside). */
+/** A fleet name, whole: not inside a longer word (letters, digits, `_` and `-` count as inside), so "tars-slot" is no "tars". */
 const wholeWord = (word: string) => new RegExp(`(?:^|[^A-Za-z0-9_-])(${escape(word)})(?![A-Za-z0-9_-])`, 'i');
+
+const isLetter = (c: string | undefined): boolean => c !== undefined && /[A-Za-z]/.test(c);
+const isLower = (c: string | undefined): boolean => c !== undefined && c >= 'a' && c <= 'z';
+const isUpper = (c: string | undefined): boolean => c !== undefined && c >= 'A' && c <= 'Z';
+/** Does a word start at i? Anything but a letter before it, a lowercase-to-uppercase turn, or an acronym's last capital. */
+const startsWord = (s: string, i: number): boolean => !isLetter(s[i - 1])
+  || (isLower(s[i - 1]) && isUpper(s[i])) || (isUpper(s[i - 1]) && isUpper(s[i]) && isLower(s[i + 1]));
+/** Does a word end at j (exclusive)? The same turns, read from the other side. */
+const endsWord = (s: string, j: number): boolean => !isLetter(s[j])
+  || (isLower(s[j - 1]) && isUpper(s[j])) || (isUpper(s[j - 1]) && isUpper(s[j]) && isLower(s[j + 1]));
+
+/**
+ * Where a private name stands in the text, by scripts/check-private-names.mjs's rule: a name of letters only wherever
+ * it stands as a word, any non-letter or a case turn ending one ("Name-api", "api-Name", "Name_notes", "Name2", "--Name",
+ * "NameNotes", and "Names" too, but not "Ann" in "annual"); any other name (two words, an address) wherever it is.
+ */
+function privateNameSpans(text: string, name: string): Array<[number, number]> {
+  const word = /^[A-Za-z]+$/.test(name);
+  const spans: Array<[number, number]> = [];
+  for (const m of text.matchAll(new RegExp(escape(name), 'gi'))) {
+    const i = m.index ?? 0;
+    const j = i + m[0].length;
+    if (word) {
+      const plural = (text[j] === 's' || text[j] === 'S') && endsWord(text, j + 1);
+      if (!startsWord(text, i) || !(endsWord(text, j) || plural)) continue;
+    }
+    spans.push([i, j]);
+  }
+  return spans;
+}
 
 const TARS_LINES: RegExp[] = [/message from/i, /verified by tars/i, /\[tars:/i, /\b(?:ow|ls)-[0-9a-f]{8,}\b/i, /\bin-(?=[0-9a-z-]*\d)[0-9a-z]+-[0-9a-z]+\b/i];
 const CODE: Array<[RegExp, string]> = [
@@ -97,10 +127,16 @@ export function checkLessonText(text: string, names: NameLists): TextRefusal | n
   }
   for (const re of SECRET) if (re.test(text)) return { rule: 'secret', detail: 'something shaped like a token or a key (not repeated here)' };
   if (/@\w/.test(text)) return { rule: 'name', detail: 'a handle ("@")' };
-  for (const name of [...names.privateNames, ...names.fleetNames]) {
+  const say = 'say "the owner", "the orchestrator" or "a reviewer"';
+  for (const name of names.privateNames) {
+    if (name.trim().length < 2) continue;
+    const [span] = privateNameSpans(text, name.trim());
+    if (span) return { rule: 'name', detail: `"${text.slice(span[0], span[1])}": ${say}` };
+  }
+  for (const name of names.fleetNames) {
     if (name.trim().length < 2) continue;
     const m = text.match(wholeWord(name.trim()));
-    if (m) return { rule: 'name', detail: `"${m[1]}": say "the owner", "the orchestrator" or "a reviewer"` };
+    if (m) return { rule: 'name', detail: `"${m[1]}": ${say}` };
   }
   return null;
 }
@@ -111,7 +147,8 @@ export function maskForWindow(text: string, names: Pick<NameLists, 'privateNames
   for (const re of SECRET) out = out.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), '[masked]');
   for (const name of names.privateNames) {
     if (name.trim().length < 2) continue;
-    out = out.replace(new RegExp(`(^|[^A-Za-z0-9_-])${escape(name.trim())}(?![A-Za-z0-9_-])`, 'gi'), '$1[masked]');
+    // From the last, so the spans found before stay where they are.
+    for (const [i, j] of privateNameSpans(out, name.trim()).reverse()) out = `${out.slice(0, i)}[masked]${out.slice(j)}`;
   }
   return out;
 }

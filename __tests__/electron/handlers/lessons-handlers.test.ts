@@ -25,7 +25,8 @@ import type { AgentStatus } from '../../../electron/types';
  *     another project (a project lesson), to an agent with no terminal, or to a corrector never given it.
  * W2. Promoting does not make the lesson every project's; a withdrawn lesson can be promoted back.
  * W3. The correctors are not set for that project alone, or an id that is no agent of the project is kept.
- * W4. The listing hands the window the tripwire, or a refusal's unmasked text.
+ * W4. The listing hands the window the tripwire, or a refusal's unmasked text; or a refusal's text or reason holding a
+ *     name put on the private list after it was kept (masked when it was kept, with that day's names only).
  * W5. An unknown id is reported done.
  * W6. A project's thread (the notices and weekly summaries the window shows in its inbox chat) holds another project's,
  *     or a refusal the owner was not told of; or answers anything but an empty thread for a project that is no string.
@@ -56,12 +57,14 @@ function seed(over: Record<string, unknown> = {}) {
   return r.lesson;
 }
 
+let privateNames: string[];
 const open = () => createLessons({
   file: path.join(dir, 'lessons.json'), correctorsFile: path.join(dir, 'lesson-correctors.json'),
-  tripwireKey: () => Buffer.alloc(32, 5), names: () => ({ privateNames: ['Zorvana'], fleetNames: [] }), writeDelayMs: 0,
+  tripwireKey: () => Buffer.alloc(32, 5), names: () => ({ privateNames, fleetNames: [] }), writeDelayMs: 0,
 });
 
 beforeEach(() => {
+  privateNames = ['Zorvana'];
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-lessons-ipc-'));
   store = open();
   resetLessonsStore(store);
@@ -134,6 +137,13 @@ describe('W3, W7. correctors', () => {
 });
 
 describe('W4. the listing', () => {
+  it("W4: a refusal kept before a name was listed is shown masked with today's names", async () => {
+    store.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'code: ask Quillon', text: 'Ask Quillon-api first.' });
+    privateNames.push('Quillon');
+    const out = await invoke('lessons:list') as { refusals: Array<{ text: string; detail: string }> };
+    expect(out.refusals.map(r => [r.text, r.detail])).toEqual([['Ask [masked]-api first.', 'code: ask [masked]']]);
+  });
+
   it('no tripwire, the refusals masked, the untrusted count', async () => {
     seed();
     store.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'name', text: 'Ask [masked] first.' });

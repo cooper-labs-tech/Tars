@@ -22,6 +22,11 @@ import { checkLessonText, maskForWindow, normaliseLessonText, sameLesson } from 
  * T11. Plain advice is refused: the lists are too wide (a rule about tests, a hyphenated word, a sentence's end).
  * T12. The window's view of a refused text shows a secret or a private name.
  * T13. The same lesson worded a little differently counts as new; two different lessons count as one.
+ * T14. A private name written as code passes the name rule, and the window and the phone show it: inside a word of
+ *     digits, dashes or underscores (Zorvana-api, api-Zorvana, Zorvana_notes, Zorvana2, --Zorvana), at a case turn
+ *     (ZorvanaNotes), or in the plural. Or the rule goes too far: a private name inside a longer word ("Ann" in
+ *     "annual") is refused or masked; a fleet name inside a hyphenated word ("tars" in "tars-slot") is refused.
+ *     A private name ends where scripts/check-private-names.mjs ends a word: at any non-letter, or at a case turn.
  */
 
 const names = { privateNames: ['Zorvana'], fleetNames: ['QA', 'Backend-4', 'Main', 'tars'] };
@@ -145,6 +150,34 @@ describe('T12. the window never shows a secret or a private name', () => {
     expect(shown).not.toContain('sk-ant');
     expect(shown).not.toContain('Zorvana');
     expect(shown).toContain('in each report');
+  });
+});
+
+describe('T14. a private name written as code', () => {
+  const forms: Array<[string, string]> = [
+    ['Zorvana-api', '[masked]-api'], ['api-Zorvana', 'api-[masked]'], ['Zorvana_notes', '[masked]_notes'],
+    ['Zorvana2', '[masked]2'], ['--Zorvana', '--[masked]'], ['ZorvanaNotes', '[masked]Notes'], ['Zorvanas', '[masked]s'],
+  ];
+  for (const [form, shown] of forms) {
+    it(`refused, and masked for the window: ${form}`, () => {
+      const text = `Ask the ${form} owner before you merge anything on a Friday.`;
+      expect(refusedFor(text)).toBeTruthy();
+      expect(maskForWindow(text, names)).toBe(`Ask the ${shown} owner before you merge anything on a Friday.`);
+    });
+  }
+
+  it('refused by the name rule when nothing else in it is refused', () => {
+    for (const form of ['Zorvana-api', 'api-Zorvana', 'Zorvana_notes', 'Zorvana2', 'ZorvanaNotes', 'Zorvanas']) {
+      expect(refusedFor(`Ask the ${form} owner before you merge anything on a Friday.`), form).toBe('name');
+    }
+  });
+
+  it('not inside a longer word; a fleet name keeps its own boundary', () => {
+    const ann = { privateNames: ['Ann'], fleetNames: ['tars'] };
+    const annual = 'Plan the annual review before you merge anything on a Friday.';
+    expect(checkLessonText(annual, ann)).toBeNull();
+    expect(maskForWindow(annual, ann)).toBe(annual);
+    expect(checkLessonText('Take the heavy-run slot with tars-slot before a long test run.', ann)).toBeNull();
   });
 });
 

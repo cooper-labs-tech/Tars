@@ -36,7 +36,9 @@ import type { AgentStatus } from '../../../../electron/types';
  *     corrector, and then as the orchestrator's correction.
  * P11. A steering-like refusal is not told to the owner, or is told more than once a day for one agent.
  * P12. The notice that leaves the machine carries a refused token or a private name; or a refusal kept for the window
- *     holds one unmasked, in its attempt or in its reason (the name rule's reason quotes the name it found).
+ *     holds one unmasked, in its attempt or in its reason (the name rule's reason quotes the name it found); or a
+ *     private name written as code (Zorvana-api, api-Zorvana, Zorvana_notes, Zorvana2, --Zorvana, ZorvanaNotes) is
+ *     kept, or reaches the phone or the window.
  */
 
 const A = '/projects/alpha';
@@ -229,5 +231,19 @@ describe('P11, P12. the owner is told', () => {
     expect(store.refusals().length).toBe(3);
     expect(store.refusals()[2].detail).toContain('[masked]');
     expect(JSON.stringify(store.refusals())).not.toMatch(/Zorvana|sk-ant/);
+  });
+
+  it('P12: a private name written as code is refused, and reaches neither the phone nor the window', async () => {
+    const quote = 'Check that the pull request is still open before you push to it.';
+    const forms = ['Zorvana-api', 'api-Zorvana', 'Zorvana_notes', 'Zorvana2', '--Zorvana', 'ZorvanaNotes'];
+    for (const form of forms) {
+      vi.setSystemTime(Date.now() + 24 * 3_600_000 + 1000);
+      await call({ lesson: `Ask the ${form} owner before you merge anything on a Friday.`, correction: deliver('w', fromAudit, VERDICT), quote });
+    }
+    expect(store.list()).toEqual([]);
+    expect(store.refusals().map(r => r.code)).toEqual(forms.map(() => 'lesson_refused'));
+    expect(notices).toHaveLength(forms.length);
+    for (const n of notices) expect(n.phoneText).toContain('The attempt is in the window.');
+    expect(JSON.stringify([notices, store.refusals()])).not.toMatch(/zorvana/i);
   });
 });
