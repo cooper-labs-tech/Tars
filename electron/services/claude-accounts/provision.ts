@@ -271,7 +271,7 @@ function mirrorClaudeJson(configDir: string, home: string, projectPath: string |
 export function ensureAccountDir(configDir: string, home: string = os.homedir()): void {
   const root = path.join(fs.realpathSync(home), '.claude-accounts');
   if (!path.isAbsolute(configDir) || path.dirname(configDir) !== root || !ACCOUNT_ID.test(path.basename(configDir))) {
-    throw new Error('This is not an account folder under ~/.claude-accounts.');
+    throw new Refusal('This is not an account folder under ~/.claude-accounts.');
   }
   ensureOwnFolder(root, 'The accounts folder ~/.claude-accounts');
   ensureOwnFolder(configDir, 'This account folder');
