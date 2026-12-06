@@ -2,49 +2,50 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, ArrowUp, Square } from 'lucide-react';
+import { ArrowUp, Eye, MoreHorizontal, Pencil, Search, Send, Square, SquareTerminal, Wrench } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { BrandMark } from '@/components/Brand';
-import PermissionAskNotice from '@/components/PermissionAskNotice';
+import AgentTerminalDialog from '@/components/AgentWorld/AgentTerminalDialog';
 import { RichText } from '@/components/Overseer/RichText';
-import { Button, ComposerCard, PanelCaption, StatusSquare } from '@/components/ui';
+import { AgentMark, Button, ComposerCard, StatusSquare } from '@/components/ui';
+import type { StatusTone } from '@/components/ui';
 import { useElectronAgents } from '@/hooks/useElectron';
 import { useChatFeed } from '@/hooks/useChatFeed';
-import { projectNameOf, refreshChats, useChats } from '@/hooks/useChats';
+import { changeChat, isChatError, projectNameOf, refreshChats, useChats } from '@/hooks/useChats';
 import { forgetSentOutcome, sendComposer, useChatComposer, writeComposer } from '@/hooks/useChatComposer';
 import { stripOf, type SendOutcome } from '@/lib/chat-send';
+import { chatHead, durationWord, stepOf, stepTime, whoLine, type StepIcon } from '@/lib/chat-thread';
 import type { AgentStatus, ChatItem, ChatView } from '@/types/electron';
-import { ChatHead, clockOf } from './chat-bits';
+import { ChatAsk } from './ChatAsk';
+import { clockOf } from './chat-bits';
 
 /**
- * A chat's page, its conversation read from its runner's transcripts and
- * followed live (src/hooks/useChatFeed.ts). Frames: `Chat · chats · from its
- * transcripts, working`, `· waiting on you`, `· a new chat, its first message`,
- * `· the composer, sending` and `· every slot working`, in chat-redesign-a.pen.
- * Each line is shown as what it is, the lines of one speaker under one head;
- * the runner in a turn says so at the end of the thread, and its permission
- * ask sits above the composer, the one its window shows. The composer sends
- * through chat:send (PR D): a runner that runs has the words typed into it, one
- * that does not is started with them, and a new chat's first message makes its
- * runner and names it. A refusal is said in the page and the words stay; a
- * full limit names who works, with a Stop for each (src/lib/chat-send.ts).
- * The field and its send are kept per chat for the window
+ * A chat's page, its conversation read from its runner's transcripts and followed live (src/hooks/useChatFeed.ts),
+ * in direction B: `B · Chats, a thread at work`, `· a new chat`, `· every slot working` and `· earlier lines`, in
+ * design/modern-a.pen. The runner heads the page, the chat's title under its name; the thread is a reading column of
+ * 760, each speaker's lines under one head, a tool call a step in words with the time it took; the runner's held
+ * question is a block at the thread's end, answered there (Allow once, Decline). Above the composer, the runner's
+ * working line; beside the thread, who is in the chat and what it delegated. The composer sends through chat:send
+ * (PR D): a runner that runs has the words typed into it, one that does not is started with them, and a new chat's
+ * first message makes its runner and names it. A refusal is said in the page and the words stay; a full limit names
+ * who works, with a Stop for each (src/lib/chat-send.ts). The field and its send are kept per chat for the window
  * (src/hooks/useChatComposer.ts): a page left during a launch finds them again.
  */
 
 /** Within this many pixels of the end, the thread follows what arrives. */
 const FOLLOW_PX = 24;
 
-type Speaker = { key: string; name: string; mark: 'you' | 'tars' | 'letter'; runner: boolean };
+type Speaker = { key: string; name: string; mark: 'you' | 'tars' | 'agent'; orchestrator: boolean };
 
-function speakerOf(item: ChatItem, runnerName: string): Speaker | null {
+function speakerOf(item: ChatItem, runner: { name: string; orchestrator: boolean }): Speaker | null {
   switch (item.kind) {
-    case 'user': return { key: 'you', name: 'You', mark: 'you', runner: false };
+    case 'user': return { key: 'you', name: 'You', mark: 'you', orchestrator: false };
     case 'text':
-    case 'tool': return { key: 'runner', name: runnerName, mark: 'letter', runner: true };
-    case 'message': return { key: `message:${item.from ?? ''}`, name: item.from ?? 'An agent', mark: 'letter', runner: false };
+    case 'tool': return { key: 'runner', name: runner.name, mark: 'agent', orchestrator: runner.orchestrator };
+    case 'message': return { key: `message:${item.from ?? ''}`, name: item.from ?? 'An agent', mark: 'agent', orchestrator: false };
     case 'note': {
       const from = item.from ?? 'Tars';
-      return { key: `note:${from}`, name: from, mark: from === 'Tars' ? 'tars' : 'letter', runner: false };
+      return { key: `note:${from}`, name: from, mark: from === 'Tars' ? 'tars' : 'agent', orchestrator: false };
     }
     default: return null;
   }
@@ -53,10 +54,10 @@ function speakerOf(item: ChatItem, runnerName: string): Speaker | null {
 type Block = { speaker: Speaker; items: ChatItem[] } | { speaker: null; item: ChatItem };
 
 /** The lines of one speaker in a row share a head; a divider or a raw line stands alone. */
-function blocksOf(items: ChatItem[], runnerName: string): Block[] {
+function blocksOf(items: ChatItem[], runner: { name: string; orchestrator: boolean }): Block[] {
   const blocks: Block[] = [];
   for (const item of items) {
-    const speaker = speakerOf(item, runnerName);
+    const speaker = speakerOf(item, runner);
     const last = blocks[blocks.length - 1];
     if (!speaker) blocks.push({ speaker: null, item });
     else if (last?.speaker && last.speaker.key === speaker.key) last.items.push(item);
@@ -65,61 +66,46 @@ function blocksOf(items: ChatItem[], runnerName: string): Block[] {
   return blocks;
 }
 
-/** The runner's last tool call in the turn it is in: back over its own lines, to the words it answers. */
-function doingOf(items: ChatItem[]): string | null {
-  for (let i = items.length - 1; i >= 0; i -= 1) {
-    if (items[i].kind === 'tool') return items[i].text;
-    if (items[i].kind !== 'text') return null;
-  }
-  return null;
-}
-
-function stateOf(runner: { name: string; status: string } | null, ask: AgentStatus['permissionAsk'] | undefined): string {
-  if (!runner) return '';
-  if (runner.status === 'running') return 'working';
-  if (runner.status === 'waiting') return ask ? `waiting on you since ${clockOf(ask.askedAt)}` : 'waiting on you';
-  if (runner.status === 'error' || runner.status === 'stopped') return runner.status;
-  return `${runner.name} answers here`;
-}
-
 /** Where a line of the thread sits under the thread's top, in pixels; null when it is not drawn. */
 function topOf(el: HTMLElement, id: string): number | null {
   const line = el.querySelector(`[data-chat-item="${CSS.escape(id)}"]`);
   return line ? line.getBoundingClientRect().top - el.getBoundingClientRect().top : null;
 }
 
+const STEP_ICONS: Record<StepIcon, LucideIcon> = { run: SquareTerminal, read: Eye, edit: Pencil, search: Search, delegate: Send, other: Wrench };
+
+const TONES: Partial<Record<AgentStatus['status'], StatusTone>> = { running: 'running', waiting: 'waiting', error: 'error' };
+
 function Mark({ speaker }: { speaker: Speaker }) {
-  if (speaker.mark === 'tars') {
-    return <span className="w-6 h-6 shrink-0 flex items-center justify-center"><BrandMark className="w-2.5 h-2.5" /></span>;
-  }
-  const you = speaker.mark === 'you';
-  return (
-    <span className={`w-6 h-6 shrink-0 flex items-center justify-center border text-[11px] leading-[1.2] font-semibold text-foreground ${you ? 'bg-accent-dim border-primary' : 'bg-secondary border-border'}`}>
-      {speaker.name.slice(0, 1).toUpperCase()}
-    </span>
-  );
+  if (speaker.mark === 'you') return null;
+  if (speaker.mark === 'tars') return <span className="w-4 h-4 shrink-0 flex items-center justify-center"><BrandMark className="w-2.5 h-2.5" /></span>;
+  return <AgentMark name={speaker.name} orchestrator={speaker.orchestrator} />;
 }
 
-function Line({ item }: { item: ChatItem }) {
+function Line({ item, next }: { item: ChatItem; next: ChatItem | undefined }) {
   if (item.kind === 'tool') {
+    const step = stepOf(item.text);
+    const Icon = STEP_ICONS[step.icon];
+    const took = stepTime(item, next);
     return (
-      <div data-chat-item={item.id} data-kind="tool" className="pl-8 flex items-center gap-2 min-w-0">
-        <ArrowRight className="w-3 h-3 shrink-0 text-status-idle" />
-        <span className="font-mono text-[11px] leading-[1.4] text-text-secondary truncate" title={item.text}>{item.text}</span>
+      <div data-chat-item={item.id} data-kind="tool" title={item.text} className="flex items-center gap-2.5 min-w-0">
+        <Icon aria-hidden className="w-[15px] h-[15px] shrink-0 text-text-muted" />
+        <span className="flex-1 min-w-0 text-[14.5px] leading-[1.45] text-text-secondary truncate">{step.text}</span>
+        {took && <span className="font-mono text-[11.5px] leading-[1.45] text-text-muted shrink-0">{took}</span>}
       </div>
     );
   }
   if (item.kind === 'note') {
     const text = item.from === 'Tars' ? item.text.replace(/^\[Tars\]\s*/, '') : item.text;
     return (
-      <div data-chat-item={item.id} data-kind="note" className="pl-8">
-        <p className="max-w-[700px] text-[13px] leading-[1.5] text-text-secondary whitespace-pre-wrap break-words">{text}</p>
+      <div data-chat-item={item.id} data-kind="note">
+        <p className="text-[14.5px] leading-[1.5] text-text-secondary whitespace-pre-wrap break-words">{text}</p>
       </div>
     );
   }
   return (
-    <div data-chat-item={item.id} data-kind={item.kind} className="pl-8">
-      <div className="max-w-[700px] text-[14px] leading-[1.5] text-foreground break-words">
+    <div data-chat-item={item.id} data-kind={item.kind}>
+      <div className="text-[16px] leading-[1.5] text-foreground break-words">
         {item.kind === 'user' ? <p className="whitespace-pre-wrap">{item.text}</p> : <RichText text={item.text} />}
       </div>
     </div>
@@ -129,23 +115,23 @@ function Line({ item }: { item: ChatItem }) {
 function Alone({ item }: { item: ChatItem }) {
   if (item.kind === 'divider') {
     return (
-      <div data-chat-item={item.id} data-kind="divider" className="pl-8 flex items-center gap-2.5">
+      <div data-chat-item={item.id} data-kind="divider" className="flex items-center gap-2.5">
         <span className="flex-1 h-px bg-border" />
-        <span className="font-mono text-[10.5px] leading-[1.4] text-status-idle">{item.text === 'session' ? 'new session' : item.text}</span>
+        <span className="font-mono text-[11.5px] leading-[1.45] text-text-muted">{item.text === 'session' ? 'new session' : item.text}</span>
         <span className="flex-1 h-px bg-border" />
       </div>
     );
   }
   return (
-    <p data-chat-item={item.id} data-kind={item.kind} className="pl-8 font-mono text-[10.5px] leading-[1.4] text-status-idle truncate" title={item.text}>
+    <p data-chat-item={item.id} data-kind={item.kind} className="font-mono text-[11.5px] leading-[1.45] text-text-muted truncate" title={item.text}>
       {item.text}
     </p>
   );
 }
 
 /**
- * A send the limit refused (`Chat · chats · every slot working`): its sentence,
- * each chat working with a way to it and its Stop, and the words kept.
+ * A send the limit refused (`B · Chats, every slot working`): its sentence, each chat working with a way to it and
+ * its Stop, and the words kept.
  */
 function LimitBlock({ outcome, chats }: { outcome: Extract<SendOutcome, { kind: 'limit' }>; chats: ChatView[] }) {
   const [stopping, setStopping] = useState<string | null>(null);
@@ -163,39 +149,81 @@ function LimitBlock({ outcome, chats }: { outcome: Extract<SendOutcome, { kind: 
     void refreshChats();
   };
   return (
-    <div data-chat-limit role="alert" className="flex flex-col border border-border bg-card">
-      <div className="flex items-start gap-2.5 px-3 pt-2.5 pb-2">
-        <StatusSquare tone="error" className="mt-[5px]" />
-        <p className="text-[12.5px] leading-[1.45] text-foreground">{outcome.reason}</p>
+    <div data-chat-limit role="alert" className="flex flex-col bg-card">
+      <div className="flex items-start gap-2.5 px-5 pt-[18px] pb-3.5">
+        <StatusSquare tone="error" className="mt-[7px]" />
+        <p className="text-[14.5px] leading-[1.45] text-foreground">{outcome.reason}</p>
       </div>
       {outcome.working.map(work => {
         const listed = chats.find(c => c.id === work.chatId);
         const runnerId = listed?.runnerId ?? null;
         const since = clockOf(work.since);
         return (
-          <div key={work.chatId} data-chat-limit-row={work.chatId} className="flex items-center gap-2.5 px-3 py-1.5 border-t border-border min-w-0">
+          <div key={work.chatId} data-chat-limit-row={work.chatId} className="flex items-center gap-2.5 h-12 px-5 border-t border-border min-w-0">
             <StatusSquare tone="running" />
-            <Link href={`/chats?chat=${encodeURIComponent(work.chatId)}`} className="text-[12.5px] leading-[1.4] text-primary hover:underline truncate">
+            <Link href={`/chats?chat=${encodeURIComponent(work.chatId)}`} className="text-[14.5px] leading-[1.45] font-medium text-accent-ink hover:underline truncate">
               {work.title}
             </Link>
-            {listed && <span className="font-mono text-[10.5px] text-status-idle shrink-0">{projectNameOf(listed.projectPath)} #{listed.number}</span>}
-            {since && <span className="font-mono text-[10.5px] text-status-idle shrink-0">since {since}</span>}
+            {listed && <span className="font-mono text-[11.5px] text-text-muted shrink-0">{projectNameOf(listed.projectPath)} #{listed.number}</span>}
+            {since && <span className="font-mono text-[11.5px] text-text-muted shrink-0">since {since}</span>}
             <span className="flex-1" />
             <Button size="sm" disabled={!runnerId || stopping !== null} onClick={() => runnerId && void stop(runnerId)}>
-              <Square className="w-3 h-3" />
+              <Square className="w-[13px] h-[13px]" />
               Stop
             </Button>
           </div>
         );
       })}
-      {refused && <p role="alert" className="px-3 pb-1.5 text-xs text-status-waiting">Not stopped: {refused}</p>}
-      <p className="px-3 pt-1 pb-2.5 font-mono text-[10.5px] text-status-idle">Your message stays in the composer.</p>
+      {refused && <p role="alert" className="px-5 pb-1.5 text-[13px] text-status-waiting">Not stopped: {refused}</p>}
+      <p className="px-5 pt-2.5 pb-3.5 border-t border-border font-mono text-[11.5px] text-text-muted">Your message stays in the composer.</p>
+    </div>
+  );
+}
+
+const MENU_ITEM = 'w-full flex items-center h-8 px-3 text-left text-[13px] text-text-secondary transition-colors hover:bg-card hover:text-foreground';
+
+/** The head's `…`: pin, settle, and the room. Rename, snooze and delete stay on the chat's row in the sidebar. */
+function HeadMenu({ chat }: { chat: ChatView }) {
+  const [open, setOpen] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
+  }, [open]);
+  const run = async (change: Parameters<typeof changeChat>[0]) => {
+    setOpen(false);
+    setRefused(null);
+    const answer = await changeChat(change);
+    if (isChatError(answer)) setRefused(answer.reason);
+  };
+  return (
+    <div ref={area} className="relative">
+      <Button aria-label={`More for ${chat.title}`} aria-expanded={open} onClick={() => setOpen(v => !v)}>
+        <MoreHorizontal className="w-[15px] h-[15px]" />
+      </Button>
+      {open && (
+        <div role="menu" aria-label={`More for ${chat.title}`} className="absolute right-0 top-full mt-1 z-30 w-[200px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => void run(api => api.pin({ chatId: chat.id, pinned: !chat.pinned }))}>
+            {chat.pinned ? 'Unpin' : 'Pin'}
+          </button>
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => void run(api => api.settle({ chatId: chat.id, settled: !chat.settledAt }))}>
+            {chat.settledAt ? 'Unsettle' : 'Settle'}
+          </button>
+          <Link role="menuitem" href="/chat" className={MENU_ITEM}>Open the room</Link>
+        </div>
+      )}
+      {refused && <p role="alert" className="absolute right-0 top-full mt-1 w-[260px] text-[12px] text-status-waiting">{refused}</p>}
     </div>
   );
 }
 
 export function ChatPage({ chat }: { chat: ChatView }) {
-  const { agents } = useElectronAgents();
+  const { agents, startAgent, stopAgent } = useElectronAgents();
   const { chats } = useChats();
   const { feed, problem, showEarlier, readingEarlier } = useChatFeed(chat.id);
 
@@ -208,15 +236,23 @@ export function ChatPage({ chat }: { chat: ChatView }) {
   const status = runner?.status ?? listed?.status;
   const ask = runner?.status === 'waiting' ? runner.permissionAsk : undefined;
   const working = status === 'running';
-  const doing = working ? doingOf(feed.items) : null;
-  const team = agents.filter(agent => agent.projectPath === record.projectPath);
-  const created = clockOf(record.createdAt);
-  const state = stateOf(runnerId && status ? { name: runnerName, status } : null, ask);
-  const meta = [created && `created ${created}`, state].filter(Boolean).join(' · ');
   const earlier = feed.hasEarlier ? feed.items[0]?.n ?? 0 : 0;
   // A chat whose runner is not made yet, or not running, is started by the send.
   const launching = !(listed?.live ?? false);
   const firstMessage = !runnerId && feed.items.length === 0 && !problem;
+  const head = chatHead(record, runnerId ? { name: runnerName, provider: runner?.provider, model: runner?.model, branchName: runner?.branchName } : null);
+  const orchestrator = runner?.role === 'orchestrator';
+  const [terminalOpen, setTerminalOpen] = useState(false);
+
+  // How long the runner has worked, a second at a time while it does.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [working]);
+  const since = runner?.statusSince ? Date.parse(runner.statusSince) : Number.NaN;
+  const workedFor = working && !Number.isNaN(since) ? durationWord(Math.max(0, now - since)) : '';
 
   // The field, and what the last send came to, this chat's for the window (src/hooks/useChatComposer.ts).
   const { text, sending, outcome, nameProblem } = useChatComposer(chat.id);
@@ -244,7 +280,7 @@ export function ChatPage({ chat }: { chat: ChatView }) {
       return;
     }
     if (following.current) el.scrollTop = el.scrollHeight;
-  }, [feed.items, working, doing, ask?.askedAt]);
+  }, [feed.items, working, ask?.askedAt]);
   const onScroll = () => {
     const el = scroller.current;
     if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
@@ -257,72 +293,78 @@ export function ChatPage({ chat }: { chat: ChatView }) {
     showEarlier();
   };
 
-  return (
-    <div className="-ml-14 -mr-16 -mt-[52px] -mb-10 h-screen flex flex-col">
-      <ChatHead chat={record} meta={meta} team={team} />
+  const next = new Map(feed.items.map((item, i) => [item.id, feed.items[i + 1]]));
 
-      <div className="flex-1 min-h-0 flex">
-        <div className="flex-1 min-w-0 flex flex-col">
+  return (
+    <div className="h-[calc(100vh-92px)] flex flex-col gap-7">
+      <header data-chat-head className="flex items-end gap-4 shrink-0">
+        <div className="min-w-0 flex flex-col gap-2.5">
+          <p className="font-mono text-[12px] leading-[1.45] text-text-muted truncate">{head.meta}</p>
+          <h1 className="text-[36px] font-semibold leading-[1.1] tracking-[-1.08px] text-foreground truncate">{head.title}</h1>
+          {head.subtitle && <p className="text-[17px] leading-[1.4] text-text-secondary truncate">{head.subtitle}</p>}
+        </div>
+        <span className="flex-1" />
+        {runner && (
+          <Button aria-label={`Open ${runnerName}'s terminal`} title={`Open ${runnerName}'s terminal`} onClick={() => setTerminalOpen(true)}>
+            <SquareTerminal className="w-[15px] h-[15px]" />
+          </Button>
+        )}
+        <HeadMenu chat={record} />
+      </header>
+
+      <div className="flex-1 min-h-0 flex gap-12">
+        <div className="w-[760px] max-w-full min-w-0 flex flex-col gap-[22px]">
           <div ref={scroller} onScroll={onScroll} role="log" aria-label="Conversation" className="flex-1 min-h-0 overflow-y-auto [overflow-anchor:none]">
-            {firstMessage && (
-              <div className="min-h-full flex flex-col items-center justify-center gap-3 px-10 pb-20">
-                <BrandMark className="w-2.5 h-2.5" />
-                <h2 className="font-serif text-[22px] leading-[1.15] text-foreground text-center">Its conversation starts with your first message</h2>
-                <p className="max-w-[480px] text-center text-[12.5px] leading-[1.5] text-text-secondary">
-                  Your first message starts this chat&apos;s orchestrator: a conversation of its own, in a worktree of its own, served by the project&apos;s team.
-                </p>
-              </div>
-            )}
-            <div className="flex flex-col gap-[18px] pt-6 px-10 pb-4">
+            <div className="flex flex-col gap-[22px] pb-2">
+              {firstMessage && (
+                <div className="flex flex-col gap-2.5 pt-2">
+                  <h2 className="text-[22px] font-semibold leading-[1.25] text-foreground">Its conversation starts with your first message</h2>
+                  <p className="max-w-[600px] text-[16px] leading-[1.5] text-text-secondary">
+                    Your first message starts this chat&apos;s orchestrator: a conversation of its own, in a worktree of its own, served by the project&apos;s team.
+                  </p>
+                </div>
+              )}
               {earlier > 0 && (
-                <div className="pl-8 flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={readEarlier}
-                    disabled={readingEarlier}
-                    className="h-[26px] px-2.5 flex items-center gap-1.5 border border-border bg-card text-[11.5px] text-text-secondary hover:bg-secondary transition-colors disabled:opacity-40"
-                  >
-                    <ArrowUp className="w-3 h-3" />
+                <div className="flex items-center gap-3">
+                  <Button size="sm" onClick={readEarlier} disabled={readingEarlier}>
+                    <ArrowUp className="w-[13px] h-[13px]" />
                     Show earlier
-                  </button>
-                  <span className="font-mono text-[10.5px] leading-[1.35] text-status-idle">
+                  </Button>
+                  <span className="font-mono text-[11.5px] leading-[1.45] text-text-muted">
                     {earlier} earlier {earlier === 1 ? 'line' : 'lines'}
                   </span>
                 </div>
               )}
-              {blocksOf(feed.items, runnerName).map(block => block.speaker ? (
-                <div key={block.items[0].id} className="flex flex-col gap-1.5">
-                  <div data-chat-speaker className="flex items-center gap-2 min-w-0">
+              {blocksOf(feed.items, { name: runnerName, orchestrator }).map(block => block.speaker ? (
+                <div key={block.items[0].id} className="flex flex-col gap-2.5">
+                  <div data-chat-speaker className="flex items-center gap-2.5 min-w-0">
                     <Mark speaker={block.speaker} />
-                    <span className="text-[12.5px] leading-[1.4] font-semibold text-foreground truncate">{block.speaker.name}</span>
-                    {block.speaker.runner && runner?.role === 'orchestrator' && (
-                      <span className="h-[22px] px-[7px] flex items-center shrink-0 border border-primary bg-accent-dim font-mono text-[10.5px] leading-[1.35] text-foreground">orchestrator</span>
-                    )}
-                    <span className="font-mono text-[10.5px] leading-[1.35] text-status-idle shrink-0">{clockOf(block.items[0].at)}</span>
+                    <span className="text-[14.5px] leading-[1.45] font-semibold text-foreground truncate">{block.speaker.name}</span>
+                    <span className="font-mono text-[11.5px] leading-[1.45] text-text-muted shrink-0">{clockOf(block.items[0].at)}</span>
                   </div>
-                  {block.items.map(item => <Line key={item.id} item={item} />)}
+                  {block.items.map(item => <Line key={item.id} item={item} next={next.get(item.id)} />)}
                 </div>
               ) : <Alone key={block.item.id} item={block.item} />)}
-              {problem && <p role="alert" className="pl-8 text-xs text-status-waiting">{problem}</p>}
-              {working && (
-                <div className="pl-8 flex items-center gap-2.5 min-w-0">
-                  <span className="w-1.5 h-1.5 shrink-0 bg-status-running" />
-                  <span className="text-[12.5px] leading-[1.4] text-text-secondary shrink-0">The orchestrator is working</span>
-                  {doing && <span className="font-mono text-[10.5px] leading-[1.35] text-status-idle truncate" title={doing}>{doing}</span>}
-                </div>
-              )}
+              {problem && <p role="alert" className="text-[13px] text-status-waiting">{problem}</p>}
+              {runner && ask && <ChatAsk agent={runner} />}
             </div>
           </div>
 
-          <div className="shrink-0 flex flex-col gap-2 px-10 pb-5">
-            {runner && <PermissionAskNotice agent={runner} layout="window" />}
+          <div className="shrink-0 flex flex-col gap-3">
+            {working && (
+              <p data-chat-working className="flex items-center gap-2.5 min-w-0 font-mono text-[12px] leading-[1.45] text-text-muted">
+                <AgentMark name={runnerName} orchestrator={orchestrator} />
+                <span className="truncate">{[`${runnerName} is working`, workedFor].filter(Boolean).join(' · ')}</span>
+              </p>
+            )}
             {outcome?.kind === 'limit' && <LimitBlock outcome={outcome} chats={chats ?? []} />}
-            {nameProblem && <p role="alert" className="text-xs text-status-waiting">{nameProblem}</p>}
+            {nameProblem && <p role="alert" className="text-[13px] text-status-waiting">{nameProblem}</p>}
             <ComposerCard
+              variant="row"
               value={text}
               onChange={value => writeComposer(chat.id, value)}
               onSubmit={submit}
-              placeholder="Message the orchestrator about this chat"
+              placeholder={runnerId ? `Write to ${runnerName}` : 'Write to the orchestrator'}
               canSubmit={!sending && text.trim().length > 0}
               submitLabel="Send"
               disabled={sending && launching}
@@ -332,18 +374,36 @@ export function ChatPage({ chat }: { chat: ChatView }) {
           </div>
         </div>
 
-        <aside aria-label="Delegated in this chat" className="w-[340px] shrink-0 bg-card border-l border-border flex flex-col">
-          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2.5">
-            <PanelCaption>Delegated in this chat</PanelCaption>
-          </div>
-          <p className="px-4 py-3 text-xs leading-[1.5] text-text-secondary">
-            What this chat delegates shows here once a task names the chat it came from.
-          </p>
-          <p className="px-4 py-3 border-t border-border text-[11.5px] leading-[1.45] text-status-idle">
-            Each task runs in its agent&apos;s terminal on the Workspace. The room shows what this project and Tars say to each other.
-          </p>
+        <aside aria-label="In this chat" className="flex-1 min-w-0 flex flex-col gap-3.5 pt-1.5 overflow-y-auto">
+          <h2 className="text-[13px] font-medium leading-[1.45] text-text-muted">In this chat</h2>
+          {runnerId ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AgentMark name={runnerName} orchestrator={orchestrator} />
+                <span className="flex-1 min-w-0 text-[14.5px] leading-[1.45] text-foreground truncate">{runnerName}</span>
+                <StatusSquare tone={(status && TONES[status]) ?? 'idle'} />
+              </div>
+              {runner && whoLine(runner) && <p className="font-mono text-[11.5px] leading-[1.45] text-text-muted">{whoLine(runner)}</p>}
+            </div>
+          ) : (
+            <p className="text-[13.5px] leading-[1.45] text-text-secondary">Nobody yet. Your first message starts the project&apos;s orchestrator here.</p>
+          )}
+          <span aria-hidden className="h-2.5" />
+          <h2 className="text-[13px] font-medium leading-[1.45] text-text-muted">It delegated</h2>
+          <p className="py-3 border-t border-border text-[13.5px] leading-[1.45] text-text-muted">What this chat delegates shows here.</p>
         </aside>
       </div>
+
+      {runner && (
+        <AgentTerminalDialog
+          agent={terminalOpen ? runner : null}
+          open={terminalOpen}
+          onClose={() => setTerminalOpen(false)}
+          onStart={(id, prompt) => { void startAgent(id, prompt || ''); }}
+          onStop={stopAgent}
+          agents={agents}
+        />
+      )}
     </div>
   );
 }

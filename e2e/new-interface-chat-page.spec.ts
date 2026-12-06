@@ -8,8 +8,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
 /**
  * A chat's page in the new shell, read from its runner's transcripts and
  * followed live (#371's chat:history and chat:events).
- * Frames: `Chat · chats · from its transcripts, working` and `· waiting on
- * you` in chat-redesign-a.pen.
+ * Frames: `B · Chats, a thread at work` and `B · Chats, earlier lines` in
+ * design/modern-a.pen (direction B).
  *
  * A project whose orchestrator, Lead, is chat #1 Main, its session written
  * where Claude Code files it: your words, Lead's with a delegation, a
@@ -17,11 +17,14 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * registers that session through the hooks, then, when told, works (and its
  * transcript gains a line), then asks a permission and records the answer.
  *
- * The person opens the chats: Main's page shows each line as what it is, the
- * last 200 of 206. Lead starts and works: the line at the end says so, and
- * the line its transcript gained arrives in the thread, in view. Lead asks to
- * run a command: the ask sits above the composer, the head says since when;
- * allow answers it. The composer is open, send waiting for words
+ * The person opens the chats: Main's page is headed by its runner, Lead, the
+ * chat's title under it, and shows each line as what it is, the last 200 of
+ * 206, a tool call as a step in words (`Delegated to Worker`) that keeps the
+ * call Tars read in its title. Lead starts and works: the line above the
+ * composer says so, and the line its transcript gained arrives in the thread,
+ * in view. Lead asks to run a command: the ask is a block at the end of the
+ * thread, the call whole and how long it has been open; Allow once answers it.
+ * The composer is open, send waiting for words
  * (e2e/new-interface-chat-send.spec.ts sends from it). The panel says when
  * what the chat delegates shows there.
  * Then Show earlier reads the six lines before, the first line held staying
@@ -132,10 +135,17 @@ test('a chat\'s page reads its conversation from the transcripts, follows it liv
     const thread = main.getByRole('log', { name: 'Conversation' });
     const row = (kind: string) => thread.locator(`[data-chat-item][data-kind="${kind}"]`);
 
+    // The head: the runner's name, the chat's title under it.
+    const head = main.locator('[data-chat-head]');
+    await expect(head.getByRole('heading', { name: 'Lead', exact: true })).toBeVisible({ timeout: 90_000 });
+    await expect(head).toContainText('Main');
+
     // Each line as what it is.
     await expect(row('user').filter({ hasText: 'The terminal jumps to the bottom' })).toHaveCount(1, { timeout: 90_000 });
     await expect(row('text').filter({ hasText: 'Worker takes the fix' })).toHaveCount(1);
-    await expect(row('tool').filter({ hasText: 'delegate_task -> Worker' })).toHaveCount(1);
+    const step = row('tool').filter({ hasText: 'Delegated to Worker' });
+    await expect(step).toHaveCount(1);
+    await expect(step).toHaveAttribute('title', 'delegate_task -> Worker');
     await expect(row('divider').filter({ hasText: 'compacted' })).toHaveCount(1);
     await expect(row('message').filter({ hasText: 'Done: the view keeps its place' })).toHaveCount(1);
     await expect(row('note').filter({ hasText: 'has finished its turn' })).toHaveCount(1);
@@ -150,13 +160,13 @@ test('a chat\'s page reads its conversation from the transcripts, follows it liv
     const composer = main.getByRole('group', { name: 'Message composer' });
     await expect(composer.getByRole('textbox', { name: 'Message' })).toBeEnabled();
     await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-    await expect(main.getByText('What this chat delegates shows here once a task names the chat it came from.')).toBeVisible();
+    await expect(main.getByRole('complementary', { name: 'In this chat' }).getByText('What this chat delegates shows here.', { exact: true })).toBeVisible();
 
     // Lead starts, registers its session, then works: the line at the end, and the line its transcript gains.
     await page.evaluate(() => (window as unknown as Api).electronAPI.agent.start({ id: 'lead', prompt: '' }));
     await expect.poll(() => fs.existsSync(path.join(home, 'registered')), { timeout: 60_000, message: 'the stand-in registered its session' }).toBe(true);
     signal('go-working');
-    await expect(thread.getByText('The orchestrator is working')).toBeVisible({ timeout: 60_000 });
+    await expect(main.locator('[data-chat-working]')).toHaveText(/^Lead is working · (\d+s|\d+m \d{2}s)$/, { timeout: 60_000 });
     const live = row('text').filter({ hasText: 'Reading the scroll hook now.' });
     await expect(live).toHaveCount(1, { timeout: 60_000 });
     // At the end of the thread, the thread follows what arrives.
@@ -164,17 +174,18 @@ test('a chat\'s page reads its conversation from the transcripts, follows it liv
     seen.liveArrived = true;
     await stepShot(page, '02-working-live');
 
-    // Lead asks to run a command: the ask sits above the composer, and allow answers it.
+    // Lead asks to run a command: the ask is a block at the end of the thread, the call whole and how long it has
+    // been open, and Allow once answers it.
     signal('go-ask');
-    const ask = main.locator('[data-permission-ask="lead"]');
+    const ask = thread.locator('[data-chat-ask="lead"]');
     await expect(ask).toBeVisible({ timeout: 60_000 });
+    await expect(ask.getByRole('heading', { name: 'Asks to run a command' })).toBeVisible();
     await expect(ask).toContainText('gh pr create --fill');
+    await expect(ask).toContainText(/open \d+:\d{2}/);
+    await expect(ask).toBeInViewport();
     seen.ask = (await ask.innerText()).replace(/\s+/g, ' ').trim();
-    // The head says since when, at the time the ask says it was asked.
-    const asked = /asked at (\d{2}:\d{2})/.exec(seen.ask as string)?.[1];
-    await expect(main.getByText(`waiting on you since ${asked}`)).toBeVisible();
     await stepShot(page, '03-waiting-on-you');
-    await ask.getByRole('button', { name: 'allow', exact: true }).click();
+    await ask.getByRole('button', { name: 'Allow once', exact: true }).click();
     await expect.poll(() => (fs.existsSync(answersFile) ? fs.readFileSync(answersFile, 'utf8') : ''), { timeout: 30_000 }).toContain('"allow"');
     seen.answer = JSON.parse(fs.readFileSync(answersFile, 'utf8').trim().split('\n').pop()!);
     await expect(ask).toHaveCount(0, { timeout: 30_000 });
