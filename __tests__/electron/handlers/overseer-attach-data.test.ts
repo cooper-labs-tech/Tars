@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 
 /**
  * overseer:attachData, what a paste or a drop on the Hermes page needs (#124,
@@ -85,5 +88,58 @@ describe('a file pasted or dropped on the Hermes page', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/not configured/i);
     expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the page reads when a file fails', () => {
+  let errored: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { errored = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { errored.mockRestore(); });
+  const logged = () => errored.mock.calls.flat().map(v => (v instanceof Error ? `${v.name}: ${v.message}` : String(v))).join('\n');
+  const attachFiles = () => handlers.get('overseer:attachFiles')!(null) as Promise<Result>;
+
+  it('6, 7. names a paste or a drop that did not go up, in Tars\'s words, and sends the rest', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED', address: '127.0.0.1', port: 8642 });
+    const slow = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+    const odd = new Error(`request to http://hermes.test/api/files/upload failed, reason: ${os.homedir()}/.hermes/uploads`);
+    upload.mockImplementation(async (_conn: unknown, file: { name: string; bytes: number }) => {
+      if (file.name === 'a.png') throw refused;
+      if (file.name === 'b.png') throw slow;
+      if (file.name === 'c.png') throw odd;
+      return { success: true, attachment: { name: file.name, path: `~/.hermes/uploads/${file.name}`, bytes: file.bytes, isImage: true } };
+    });
+    const bytes = new Uint8Array([1, 2]);
+    const result = await attachData(['a.png', 'b.png', 'c.png', 'ok.png'].map(name => ({ name, mimeType: 'image/png', data: bytes })));
+
+    expect(result).toEqual({
+      success: true,
+      attachments: [{ name: 'ok.png', path: '~/.hermes/uploads/ok.png', bytes: 2, isImage: true }],
+      error: 'a.png was not attached: the server could not be reached. b.png was not attached: it took too long to answer. c.png was not attached.',
+    });
+    for (const word of ['ECONNREFUSED', '8642', 'hermes.test', os.homedir(), 'timeout']) expect(result.error).not.toContain(word);
+    for (const err of [refused, slow, odd]) expect(logged()).toContain(err.message);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('6, 7. names a picked file that cannot be read, in Tars\'s words, and sends the rest', async () => {
+    const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
+    const locked = path.join(dir, 'locked.txt');
+    const ok = path.join(dir, 'ok.txt');
+    fs.writeFileSync(locked, 'x');
+    fs.chmodSync(locked, 0o000);
+    fs.writeFileSync(ok, 'hi');
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [path.join(dir, 'gone.png'), locked, ok] });
+    try {
+      const result = await attachFiles();
+      expect(result).toEqual({
+        success: true,
+        attachments: [{ name: 'ok.txt', path: '~/.hermes/uploads/ok.txt', bytes: 2, isImage: false }],
+        error: 'gone.png was not attached: it was not found. locked.txt was not attached: the system did not allow it.',
+      });
+      for (const word of ['ENOENT', 'EACCES', 'picked-', os.homedir()]) expect(result.error).not.toContain(word);
+      expect(logged()).toMatch(/ENOENT/);
+      expect(logged()).toMatch(/EACCES/);
+    } finally {
+      fs.chmodSync(locked, 0o600);
+    }
   });
 });
