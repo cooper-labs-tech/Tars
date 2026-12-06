@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { lastPathPart } from '@/lib/display-path';
 import { ipcReason } from '@/lib/ipc-error';
-import { askedProject } from '@/lib/project-links';
+import { askedProject, forgetAsk } from '@/lib/project-links';
 import { isElectron } from '@/hooks/useElectron';
 import { DndContext } from '@dnd-kit/core';
 import { useElectronAgents, useElectronFS, useElectronSkills } from '@/hooks/useElectron';
@@ -163,13 +163,15 @@ export default function TerminalsView() {
   const didLandOnProjectRef = useRef(false);
   // A project's page links here with `?project=` (lib/project-links): land on
   // that project's tab once its agents are read, once; then the user's choice
-  // stands. The view is client-only (ssr: false), so the address is there.
+  // stands, and the ask leaves the address. The view is client-only (ssr:
+  // false), so the address is there.
   const askedProjectRef = useRef<string | null>(askedProject(window.location.search));
   useEffect(() => {
     if (isLoading || agentProjectPaths.length === 0) return;
     const asked = askedProjectRef.current;
     if (asked) {
       askedProjectRef.current = null;
+      forgetAsk();
       if (agentProjectPaths.includes(asked)) {
         didLandOnProjectRef.current = true;
         if (activeTab.type !== 'project' || activeTab.projectPath !== asked) setActiveTab({ type: 'project', projectPath: asked });

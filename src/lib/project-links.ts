@@ -17,6 +17,11 @@ export function roomOf(projectPath: string): string {
 }
 
 /** The project a Workspace link asked for, from `location.search`, or none. */
+/** The address without its ask, once the ask is read: a reload or Back to it does not ask again. */
+export function forgetAsk(): void {
+  window.history.replaceState(window.history.state, '', window.location.pathname);
+}
+
 export function askedProject(search: string): string | null {
   return new URLSearchParams(search).get('project') || null;
 }
