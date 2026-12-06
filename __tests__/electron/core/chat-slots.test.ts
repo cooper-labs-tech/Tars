@@ -95,6 +95,17 @@
  *     userinfo is taken out, the URL kept, and no path cut out of the URL.
  * 32. Or, cut, it changes what holds no absolute path: a relative path, a
  *     branch's name with a slash, a ref, words.
+ * Git's reason and the error's cause (written before the code, 2026-12-06):
+ * gitRefusal is handed the error git failed with too, and reads its cause as
+ * Tars names it (errorCode, because).
+ * 33. git wrote no reason because it never ran (not installed, the system
+ *     refusing to start it): the page reads "git refused it without saying
+ *     why", which is not what happened. The cause must be said in words, never
+ *     its code (ENOENT, EACCES) nor the error's message (a path).
+ * 34. The cause takes the place of git's own reason when git wrote one: git's
+ *     reason, cut, is the more exact, and stays.
+ * 35. Over-correction: no error, or one whose cause Tars cannot name (an exit
+ *     status, a signal, EMFILE), changes Tars's own sentence, or shows its code.
  */
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
@@ -320,6 +331,10 @@ describe("the refusal of a runner's worktree (#394's gate)", () => {
     expect(gitRefusal("fatal: invalid reference: origin/feature/x\nerror: could not lock config file .git/config: File exists\n"))
       .toBe('invalid reference: origin/feature/x; could not lock config file .git/config: File exists');
   });
+
+  it.todo('33. the cause in words when git never ran, never its code or message');
+  it.todo("34. git's own reason, when it wrote one, before the cause");
+  it.todo("35. Tars's own sentence for no error, or a cause it cannot name");
 });
 
 describe('a send while the orchestrator is off claude (2.0.1)', () => {
