@@ -219,9 +219,9 @@ describe('Settings > Slack', () => {
     clean(answer);
   });
 
-  it('1, 2. a Slack that cannot be reached', async () => {
+  it('1, 2. a Slack that cannot be reached, its failure kept as the client\'s original', async () => {
     settings = { slackBotToken: 'xoxb-planted', slackAppToken: 'xapp-planted' };
-    plant.slack = hostNotFound();
+    plant.slack = Object.assign(new Error('A request error occurred: getaddrinfo ENOTFOUND planted-host.atlassian.net'), { code: 'slack_webapi_request_error', original: hostNotFound() });
     const answer = await call('slack:test');
     expect(answer).toEqual({ success: false, error: 'The Slack test did not finish: the server could not be reached.', code: 'offline' });
     clean(answer);

@@ -19,7 +19,7 @@ import { Refusal, errorCode, because, answerError, type ErrorCode } from '../../
  * 5. Something that is not an Error is thrown (a string holding a path, an object, undefined): the helper shows it,
  *    or throws.
  * 6. The code is wrong:a missing program read as a missing file, a fetch that failed for its
- *    network cause read as nothing, a timeout missed or a person's own abort called one, SQLite's families missed, an
+ *    network cause read as nothing, or a client that keeps that failure as its `original` (Slack's), a timeout missed or a person's own abort called one, SQLite's families missed, an
  *    exit status (a number) compared as a string, a cause that loops forever, an errno the list does not know given a
  *    code anyway.
  * 7. The clause for a code names a path or a code, or holds a dash, or ends the sentence twice.
@@ -46,6 +46,7 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
   ['a host that cannot be found', hostDown, 'offline'],
   ['a server that refused, with its address and port', os_({ code: 'ECONNREFUSED', address: '127.0.0.1', port: 11434 }, 'connect ECONNREFUSED 127.0.0.1:11434'), 'offline'],
   ['a fetch that failed for its network cause', os_({ cause: hostDown }, 'fetch failed', TypeError), 'offline'],
+  ['a client that keeps the network failure as its original', os_({ code: 'slack_webapi_request_error', original: hostDown }, 'A request error occurred: getaddrinfo ENOTFOUND jira.example-company.invalid'), 'offline'],
   ['SQLite busy', os_({ name: 'SqliteError', code: 'SQLITE_BUSY' }, 'database is locked'), 'busy'],
   ['a full disk', os_({ code: 'ENOSPC', syscall: 'write' }, 'ENOSPC: no space left on device, write'), 'disk-full'],
   ['a timeout', new DOMException('The operation was aborted due to timeout', 'TimeoutError'), 'timeout'],
