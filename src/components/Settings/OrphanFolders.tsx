@@ -5,7 +5,7 @@ import type { OrphanListing, OrphanRemovalProgress, OrphanRemovalReport } from '
 import { TERMINAL_SURFACE_CLASS } from '@/lib/terminal-theme';
 import { flat } from '@/lib/stop-line';
 import {
-  changedLabel, confirmText, doneHint, folderLabel, keptTitle, listingHint, removeLabel, removingHint, sizeLabel, unreadLine, whyLabel,
+  changedLabel, confirmText, doneHint, folderLabel, keptTitle, listingHint, LISTING_FAILED, removeLabel, removingHint, sizeLabel, unreadLine, whyLabel,
 } from '@/lib/orphan-folders';
 
 type Phase =
@@ -34,7 +34,12 @@ export function OrphanFolders() {
   const mounted = useRef(true);
 
   const read = useCallback(async () => {
-    const next = await window.electronAPI?.system?.orphanFolders().catch(() => null);
+    // A listing that failed is no answer, never an empty one: its own words go
+    // to the console, and the row says Tars's (refusal, as main's own refusal).
+    const next = await window.electronAPI?.system?.orphanFolders().catch((err: unknown): OrphanListing => {
+      console.error('[orphan-folders] the folders no agent owns could not be listed:', err);
+      return { folders: [], count: 0, totalBytes: 0, unreadProjects: [], refusal: LISTING_FAILED };
+    });
     if (mounted.current) setListing(next ?? { folders: [], count: 0, totalBytes: 0, unreadProjects: [] });
     return next ?? null;
   }, []);
@@ -90,7 +95,9 @@ export function OrphanFolders() {
       case 'removing': return removingHint(phase.progress);
       case 'done': return doneHint(phase.report, new Set(listing.folders.map(f => f.path)));
       case 'failed': return <span className="text-status-error">Nothing was removed: {flat(phase.message)}</span>;
-      default: return listingHint(listing);
+      // Nothing was looked at (Tars could not read its agents, or the listing
+      // failed): why, in the error ink, never "None".
+      default: return listing.refusal ? <span className="text-status-error">{flat(listing.refusal)}</span> : listingHint(listing);
     }
   })();
   const button = listing.count === 0 ? null : (
