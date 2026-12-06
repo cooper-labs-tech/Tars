@@ -28,7 +28,7 @@ function ProjectPageInner() {
   const router = useRouter();
   const asked = useSearchParams().get('path');
   const { chats, at } = useChats();
-  const { agents, isLoading, error, refresh } = useElectronAgents();
+  const { agents, isLoading, readFailed, refresh } = useElectronAgents();
 
   const project = useMemo(() => {
     if (asked) return asked;
@@ -38,8 +38,8 @@ function ProjectPageInner() {
 
   if (chats === null || (isLoading && agents.length === 0)) return <LoadingPanel what="Reading the project" />;
   // Neither "No project yet" nor a team of none: the agents could not be read.
-  if (error && agents.length === 0) {
-    return <ErrorState title="Tars could not read your agents" detail={error} onRetry={refresh} />;
+  if (readFailed && agents.length === 0) {
+    return <ErrorState title="Tars could not read your agents" onRetry={refresh} />;
   }
   if (!project) {
     return <PageHeader title="Projects" subtitle="No project yet: add one from Agents, with its first agent." />;

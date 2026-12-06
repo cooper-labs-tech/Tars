@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { Button } from './Button';
 
@@ -19,6 +19,11 @@ import { Button } from './Button';
  * 127.0.0.1:9119" tells an engineer everything and a user nothing. Where a
  * transport failure can be translated into a sentence first, do that: see
  * `KanbanBoard/hermes-error.ts`.
+ *
+ * A retry that answers later (`onRetry` returns a promise) says so on its
+ * button, Retrying… and disabled, until it answers, whatever it answers: a
+ * Retry that changed nothing used to look as if it had not been pressed, and
+ * a second press asked again (the Audit's N2 on #795).
  */
 export function ErrorState({
   title,
@@ -32,13 +37,26 @@ export function ErrorState({
   title: string;
   /** The underlying reason, if there is one worth showing. */
   detail?: string | null;
-  /** Runs the same load the page would run on mount. */
-  onRetry?: () => void;
+  /** Runs the same load the page would run on mount: the button waits for it when it returns a promise. */
+  onRetry?: () => void | Promise<unknown>;
   retryLabel?: string;
   /** Anything else worth offering, such as a link to the settings that fix it. */
   action?: ReactNode;
   className?: string;
 }) {
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    if (!onRetry || retrying) return;
+    setRetrying(true);
+    try {
+      await onRetry();
+    } catch (err) {
+      // The page says what the read brought; this is only the button's end.
+      console.error('Retry failed:', err);
+    } finally {
+      setRetrying(false);
+    }
+  };
   return (
     <div
       role="alert"
@@ -53,8 +71,8 @@ export function ErrorState({
         <div className="flex items-center gap-2">
           {action}
           {onRetry && (
-            <Button size="md" onClick={onRetry}>
-              {retryLabel}
+            <Button size="md" onClick={() => void retry()} disabled={retrying}>
+              {retrying ? 'Retrying…' : retryLabel}
             </Button>
           )}
         </div>
