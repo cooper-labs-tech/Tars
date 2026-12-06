@@ -184,7 +184,7 @@ describe('the Hermes pages\' handlers', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'electron', 'handlers', 'hermes-handlers.ts'), 'utf-8');
     const channels = [...source.matchAll(/readConnection\(\)|readHermesConnection\(\)/g)].map(m => {
       const before = source.slice(0, m.index);
-      const handle = [...before.matchAll(/ipcMain\.handle\('([^']+)'/g)].pop();
+      const handle = [...before.matchAll(/(?:ipcMain\.)?\bhandle\('([^']+)'/g)].pop();
       return handle?.[1] ?? '(outside any handler)';
     });
     // hermes:connection:save reads it for the dashboard token alone, which the form holds as the mask (the Audit's L2 on #466).
