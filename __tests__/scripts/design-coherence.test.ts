@@ -50,6 +50,13 @@ import { makeUnreadable } from '../setup/file-access';
  *  24. a colour the check cannot spell as hex (white, transparent, hsl(),
  *      oklch(), color-mix()) is read as "not a colour": unlisted, it is never
  *      asked for a row; listed, it is never compared.
+ *  26. (the Audit's S2 on #780) @theme is not read, so a colour written
+ *      there (`--color-brand-probe: #FF0000`, which makes bg-brand-probe)
+ *      passes; or it is read too strictly: a re-export whose var() chain
+ *      reaches a listed variable (`--color-status-running: var(--accent)`)
+ *      is reported, or a font stack naming the variable next/font sets at run
+ *      time (`var(--font-sans-loaded), -apple-system, sans-serif`) is read
+ *      as a colour.
  * DESIGN.md to the .pen (the pairing is the table's `.pen` column)
  *  12. a row's `.pen` variable is missing from the .pen, and it passes;
  *  13. a row that names no `.pen` variable passes;
@@ -58,6 +65,10 @@ import { makeUnreadable } from '../setup/file-access';
  *  25. the pairing is not the table's: a token whose row pairs it with a new
  *      variable is refused because a list kept elsewhere does not know it, or a
  *      row that changes its variable is still compared with the old one.
+ *  27. (the Audit's N4 on #780) the pairing is guessed from the token's name
+ *      when a b-<token> exists: status-idle is compared with b-status-idle
+ *      while its row names b-text-3, as the real copies pair border with
+ *      b-line, status-running with b-ok and status-idle with b-text-3.
  * The .pen to DESIGN.md
  *  16. a b-* variable no row names passes.
  * Spelling
@@ -192,6 +203,9 @@ const GLOBALS_CSS = `@import "tailwindcss";
   --radius: 0px;
   --color-background: var(--background);
   --color-status-idle: var(--status-idle);
+  --color-status-running: var(--accent);   /* a re-export: no row lists it, its chain reaches one */
+  --font-sans: var(--font-sans-loaded), -apple-system, 'Segoe UI', sans-serif;   /* next/font sets the first at run time */
+  --text-13: 13px;
 }
 
 @layer base {
@@ -420,6 +434,37 @@ describe('design coherence: globals.css to DESIGN.md', () => {
   });
 });
 
+describe('design coherence: @theme to DESIGN.md (26)', () => {
+  it.each([
+    ['#FF0000', '#FF0000'],
+    ['oklch(0.63 0.26 29)', '"oklch(0.63 0.26 29)"'],
+  ])('fails on a colour @theme writes as %s, which no listed variable holds', (spelt, shown) => {
+    const css = once(GLOBALS_CSS, '  --radius: 0px;', `  --radius: 0px;\n  --color-brand-probe: ${spelt};`);
+    const r = check(tree({ css }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out);
+    expect(all.join('\n')).toMatch(/--color-brand-probe: src\/app\/globals\.css:\d+ defines a colour in @theme.*reaches no variable.*DESIGN\.md/);
+    expect(all.join('\n')).toContain(shown);
+    expect(all).toHaveLength(1);
+  });
+
+  it('fails on a @theme chain that ends on a colour of its own, passing no listed variable', () => {
+    const css = once(GLOBALS_CSS, '  --radius: 0px;', '  --radius: 0px;\n  --color-brand-probe: var(--brand-raw);\n  --brand-raw: rgba(255, 0, 0, 0.5);');
+    const r = check(tree({ css }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out).join('\n');
+    expect(all).toMatch(/--color-brand-probe: .*@theme.*#FF000080/);
+    expect(all).toMatch(/--brand-raw: .*@theme.*#FF000080/);
+    expect(lines(r.out)).toHaveLength(2);
+  });
+
+  it('reports the @theme colour once, whichever theme it is read in', () => {
+    // @theme is the same in both themes: one line, not one per theme.
+    const css = once(GLOBALS_CSS, '  --radius: 0px;', '  --radius: 0px;\n  --color-brand-probe: #FF0000;');
+    expect(lines(check(tree({ css })).out).filter((l) => l.includes('--color-brand-probe'))).toHaveLength(1);
+  });
+});
+
 describe('design coherence: DESIGN.md to the .pen', () => {
   it("fails when a row's .pen variable is not in the .pen (12)", () => {
     const vars = penVars();
@@ -445,6 +490,18 @@ describe('design coherence: DESIGN.md to the .pen', () => {
     const all = lines(r.out).join('\n');
     expect(all).toMatch(/accent.*b-glow.*not in design\/modern-a\.pen/);
     expect(all).toMatch(/b-accent.*no row/);
+  });
+
+  it('compares a row with the variable it names, even when a b-<token> exists (27)', () => {
+    // status-idle names b-text-3, which agrees; b-status-idle exists with other values. Paired
+    // by its name, status-idle would be compared with it and differ in both themes.
+    const vars = { ...penVars(), 'b-status-idle': penVar('#123456', '#654321') };
+    const r = check(tree({ pen: pen(vars) }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out);
+    expect(all.join('\n')).toMatch(/b-status-idle.*no row/);
+    expect(all.join('\n')).not.toMatch(/status-idle \((dark|light)\)/);
+    expect(all).toHaveLength(1);
   });
 
   it('fails on a b-* value that differs in one theme (14)', () => {
