@@ -16,8 +16,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 3. agents.json is byte for byte as it was after the launch's save, after a save asked of the live module (the one a
  *    status change and the autosave make), and after the quit's save;
  * 4. the copy beside it holds the same bytes, at 0600 (POSIX), and the second launch on the same file makes no second;
- * 5. once the file is put right, Retry reads the fleet: the window reloads, agent:list answers both agents, Tars saves
- *    them again, and no dialog comes back;
+ * 5. Retry, on a dialog shown while the file is still broken and pressed once it is put right, reads the fleet: the
+ *    window reloads, agent:list answers both agents, Tars saves them again, and no dialog comes back. (A load with the
+ *    file already put right shows no dialog at all: the page's own agent:list reads the file again first.)
  * 6. the agents' kept queues (~/.tars-private/agent-queues.json) are left as they are while the agents are unread,
  *    and the item kept for the first agent is back in its line after Retry.
  *
@@ -35,6 +36,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
 
 const DIST = path.resolve('electron', 'dist');
 type Asked = { message: string; detail: string; buttons: string[] };
+/** An answer of the stand-in, and the file the owner puts right just before giving it (base64 of its bytes). */
+type Answer = { response: number; write?: { file: string; base64: string } };
 
 function agent(id: string, name: string, projectPath: string) {
   return {
@@ -78,15 +81,21 @@ const env = (base: number) => ({
   NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: apiPort(base), DOROTHY_E2E: '1',
 });
 
-/** The dialog stood in for: what it was asked, answered from a queue (Close when empty). Whether the window had loaded. */
+/**
+ * The dialog stood in for: what it was asked, answered from a queue (Close when empty), an answer's file written just
+ * before it is given. Whether the window had loaded.
+ */
 async function standInForTheDialog(app: ElectronApplication) {
   return app.evaluate(({ dialog }, dist) => {
-    const g = globalThis as unknown as { __e2eAgentsDialog: { asked: Asked[]; answers: number[] } };
+    const g = globalThis as unknown as { __e2eAgentsDialog: { asked: Asked[]; answers: Answer[] } };
     g.__e2eAgentsDialog = { asked: [], answers: [] };
+    const fs = process.mainModule!.require('fs') as typeof import('fs');
     const box = (async (...args: unknown[]) => {
       const options = (args.length > 1 ? args[1] : args[0]) as { message?: string; detail?: string; buttons?: string[] };
       g.__e2eAgentsDialog.asked.push({ message: String(options.message ?? ''), detail: String(options.detail ?? ''), buttons: [...(options.buttons ?? [])] });
-      return { response: g.__e2eAgentsDialog.answers.shift() ?? 1, checkboxChecked: false };
+      const answer = g.__e2eAgentsDialog.answers.shift() ?? { response: 1 };
+      if (answer.write) fs.writeFileSync(answer.write.file, Buffer.from(answer.write.base64, 'base64'));
+      return { response: answer.response, checkboxChecked: false };
     }) as typeof dialog.showMessageBox;
     dialog.showMessageBox = box;
     if (dialog.showMessageBox !== box) throw new Error('the dialog could not be stood in for');
@@ -98,14 +107,14 @@ async function standInForTheDialog(app: ElectronApplication) {
 }
 const asked = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as unknown as { __e2eAgentsDialog: { asked: Asked[] } }).__e2eAgentsDialog.asked);
-const answerNext = (app: ElectronApplication, response: number) =>
-  app.evaluate((_e, r) => { (globalThis as unknown as { __e2eAgentsDialog: { answers: number[] } }).__e2eAgentsDialog.answers.push(r); }, response);
+const answerNext = (app: ElectronApplication, answer: Answer) =>
+  app.evaluate((_e, a) => { (globalThis as unknown as { __e2eAgentsDialog: { answers: Answer[] } }).__e2eAgentsDialog.answers.push(a); }, answer);
 
-/** agent:list from the window: the ids, or the error it rejected with. */
+/** agent:list from the window: the ids, or the error it rejected with (or the page's, while it reloads). */
 const listed = (page: Page) => page.evaluate(() => window.electronAPI!.agent.list().then(
   (list) => list.map((a) => a.id).sort(),
   (error: Error) => error.message,
-));
+)).catch((error: Error) => `the page: ${error.message}`);
 
 /** The agents' queues in the live main process: each item's ref and agent. */
 const inLine = (app: ElectronApplication) => app.evaluate((_e, dist) => {
@@ -193,11 +202,17 @@ test('tars writes nothing over an agents.json it could not read, says so with re
     expect(unchanged(), 'after the second launch\'s save').toBe(true);
     expect(queuesKept(), 'the kept queues after the second launch').toBe(true);
 
-    // Put right, then Retry: the fleet read, the window reloaded once, saved again, no dialog after.
-    fs.writeFileSync(s.agentsFile, s.good);
-    await answerNext(second.app, 0);
-    await second.page.reload();
+    // A load while the file is still broken shows the dialog again; the owner puts the file right, then presses Retry:
+    // the fleet read, the window reloaded once, saved again, no dialog after. The file is written by the stand-in just
+    // before it answers: written before the load, the page's own agent:list would read it first and leave no dialog.
+    await answerNext(second.app, { response: 0, write: { file: s.agentsFile, base64: s.good.toString('base64') } });
+    expect(unchanged(), 'still broken when the window loads again').toBe(true);
+    await second.page.reload({ waitUntil: 'commit' });
     await expect.poll(() => asked(second.app), { timeout: 60_000 }).toHaveLength(2);
+    const retried = (await asked(second.app))[1];
+    keep({ retriedOn: retried });
+    expect(retried.buttons).toEqual(['Retry', 'Close']);
+    expect(retried.detail, 'asked on the file still broken').toContain('agents.json is not a list of agents');
     await expect.poll(() => listed(second.page), { timeout: 60_000 }).toEqual(['e2e-unread-a', 'e2e-unread-b']);
     await expect.poll(() => JSON.parse(fs.readFileSync(s.agentsFile, 'utf8')).savedAt, { timeout: 30_000 })
       .not.toBe('2026-08-20T12:00:00.000Z');
