@@ -939,6 +939,7 @@ work.
 |---|---|---|
 | `~/.tars/agents.json` | `electron/core/agent-manager.ts` | the fleet: schema `version: 2`, `savedAt`, `agents[]` |
 | `~/.tars/agents.backup.json` | same | last good copy, taken from content just parsed successfully |
+| `~/.tars/agents.json.unreadable-<time>` | same | an `agents.json` Tars could not read, set aside byte for byte at `0600`, once per content; never written over or removed by Tars (If Tars could not read your agents, below) |
 | `~/.tars/app-settings.json` | `electron/main.ts` (`saveAppSettingsToFile`) | every setting but the secrets: Slack/X/Jira switches, CLI paths, memory backends' addresses. At each launch, before it is read, `electron/services/telegram-retired.ts` takes out the six fields of Tars's own Telegram bot (gone since 2.0.5) and, if the bot had been set up, writes `telegramBotRetired: { at, hadToken }` once |
 | `~/.tars-private/settings-secrets.json` | `electron/services/settings-secrets.ts` (`saveSettingsSplit`) | every secret of the settings: the bots' tokens, provider and CLI keys, SocialData's, X's, Jira's, Hermes's gateway token, gbrain's and Honcho's, mode `0600` (in `app-settings.json` until 2.0.4, moved at the first start with every copy of it erased) |
 | `~/.tars-private/api-token` | `electron/services/api-server.ts` | 32 random bytes hex, mode `0600` (in `~/.dorothy` until 2.0.4) |
@@ -1027,6 +1028,24 @@ cp ~/.tars/agents.backup.json ~/.tars/agents.json
 
 `parseAgentsFile()` accepts both shapes: a bare array (v1) and `{version, savedAt, agents}`
 (v2). A hand-written array will load.
+
+If Tars could not read your agents (a dialog at each load of the window, with Retry):
+- **What Tars did:** nothing over `agents.json`, and nothing until it reads it: no save, and no agent can be
+  created, from the window or the API. The dialog names the copy it set aside beside it,
+  `agents.json.unreadable-<time>` (`0600`), which holds the bytes it found.
+- **What waits for it:** the agents' kept queues (`~/.tars-private/agent-queues.json`) are left as they are and
+  come back at the Retry that reads the fleet. The disk janitor's scan and the folders no agent owns (Settings,
+  System) answer why instead of offering anything, and `scripts/worktree.mjs` `remove` and `prune` keep every
+  worktree: none of them can tell an agent's folder from nobody's.
+- **Put it right:** `jq . ~/.tars/agents.json` says where it breaks. Repair it, or put the backup in its
+  place (`cp ~/.tars/agents.backup.json ~/.tars/agents.json`), then Retry: Tars reads it, the window reloads
+  with the fleet, and saves resume. No quit is needed. Once the fleet is back, remove the copy: Tars never does,
+  and it keeps what the file held then (each agent's last output, and on a file older than 2.0.4 the key
+  fragments a load masks).
+- **A file Tars may not read** (its permissions, `ls -l ~/.tars/agents.json`) gets no copy, and the dialog
+  says so: fix the permissions, then Retry.
+- An unparseable `agents.json` with a backup that holds agents is not a failure: Tars sets the file aside the
+  same way and starts on the backup.
 
 ### A chat's record
 

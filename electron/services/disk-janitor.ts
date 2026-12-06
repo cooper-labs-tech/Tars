@@ -2,7 +2,7 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { agents } from '../core/agent-manager';
+import { agents, agentsFoldersRefusal } from '../core/agent-manager';
 import { DATA_DIR, PRIVATE_DIR } from '../constants';
 import { diskUsage } from '../platform/disk-usage';
 import { safeGit } from '../utils/safe-git';
@@ -120,6 +120,11 @@ export function setJanitorProjects(projects: () => string[]): void {
 const IN_PROGRESS: Record<string, string> = { 'rebase-merge': 'a rebase', 'rebase-apply': 'a rebase', MERGE_HEAD: 'a merge', CHERRY_PICK_HEAD: 'a cherry-pick', REVERT_HEAD: 'a revert', BISECT_LOG: 'a bisect' };
 
 async function worldNow(measure = true): Promise<JanitorWorld> {
+  // The rules tell an agent's folders by the fleet: while agents.json could not be read the fleet is empty, and every
+  // agent's temporary folder and worktree would be offered as nobody's. The scan, and the check before each deletion,
+  // say why instead.
+  const refusal = agentsFoldersRefusal();
+  if (refusal) throw new Error(refusal);
   const fleet = [...agents.values()].map(a => ({ id: a.id, projectPath: a.projectPath, ...(a.worktreePath ? { worktreePath: a.worktreePath } : {}) }));
   const projects = [...new Set(projectsOf().filter(p => p && fs.existsSync(p)))];
   const reports = reportsText();

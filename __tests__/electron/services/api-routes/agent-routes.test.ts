@@ -32,6 +32,8 @@ vi.mock('../../../../electron/core/agent-manager', () => ({
   // Exported by agent-manager and imported by agent-routes: a mock that omits
   // it makes the spawn path throw on an undefined call.
   armTaskStartWatch: vi.fn(),
+  // The same for POST /api/agents: agents.json read, nothing refused.
+  agentsRefusal: vi.fn(() => null),
 }));
 
 vi.mock('../../../../electron/core/pty-manager', () => ({

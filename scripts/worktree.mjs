@@ -235,10 +235,10 @@ async function operationInProgress(ctx, at) {
 
 const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
-/** The Tars agent whose worktree this is, by ~/.tars/agents.json, or null. */
-function agentOf(ctx, at) {
+/** The Tars agent whose worktree this is, among the agents' worktrees (ctx.agentWorktrees), or null. */
+function agentOf(worktrees, at) {
   const here = real(at);
-  const found = ctx.agentWorktrees().map(w => (typeof w === 'string' ? { path: w, name: w } : w))
+  const found = worktrees.map(w => (typeof w === 'string' ? { path: w, name: w } : w))
     .find(w => real(w.path) === here);
   return found ? found.name : null;
 }
@@ -475,7 +475,11 @@ async function freeWipName(ctx, repo, name) {
 async function blocker(ctx, entry, { save = false, exemptCaller = false } = {}) {
   if (entry.main) return `${entry.path} is the main checkout, which is never removed`;
   if (entry.locked) return `it is locked (${entry.locked}): git worktree unlock it first if it is done`;
-  const agent = agentOf(ctx, entry.path);
+  const worktrees = ctx.agentWorktrees();
+  if (worktrees === null) {
+    return 'Tars\'s agents.json cannot be read, so whether a Tars agent works in this worktree cannot be told: put agents.json right first';
+  }
+  const agent = agentOf(worktrees, entry.path);
   // Tars starts that agent there; without it, the agent works in the home folder.
   if (agent) return `it is the worktree of the Tars agent ${agent}, which Tars starts in it: delete the agent first if it is done`;
   const operation = await operationInProgress(ctx, entry.path);
@@ -672,16 +676,22 @@ export function tarsDataDir() {
   return records(old) && !records(tars) ? old : tars;
 }
 
-/** The worktrees of Tars's own agents, from ~/.tars/agents.json (a list, or { agents }). */
-function tarsAgentWorktrees() {
+/**
+ * The worktrees of Tars's own agents, from ~/.tars/agents.json (a list, or { agents }): none when there is no
+ * agents.json, null when it is there and cannot be read or holds no list. Read as none, it let remove and prune take
+ * an agent's worktree; null keeps every worktree (blocker).
+ */
+export function tarsAgentWorktrees() {
+  let raw;
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(tarsDataDir(), 'agents.json'), 'utf8'));
-    const list = Array.isArray(raw) ? raw : raw.agents ?? [];
-    return list.filter(a => a && typeof a.worktreePath === 'string')
-      .map(a => ({ path: a.worktreePath, name: a.name || a.id }));
-  } catch {
-    return [];
+    raw = JSON.parse(fs.readFileSync(path.join(tarsDataDir(), 'agents.json'), 'utf8'));
+  } catch (error) {
+    return error?.code === 'ENOENT' ? [] : null;
   }
+  const list = Array.isArray(raw) ? raw : raw?.agents;
+  if (!Array.isArray(list)) return null;
+  return list.filter(a => a && typeof a.worktreePath === 'string')
+    .map(a => ({ path: a.worktreePath, name: a.name || a.id }));
 }
 
 /** The state of the PR opened from this branch on the repository of build.publish, or null. */

@@ -25,6 +25,9 @@ import * as path from 'node:path';
  * And written with their code (PR D, shown to bite by mutants):
  * 4. A runner is not told it is one chat among several, nor how its workers
  *    answer it; a worker is not told to answer "requester".
+ * And written before the code (2026-12-06, agents-file-unreadable.test.ts F10):
+ * 5. An agent created while Tars could not read agents.json is answered, then
+ *    gone at the next launch, since no save may write it. Refused with why.
  */
 
 const mockPtyProcess = { onData: vi.fn(), onExit: vi.fn(), kill: vi.fn(), write: vi.fn() };
@@ -42,6 +45,7 @@ vi.mock('../../../../electron/core/agent-manager', () => ({
   ensureProjectTrusted: vi.fn(),
   appendAgentOutput: vi.fn(),
   armTaskStartWatch: vi.fn(),
+  agentsRefusal: vi.fn(() => null),
 }));
 vi.mock('../../../../electron/core/pty-manager', () => ({
   launchPrompt: (_sender: unknown, data: string) => data,
@@ -58,7 +62,7 @@ vi.mock('../../../../electron/utils/path-builder', () => ({ buildFullPath: vi.fn
 
 import * as pty from 'node-pty';
 import { registerAgentRoutes } from '../../../../electron/services/api-routes/agent-routes';
-import { agents } from '../../../../electron/core/agent-manager';
+import { agents, agentsRefusal, saveAgents } from '../../../../electron/core/agent-manager';
 import { ptyProcesses } from '../../../../electron/core/pty-manager';
 import { restartForSettings } from '../../../../electron/core/agent-restart';
 import { getSuperAgentInstructionsPath } from '../../../../electron/utils';
@@ -324,5 +328,19 @@ describe('POST /api/agents', () => {
 
     expect(answer).toEqual({ body: { error: 'Invalid role: boss' }, status: 400 });
     expect(agents.size).toBe(1);
+  });
+
+  // The store's refusal itself is agents-file-unreadable.test.ts's (F7): here, that the route refuses on it.
+  it('5. refuses with why while Tars could not read agents.json, and creates nothing', async () => {
+    const why = 'Tars could not read your agents (agents.json is not a list of agents): no agent can be created until it can, so that nothing is written over them';
+    vi.mocked(agentsRefusal).mockReturnValueOnce(why);
+    agent('caller');
+    const saves = vi.mocked(saveAgents).mock.calls.length;
+
+    const answer = await createAgent({ name: 'Made while unread' }, 'caller');
+
+    expect(answer).toEqual({ body: { error: `${why}.` }, status: 409 });
+    expect([...agents.keys()]).toEqual(['caller']);
+    expect(vi.mocked(saveAgents).mock.calls.length).toBe(saves);
   });
 });

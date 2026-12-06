@@ -49,6 +49,8 @@ export type OrphanListing = {
   totalBytes: number;
   /** The projects whose worktrees git could not list: none of their folders is offered. Why is in the log. */
   unreadProjects: string[];
+  /** Why nothing was looked at, when Tars could not read its agents (agentsFoldersRefusal): the listing is empty. */
+  refusal?: string;
 };
 export type KeptReason = 'in-use' | 'unknown-use' | 'failed';
 export type RemovalReport = {
