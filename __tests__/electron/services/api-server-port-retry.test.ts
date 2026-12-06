@@ -157,7 +157,7 @@ describe('the local API when the port is busy', () => {
     await waitForPhase(['retrying'], 3000);
     const retrying = api.getApiServerState();
     expect(retrying.phase).toBe('retrying');
-    expect(retrying.lastError).toMatch(/EADDRINUSE/);
+    expect(retrying.lastError).toBe(`Port ${port} is held by another process.`);
     expect(retrying.nextRetryInMs).toBeGreaterThan(0);
     expect(retrying.listeningSince).toBeNull();
 
@@ -245,7 +245,7 @@ describe('the local API when it has given up', () => {
     const failed = api.getApiServerState();
     expect(failed.phase).toBe('failed');
     expect(failed.attempts).toBe(failed.maxAttempts);
-    expect(failed.lastError).toMatch(/EADDRINUSE/);
+    expect(failed.lastError).toBe(`Port ${port} is held by another process.`);
     expect(failed.nextRetryInMs).toBeNull();
     expect(failed.listeningSince).toBeNull();
     // The state is still there to read, which is the whole difference from a
