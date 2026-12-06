@@ -23,6 +23,8 @@
  *   characters) reaches the Settings page and the agent cards;
  * - thresholds out of range (a 0 % threshold would switch every agent at once);
  * - a reorder that loses or invents an account;
+ * - account 1's refusal says "this Mac" on Windows and Linux, where it is the
+ *   same account (gap 12, written before the code, 2026-12-06);
  * - a file written half-way, or readable by other users;
  * - a file that does not parse, overwritten: it reads as account 1 alone, and
  *   the next change would write that over it, the other accounts gone from
@@ -229,7 +231,7 @@ describe('changing', () => {
 
   it('removes any account but account 1', () => {
     expect(removeAccount(s, id).accounts.map(a => a.id)).toEqual(['default']);
-    expect(() => removeAccount(s, 'default')).toThrow();
+    expect(() => removeAccount(s, 'default')).toThrow(/^Account 1 is the Claude Code account this computer already uses, and stays\.$/);
     expect(() => removeAccount(s, 'acct-ffffff')).toThrow();
   });
 

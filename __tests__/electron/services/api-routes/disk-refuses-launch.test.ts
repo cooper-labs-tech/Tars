@@ -15,6 +15,9 @@ import * as pty from 'node-pty';
  * 3. Over-correction: a disk whose free space cannot be read refuses every
  *    launch; or one with room refuses.
  * 4. A path that spawns an agent's terminal goes around the check.
+ * Written before the code, 2026-12-06 (gap 12):
+ * 5. The refusal says a full disk stops "the Mac" on Windows and Linux, where
+ *    the same floor refuses the same launch.
  */
 
 const { tmpHome } = vi.hoisted(() => ({
@@ -136,6 +139,12 @@ describe('the rule', () => {
     expect(diskRefusal(68 * 1024 ** 2)).toMatch(/68 MB free/);
     expect(diskRefusal(3 * GB)).toBeNull();
     expect(diskRefusal(null)).toBeNull();
+  });
+
+  it('5. names no platform: the same floor refuses on macOS, Windows and Linux', () => {
+    const said = diskRefusal(Math.round(1.4 * GB));
+    expect(said).toMatch(/since a full disk stops the computer\./);
+    expect(said).not.toMatch(/\b(Mac|macOS|Windows|Linux)\b/);
   });
 });
 

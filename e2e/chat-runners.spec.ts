@@ -455,14 +455,14 @@ test("chats: each runs its own conversation, within the RAM's limit, and owns it
     const limited = await send(chatB.id, 'B>> second');
     keep({ limited });
     expect(limited).toMatchObject({ error: 'chat_limit', limit: 2, ramGb: 10 });
-    expect(String(limited.reason)).toContain('2 chats are already working, the most this Mac runs at once (10 GB of RAM, one chat per 5 GB)');
+    expect(String(limited.reason)).toContain('2 chats are already working, the most this computer runs at once (10 GB of RAM, one chat per 5 GB)');
     expect((limited.working as Array<{ title: string }>).map((w) => w.title).sort()).toEqual(['Main', 'Release']);
     // A Start from the window takes the same slots (M1): refused with the sentence, and B stays asleep.
     const launchesOfB = launchesOf(runnerB.id).length;
     const startedB = await startFromWindow(runnerB.id, 'WINDOW>> start B');
     keep({ startedB });
     expect(startedB).toMatchObject({ success: false });
-    expect(String(startedB.error)).toContain('2 chats are already working, the most this Mac runs at once');
+    expect(String(startedB.error)).toContain('2 chats are already working, the most this computer runs at once');
     expect(launchesOf(runnerB.id)).toHaveLength(launchesOfB);
     expect((await agentOf(runnerB.id))?.status).toBe('asleep');
     release(runnerA.id);
