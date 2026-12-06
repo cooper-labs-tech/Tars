@@ -366,13 +366,14 @@ describe('the renderer\'s module graph, for the third-party list', { timeout: 60
     expectPutBack(c);
   });
 
-  it('12, 13 and 16. after a failed build: no graph taken, and an earlier one and its stamp removed', async () => {
-    const c = checkout({ mode: '1', graph: {} });
+  it('12, 13 and 16. after a failed build: no graph taken, the build\'s own code, and an earlier graph and its stamp removed', async () => {
+    // 3, not 1: a graph step refused after the build would exit 1, and must not stand in for the build's code.
+    const c = checkout({ mode: '3', graph: {} });
     fs.mkdirSync(path.dirname(graphFile(c)), { recursive: true });
     fs.writeFileSync(graphFile(c), 'an earlier build\'s graph');
     fs.writeFileSync(stampFile(c), 'an earlier build\'s stamp');
     const result = await run(c);
-    expect(result.status).toBe(1);
+    expect(result.status).toBe(3);
     expect(fs.existsSync(`${c.saw}.graph`)).toBe(false);
     expectNoGraph(c);
     expectPutBack(c);

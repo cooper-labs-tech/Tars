@@ -1,5 +1,6 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
+import fsModule from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
@@ -217,6 +218,19 @@ describe('14 d. out/\'s digest', () => {
 
   it('is the same for the same tree, whatever the order its files were written in', () => {
     expect(write(fresh('out'), base)).toBe(write(fresh('out'), [...base].reverse()));
+  });
+
+  it('is the same whatever order the file system lists a folder in (APFS sorts, ext4 does not)', () => {
+    const dir = fresh('out');
+    const d = write(dir, base);
+    const list = fs.readdirSync;
+    const reversed = vi.spyOn(fsModule, 'readdirSync').mockImplementation(((p: fs.PathLike, o?: unknown) => (list as (p: fs.PathLike, o?: unknown) => unknown[])(p, o).reverse()) as typeof fs.readdirSync);
+    try {
+      expect(tp.exportDigest(dir)).toBe(d);
+      expect(reversed).toHaveBeenCalled();
+    } finally {
+      reversed.mockRestore();
+    }
   });
 
   it('changes with a file\'s bytes, a file added, a file removed, a file renamed', () => {
