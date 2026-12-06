@@ -106,7 +106,7 @@ export function exportDigest(dir) {
     }
   };
   walkAll(dir, '');
-  for (const f of files) {
+  for (const f of files.sort()) {
     const bytes = fs.readFileSync(path.join(dir, f));
     hash.update(`${f}\0${bytes.length}\0`).update(crypto.createHash('sha256').update(bytes).digest('hex')).update('\n');
   }
@@ -442,6 +442,7 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
     const tableAuthor = p.inNext ? p.vendored?.author : null;
     head.push(...(found.length ? found.map(c => `Copyright: ${c}`)
       : by ? [`Copyright: not stated in its files; author (package.json): ${by}`]
+      : tableAuthor ? [`Copyright: not stated in its files; author (scripts/third-party/next-vendored.json): ${tableAuthor}`]
       : ['Copyright: not stated']));
     if (review) head.push(`Reviewed: ${review.decision}`);
     const forged = files.find(f => f.text.split('\n').some(l => TITLE.test(l)));
