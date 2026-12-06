@@ -642,6 +642,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('template:import', payload),
   },
 
+  // The lessons agents draw from their corrections (electron/handlers/lessons-handlers.ts): the owner's acts, window only.
+  lessons: {
+    list: () =>
+      ipcRenderer.invoke('lessons:list'),
+    promote: (id: string) =>
+      ipcRenderer.invoke('lessons:promote', id),
+    withdraw: (id: string) =>
+      ipcRenderer.invoke('lessons:withdraw', id),
+    correctors: (projectPath: string) =>
+      ipcRenderer.invoke('lessons:correctors', projectPath),
+    setCorrectors: (projectPath: string, ids: string[]) =>
+      ipcRenderer.invoke('lessons:correctors:set', projectPath, ids),
+    // A refused lesson that looks like an agent being steered, at once (lessonNoticeAtOnce).
+    onNotice: (callback: (notice: unknown) => void) => {
+      const listener = (_: unknown, notice: unknown) => callback(notice);
+      ipcRenderer.on('lessons:notice', listener);
+      return () => ipcRenderer.removeListener('lessons:notice', listener);
+    },
+  },
+
   // Hermes integration (remote scheduler wiring)
   hermes: {
     getConnectionInfo: () =>

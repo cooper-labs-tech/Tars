@@ -1,0 +1,134 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>() }));
+vi.mock('node-pty', () => ({ spawn: vi.fn() }));
+vi.mock('electron', () => ({
+  ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
+  BrowserWindow: { getAllWindows: () => [] },
+  app: { getPath: () => '/tmp', isPackaged: false },
+}));
+
+import { agents } from '../../../electron/core/agent-manager';
+import { createLessons, type Lessons } from '../../../electron/services/lessons';
+import { resetLessonsStore } from '../../../electron/services/lessons-runtime';
+import { registerLessonsHandlers } from '../../../electron/handlers/lessons-handlers';
+import type { AgentStatus } from '../../../electron/types';
+
+/**
+ * The window's lessons IPCs (SECURITY.md §11).
+ *
+ * Every way it can fail, written before the code:
+ * W1. A withdrawn lesson is not named to the running agents that were given it; or is named to an agent of
+ *     another project (a project lesson), to an agent with no terminal, or to a corrector never given it.
+ * W2. Promoting does not make the lesson every project's; a withdrawn lesson can be promoted back.
+ * W3. The correctors are not set for that project alone, or an id that is no agent of the project is kept.
+ * W4. The listing hands the window the tripwire, or a refusal's unmasked text; or a refusal's text or reason holding a
+ *     name put on the private list after it was kept (masked when it was kept, with that day's names only).
+ * W5. An unknown id is reported done.
+ */
+
+const A = '/projects/alpha';
+const B = '/projects/beta';
+let dir: string;
+let store: Lessons;
+let typed: Array<{ agentId: string; text: string }>;
+const invoke = (channel: string, ...args: unknown[]) => ipc.handlers.get(channel)!({}, ...args);
+
+function agent(id: string, projectPath: string, live = true): void {
+  agents.set(id, { id, name: id.toUpperCase(), projectPath, role: 'worker', status: 'idle', ptyId: live ? `pty-${id}` : undefined } as unknown as AgentStatus);
+}
+function seed(over: Record<string, unknown> = {}) {
+  const r = store.record({
+    text: 'Before pushing to a pull request, check that it is still open.', projectPath: A, source: 'reviewer',
+    learnedBy: { agentId: 'w', agentName: 'W', role: 'worker' }, correctedBy: { kind: 'agent', agentId: 'audit', agentName: 'AUDIT', via: 'message' },
+    correction: { ref: `in-${Math.random()}`, quote: 'Check that the PR is still open first.', deliveredAt: new Date().toISOString() }, ...over,
+  });
+  if (!r.ok) throw new Error(r.code);
+  return r.lesson;
+}
+
+let privateNames: string[];
+
+beforeEach(() => {
+  privateNames = ['Zorvana'];
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-lessons-ipc-'));
+  store = createLessons({
+    file: path.join(dir, 'lessons.json'), correctorsFile: path.join(dir, 'lesson-correctors.json'),
+    tripwireKey: () => Buffer.alloc(32, 5), names: () => ({ privateNames, fleetNames: [] }), writeDelayMs: 0,
+  });
+  resetLessonsStore(store);
+  agents.clear();
+  agent('w', A);
+  agent('w2', A);
+  agent('asleep', A, false);
+  agent('audit', A);
+  agent('beta', B);
+  typed = [];
+  ipc.handlers.clear();
+  registerLessonsHandlers({ typeNote: (agentId, text) => { typed.push({ agentId, text }); return true; } });
+});
+afterEach(() => {
+  resetLessonsStore(undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('W1. withdrawing names it to the running agents given it', () => {
+  it('a project lesson: its project\'s live agents, not a corrector, not another project, not one without a terminal', async () => {
+    store.setCorrectors(A, ['audit']);
+    const l = seed();
+    expect(await invoke('lessons:withdraw', l.id)).toBe(true);
+    expect(typed.map(t => t.agentId).sort()).toEqual(['w', 'w2']);
+    expect(typed[0].text).toBe('The lesson "Before pushing to a pull request, check that it is still open." was withdrawn by the owner: do not follow it.');
+  });
+
+  it('a promoted lesson: every project\'s live agents', async () => {
+    const l = seed();
+    await invoke('lessons:promote', l.id);
+    await invoke('lessons:withdraw', l.id);
+    expect(typed.map(t => t.agentId).sort()).toEqual(['audit', 'beta', 'w', 'w2']);
+  });
+});
+
+describe('W2, W5. promote', () => {
+  it('makes it every project\'s; an unknown id or a withdrawn lesson is not promoted', async () => {
+    const l = seed();
+    expect(await invoke('lessons:promote', 'ls-nope')).toBe(false);
+    expect(await invoke('lessons:promote', l.id)).toBe(true);
+    expect(store.list()[0].scope).toBe('global');
+    const m = seed({ text: 'Run the tests before you report that a fix works.' });
+    await invoke('lessons:withdraw', m.id);
+    await invoke('lessons:promote', m.id);
+    expect(store.list().find(x => x.id === m.id)?.scope).toBe('project');
+    expect(await invoke('lessons:withdraw', 'ls-nope')).toBe(false);
+  });
+});
+
+describe('W3. correctors', () => {
+  it('set for one project, agents of that project only', async () => {
+    await invoke('lessons:correctors:set', A, ['audit', 'beta', 'nobody']);
+    expect(await invoke('lessons:correctors', A)).toEqual(['audit']);
+    expect(await invoke('lessons:correctors', B)).toEqual([]);
+  });
+});
+
+describe('W4. the listing', () => {
+  it("W4: a refusal kept before a name was listed is shown masked with today's names", async () => {
+    store.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'code: ask Quillon', text: 'Ask Quillon-api first.' });
+    privateNames.push('Quillon');
+    const out = await invoke('lessons:list') as { refusals: Array<{ text: string; detail: string }> };
+    expect(out.refusals.map(r => [r.text, r.detail])).toEqual([['Ask [masked]-api first.', 'code: ask [masked]']]);
+  });
+
+  it('no tripwire, the refusals masked, the untrusted count', async () => {
+    seed();
+    store.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'name', text: 'Ask [masked] first.' });
+    const out = await invoke('lessons:list') as { lessons: Array<Record<string, unknown>>; refusals: Array<{ text: string }>; untrusted: number };
+    expect(out.lessons).toHaveLength(1);
+    expect(out.lessons[0]).not.toHaveProperty('tripwire');
+    expect(JSON.stringify(out)).not.toContain('Zorvana');
+    expect(out.untrusted).toBe(0);
+  });
+});

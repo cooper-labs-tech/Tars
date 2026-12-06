@@ -474,6 +474,17 @@ export interface AppSettings {
    */
   hermesRelayEnabled?: boolean;
   /**
+   * The owner hears at once when Tars refuses a lesson an agent tried to record in a way that looks like steering
+   * (services/lessons-runtime.ts): in the window, and on the phone through Hermes when the relay is on.
+   * On unless set to false.
+   */
+  lessonNoticeAtOnce?: boolean;
+  /**
+   * When the weekly summary of the lessons is due, in the owner's local time: weekday 0 (Sunday) to 6,
+   * hour 0 to 23. Monday 09:00 unless set. Read by the summary (its PR).
+   */
+  lessonSummaryAt?: { weekday: number; hour: number };
+  /**
    * Set once, by the first launch of 2.0.5 that found Tars's own Telegram bot set up (services/telegram-retired.ts):
    * when, and whether it had a token, which the owner may then revoke with BotFather.
    */

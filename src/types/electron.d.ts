@@ -22,6 +22,49 @@ export interface AgentInboxEntry {
   reads: Array<{ at: string; session: string }>;
 }
 
+/**
+ * A lesson an agent drew from a correction (lessons.list; electron/services/lessons.ts Lesson without its hash).
+ * `trusted`: it verifies against Tars's key; one that does not is never given to an agent.
+ */
+export interface LessonEntry {
+  id: string;
+  text: string;
+  scope: 'project' | 'global';
+  projectPath: string;
+  source: 'reviewer' | 'owner';
+  state: 'active' | 'withdrawn';
+  learnedBy: { agentId: string; agentName: string; role: 'orchestrator' | 'worker' };
+  correctedBy: { kind: 'owner' | 'agent'; agentId?: string; agentName?: string; via: string };
+  correction: { ref: string; quote: string; deliveredAt: string; about?: string };
+  createdAt: string;
+  seenAgain: Array<{ at: string; ref: string; by: string }>;
+  promotedAt?: string;
+  withdrawnAt?: string;
+  trusted: boolean;
+}
+
+/** A lesson Tars refused to keep, for the owner: `text` is the attempt with every token and private name masked. */
+export interface LessonRefusal {
+  at: string;
+  agentId: string;
+  agentName: string;
+  projectPath: string;
+  code: string;
+  detail: string;
+  text: string;
+}
+
+/** The notice of a refusal that looks like steering (lessons.onNotice): once per agent per day. */
+export interface LessonNotice {
+  agentId: string;
+  agentName: string;
+  projectPath: string;
+  code: string;
+  rule?: string;
+  text: string;
+  at: string;
+}
+
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
 export interface ErrorReportsLast {
@@ -2666,6 +2709,19 @@ export interface ElectronAPI {
     duplicate: (id: string) => Promise<{ success: boolean; template?: AgentTemplate; error?: string }>;
     export: (ids: string[]) => Promise<{ success: boolean; payload?: TemplateExport; error?: string }>;
     import: (payload: unknown) => Promise<{ success: boolean; imported?: number; skipped?: number; errors?: string[]; templates?: AgentTemplate[]; error?: string }>;
+  };
+
+  /** The lessons agents draw from their corrections (electron/services/lessons.ts): the owner's acts, from the window only. */
+  lessons?: {
+    list: () => Promise<{ lessons: LessonEntry[]; refusals: LessonRefusal[]; correctors: Record<string, string[]>; untrusted: number }>;
+    /** A project lesson applies to every project: false for an unknown or withdrawn one. */
+    promote: (id: string) => Promise<boolean>;
+    /** No longer given; named as withdrawn for 30 days, and to every running agent given it, at once. */
+    withdraw: (id: string) => Promise<boolean>;
+    correctors: (projectPath: string) => Promise<string[]>;
+    /** The agents whose direct corrections teach in that project: agents of that project only are kept. */
+    setCorrectors: (projectPath: string, ids: string[]) => Promise<boolean>;
+    onNotice: (callback: (notice: LessonNotice) => void) => () => void;
   };
 
   // Hermes integration (remote scheduler wiring)
