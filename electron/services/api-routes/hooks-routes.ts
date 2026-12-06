@@ -8,7 +8,7 @@ import { AgentStatus } from '../../types';
 import { broadcastToAllWindows } from '../../utils/broadcast';
 import { scheduleTick } from '../../utils/agents-tick';
 import { oneLine, waitingOnFrom } from '../../utils/waiting-on';
-import { waitingNotification } from '../waiting-notification';
+import { notifiedName, waitingNotification } from '../waiting-notification';
 import { emitAgentStatus, agentStatusEmitter } from '../agent-events';
 import { onTurnEnded, onUsageLimit } from '../claude-accounts/switching';
 import { restPendingOf } from '../../core/agent-asleep';
@@ -607,13 +607,13 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     agent.waitingReason = undefined;
     agent.lastActivity = new Date().toISOString();
 
-    const agentName = agent.name || `Agent ${agent.id.slice(0, 6)}`;
-
     // Send native notification if user has completion notifications enabled
     if (ctx.getAppSettings().notificationsEnabled && ctx.getAppSettings().notifyOnComplete) {
+      // Named and said on one line, as every notice is (services/waiting-notification.ts).
+      const task = oneLine(agent.currentTask ?? '');
       ctx.sendNotificationCallback(
-        `${agentName} finished`,
-        agent.currentTask ? `Done: ${agent.currentTask.slice(0, 80)}` : 'Task completed successfully.',
+        `${notifiedName(agent).called} finished`,
+        task ? `Done: ${task.slice(0, 80)}` : 'Task completed successfully.',
         agent.id,
         ctx.getAppSettings(),
         'complete',
@@ -797,10 +797,10 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     }
 
     if (ctx.getAppSettings().notificationsEnabled && ctx.getAppSettings().notifyOnStop) {
-      const agentName = agent.name || `Agent ${agent.id.slice(0, 6)}`;
+      const said = oneLine(agent.lastCleanOutput ?? '');
       ctx.sendNotificationCallback(
-        `${agentName}`,
-        agent.lastCleanOutput ? agent.lastCleanOutput.slice(0, 80) : 'Agent has finished and is ready for the next prompt.',
+        notifiedName(agent).called,
+        said ? said.slice(0, 80) : 'Agent has finished and is ready for the next prompt.',
         agent.id,
         ctx.getAppSettings(),
         'stop',
