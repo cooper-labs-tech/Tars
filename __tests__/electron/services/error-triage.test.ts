@@ -57,7 +57,17 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  9. the list of what was filed is readable by others, or a broken one is read
  *     as empty and everything is filed again;
  * 10. it polls more often than every 15 minutes, keeps polling once stopped, or
- *     two polls overlap.
+ *     two polls overlap;
+ * 11. a Hermes connection file Tars cannot use puts the file's full path, which holds
+ *     the account's name, into what the user reads on Telegram (a "non" whose task
+ *     cannot be archived) or into the triage's reason. Both must carry Tars's
+ *     sentence instead: Tars could not read the Hermes connection, save it again in
+ *     Settings, Hermes;
+ * 12. a Hermes that does not answer a "non", or a list of go-aheads Tars cannot read
+ *     when the user replies, puts the error's own words into what the user reads on
+ *     Telegram: the gateway's address, or the private file's full path, which holds
+ *     the account's name. The user reads Tars's sentence, with the cause's reason
+ *     when Tars knows it, and the error goes to the log.
  *
  * Sentry is a real HTTP server on the loopback that answers what a case sets.
  * Hermes is the board as measured (fixtures/fake-hermes.ts).
@@ -628,5 +638,96 @@ describe('main.ts', () => {
     expect(start).toMatch(/relay: \{ enabled: relayEnabled, send: relaySend, wasSent: relayWasSent, onReply: onRelayReply, tellUser \}/);
     expect(start).toMatch(/onFleetChange: listener => agentStatusEmitter\.on\('fleet-change', listener\)/);
     expect(main).toMatch(/\['stopErrorTriage', stopErrorTriage\]/);
+  });
+});
+
+describe('11. a Hermes connection file Tars cannot use', () => {
+  const FILE = '/Users/someone/.tars-private/hermes-connection.json';
+  // What configuredHermesConnection gives for a file that is not JSON: the path first, for the log.
+  const broken = { unusable: `${FILE} cannot be read (not valid JSON): save the connection again in Settings, Hermes.` };
+  const SENTENCE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes';
+  const LEAKS = ['/Users/someone', 'hermes-connection.json', 'not valid JSON'];
+
+  it('the triage\'s reason says Tars\'s sentence, not the path', async () => {
+    const result = await triageOnce(deps({ hermes: () => broken }));
+    const why = result.ran ? '' : result.why;
+    expect(why).toContain(SENTENCE);
+    for (const leak of LEAKS) expect(why, leak).not.toContain(leak);
+  });
+
+  it('a "non" whose task cannot be archived tells the user Tars\'s sentence, not the path', async () => {
+    const said: string[] = [];
+    let conn: ReturnType<TriageDeps['hermes']> = hermes;
+    const run = deps({ hermes: () => conn, relay: relay({ tellUser: async (text: string) => { said.push(text); return { state: 'sent', messageId: '1' }; } }) });
+    issues = [issue(16)];
+    listenForGoAheads(run);
+    await triageOnce(run);
+    expect(asks.map(a => a.ref)).toEqual(['sentry:4016']);
+
+    // The file breaks between the question and the user's answer.
+    conn = broken;
+    await replyTo('4016', 'non');
+
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/not archived/);
+    expect(said[0]).toContain(SENTENCE);
+    for (const leak of LEAKS) expect(said[0], leak).not.toContain(leak);
+  });
+});
+
+describe('12. what the user reads on Telegram when Hermes does not answer a "non", or the go-aheads cannot be read', () => {
+  let said: string[];
+  let logged: ReturnType<typeof vi.spyOn>[];
+  const theLog = () => [...logs, ...logged.flatMap(spy => spy.mock.calls.flat()).map(x => (x instanceof Error ? `${x.message} ${String((x as { code?: unknown }).code)}` : String(x)))].join('\n');
+  beforeEach(() => {
+    said = [];
+    logged = [vi.spyOn(console, 'warn').mockImplementation(() => {}), vi.spyOn(console, 'error').mockImplementation(() => {})];
+  });
+  afterEach(() => { logged.forEach(spy => spy.mockRestore()); });
+
+  /** Files issue `n`, asks the user about it, and gives back the triage's deps. */
+  async function asked(n: number) {
+    const run = deps({ relay: relay({ tellUser: async (text: string) => { said.push(text); return { state: 'sent', messageId: '1' }; } }) });
+    issues = [issue(n)];
+    listenForGoAheads(run);
+    await triageOnce(run);
+    expect(asks.map(a => a.ref)).toEqual([`sentry:40${n}`]);
+    return run;
+  }
+
+  it('a "non" Hermes does not answer: Tars\'s words with the cause, the task parked, the error in the log', async () => {
+    await asked(17);
+    const [task] = tasks();
+    hermes.update = async () => { throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:9119'), { code: 'ECONNREFUSED', syscall: 'connect' }); };
+    await replyTo('4017', 'non');
+
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('its task is not archived (Hermes did not answer: the server could not be reached). It stays parked');
+    for (const leak of ['10.0.0.5', '9119', 'ECONNREFUSED', 'connect ']) expect(said[0], leak).not.toContain(leak);
+    expect(theLog()).toContain('10.0.0.5:9119');
+    expect(hermes.tasks.get(task.id)?.status).not.toBe('archived');
+  });
+
+  it.skipIf(process.platform === 'win32')('a reply while the go-aheads cannot be read: Tars\'s sentence, never the file\'s path', async () => {
+    const run = await asked(18);
+    const file = run.goAheadFile!;
+    fs.rmSync(file);
+    fs.symlinkSync(file, file); // A link to itself: its read fails with ELOOP, and Node's words name the full path.
+    await replyTo('4018', 'oui');
+
+    expect(said).toEqual(['Tars cannot read its list of Sentry go-aheads, so your reply changes nothing.']);
+    expect(theLog()).toContain(file);
+    expect(told).toEqual([]);
+  });
+
+  it('a reply while a folder stands where the go-aheads are: Tars\'s sentence, not the system\'s words', async () => {
+    const run = await asked(19);
+    const file = run.goAheadFile!;
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    await replyTo('4019', 'non');
+
+    expect(said).toEqual(['Tars cannot read its list of Sentry go-aheads, so your reply changes nothing.']);
+    expect(theLog()).toMatch(/EISDIR/);
   });
 });

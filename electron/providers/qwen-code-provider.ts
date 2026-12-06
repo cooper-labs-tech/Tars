@@ -17,7 +17,7 @@ import type {
   HookConfig,
   PtyLaunch,
 } from './cli-provider';
-import { servedPathMatches, shellQuote } from './cli-provider';
+import { servedPathMatches, shellQuote, modelRefused } from './cli-provider';
 import { qwenRoleArgs } from '../services/mcp-roles';
 
 /**
@@ -51,7 +51,7 @@ export class QwenCodeProvider implements CLIProvider {
     if (params.agentId) writeQwenAgentSettings(params.agentId, { effort: params.effort });
     let command = shellQuote(params.binaryPath);
     if (params.model) {
-      if (!QWEN_MODEL_ID.test(params.model)) throw new Error('Invalid model name');
+      if (!QWEN_MODEL_ID.test(params.model)) throw modelRefused(params.model);
       command += ` -m ${shellQuote(params.model)}`;
     }
     command += ` --approval-mode ${qwenApprovalMode(params.permissionMode)}`;
@@ -87,7 +87,7 @@ export class QwenCodeProvider implements CLIProvider {
   buildOneShotCommand(params: OneShotCommandParams): string {
     let command = shellQuote(params.binaryPath);
     if (params.model) {
-      if (!QWEN_MODEL_ID.test(params.model)) throw new Error('Invalid model name');
+      if (!QWEN_MODEL_ID.test(params.model)) throw modelRefused(params.model);
       command += ` -m ${shellQuote(params.model)}`;
     }
     return `${command} ${shellQuote(params.prompt)}`;

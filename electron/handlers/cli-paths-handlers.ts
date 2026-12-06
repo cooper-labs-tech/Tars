@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import { defaultShell } from '../utils/default-shell';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -553,19 +553,19 @@ export function registerCLIPathsHandlers(deps: CLIPathsHandlerDependencies): voi
 
   // Detect CLI paths (use saved settings as overrides if binary exists at
   // saved path), from the last detection unless asked to look again.
-  ipcMain.handle('cliPaths:detect', async (_event, options?: { refresh?: boolean }) => {
+  handle('cliPaths:detect', async (_event, options?: { refresh?: boolean }) => {
     const settings = getAppSettings();
     return detectCLIPathsCached(settings.cliPaths, options?.refresh === true);
   });
 
   // Get CLI paths from app settings
-  ipcMain.handle('cliPaths:get', async () => {
+  handle('cliPaths:get', async () => {
     const settings = getAppSettings();
     return settings.cliPaths || { amp: '', claude: '', codex: '', gemini: '', grok: '', qwencode: '', opencode: '', pi: '', gws: '', gcloud: '', gh: '', node: '', minimax: '', additionalPaths: [] };
   });
 
   // Save CLI paths
-  ipcMain.handle('cliPaths:save', async (_event, paths: CLIPaths) => {
+  handle('cliPaths:save', async (_event, paths: CLIPaths) => {
     try {
       const settings = getAppSettings();
       const updatedSettings = { ...settings, cliPaths: paths };

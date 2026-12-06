@@ -11,6 +11,8 @@
  *    ticket minted at POST /api/auth/ws-ticket.
  */
 
+import type { ErrorCode } from '../utils/answer-error';
+
 export type HermesMode = 'local' | 'ssh' | 'remote' | 'cloud';
 export type HermesAuthMode = 'token' | 'oauth';
 
@@ -57,6 +59,19 @@ export function sessionToken(conn: HermesConnection): string | undefined {
   return conn.authMode === 'oauth' ? undefined : conn.token;
 }
 
+/**
+ * What a call says when the address in Settings, Hermes is not a URL: Tars's words, with no code, and never what was
+ * typed, which can hold anything.
+ */
+export const NOT_A_GATEWAY_URL = 'The Hermes address set in Settings is not a valid URL. Correct it in Settings, Hermes.';
+
+/**
+ * What anyone but the log reads of a connection file Tars cannot use (the pages, the agents' Kanban, the user on
+ * Telegram): the reason configuredHermesConnection gives names the file by its full path, which holds the account's
+ * name, so it goes to the log only.
+ */
+export const CONNECTION_UNUSABLE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes.';
+
 /** The HTTP base URL a given config resolves to. */
 export function resolveHermesBaseUrl(conn: HermesConnection): string {
   switch (conn.mode) {
@@ -70,5 +85,26 @@ export function resolveHermesBaseUrl(conn: HermesConnection): string {
     case 'cloud':
     default:
       return (conn.url || '').trim().replace(/\/+$/, '');
+  }
+}
+
+/**
+ * What a person can do about a gateway Tars could not talk to, chosen by the cause's code and never by the error's
+ * words, which no longer reach the window: the advice the Kanban gave from them. The gateway is named by its host and
+ * port alone, as a URL can hold a path, and a name and password. Said by the pages' calls (viaGateway) and by the
+ * gateway's probe (probeHermes) alike.
+ */
+export function gatewayAdvice(code: ErrorCode | undefined, conn: HermesConnection): string | undefined {
+  let at: string;
+  try {
+    at = new URL(resolveHermesBaseUrl(conn)).host;
+  } catch {
+    return undefined;
+  }
+  switch (code) {
+    case 'offline': return `Hermes does not answer at ${at}. Start Hermes, or check its address in Settings.`;
+    case 'timeout': return `Hermes did not answer in time at ${at}. It may be offline, or out of the network's reach.`;
+    case 'tls': return `The certificate of Hermes at ${at} was refused. Check it, or use http for a tunnelled port.`;
+    default: return undefined;
   }
 }

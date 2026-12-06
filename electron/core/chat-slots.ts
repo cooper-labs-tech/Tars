@@ -46,13 +46,29 @@ export function startPointOf(git: { originHead: string | null; refs: string[] })
  * after "Its worktree could not be made: ", and `git worktree remove`, inside
  * an agent's worktreeKept (core/agent-remove.ts). git writes its progress
  * ("Preparing worktree ...") and its hints to stderr too: only its error and
- * fatal lines are the reason, else Tars says it has none.
+ * fatal lines are the reason, else Tars says it has none. The window shows
+ * them, so each absolute path is cut to its last segment (the home folder
+ * names the account) and a remote's URL loses its credentials.
  */
 export function gitRefusal(stderr: string): string {
   const reasons = stderr.split(/\r?\n/)
-    .map((line) => /^(?:fatal|error): (.*)$/.exec(line.trim())?.[1]?.trim().replace(/[.;]+$/, ''))
+    .map((line) => /^(?:fatal|error): (.*)$/.exec(line.trim())?.[1])
+    .map((reason) => reason && shownOfGit(reason).trim().replace(/[.;]+$/, ''))
     .filter((reason): reason is string => !!reason);
   return reasons.length ? reasons.join('; ') : 'git refused it without saying why';
+}
+
+/** scheme://user:token@host: what goes before the @ is a remote's credentials. */
+const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@'"]+@/gi;
+/** An absolute path, POSIX, on a Windows drive or a share: quoted ('/a/b c', 'C:\a'), or standing alone. */
+const QUOTED_PATH = /(['"])((?:[A-Za-z]:)?[\\/][^'"]*)\1/g;
+const BARE_PATH = /(^|[\s(=])((?:[A-Za-z]:)?[\\/][^\s'"]*)/g;
+const lastSegment = (file: string) => file.split(/[\\/]/).filter(Boolean).pop() ?? file;
+
+function shownOfGit(line: string): string {
+  return line.replace(USERINFO, '$1')
+    .replace(QUOTED_PATH, (_all, quote: string, file: string) => `${quote}${lastSegment(file)}${quote}`)
+    .replace(BARE_PATH, (_all, before: string, file: string) => `${before}${lastSegment(file)}`);
 }
 
 /** A live runner that a full limit may put to sleep, and what the sleep rule says of it. */

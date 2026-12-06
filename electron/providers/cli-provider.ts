@@ -1,5 +1,14 @@
 import type { AgentProvider, AppSettings, AgentPermissionMode, AgentEffort } from '../types';
 import { loadSettingsWithSecrets } from '../services/settings-secrets';
+import { Refusal } from '../utils/answer-error';
+
+/**
+ * A model name a command builder refuses, so that nothing of it reaches a shell. Said with the name asked for, as a
+ * start and a creation say theirs, and word for word to the window: a Refusal (utils/answer-error.ts).
+ */
+export function modelRefused(model: string): Refusal {
+  return new Refusal(`Invalid model name: ${model}`);
+}
 
 /**
  * Synchronously read the persisted app settings. Providers use this in

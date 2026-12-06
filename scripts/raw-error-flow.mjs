@@ -15,11 +15,19 @@
  * `return err`, `reject(err)`, `callback(err)`, `emit('error', err)`, `Object.assign(err, ...)`). Anywhere else (a return, a throw, a stored property, a
  * call, the body of an arrow) is a use. So is a `new Refusal(...)` holding a tainted value or a path of Tars's own,
  * or a name made from one in its scope.
+ * gitRefusal (core/chat-slots.ts) is allowed too: git's reason, each path cut to its last segment, without credentials.
  *
  * Not followed (planted as known limits in the guard's test): an allSettled result's `.reason`, and a child's stdout
  * read on a failure path (`if (r.status !== 0) throw ... r.stdout`).
  *
- * Not read: the two boundaries that take an error whole, answer-error.ts and error-reports/ (which strips the words).
+ * A handler registered with ipcMain.handle itself is a use: what it throws reaches the window in its own words. So is
+ * one registered under another name the file gives ipcMain: an alias, an import renamed or destructured, electron.ipcMain.
+ * Not read (a known limit, planted in the guard's test): ipcMain handed to a function, which registers through its
+ * parameter; reading it would need the call followed into the function.
+ * Through handle() (core/ipc-handle.ts), a throw is answered by answerError, and the use is named by its channel.
+ *
+ * Not read: the boundaries that take an error whole, answer-error.ts, ipc-handle.ts and error-reports/ (which strips
+ * the words).
  *
  * As a command: `node scripts/raw-error-flow.mjs` prints every use under electron/ with its file, line, channel or
  * function. `--shrink <allow.json>` lowers that list's counts to what the tree holds, and never adds to it.
@@ -31,7 +39,9 @@ import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript';
 
 const LISTENS = new Set(['handle', 'handleOnce', 'on', 'once']);
-const ALLOWED = new Set(['errorCode', 'reportHandledError']);
+const ALLOWED = new Set(['errorCode', 'reportHandledError', 'gitRefusal']);
+/** What registers a handler whose throw rejects the window's call (ipcMain.on's listeners answer nothing). */
+const INVOKES = new Set(['handle', 'handleOnce']);
 const PREDICATES = new Set(['test', 'includes', 'startsWith', 'endsWith', 'has', 'some', 'every', 'indexOf', 'lastIndexOf', 'Boolean', 'Number']);
 const RETHROWS = new Set(['reject', 'callback', 'cb', 'done', 'next']);
 /** Calls whose last argument is a node-style callback, the error first: a child process's, and fs's but its watchers. */
@@ -49,7 +59,7 @@ const TESTS_BOTH = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind
 /** A parameter named err or error typed as one of these carries an error; typed `string` or `ChatErrorCode`, it does not. */
 const ERROR_TYPE = /\b(?:Error|unknown|any)\b|Exception\b/;
 /** Where an error is meant to go whole: answered by the helper, or reported without its words. */
-export const BOUNDARIES = ['electron/utils/answer-error.ts', 'electron/services/error-reports/'];
+export const BOUNDARIES = ['electron/utils/answer-error.ts', 'electron/core/ipc-handle.ts', 'electron/services/error-reports/'];
 /** A path of Tars's own, which a Refusal must not hold: `AGENTS_FILE`, `DATA_DIR`, homedir(), app.getPath(). */
 const TARS_PATH = /^[A-Z][A-Z0-9_]*_(FILE|DIR|PATH)$/;
 const TARS_PATH_CALLS = new Set(['homedir', 'getPath']);
@@ -84,11 +94,40 @@ function isTested(node) {
   return ts.isBinaryExpression(p) && TESTS_BOTH.has(p.operatorToken.kind) && isTested(p);
 }
 
-function channelOf(node) {
+/** Whether `expr` is ipcMain: by its name or one of `mains`, or as a property (`electron.ipcMain`). */
+function isIpcMainExpr(expr, mains) {
+  const b = bare(expr);
+  if (ts.isIdentifier(b)) return b.text === 'ipcMain' || mains.has(b.text);
+  return ts.isPropertyAccessExpression(b) && b.name.text === 'ipcMain';
+}
+
+/**
+ * The other names a file gives ipcMain: an import renamed (`{ ipcMain as main }`), a name destructured
+ * (`{ ipcMain: bus } = ...`), an alias (`const ipc = ipcMain`, `= electron.ipcMain`, or of another alias).
+ */
+function ipcMainNames(source) {
+  const mains = new Set();
+  const visit = (node) => {
+    if (ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === 'ipcMain') mains.add(node.name.text);
+    if (ts.isBindingElement(node) && ts.isIdentifier(node.name) && (node.propertyName ?? node.name).getText() === 'ipcMain') mains.add(node.name.text);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isIpcMainExpr(node.initializer, mains)) mains.add(node.name.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return mains;
+}
+
+/** Whether `call` is ipcMain's own registration, of one of `kinds`, under any name `mains` gives it. */
+function isIpcMain(call, kinds, mains) {
+  const callee = call.expression;
+  return ts.isPropertyAccessExpression(callee) && isIpcMainExpr(callee.expression, mains) && kinds.has(callee.name.text);
+}
+
+function channelOf(node, mains) {
   for (let n = node; n; n = n.parent) {
-    if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) continue;
-    const callee = n.expression;
-    if (!ts.isIdentifier(callee.expression) || callee.expression.text !== 'ipcMain' || !LISTENS.has(callee.name.text)) continue;
+    if (!ts.isCallExpression(n)) continue;
+    const wrapped = ts.isIdentifier(n.expression) && n.expression.text === 'handle';
+    if (!wrapped && !isIpcMain(n, LISTENS, mains)) continue;
     const [first] = n.arguments;
     if (first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) return first.text;
   }
@@ -135,6 +174,7 @@ export function rawErrorUses(text, fileName) {
   if (broken.length) throw new Error(`${fileName} could not be parsed: ${ts.flattenDiagnosticMessageText(broken[0].messageText, ' ')}`);
   const lines = text.split(/\r?\n/);
   const uses = [];
+  const mains = ipcMainNames(source);
   /** Name → 'source' | 'alias' | false, per scope, innermost last. */
   const scopes = [new Map()];
 
@@ -204,7 +244,7 @@ export function rawErrorUses(text, fileName) {
     const at = firstTainted(node);
     const line = source.getLineAndCharacterOfPosition(at.getStart(source)).line;
     const fn = functionOf(node);
-    uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node) ?? (fn ? `fn:${fn}` : '(top)') });
+    uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node, mains) ?? (fn ? `fn:${fn}` : '(top)') });
   };
   const any = (nodes) => nodes.map(visit).some(Boolean);
 
@@ -234,6 +274,11 @@ export function rawErrorUses(text, fileName) {
   }
 
   function visitCall(node) {
+    if (isIpcMain(node, INVOKES, mains) && quiet === 0) {
+      const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
+      const fn = functionOf(node);
+      uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node, mains) ?? (fn ? `fn:${fn}` : '(top)') });
+    }
     const { name, dotted } = calleeNames(node.expression);
     const callee = bare(node.expression);
     let receiver = false;

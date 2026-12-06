@@ -1,4 +1,5 @@
-import { ipcMain, BrowserWindow } from 'electron';
+import { BrowserWindow } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -51,7 +52,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   const { getMainWindow } = deps;
 
   // List documents
-  ipcMain.handle('vault:listDocuments', async (_event, params?: { folder_id?: string; tags?: string[] }) => {
+  handle('vault:listDocuments', async (_event, params?: { folder_id?: string; tags?: string[] }) => {
     try {
       const db = getVaultDb();
       let query = 'SELECT * FROM documents';
@@ -85,7 +86,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Get document
-  ipcMain.handle('vault:getDocument', async (_event, id: string) => {
+  handle('vault:getDocument', async (_event, id: string) => {
     try {
       const db = getVaultDb();
       const document = db.prepare('SELECT * FROM documents WHERE id = ?').get(id) as VaultDocument | undefined;
@@ -101,7 +102,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Create document
-  ipcMain.handle('vault:createDocument', async (_event, params: {
+  handle('vault:createDocument', async (_event, params: {
     title: string;
     content: string;
     folder_id?: string;
@@ -130,7 +131,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Update document
-  ipcMain.handle('vault:updateDocument', async (_event, params: {
+  handle('vault:updateDocument', async (_event, params: {
     id: string;
     title?: string;
     content?: string;
@@ -178,7 +179,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Delete document
-  ipcMain.handle('vault:deleteDocument', async (_event, id: string) => {
+  handle('vault:deleteDocument', async (_event, id: string) => {
     try {
       const db = getVaultDb();
 
@@ -204,7 +205,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Search documents
-  ipcMain.handle('vault:search', async (_event, params: { query: string; limit?: number }) => {
+  handle('vault:search', async (_event, params: { query: string; limit?: number }) => {
     try {
       const db = getVaultDb();
       const limit = params.limit || 20;
@@ -217,7 +218,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // List folders
-  ipcMain.handle('vault:listFolders', async () => {
+  handle('vault:listFolders', async () => {
     try {
       const db = getVaultDb();
       const folders = db.prepare('SELECT * FROM folders ORDER BY name').all() as VaultFolder[];
@@ -229,7 +230,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Create folder
-  ipcMain.handle('vault:createFolder', async (_event, params: { name: string; parent_id?: string }) => {
+  handle('vault:createFolder', async (_event, params: { name: string; parent_id?: string }) => {
     try {
       const db = getVaultDb();
       const id = uuidv4();
@@ -249,7 +250,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Delete folder
-  ipcMain.handle('vault:deleteFolder', async (_event, params: { id: string; recursive?: boolean }) => {
+  handle('vault:deleteFolder', async (_event, params: { id: string; recursive?: boolean }) => {
     try {
       const db = getVaultDb();
 
@@ -289,7 +290,7 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   });
 
   // Attach file
-  ipcMain.handle('vault:attachFile', async (_event, params: { document_id: string; file_path: string }) => {
+  handle('vault:attachFile', async (_event, params: { document_id: string; file_path: string }) => {
     try {
       const db = getVaultDb();
 

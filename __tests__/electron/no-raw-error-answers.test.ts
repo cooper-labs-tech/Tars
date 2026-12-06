@@ -28,15 +28,26 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    whose answer is only tested, a rethrow or a return of the same error (`Object.assign(err, ...)` included), the
  *    error emitted as 'error', a value `.then` hands on, a parameter `e` of any other callback, a `.message` that is
  *    not an error's, a child's stdout read on purpose, a parameter named `error` typed as a code, a Refusal holding
- *    what the person typed. Or, fixed, it lets one through beside them: a branch that shows the text, an error
- *    rebuilt around it.
+ *    what the person typed, git's reason through gitRefusal (electron/core/chat-slots.ts), which cuts each path to its
+ *    last segment and a remote's credentials out. Or, fixed, it lets one through beside them: a branch that shows the
+ *    text, an error rebuilt around it.
  * 6. It reads nothing and passes:a folder moved, a file it cannot parse. It counts the files it
- *    reads, and fails loudly. It reads all of electron/ but the two boundaries that are there to take an error
- *    whole: electron/utils/answer-error.ts and electron/services/error-reports/ (which strips the words itself).
+ *    reads, and fails loudly. It reads all of electron/ but the boundaries that are there to take an error whole:
+ *    electron/utils/answer-error.ts, electron/core/ipc-handle.ts and electron/services/error-reports/ (which strips
+ *    the words itself).
+ * 7. A handler registered straight with ipcMain.handle: what it throws reaches the window as the error's own text.
+ *    Each goes through handle() (electron/core/ipc-handle.ts), which answers Tars's sentence; a direct registration is
+ *    a use, named by its channel. Or the uses inside a handle() lose their channel's name. Or, written before the
+ *    rule that reads them, a registration through another name for ipcMain goes unseen: an alias (`const ipc =
+ *    ipcMain`), ipcMain imported or destructured under another name, `electron.ipcMain`. Or, over-read, another
+ *    object's `handle`, or an alias's listener (`on`, which answers nothing), is counted.
  *
  * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
  * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
- * throw ... r.stdout`), which needs the branch's sense; a success path's stdout is data.
+ * throw ... r.stdout`), which needs the branch's sense; a success path's stdout is data. And ipcMain handed to a
+ * function as an argument (`function register(ipc) { ipc.handle(...) } register(ipcMain)`): reading the parameter as
+ * ipcMain needs the call followed into the function. The one function in the tree that takes it,
+ * timeIpcHandlers (electron/services/health/monitor.ts), wraps the listener handle() already answered.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -61,7 +72,7 @@ describe('no error\'s own text leaves main', () => {
     expect(() => rawErrorUses("ipcMain.handle('z', async () => { return { error: String(err) ", 'broken.ts')).toThrow(/could not be parsed/);
   });
 
-  const CATCH = (body: string) => `ipcMain.handle('x:a', async () => { try { await f(); } catch (err) { ${body} } });`;
+  const CATCH = (body: string) => `handle('x:a', async () => { try { await f(); } catch (err) { ${body} } });`;
   const COUNTED: Array<[string, string]> = [
     ['err.message answered', CATCH("return { error: err instanceof Error ? err.message : 'no' };")],
     ['err?.message', CATCH('return { error: (err as Error | undefined)?.message };')],
@@ -73,9 +84,9 @@ describe('no error\'s own text leaves main', () => {
     ['a concatenation', CATCH("return { error: 'Failed: ' + err };")],
     ['JSON.stringify(err)', CATCH('return { error: JSON.stringify(err) };')],
     ['git\'s stderr', CATCH("return { error: String((err as { stderr?: unknown }).stderr ?? '') };")],
-    ['a catch binding of any name', "ipcMain.handle('x:a', async () => { try { await f(); } catch (failure) { return { error: (failure as Error).message }; } });"],
-    ['a .catch parameter', "ipcMain.handle('x:a', async () => { f().catch((problem) => send({ kind: 'done', error: (problem as Error).message })); });"],
-    ['an error listener', "ipcMain.handle('x:a', async () => new Promise((resolve) => { req.on('error', (err: Error) => resolve({ success: false, error: err.message })); }));"],
+    ['a catch binding of any name', "handle('x:a', async () => { try { await f(); } catch (failure) { return { error: (failure as Error).message }; } });"],
+    ['a .catch parameter', "handle('x:a', async () => { f().catch((problem) => send({ kind: 'done', error: (problem as Error).message })); });"],
+    ['an error listener', "handle('x:a', async () => new Promise((resolve) => { req.on('error', (failure: Error) => resolve({ success: false, error: failure.message })); }));"],
     ['a helper\'s err parameter', 'function failure(err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) }; }'],
     ['an arrow helper', 'const refusing = (call: () => void) => { try { call(); } catch (err) { return { error: String(err) }; } };'],
     ['a node callback\'s stderr', "execFile('git', args, (err, stdout, stderr) => { if (err) return done({ error: stderr }); done({ out: stdout }); });"],
@@ -102,14 +113,27 @@ describe('no error\'s own text leaves main', () => {
     ['an fs callback\'s first parameter, whatever its name', 'fs.readFile(file, (problem) => { if (problem) send(problem.message); });'],
     ['.then\'s rejection handler, whatever its name', 'export const k = () => p().then(() => ({ ok: true }), (e) => ({ error: e.message }));'],
     ['a Refusal holding an alias of a path of Tars\'s own', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${file} is not a list.`);"],
+    // 7. Another name for ipcMain.
+    ['a handler registered through an alias of ipcMain', "const ipc = ipcMain; ipc.handle('x:alias', async () => load());"],
+    ['a handler registered through electron.ipcMain', "electron.ipcMain.handle('x:dotted', async () => load());"],
+    ['a handler registered through ipcMain imported under another name', "import { ipcMain as main } from 'electron'; main.handleOnce('x:renamed', async () => load());"],
+    ['a handler registered through ipcMain destructured under another name', "const { ipcMain: bus } = require('electron'); bus.handle('x:destructured', async () => load());"],
+    // Last: the channel case below reads it by its place.
+    ['a handler registered straight with ipcMain.handle', "ipcMain.handle('x:direct', async (_event, id: string) => load(id));"],
   ];
   it.each(COUNTED)('3, 4. it counts %s, once', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts').map(use => use.text)).toHaveLength(1);
   });
 
-  it('1. it names the channel or the function a use sits in', () => {
+  it('1, 7. it names the channel or the function a use sits in', () => {
     expect(rawErrorUses(COUNTED[0][1], 'planted.ts').map(use => use.where)).toEqual(['x:a']);
     expect(rawErrorUses(COUNTED[13][1], 'planted.ts').map(use => use.where)).toEqual(['fn:failure']);
+    expect(rawErrorUses(COUNTED[COUNTED.length - 1][1], 'planted.ts').map(use => use.where)).toEqual(['x:direct']);
+  });
+
+  it('7. a registration through another name for ipcMain is named by its channel', () => {
+    const named = COUNTED.filter(([name]) => name.includes('another name') || name.includes('alias of ipcMain') || name.includes('electron.ipcMain'));
+    expect(named.flatMap(([, text]) => rawErrorUses(text, 'planted.ts').map(use => use.where))).toEqual(['x:alias', 'x:dotted', 'x:renamed', 'x:destructured']);
   });
 
   const CLEAN: Array<[string, string]> = [
@@ -117,7 +141,7 @@ describe('no error\'s own text leaves main', () => {
     ['answerError, errorCode and reportHandledError', CATCH("reportHandledError(err as Error); if (errorCode(err) === 'offline') return null; return { success: false, ...answerError('y', err, 'Tars could not do it.') };")],
     ['an instanceof, a code compared, a message tested', CATCH("if (err instanceof SyntaxError) return null; if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []; if (/EPERM/.test((err as Error).message)) return null; if ((err as Error).message.includes('x')) return null; return { error: 'Tars could not do it.' };")],
     ['a rethrow of the same error', "try { f(); } catch (err) { if (Date.now()) throw err; } new Promise((resolve, reject) => f().catch((err) => reject(err))); g().catch((err) => Promise.reject(err));"],
-    ['a .message that is not an error\'s', "ipcMain.handle('y:b', async () => { const result = await f(); return { error: result.message, text: chat.message, line: `${result}` }; });"],
+    ['a .message that is not an error\'s', "handle('y:b', async () => { const result = await f(); return { error: result.message, text: chat.message, line: `${result}` }; });"],
     ['a child\'s stdout read on purpose', "const out = execFileSync('git', ['status']).toString(); export const rows = out.split('\\n');"],
     ['a Refusal holding what the person typed', 'throw new Refusal(`The label ${label} is already taken.`);'],
     ['a catch with no binding', 'try { f(); } catch { return null; }'],
@@ -125,11 +149,15 @@ describe('no error\'s own text leaves main', () => {
     ['a helper whose answer is only tested', CATCH("if (code(err) !== 'ENOENT') return undefined; if (!missing(err)) throw err; if (refused(err)) return null; return refused(err) && gone(err) ? 1 : 2;")],
     ['an error parameter typed as a code', "const fail = (error: Exclude<ChatErrorCode, 'write_failed'>): ChatError => ({ error, reason: REASONS[error] });"],
     ['the same error handed up', "function explain(err: unknown) { return full ? new NoTerminalLeft() : err; } const call = () => new Promise((resolve, reject) => execFile('git', [], (err, stdout) => { if (err) reject(Object.assign(err, { stdout })); }));"],
+    ['git\'s reason through gitRefusal, which cuts its paths and credentials', CATCH("return { error: `The worktree could not be made: ${gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''))}` };")],
+    ['a handler registered through handle(), with or without its own sentence', "handle('x:wrapped', async (_event, id: string) => load(id)); handle('x:own', () => start(), 'Tars could not start it.'); ipcMain.on('x:sent', () => {}); ipcMain.removeHandler('x:wrapped');"],
     ['the error emitted as an error, to the error listeners', CATCH("bus.emit('error', err); return null;")],
     ['a value .then hands on, and a parameter e of any other callback', "p().then((e) => send({ text: e.message })); win.on('close', (e) => e.preventDefault()); items.forEach((e) => show(e.message));"],
     // Written after the guard read aliases and node callbacks: what those rules must leave alone.
     ['a property, or a parameter, that shares a path alias\'s name', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${entry.file} is not a list.`); function f(file: string) { throw new Refusal(`${file} is not a list.`); }"],
     ['an fs watcher\'s listener, which gets no error', 'fs.watch(dir, (eventType, name) => send({ eventType, name }));'],
+    // 7. Written before the rule that reads another name for ipcMain: what it must leave alone.
+    ['another object\'s handle, and an alias\'s listener, which answers nothing', "router.handle('x:other', async () => load()); const ipc = ipcMain; ipc.on('x:listen', (event) => event.reply(load()));"],
   ];
   it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
@@ -139,6 +167,7 @@ describe('no error\'s own text leaves main', () => {
   const MISSED: Array<[string, string]> = [
     ['an allSettled result\'s reason', "async function h() { const rs = await Promise.allSettled(ps); return rs.map(r => r.status === 'rejected' ? { error: String(r.reason) } : { ok: true }); }"],
     ['a child\'s stdout read on a failure path', "const r = spawnSync(bin, ['logout']); if (r.status !== 0) throw new Error(`Claude Code did not log out: ${r.stdout}`);"],
+    ['ipcMain handed to a function, which registers through its parameter', "function register(ipc: IpcMain) { ipc.handle('x:param', async () => load()); } register(ipcMain);"],
   ];
   it.each(MISSED)('a known limit, not counted: %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);

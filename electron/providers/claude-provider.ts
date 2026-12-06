@@ -10,7 +10,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
-import { servedPathMatches, orchestratorToolFlags, promptOperand, effortFlag, resumeFlags, shellQuote } from './cli-provider';
+import { servedPathMatches, orchestratorToolFlags, promptOperand, effortFlag, resumeFlags, shellQuote, modelRefused } from './cli-provider';
 import { DATA_DIR } from '../constants';
 import { handedSecondaryFolder } from '../utils/handed-folder';
 import { updateSharedJsonSync } from '../utils/shared-file';
@@ -57,7 +57,7 @@ export class ClaudeProvider implements CLIProvider {
     // Model
     if (params.model) {
       if (!/^[a-zA-Z0-9._:\/\[\]-]+$/.test(params.model)) {
-        throw new Error('Invalid model name');
+        throw modelRefused(params.model);
       }
       command += ` --model '${params.model}'`;
     }

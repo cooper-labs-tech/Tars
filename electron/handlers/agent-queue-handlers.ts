@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import { agents, saveAgents } from '../core/agent-manager';
 import { oneTaskQueue, TAKEN_BACK_IN_THE_WINDOW } from '../core/one-task';
 import { requestDropped } from '../core/task-requests';
@@ -59,12 +59,12 @@ function tellChanges(): void {
 export function registerAgentQueueHandlers(): void {
   oneTaskQueue.onChange(() => { telling ??= setTimeout(tellChanges, 0); });
 
-  ipcMain.handle('agentQueue:get', (_e, agentId: unknown) => {
+  handle('agentQueue:get', (_e, agentId: unknown) => {
     if (typeof agentId !== 'string' || !agents.has(agentId)) return { error: 'not_found' };
     return queueView(oneTaskQueue, agentId);
   });
 
-  ipcMain.handle('agentQueue:pause', (_e, agentId: unknown, reason?: unknown) => {
+  handle('agentQueue:pause', (_e, agentId: unknown, reason?: unknown) => {
     if (typeof agentId !== 'string' || !agents.has(agentId)) return { success: false, error: 'No agent has this id.' };
     const why = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
     oneTaskQueue.pause(agentId, `paused by you${why ? `: ${why}` : ''}`);
@@ -72,14 +72,14 @@ export function registerAgentQueueHandlers(): void {
     return answer(agentId);
   });
 
-  ipcMain.handle('agentQueue:resume', (_e, agentId: unknown) => {
+  handle('agentQueue:resume', (_e, agentId: unknown) => {
     if (typeof agentId !== 'string' || !agents.has(agentId)) return { success: false, error: 'No agent has this id.' };
     oneTaskQueue.resume(agentId);
     announceTask(agentId);
     return answer(agentId);
   });
 
-  ipcMain.handle('agentQueue:move', (_e, ref: unknown, before?: unknown) => {
+  handle('agentQueue:move', (_e, ref: unknown, before?: unknown) => {
     const item = typeof ref === 'string' ? oneTaskQueue.find(ref) : undefined;
     if (!item) return { success: false, error: 'No queue holds this task: it went in, ended, or was never asked.' };
     if (before !== undefined && typeof before !== 'string') return { success: false, error: 'before is the id of another item of the same queue.' };
@@ -88,7 +88,7 @@ export function registerAgentQueueHandlers(): void {
     return answer(item.agentId);
   });
 
-  ipcMain.handle('agentQueue:cancel', (_e, ref: unknown) => {
+  handle('agentQueue:cancel', (_e, ref: unknown) => {
     const item = typeof ref === 'string' ? oneTaskQueue.find(ref) : undefined;
     if (!item) return notWaiting(String(ref));
     takeBack(item.ref, TAKEN_BACK_IN_THE_WINDOW);
@@ -98,7 +98,7 @@ export function registerAgentQueueHandlers(): void {
   });
 
   // Everything that waits, taken back at once; the pause, if any, stays as it was.
-  ipcMain.handle('agentQueue:drop', (_e, agentId: unknown) => {
+  handle('agentQueue:drop', (_e, agentId: unknown) => {
     if (typeof agentId !== 'string' || !agents.has(agentId)) return { success: false, error: 'No agent has this id.' };
     const items = oneTaskQueue.queued(agentId);
     for (const item of items) takeBack(item.ref, 'it was dropped by you, in the window, with the rest of the queue');

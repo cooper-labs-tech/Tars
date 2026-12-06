@@ -1,4 +1,5 @@
-import { ipcMain, shell } from 'electron';
+import { shell } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as os from 'os';
 import * as pty from 'node-pty';
 import { spawnPty } from '../core/pty-spawn';
@@ -255,7 +256,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     setAuth(accountId, { ...(getAuth(accountId) as AuthState), error: why });
   }
 
-  ipcMain.handle('claude-accounts:list', async (): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:list', async (): Promise<Result<ClaudeAccountsView>> => {
     try {
       const settings = readAccountsSettings();
       inBackground(refreshStale());
@@ -265,7 +266,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:refresh', async (_e, id?: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:refresh', async (_e, id?: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       if (id !== undefined && id !== null && typeof id !== 'string') throw new Error('An account id is a string.');
       await checkAll(typeof id === 'string' ? [id] : undefined);
@@ -283,7 +284,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
    * would change nothing the cards say it did (the Audit's B3). Named, never
    * quoted.
    */
-  ipcMain.handle('claude-accounts:set-enabled', async (_e, enabled: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:set-enabled', async (_e, enabled: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       if (enabled === true) {
         const overrides = claudeCredentialOverrides();
@@ -300,7 +301,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:set-thresholds', async (_e, p: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:set-thresholds', async (_e, p: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       const { fiveHour, weekly } = (p ?? {}) as { fiveHour?: unknown; weekly?: unknown };
       return { success: true, ...save(setThresholds(readAccountsSettings(), fiveHour, weekly)) };
@@ -309,7 +310,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:add', async (_e, p: unknown): Promise<Result<{ account: ClaudeAccountState }>> => {
+  handle('claude-accounts:add', async (_e, p: unknown): Promise<Result<{ account: ClaudeAccountState }>> => {
     try {
       const { label } = (p ?? {}) as { label?: unknown };
       // Before the folder is made: the save would refuse, and leave it behind.
@@ -326,7 +327,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:rename', async (_e, p: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:rename', async (_e, p: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       const { id, label } = (p ?? {}) as { id?: unknown; label?: unknown };
       return { success: true, ...save(renameAccount(readAccountsSettings(), id, label)) };
@@ -335,7 +336,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:set-account-enabled', async (_e, p: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:set-account-enabled', async (_e, p: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       const { id, enabled } = (p ?? {}) as { id?: unknown; enabled?: unknown };
       return { success: true, ...save(setAccountEnabled(readAccountsSettings(), id, enabled)) };
@@ -344,7 +345,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:reorder', async (_e, ids: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:reorder', async (_e, ids: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       return { success: true, ...save(reorderAccounts(readAccountsSettings(), ids)) };
     } catch (err) {
@@ -367,7 +368,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
    * logout makes the folder again anyway (measured on 2.1.285, open to
    * others), which would then fail the check before the Trash.
    */
-  ipcMain.handle('claude-accounts:remove', async (_e, id: unknown): Promise<Result<ClaudeAccountsView>> => {
+  handle('claude-accounts:remove', async (_e, id: unknown): Promise<Result<ClaudeAccountsView>> => {
     try {
       const current = readAccountsSettings();
       const next = removeAccount(current, id);
@@ -430,7 +431,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:login-start', async (_e, p: unknown): Promise<Result<{ ptyId: string }>> => {
+  handle('claude-accounts:login-start', async (_e, p: unknown): Promise<Result<{ ptyId: string }>> => {
     try {
       const { id, cols, rows } = (p ?? {}) as { id?: unknown; cols?: unknown; rows?: unknown };
       const account = readAccountsSettings().accounts.find(a => a.id === id);
@@ -464,7 +465,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     }
   });
 
-  ipcMain.handle('claude-accounts:login-write', async (_e, p: unknown): Promise<Result> => {
+  handle('claude-accounts:login-write', async (_e, p: unknown): Promise<Result> => {
     const { ptyId, data } = (p ?? {}) as { ptyId?: unknown; data?: unknown };
     const term = typeof ptyId === 'string' && loginFor.has(ptyId) ? loginPtys.get(ptyId) : undefined;
     if (!term || typeof data !== 'string') return { success: false, error: 'There is no such login terminal.' };
@@ -472,7 +473,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     return { success: true };
   });
 
-  ipcMain.handle('claude-accounts:login-resize', async (_e, p: unknown): Promise<Result> => {
+  handle('claude-accounts:login-resize', async (_e, p: unknown): Promise<Result> => {
     const { ptyId, cols, rows } = (p ?? {}) as { ptyId?: unknown; cols?: unknown; rows?: unknown };
     const term = typeof ptyId === 'string' && loginFor.has(ptyId) ? loginPtys.get(ptyId) : undefined;
     if (!term || typeof cols !== 'number' || typeof rows !== 'number' || cols < 1 || rows < 1) {
@@ -482,7 +483,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     return { success: true };
   });
 
-  ipcMain.handle('claude-accounts:login-kill', async (_e, p: unknown): Promise<Result> => {
+  handle('claude-accounts:login-kill', async (_e, p: unknown): Promise<Result> => {
     const { ptyId } = (p ?? {}) as { ptyId?: unknown };
     const term = typeof ptyId === 'string' && loginFor.has(ptyId) ? loginPtys.get(ptyId) : undefined;
     if (!term) return { success: false, error: 'There is no such login terminal.' };
@@ -496,7 +497,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
    * Holds an agent to one account, or gives it back to the automatic choice
    * (null). Read by the launch path; saved here, and pushed to every window.
    */
-  ipcMain.handle('claude-accounts:set-agent-account', async (_e, p: unknown): Promise<Result> => {
+  handle('claude-accounts:set-agent-account', async (_e, p: unknown): Promise<Result> => {
     try {
       const { agentId, accountId } = (p ?? {}) as { agentId?: unknown; accountId?: unknown };
       const agent = typeof agentId === 'string' ? agents.get(agentId) : undefined;

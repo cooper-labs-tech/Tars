@@ -1,4 +1,5 @@
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -408,7 +409,7 @@ export function setupMemoryBackends(appSettings?: AppSettings): void {
  * Checks both claude mcp list output and mcp.json configuration
  */
 export function setupOrchestratorStatusHandler(): void {
-  ipcMain.handle('orchestrator:getStatus', async () => {
+  handle('orchestrator:getStatus', async () => {
     try {
       const orchestratorPath = getMcpOrchestratorPath();
       const orchestratorExists = fs.existsSync(orchestratorPath);
@@ -475,7 +476,7 @@ const reportUnrunnable = (err: unknown) => {
  * This handler allows manual configuration from the renderer process
  */
 export function setupOrchestratorSetupHandler(): void {
-  ipcMain.handle('orchestrator:setup', async () => {
+  handle('orchestrator:setup', async () => {
     try {
       const orchestratorPath = getMcpOrchestratorPath();
       if (isTransientAppPath(process.resourcesPath)) {
@@ -539,7 +540,7 @@ export function setupOrchestratorSetupHandler(): void {
  * This handler allows uninstalling the MCP orchestrator
  */
 export function setupOrchestratorRemoveHandler(): void {
-  ipcMain.handle('orchestrator:remove', async () => {
+  handle('orchestrator:remove', async () => {
     try {
       // Remove from global user scope
       try {

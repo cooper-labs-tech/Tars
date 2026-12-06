@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -75,7 +75,19 @@ import { FakeHermes } from '../../fixtures/fake-hermes';
  *     reset) is reported as "nothing was written": only a connection Hermes never
  *     took proves that. Read the board before writing again;
  * 19. a release refused half way (parked, its lane not given back) says nothing was
- *     written, when the task is parked again (the Audit's mutant M4 on #448).
+ *     written, when the task is parked again (the Audit's mutant M4 on #448);
+ * 20. a connection file Tars cannot use answers the agent with the file's full path,
+ *     which holds the account's name. The agent must read Tars's sentence ("Tars could
+ *     not read the Hermes connection; save it again in Settings, Hermes.") and what to
+ *     do; the path, and why the file cannot be used, go to Tars's log;
+ * 21. a call Hermes does not answer gives the agent the error's own words ("connect
+ *     ECONNREFUSED 127.0.0.1:9119", "getaddrinfo ENOTFOUND" and the host as it was typed):
+ *     in the 502, in a task created and not parked, and in a claim's or a release's note
+ *     not written. The agent must read Tars's words, and the error goes to Tars's log.
+ *     Whether anything was written is still read from the five codes of a connection
+ *     Hermes never took, on the error or its causes, never from errorCode's offline,
+ *     which takes a reset too: a reset can come after Hermes wrote. An address that is
+ *     not a URL is refused before any request: its words, and nothing was written.
  */
 
 // ── The board: Hermes as measured (__tests__/fixtures/fake-hermes.ts) ──────
@@ -275,14 +287,13 @@ describe('7. releasing a task', () => {
 });
 
 describe('8. Hermes not configured or unreachable', () => {
-  it('says Hermes did not answer, and writes nothing anywhere else', async () => {
+  it('says Hermes could not be reached, and writes nothing anywhere else', async () => {
     h.down = true;
     for (const act of [() => listTasks(h, dune, {}), () => createParkedTask(h, dune, { title: 'T', description: 'D' }), () => claimTask(h, dune, 't_00000001')]) {
       const r = await act();
       expect(r.ok).toBe(false);
       expect(r.ok ? 0 : r.status).toBe(502);
-      expect(r.ok ? '' : r.error).toMatch(/Hermes/);
-      expect(r.ok ? '' : r.error).toMatch(/ECONNREFUSED/);
+      expect(r.ok ? '' : r.error).toMatch(/Hermes could not be reached\. Nothing was written/);
     }
   });
 
@@ -319,6 +330,107 @@ describe('8b. every refusal of Hermes says what to do (2.0.4)', () => {
     says(await listTasks(h, dune, {}));
     says(await listTasks(null, dune, {}));
     says(await listTasks({ unusable: 'its file is not JSON.' }, dune, {}));
+  });
+});
+
+describe('20. a connection file Tars cannot use, as the agent reads it', () => {
+  const FILE = '/Users/someone/.tars-private/hermes-connection.json';
+  // What configuredHermesConnection gives for a file the system will not let Tars read: the path first, for the log.
+  const broken = { unusable: `${FILE} cannot be read (EACCES): save the connection again in Settings, Hermes.` };
+
+  it('says Tars\'s sentence and what to do, never the path; the path goes to the log', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const r = await listTasks(broken, dune, {});
+      expect(r.ok ? 0 : r.status).toBe(503);
+      const error = r.ok ? '' : r.error;
+      expect(error).toContain('Tars could not read the Hermes connection; save it again in Settings, Hermes.');
+      expect(error).toMatch(/[Nn]othing was written/);
+      expect(error).toMatch(/reports\//);
+      for (const leak of ['/Users/someone', 'hermes-connection.json', 'EACCES']) expect(error, leak).not.toContain(leak);
+      expect(warned.mock.calls.flat().map(String).join('\n')).toContain(FILE);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+});
+
+describe('21. a call Hermes does not answer, as the agent reads it', () => {
+  const AT = '10.0.0.5:9119';
+  /** An error as Node's socket gives it: its code, and words that name the gateway's address. */
+  const socket = (code: string, words: string) => Object.assign(new Error(`${words} ${AT}`), { code, syscall: 'connect' });
+  const leaks = (error: string) => [AT, '10.0.0.5', 'ECONN', 'ENOTFOUND', 'ETIMEDOUT', 'getaddrinfo'].filter(leak => error.includes(leak));
+  let logged: ReturnType<typeof vi.spyOn>[];
+  const theLog = () => logged.flatMap(spy => spy.mock.calls.flat()).map(x => (x instanceof Error ? `${x.message} ${String((x as { code?: unknown }).code)}` : String(x))).join('\n');
+  beforeEach(() => { logged = [vi.spyOn(console, 'warn').mockImplementation(() => {}), vi.spyOn(console, 'error').mockImplementation(() => {})]; });
+  afterEach(() => { logged.forEach(spy => spy.mockRestore()); });
+
+  it('a connection refused: Tars\'s words, nothing was written, the error in the log', async () => {
+    h.board = async () => { throw socket('ECONNREFUSED', 'connect ECONNREFUSED'); };
+    const r = await listTasks(h, dune, {});
+    expect(r.ok ? 0 : r.status).toBe(502);
+    const error = r.ok ? '' : r.error;
+    expect(error).toMatch(/^Hermes could not be reached\. Nothing was written, here or anywhere else\./);
+    expect(error).toMatch(/Settings, Hermes/);
+    expect(leaks(error)).toEqual([]);
+    expect(theLog()).toContain(AT);
+  });
+
+  it('a host that does not resolve, the code on the cause (as fetch gives it): nothing was written', async () => {
+    h.board = async () => { throw new TypeError('fetch failed', { cause: socket('ENOTFOUND', 'getaddrinfo ENOTFOUND') }); };
+    const error = (r => (r.ok ? '' : r.error))(await listTasks(h, dune, {}));
+    expect(error).toMatch(/^Hermes could not be reached\. Nothing was written/);
+    expect(leaks(error)).toEqual([]);
+  });
+
+  it('a reset after Hermes wrote: never "nothing was written", whatever errorCode calls a reset', async () => {
+    const id = await parked();
+    const update = h.update.bind(h);
+    h.update = async (taskId, patch) => { await update(taskId, patch); throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' }); };
+    const r = await claimTask(h, dune, id);
+    const error = r.ok ? '' : r.error;
+    expect(error).toMatch(/^Hermes did not answer\./);
+    expect(error).not.toMatch(/[Nn]othing was written/);
+    expect(error).toMatch(/get_task|list_tasks/);
+    expect(leaks(error)).toEqual([]);
+  });
+
+  it('the words of a connection refused on an error that carries no such code: Hermes may have written', async () => {
+    h.board = async () => { throw new Error(`the proxy says: connect ECONNREFUSED ${AT}`); };
+    const error = (r => (r.ok ? '' : r.error))(await listTasks(h, dune, {}));
+    expect(error).not.toMatch(/[Nn]othing was written/);
+    expect(leaks(error)).toEqual([]);
+  });
+
+  it('an address that is not a URL: its words, and nothing was written', async () => {
+    const { Refusal } = await import('../../../electron/utils/answer-error');
+    const { NOT_A_GATEWAY_URL } = await import('../../../electron/types/hermes');
+    h.board = async () => { throw new Refusal(NOT_A_GATEWAY_URL); };
+    const error = (r => (r.ok ? '' : r.error))(await listTasks(h, dune, {}));
+    expect(error).toMatch(new RegExp(`^${NOT_A_GATEWAY_URL.replace(/[.,]/g, '\\$&')} Nothing was written`));
+  });
+
+  it('a task created whose parking got no answer: named, not to be created again, in Tars\'s words', async () => {
+    h.update = async () => { throw socket('ETIMEDOUT', 'connect ETIMEDOUT'); };
+    const r = await createParkedTask(h, dune, { title: 'T', description: 'D' });
+    const [id] = [...h.tasks.keys()];
+    const error = r.ok ? '' : r.error;
+    expect(error).toContain(`Task ${id} was created but not parked: Hermes did not answer`);
+    expect(error).toMatch(/[Dd]o not create it again/);
+    expect(leaks(error)).toEqual([]);
+    expect(theLog()).toContain(AT);
+  });
+
+  it('a claim whose note got no answer: the claim made, its note not written, in Tars\'s words', async () => {
+    const id = await parked();
+    h.comment = async () => { throw socket('ECONNREFUSED', 'connect ECONNREFUSED'); };
+    const r = await claimTask(h, dune, id);
+    expect(r.ok).toBe(true);
+    const note = r.ok ? r.value.note ?? '' : '';
+    expect(note).toMatch(/^The claim is made, and its note on the board \(".*"\) was not written: Hermes did not answer/);
+    expect(note).not.toMatch(/\.\.$/);
+    expect(leaks(note)).toEqual([]);
+    expect(theLog()).toContain(AT);
   });
 });
 

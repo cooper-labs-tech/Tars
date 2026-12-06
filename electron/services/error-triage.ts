@@ -4,6 +4,8 @@ import { app } from 'electron';
 import { DATA_DIR, privatePath } from '../constants';
 import { ERROR_REPORTS_DSN } from './error-reports';
 import { fileParkedTask, type HermesUnusable, type KanbanHermes } from './kanban-board';
+import { CONNECTION_UNUSABLE } from '../types/hermes';
+import { answerError } from '../utils/answer-error';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { quotedUpTo } from '../utils/reveal';
 import { envelopeValue } from '../utils/envelope-value';
@@ -473,7 +475,9 @@ async function answerGoAhead(deps: TriageDeps, relay: TriageRelay, reply: RelayR
   const file = goAheadFileOf(deps);
   const read = readGoAheads(file);
   if ('broken' in read) {
-    await relay.tellUser(`Tars cannot read its list of Sentry go-aheads (${read.broken}), so your reply changes nothing.`, reply.projectPath || undefined, now);
+    // Told on Telegram: Tars's sentence. Why, which can name the file by its full path, goes to the log.
+    console.warn(`[error-triage] the list of Sentry go-aheads cannot be read: ${read.broken}`);
+    await relay.tellUser('Tars cannot read its list of Sentry go-aheads, so your reply changes nothing.', reply.projectPath || undefined, now);
     return;
   }
   const id = reply.refId;
@@ -504,13 +508,15 @@ async function answerGoAhead(deps: TriageDeps, relay: TriageRelay, reply: RelayR
     const hermes = deps.hermes();
     let refusal = '';
     if (!hermes) refusal = 'Hermes is not configured';
-    else if ('unusable' in hermes) refusal = hermes.unusable;
+    // Told on Telegram: Tars's sentence, never the reason, which names the file by its full path.
+    else if ('unusable' in hermes) refusal = CONNECTION_UNUSABLE.replace(/\.$/, '');
     else {
       try {
         const archived = await hermes.update(g.task, { status: 'archived' });
         if (!archived.success) refusal = archived.error || 'refused';
       } catch (err) {
-        refusal = `Hermes did not answer: ${messageOf(err)}`;
+        // Tars's words and the cause's reason; the error's own, which name the gateway's address, go to the log.
+        refusal = answerError('error-triage', err, 'Hermes did not answer.').error.replace(/\.$/, '');
       }
     }
     if (refusal) {
@@ -570,7 +576,7 @@ export async function triageOnce(deps: TriageDeps): Promise<TriageResult> {
   if (!project) return { ran: false, why: 'no project named for the tasks' };
   const hermes = deps.hermes();
   if (!hermes) return { ran: false, why: 'Hermes is not configured' };
-  if ('unusable' in hermes) return { ran: false, why: `the Hermes connection cannot be used: ${hermes.unusable}` };
+  if ('unusable' in hermes) return { ran: false, why: CONNECTION_UNUSABLE };
   if (!relay?.enabled()) return { ran: false, why: "the relay to the user's Telegram is off: nobody to ask for a go-ahead" };
   const goAheadFile = goAheadFileOf(deps);
   const goAheadRead = readGoAheads(goAheadFile);

@@ -9,7 +9,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
-import { servedPathMatches, orchestratorToolFlags, promptOperand, effortFlag, resumeFlags, shellQuote, keyProviderEnv } from './cli-provider';
+import { servedPathMatches, orchestratorToolFlags, promptOperand, effortFlag, resumeFlags, shellQuote, keyProviderEnv, modelRefused } from './cli-provider';
 import { DATA_DIR, OPENAI_BRIDGE_PORT } from '../constants';
 import { addMcpServerToJson, removeMcpServerFromJson } from '../utils/mcp-json';
 import { getBridgeToken } from '../services/bridge-token';
@@ -65,7 +65,7 @@ export class VeniceProvider implements CLIProvider {
 
     if (params.model && params.model !== 'default') {
       if (!/^[a-zA-Z0-9._:\/\-]+$/.test(params.model)) {
-        throw new Error('Invalid model name');
+        throw modelRefused(params.model);
       }
       command += ` --model '${params.model}'`;
     }

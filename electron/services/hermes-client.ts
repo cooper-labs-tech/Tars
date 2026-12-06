@@ -2,10 +2,11 @@ import * as http from 'http';
 import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
-import { HermesConnection, resolveHermesBaseUrl, sessionToken } from '../types/hermes';
+import { HermesConnection, resolveHermesBaseUrl, sessionToken, NOT_A_GATEWAY_URL, gatewayAdvice } from '../types/hermes';
 import { DATA_DIR, privatePath } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
+import { answerError, errorCode, Refusal } from '../utils/answer-error';
 
 /**
  * Minimal Hermes gateway client.
@@ -220,7 +221,7 @@ export function hermesRequest(
   const { method = 'GET', body, token, timeoutMs = 10000 } = options;
   return new Promise((resolve, reject) => {
     let target: URL;
-    try { target = new URL(baseUrl + pathname); } catch { reject(new Error('Invalid gateway URL')); return; }
+    try { target = new URL(baseUrl + pathname); } catch { reject(new Refusal(NOT_A_GATEWAY_URL)); return; }
 
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = { Accept: 'application/json' };
@@ -245,7 +246,8 @@ export function hermesRequest(
       });
     });
     req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+    // ETIMEDOUT, as a socket's own: the window's call then says the gateway took too long to answer.
+    req.on('timeout', () => { req.destroy(); reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); });
     if (payload) req.write(payload);
     req.end();
   });
@@ -334,7 +336,13 @@ export async function probeHermes(conn: HermesConnection): Promise<HermesStatus 
       signedIn: !authRequired || await verifyHermesSession(baseUrl, sessionToken(conn)),
     };
   } catch (err) {
-    return { baseUrl, reachable: false, authRequired: false, authFlows: [], authProviders: [], signedIn: false, error: err instanceof Error ? err.message : String(err) };
+    // What the probe's callers show (Settings' Test, the gateway check, the Chat's send): the board's advice, chosen by
+    // the cause's code; a Refusal's words; otherwise Tars's sentence. Never the error's own words, which name the
+    // address as it was typed: they go to the log.
+    const advice = err instanceof Refusal ? undefined : gatewayAdvice(errorCode(err), conn);
+    if (advice) console.warn(`[hermes] ${advice}`, err);
+    const error = advice ?? answerError('hermes', err, 'Tars could not reach Hermes.').error;
+    return { baseUrl, reachable: false, authRequired: false, authFlows: [], authProviders: [], signedIn: false, error };
   }
 }
 
@@ -366,7 +374,10 @@ export async function signInHermes(
     if (status === 200 && hasHermesSession(baseUrl)) return { success: true };
     return { success: false, error: status === 200 ? 'Gateway accepted the login but set no session cookie.' : errorDetail(status, body) };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+    // As the probe says it: the board's advice, a Refusal's words, otherwise Tars's sentence; the error to the log.
+    const advice = err instanceof Refusal ? undefined : gatewayAdvice(errorCode(err), conn);
+    if (advice) console.warn(`[hermes] ${advice}`, err);
+    return { success: false, error: advice ?? answerError('hermes', err, 'Tars could not sign in to Hermes.').error };
   }
 }
 

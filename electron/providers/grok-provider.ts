@@ -14,7 +14,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
-import { safeEffort } from './cli-provider';
+import { safeEffort, modelRefused } from './cli-provider';
 
 /**
  * Provider for xAI's Grok CLI ("Grok Build", https://x.ai/cli).
@@ -62,7 +62,7 @@ export class GrokProvider implements CLIProvider {
     // Model
     if (params.model) {
       if (!/^[a-zA-Z0-9._:/-]+$/.test(params.model)) {
-        throw new Error('Invalid model name');
+        throw modelRefused(params.model);
       }
       command += ` -m '${params.model}'`;
     }
@@ -107,7 +107,7 @@ export class GrokProvider implements CLIProvider {
     // Model must precede -p, since -p/--single consumes the next token as the prompt.
     if (params.model) {
       if (!/^[a-zA-Z0-9._:/-]+$/.test(params.model)) {
-        throw new Error('Invalid model name');
+        throw modelRefused(params.model);
       }
       command += ` -m '${params.model}'`;
     }

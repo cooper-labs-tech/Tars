@@ -55,6 +55,8 @@ import { writeAtomicSync } from '../utils/secret-file';
 import { envelopeValue } from '../utils/envelope-value';
 import type { MessageSender } from '../core/pty-manager';
 import { samePath, isUnder } from '../platform/path-compare';
+import { CONNECTION_UNUSABLE } from '../types/hermes';
+import { answerError, Refusal } from '../utils/answer-error';
 
 export const PARKED = 'scheduled';
 
@@ -145,9 +147,9 @@ const fail = (status: number, error: string): { ok: false; status: number; error
 
 /** A note on the board beside a move: null once written, else what to say of it. */
 async function noteOnBoard(h: KanbanHermes, id: string, body: string, what: string): Promise<string | null> {
-  const r = await h.comment(id, body).catch((err: unknown) => ({ success: false as const, error: err instanceof Error ? err.message : String(err), needsSignIn: false }));
+  const r = await h.comment(id, body).catch((err: unknown) => ({ success: false as const, error: answerError('kanban', err, 'Hermes did not answer.').error, needsSignIn: false }));
   if (r.success) return null;
-  return `${what} is made, and its note on the board ("${body}") was not written: ${r.needsSignIn ? HERMES_SIGNED_OUT : `${r.error || 'no reason given'}.`}`;
+  return `${what} is made, and its note on the board ("${body}") was not written: ${r.needsSignIn ? HERMES_SIGNED_OUT : `${(r.error || 'no reason given').replace(/\.$/, '')}.`}`;
 }
 
 // ── Names ─────────────────────────────────────────────────────────────────
@@ -240,17 +242,24 @@ function notConfigured(): { ok: false; status: number; error: string } {
 /**
  * A connection Hermes never took: what nothing reached cannot have written
  * anything. Any other failure (a timeout, a reset, a hang up) may have come
- * after Hermes did the work, and only the board says whether it did.
+ * after Hermes did the work, and only the board says whether it did. Read from
+ * the error's own code and its causes (fetch puts it on the cause), never from
+ * its words, nor from errorCode's `offline`, which takes a reset too.
  */
-const NEVER_REACHED = /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH/;
+const NEVER_REACHED = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'];
 
-function unreachable(err: unknown): { ok: false; status: number; error: string } {
-  const why = err instanceof Error ? err.message : String(err);
-  const written = NEVER_REACHED.test(why)
-    ? 'Nothing was written, here or anywhere else.'
-    : 'Hermes may have done it before its answer was lost: once it answers, read the task on the board (get_task, list_tasks) before you write it again.';
-  return fail(502, `Hermes did not answer: ${why}. ${written} ${WHAT_TO_DO}`);
+function neverReached(err: unknown): boolean {
+  let at = err;
+  for (let depth = 0; depth < 5 && typeof at === 'object' && at !== null; depth += 1) {
+    const { code, cause } = at as { code?: unknown; cause?: unknown };
+    if (typeof code === 'string' && NEVER_REACHED.includes(code)) return true;
+    at = cause;
+  }
+  return false;
 }
+
+const NOTHING_WRITTEN = 'Nothing was written, here or anywhere else.';
+const MAY_HAVE_WRITTEN = 'It may have done it before its answer was lost: once it answers, read the task on the board (get_task, list_tasks) before you write it again.';
 
 /** Hermes said no. `done`: what the call had already written before it did. */
 function refused(reply: { success: false; error?: string; needsSignIn?: boolean }, done?: string): { ok: false; status: number; error: string } {
@@ -303,11 +312,21 @@ async function fresh(h: KanbanHermes, id: string): Promise<KanbanResult<{ task: 
 /** Runs `fn` with the connection, turning "none", a broken one and a transport failure into answers. */
 async function withHermes<T>(h: Conn, fn: (h: KanbanHermes) => Promise<KanbanResult<T>>): Promise<KanbanResult<T>> {
   if (!h) return notConfigured();
-  if ('unusable' in h) return fail(503, `The Hermes connection cannot be used: ${h.unusable} Until it can, the kanban has no board. Nothing was written. ${WHAT_TO_DO}`);
+  if ('unusable' in h) {
+    // The reason names the file by its full path, which holds the account's name: the log's, never the agent's.
+    console.warn(`[kanban] ${h.unusable}`);
+    return fail(503, `${CONNECTION_UNUSABLE} Until then, the kanban has no board. Nothing was written. ${WHAT_TO_DO}`);
+  }
   try {
     return await fn(h);
   } catch (err) {
-    return unreachable(err);
+    // Tars's words: the error's own name the gateway's address as it was typed, and go to the log. An address that is
+    // not a URL is refused before any request is made: its words, and nothing was written.
+    if (err instanceof Refusal) return fail(502, `${answerError('kanban', err, 'Hermes did not answer.').error} ${NOTHING_WRITTEN} ${WHAT_TO_DO}`);
+    console.warn('[kanban] Hermes did not answer', err);
+    return neverReached(err)
+      ? fail(502, `Hermes could not be reached. ${NOTHING_WRITTEN} ${WHAT_TO_DO}`)
+      : fail(502, `Hermes did not answer. ${MAY_HAVE_WRITTEN} ${WHAT_TO_DO}`);
   }
 }
 
@@ -422,7 +441,7 @@ export async function createParkedTask(
     try {
       parked = await h.update(task.id, { status: PARKED });
     } catch (err) {
-      return notParked(`Hermes did not answer (${err instanceof Error ? err.message : String(err)})`);
+      return notParked(answerError('kanban', err, 'Hermes did not answer.').error.replace(/\.$/, ''));
     }
     if (!parked.success) return parked.needsSignIn ? notParked(HERMES_SIGNED_OUT.replace(/\.$/, ''), 503) : notParked(parked.error || 'no reason given');
     return { ok: true, value: toAgentTask(taskIn(parked.task), caller) };

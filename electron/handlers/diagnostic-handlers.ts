@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import { readSamples, type Vocabulary } from '../services/health/samples';
 import type { ErrorReports } from '../services/error-reports';
 
@@ -39,8 +39,8 @@ export async function sendDiagnostic(deps: DiagnosticDeps): Promise<DiagnosticAn
 }
 
 export function registerDiagnosticHandlers(deps: Omit<DiagnosticDeps, 'now'>): void {
-  ipcMain.handle('diagnostic:send', () => sendDiagnostic(deps));
+  handle('diagnostic:send', () => sendDiagnostic(deps));
   // The last report's answer (2.0.4, F2): when, which kind, Sentry's HTTP status; null when none was kept. For
   // Settings' line beside the switch, which is the Frontend's.
-  ipcMain.handle('errorReports:last', () => deps.reports.lastReport());
+  handle('errorReports:last', () => deps.reports.lastReport());
 }

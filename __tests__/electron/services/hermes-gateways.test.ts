@@ -19,7 +19,8 @@ import { hasPosixModes } from '../../setup/platform-limits';
  * 3. The secret the Hermes of before 2.0.4 holds lost: its jobs stop. The default gateway keeps
  *    `~/.tars-private/hermes-webhook-secret` as it is.
  * 4. A gateway id that names a file outside the private folder, or a route other than its own: an id is `default`
- *    or `gw-` and 6 hex, and anything else is refused, never written.
+ *    or `gw-` and 6 hex, and anything else is refused, never written. Refused in Tars's words, as a Refusal, which
+ *    the window shows as they are.
  * 5. A gateway reaching a project the user did not allow: a gateway added, and the default one, reach none until
  *    the user allows some. A list that is not absolute paths is refused.
  * 6. What a gateway may reach kept where an agent can change it: the list is in the private folder, 0600.
@@ -46,11 +47,13 @@ vi.mock('../../../electron/constants', async (importOriginal) => {
 
 type Gateways = typeof import('../../../electron/services/hermes-gateways');
 let g: Gateways;
+let Refusal: typeof import('../../../electron/utils/answer-error').Refusal;
 
 beforeEach(async () => {
   fs.rmSync(privateDir, { recursive: true, force: true });
   vi.resetModules();
   g = await import('../../../electron/services/hermes-gateways');
+  ({ Refusal } = await import('../../../electron/utils/answer-error'));
 });
 afterAll(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
@@ -120,8 +123,9 @@ describe('which gateways there are, and what each reaches', () => {
   it('4. an id is default or gw- and 6 hex: anything else is refused and writes nothing', () => {
     for (const id of ['../x', 'default/../x', 'gw-1a2b3c/..', 'GW-1A2B3C', 'gw-1a2b3', '', 'gw-zzzzzz', '..\\x']) {
       expect(g.isGatewayId(id), id).toBe(false);
-      expect(() => g.rotateGatewaySecret(id), id).toThrow();
-      expect(() => g.setGatewayProjects(id, []), id).toThrow();
+      expect(() => g.rotateGatewaySecret(id), id).toThrow(Refusal);
+      expect(() => g.setGatewayProjects(id, []), id).toThrow(Refusal);
+      expect(() => g.rotateGatewaySecret(id), id).toThrow('Not a gateway: an id is "default" or "gw-" and 6 hex.');
     }
     expect(g.isGatewayId('default')).toBe(true);
     expect(g.isGatewayId(g.addGateway('VPS').id)).toBe(true);

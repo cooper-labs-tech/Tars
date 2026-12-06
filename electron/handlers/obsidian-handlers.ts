@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as fs from 'fs';
 import * as path from 'path';
 import { scanVault, readVaultFile, isWithinVault } from '../services/obsidian-service';
@@ -17,7 +17,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   const { getAppSettings, setAppSettings, saveAppSettings } = deps;
 
   // Scan all registered vaults: returns per-vault file list + folder tree
-  ipcMain.handle('obsidian:scan', async () => {
+  handle('obsidian:scan', async () => {
     const settings = getAppSettings();
     const vaultPaths = settings.obsidianVaultPaths || [];
 
@@ -43,7 +43,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   });
 
   // Read a single file: validate vaultPath is in registered list
-  ipcMain.handle('obsidian:readFile', async (_event, filePath: string, vaultPath: string) => {
+  handle('obsidian:readFile', async (_event, filePath: string, vaultPath: string) => {
     const settings = getAppSettings();
     const vaultPaths = settings.obsidianVaultPaths || [];
 
@@ -55,7 +55,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   });
 
   // Get vault configuration status
-  ipcMain.handle('obsidian:getVaultInfo', async () => {
+  handle('obsidian:getVaultInfo', async () => {
     const settings = getAppSettings();
     const vaultPaths = settings.obsidianVaultPaths || [];
     return {
@@ -65,7 +65,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   });
 
   // Detect if a project folder is an Obsidian vault
-  ipcMain.handle('obsidian:detectVault', async (_event, projectPath: string) => {
+  handle('obsidian:detectVault', async (_event, projectPath: string) => {
     try {
       const obsidianDir = path.join(projectPath, '.obsidian');
       if (fs.existsSync(obsidianDir) && fs.statSync(obsidianDir).isDirectory()) {
@@ -78,7 +78,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   });
 
   // Add a vault path to registered list
-  ipcMain.handle('obsidian:addVault', async (_event, vaultPath: string) => {
+  handle('obsidian:addVault', async (_event, vaultPath: string) => {
     try {
       const settings = getAppSettings();
       const vaultPaths = settings.obsidianVaultPaths || [];
@@ -97,7 +97,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   });
 
   // Write content to a file: validate file is within a registered vault
-  ipcMain.handle('obsidian:writeFile', async (_event, filePath: string, content: string, vaultPath: string) => {
+  handle('obsidian:writeFile', async (_event, filePath: string, content: string, vaultPath: string) => {
     const settings = getAppSettings();
     const registeredPaths = settings.obsidianVaultPaths || [];
 
@@ -126,7 +126,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
   });
 
   // Remove a vault path from registered list
-  ipcMain.handle('obsidian:removeVault', async (_event, vaultPath: string) => {
+  handle('obsidian:removeVault', async (_event, vaultPath: string) => {
     try {
       const settings = getAppSettings();
       const vaultPaths = settings.obsidianVaultPaths || [];

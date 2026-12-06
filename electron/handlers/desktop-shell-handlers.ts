@@ -1,4 +1,5 @@
-import { ipcMain, type BrowserWindow } from 'electron';
+import { type BrowserWindow } from 'electron';
+import { handle } from '../core/ipc-handle';
 import { detectShells } from '../platform/shell-choices';
 import { isWindowsShell, parseTitleBarOverlay, TITLE_BAR_OVERLAY_HEIGHT } from '../platform/desktop-shell';
 
@@ -16,9 +17,9 @@ export function registerDesktopShellHandlers(deps: {
   platform?: NodeJS.Platform;
 }): void {
   const platform = deps.platform ?? process.platform;
-  ipcMain.handle('desktop:detectShells', () => detectShells({ platform }));
+  handle('desktop:detectShells', () => detectShells({ platform }));
 
-  ipcMain.handle('desktop:setTitleBarOverlay', (event, colours: unknown) => {
+  handle('desktop:setTitleBarOverlay', (event, colours: unknown) => {
     const win = deps.getMainWindow();
     if (!isWindowsShell(platform) || !win || win.isDestroyed() || win.webContents !== event.sender) {
       return { success: false, error: 'no title bar overlay here' };

@@ -87,6 +87,14 @@
  * 29. A refusal that does not pass by itself (in a turn, work owed, a draft
  *     that does not settle) is looked at again, or one that does (a Stop
  *     hook's tail, no process table, a message settling) no longer is.
+ * 30. git's reason carries an absolute path to the page (so the home folder,
+ *     the account's name): quoted or not, with spaces, a Windows one with
+ *     either slash. Each is cut to its last segment, written the way git wrote
+ *     it otherwise.
+ * 31. A remote's URL carries its credentials (scheme://user:token@host): the
+ *     userinfo is taken out, the URL kept, and no path cut out of the URL.
+ * 32. Or, cut, it changes what holds no absolute path: a relative path, a
+ *     branch's name with a slash, a ref, words.
  */
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
@@ -269,8 +277,8 @@ describe("the refusal of a runner's worktree (#394's gate)", () => {
 
   it('17. only the reason reaches the page, without the progress or the "fatal: "', () => {
     expect(gitRefusal(`${progress}fatal: a branch named 'chat/1a2b3c4d' already exists\n`)).toBe("a branch named 'chat/1a2b3c4d' already exists");
-    expect(gitRefusal(`${progress}fatal: could not create leading directories of '/p/.worktrees/chat-1a2b3c4d/.git': Permission denied\n`))
-      .toBe("could not create leading directories of '/p/.worktrees/chat-1a2b3c4d/.git': Permission denied");
+    expect(gitRefusal(`${progress}fatal: could not create leading directories of '.worktrees/chat-1a2b3c4d/.git': Permission denied\n`))
+      .toBe("could not create leading directories of '.worktrees/chat-1a2b3c4d/.git': Permission denied");
   });
 
   it('18. every error and fatal line, and no hint', () => {
@@ -288,6 +296,29 @@ describe("the refusal of a runner's worktree (#394's gate)", () => {
 
   it('26. no semicolon git ends its line with before a hint', () => {
     expect(gitRefusal("fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first\n")).toBe('cannot remove a locked working tree');
+  });
+
+  it('30. an absolute path is cut to its last segment, quoted or not, with spaces, on Windows too', () => {
+    expect(gitRefusal(`${progress}fatal: 'main' is already checked out at '/Users/someone/projects/tars'\n`))
+      .toBe("'main' is already checked out at 'tars'");
+    expect(gitRefusal(`${progress}fatal: could not create leading directories of '/p/.worktrees/chat-1a2b3c4d/.git': Permission denied\n`))
+      .toBe("could not create leading directories of '.git': Permission denied");
+    expect(gitRefusal("fatal: '/Users/someone/My Projects/tars/.worktrees/x' already exists\n")).toBe("'x' already exists");
+    expect(gitRefusal('fatal: could not open /home/someone/tars/.git/index for writing\n')).toBe('could not open index for writing');
+    expect(gitRefusal("fatal: 'C:\\Users\\someone\\tars' is already checked out\nerror: unable to create 'C:/Users/someone/tars/.git/index.lock': File exists\n"))
+      .toBe("'tars' is already checked out; unable to create 'index.lock': File exists");
+  });
+
+  it('31. a remote\'s credentials are taken out, the URL kept whole', () => {
+    expect(gitRefusal("fatal: unable to access 'https://someone:ghp_0123456789abcdef@github.com/o/r.git/': Could not resolve host: github.com\n"))
+      .toBe("unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com");
+    expect(gitRefusal('fatal: repository https://token@example.com/o/r.git not found\n')).toBe('repository https://example.com/o/r.git not found');
+  });
+
+  it('32. nothing else changes: a relative path, a branch with a slash, a ref, words', () => {
+    expect(gitRefusal("fatal: a branch named 'chat/1a2b3c4d' already exists\n")).toBe("a branch named 'chat/1a2b3c4d' already exists");
+    expect(gitRefusal("fatal: invalid reference: origin/feature/x\nerror: could not lock config file .git/config: File exists\n"))
+      .toBe('invalid reference: origin/feature/x; could not lock config file .git/config: File exists');
   });
 });
 
