@@ -580,15 +580,17 @@ This is the tricky one. It runs `scripts/build-renderer.mjs`, which does, in thi
 rm -rf .next out
 mv src/app/api src/app/_api_backup
 mv src/app/icon.tsx src/app/_icon_backup.tsx      # when there is one
-ELECTRON_BUILD=1 next build
+ELECTRON_BUILD=1 next build --analyze              # --analyze: the export's own module graph, below
 mv src/app/_api_backup src/app/api                # always, once next build has stopped
 mv src/app/_icon_backup.tsx src/app/icon.tsx
 ```
 
-After a build that passed, with the routes still aside, it takes the export's module graph for the
-third-party list: `ELECTRON_BUILD=1 next analyze --output --snapshot tars-third-party`, then
-`next analyze export` of that snapshot into `build/third-party/renderer-graph.jsonl` (through a
-`.part` file; a failed run fails the command and leaves none). See "Full build" below.
+The third-party list reads the export's packages from its module graph, and the graph is the
+export build's own: `next build --analyze` saves Turbopack's graph of that very compile under
+`.next`, and after a build that passed, with the routes still aside, `next analyze export` writes
+it into `build/third-party/renderer-graph.jsonl` (through a `.part` file; a failed run fails the
+command and leaves none). Not a separate `next analyze`: it compiles a second time, and its chunks
+get other names (06/12: 1 of the 64 chunks `out/` shipped was in its graph). See "Full build" below.
 
 `next.config.ts` switches to `output: 'export'` when `ELECTRON_BUILD=1`, and a static export
 cannot contain route handlers or a dynamic `icon.tsx`: hence the move-and-restore dance. The
@@ -646,9 +648,9 @@ electron-builder config lives inline in `package.json` under `"build"`:
   with its licence's whole text and its copyright (`scripts/third-party/licences.mjs`). Generated
   from what each part bundled or packed, never by hand:
   - the renderer: the modules of the chunks `out/` ships, from Turbopack's module graph, which
-    `build:renderer` takes right after the export (`next analyze --output`, then `next analyze
-    export` into `build/third-party/renderer-graph.jsonl`). A chunk of `out/` the graph does not
-    list stops the pack: the graph is another build's;
+    `build:renderer` saves with the export (`next build --analyze`, then `next analyze export`
+    into `build/third-party/renderer-graph.jsonl`). A chunk of `out/` the graph does not list
+    stops the pack: the graph is another build's;
   - each MCP server: its bundle's esbuild metafile, `mcp-*/dist/meta.json`;
   - the main process: the packages `app.asar` holds;
   - the fonts: the export's `@font-face` rules and their woff2 name tables (the copyright, and the

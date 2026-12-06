@@ -29,12 +29,17 @@
  *   - a restore that fails is reported and fails the build. The shell's mv
  *     nested the folder or failed silently, and exited 0.
  *
- * Right after a build that passed, with the routes and the icon still aside, it
- * takes the renderer's module graph from Turbopack (`next analyze --output`, then
- * `next analyze export` into build/third-party/renderer-graph.jsonl): the
- * third-party list (scripts/third-party/) reads the export's packages there. A
- * failed build takes none, an earlier one is removed first, and a failed graph
- * run fails the command and leaves no file.
+ * It also takes the renderer's module graph, which the third-party list
+ * (scripts/third-party/) reads the export's packages from. The graph is the
+ * export build's own: next build runs with --analyze, which saves Turbopack's
+ * graph of that very compile under .next, and right after it, with the routes
+ * and the icon still aside, `next analyze export` writes that snapshot into
+ * build/third-party/renderer-graph.jsonl. Not a separate `next analyze`: it
+ * compiles again, and its chunks get other names (06/12: 1 of the 64 chunks
+ * out/ shipped was in its graph). .next is removed before the build, so the
+ * only snapshot there is this build's. A failed build takes none, an earlier
+ * graph is removed first, and a failed graph run fails the command and leaves
+ * no file.
  *
  * Tested in __tests__/scripts/build-renderer.test.ts.
  */
@@ -83,20 +88,17 @@ export function nextBuild() {
 /** Where the renderer's module graph goes, from the checkout's root. */
 export const GRAPH_FILE = path.join('build', 'third-party', 'renderer-graph.jsonl');
 
-/** The graph by default: this checkout's next, `analyze --output` of a named snapshot, then its export. */
+/** The graph by default: this checkout's next, exporting the snapshot the build saved (the latest, and the only one). */
 export function nextGraph() {
   const { command, args: [bin] } = nextBuild();
-  const snapshot = 'tars-third-party';
-  return {
-    analyze: { command, args: [bin, 'analyze', '--output', '--snapshot', snapshot] },
-    export: { command, args: [bin, 'analyze', 'export', '--snapshot', snapshot] },
-  };
+  return { export: { command, args: [bin, 'analyze', 'export'] } };
 }
 
 /**
  * Moves the routes and the icon aside, runs `build` in `root` with
- * ELECTRON_BUILD=1, and puts them back. Resolves to how the build ended,
- * `{ code, signal }`, as a child process reports it.
+ * ELECTRON_BUILD=1, and puts them back. With a `graph`, the build runs with
+ * --analyze and the graph's export follows it. Resolves to how the build
+ * ended, `{ code, signal }`, as a child process reports it.
  */
 export async function buildRenderer({ root = process.cwd(), build = nextBuild(), graph = null, platform = process.platform } = {}) {
   const at = file => path.join(root, file);
@@ -152,10 +154,9 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
         });
         child.once('close', (code, signal) => resolve({ code, signal }));
       });
-      const built = await step('next build', build);
+      // With a graph, the build saves its own: the one compile that writes out/ is the one the graph describes.
+      const built = await step('next build', graph ? { ...build, args: [...build.args, '--analyze'] } : build);
       if (!graph || built.code !== 0 || built.signal) return built;
-      const analyzed = await step('next analyze', graph.analyze);
-      if (analyzed.code !== 0 || analyzed.signal) return analyzed;
       // Into a .part file, renamed once the export has passed: a partial graph is never left as the graph.
       fs.mkdirSync(path.dirname(at(GRAPH_FILE)), { recursive: true });
       const fd = fs.openSync(at(`${GRAPH_FILE}.part`), 'w');

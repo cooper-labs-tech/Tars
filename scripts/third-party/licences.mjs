@@ -3,8 +3,9 @@
  * part bundled or packed, and the fonts the renderer's export serves. Generated at build from what was built, never
  * written by hand (the follow-up #754 named):
  *
- * - The renderer: the modules of the chunks its export ships, from Turbopack's own module graph (`next analyze
- *   export`, written by scripts/build-renderer.mjs right after the build), checked chunk by chunk against out/.
+ * - The renderer: the modules of the chunks its export ships, from Turbopack's graph of the export's own build
+ *   (`next build --analyze`, then `next analyze export`, by scripts/build-renderer.mjs), checked chunk by chunk
+ *   against out/.
  * - Each MCP server: the node_modules inputs of its bundle's esbuild metafile (MCP_METAFILE).
  * - The main process: the packages electron-builder packed into app.asar, read by its afterPack hook
  *   (scripts/third-party/after-pack.cjs), which writes the list into the resources folder's licenses/.
