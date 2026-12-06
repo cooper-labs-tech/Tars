@@ -26,6 +26,10 @@ import * as path from 'node:path';
  *    file's full path, a spawn error's text. It must say git's reason through gitRefusal, or the cause in words, and
  *    keep the worktree's path, which is the user's own folder. Or, over-corrected, Tars's own reason is lost: no free
  *    wip name left reads as git refusing without saying why.
+ * 6. A chat's first send in a project whose git cannot be read at all (git not installed, or the folder no
+ *    repository): every call fails, the refs read as none, and the answer blames the default branch ("This project
+ *    has no default branch to start a chat from"), where git's own reason, or the cause in words, must be. Or,
+ *    over-corrected, a repository with no remote at all is refused.
  *
  * git is planted at safe-git (electron/utils/safe-git.ts), the one way Tars runs it: a case answers the calls it
  * names, and every other call reaches the real git.
@@ -144,6 +148,9 @@ describe("a chat's first send, whose worktree git cannot make", () => {
     const answer = await send({ err: refused(128, `Preparing worktree (new branch 'chat/x')\nfatal: '${os.homedir()}/p/.worktrees/chat-x' already exists\n`) });
     expect(answer).toEqual({ error: 'runner_failed', reason: "Its worktree could not be made: 'chat-x' already exists." });
   });
+
+  it.todo("6. git that cannot read the project at all: git's reason or the cause in words, not the default branch");
+  it.todo('6. a repository with no remote still starts its chat from its own main');
 });
 
 describe("an agent's removal, whose worktree git cannot remove", () => {

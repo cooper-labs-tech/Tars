@@ -33,6 +33,9 @@ import { realFs, type FsProbe } from '../../../electron/platform/fs-probe';
  * 10. A shim it does not understand (arbitrary batch, a cmd-shim running
  *    bash or python, extra arguments) is guessed at instead of a typed
  *    failure naming the reason.
+ * 10b. A shim that cannot be read: the reason, which a LaunchError carries to the agent and the window, holds the
+ *    file system's error text (its code, the path again), where the cause in words must be. Written in a later PR
+ *    than the others.
  * 11. A shim whose target is missing, or a node shim with no node anywhere,
  *    reports success.
  * 12. An empty name, a name with a quote inside, or a relative path is
@@ -314,6 +317,8 @@ describe('win32: typed failures, never a guess', () => {
     });
     expect(resolveCliBinary('C:\\ads\\evil.cmd', env(''), 'win32', probing)).toMatchObject({ ok: false, reason: 'unrecognised-shim' });
   });
+
+  it.todo('10b. a shim that cannot be read: the cause in words, not the error\'s text');
 });
 
 describe('win32: shim folders with $ patterns in their name (16)', () => {

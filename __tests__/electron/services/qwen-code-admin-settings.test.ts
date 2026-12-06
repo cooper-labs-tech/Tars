@@ -35,6 +35,10 @@ import * as path from 'node:path';
  *      lists widens an administrator's allowlist (tools.allowed, tools.core,
  *      mcp.allowed) the day Tars writes the same key: only hooks are joined,
  *      every other list is the administrator's alone.
+ *  A9. An administrator's file the system will not let Tars read: the refusal holds the system's code (EACCES), where
+ *      the cause in words must be; and it is a plain error, which the window's start answers as "Tars could not start
+ *      the agent.", losing which file and why, and reports as a fault. It must be a refusal in words that names the
+ *      file, the error in the log. Written in a later PR than A1 to A8.
  */
 
 import { qwenSystemSettingsFile, writeQwenAgentSettings, saveQwenHooks, setQwenMcpServer, underAdministrator } from '../../../electron/services/qwen-code';
@@ -124,4 +128,6 @@ describe('an agent of Qwen Code, and the administrator\'s system settings', () =
     expect(merged.mcp.allowed).toEqual(['company-docs']);
     expect(merged.hooks.Stop.map((e) => e.hooks[0].command)).toEqual(['audit-log stop', 'tars-stop']);
   });
+
+  it.todo('A9. a file the system will not let Tars read: a refusal in words that names the file, the error in the log');
 });
