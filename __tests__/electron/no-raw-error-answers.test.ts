@@ -44,7 +44,10 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *
  * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
  * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
- * throw ... r.stdout`), which needs the branch's sense; a success path's stdout is data.
+ * throw ... r.stdout`), which needs the branch's sense; a success path's stdout is data. And ipcMain handed to a
+ * function as an argument (`function register(ipc) { ipc.handle(...) } register(ipcMain)`): reading the parameter as
+ * ipcMain needs the call followed into the function. The one function in the tree that takes it,
+ * timeIpcHandlers (electron/services/health/monitor.ts), wraps the listener handle() already answered.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -164,6 +167,7 @@ describe('no error\'s own text leaves main', () => {
   const MISSED: Array<[string, string]> = [
     ['an allSettled result\'s reason', "async function h() { const rs = await Promise.allSettled(ps); return rs.map(r => r.status === 'rejected' ? { error: String(r.reason) } : { ok: true }); }"],
     ['a child\'s stdout read on a failure path', "const r = spawnSync(bin, ['logout']); if (r.status !== 0) throw new Error(`Claude Code did not log out: ${r.stdout}`);"],
+    ['ipcMain handed to a function, which registers through its parameter', "function register(ipc: IpcMain) { ipc.handle('x:param', async () => load()); } register(ipcMain);"],
   ];
   it.each(MISSED)('a known limit, not counted: %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);

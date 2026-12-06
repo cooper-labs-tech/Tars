@@ -22,6 +22,8 @@
  *
  * A handler registered with ipcMain.handle itself is a use: what it throws reaches the window in its own words. So is
  * one registered under another name the file gives ipcMain: an alias, an import renamed or destructured, electron.ipcMain.
+ * Not read (a known limit, planted in the guard's test): ipcMain handed to a function, which registers through its
+ * parameter; reading it would need the call followed into the function.
  * Through handle() (core/ipc-handle.ts), a throw is answered by answerError, and the use is named by its channel.
  *
  * Not read: the boundaries that take an error whole, answer-error.ts, ipc-handle.ts and error-reports/ (which strips
