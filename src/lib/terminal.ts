@@ -371,3 +371,13 @@ export function connectionLine(name: string, live: boolean): string {
     ? `\x1b[36m● Connected to ${name}\x1b[0m`
     : `\x1b[90m○ ${name} is not running. Start it to type here.\x1b[0m`;
 }
+
+/**
+ * Whether a terminal may be fitted to its box, and its agent's terminal resized to match: only once the box is laid
+ * out and holds at least `minRows` rows. A terminal shown among other things (Home's, under a question) asks a
+ * minimum, so a squeezed box never resizes the agent's program to a row or two; the agent window asks none (0).
+ * Its failures are listed in __tests__/lib/terminal-min-rows.test.ts.
+ */
+export function refitAllowed(proposed: { cols: number; rows: number } | undefined, minRows: number): boolean {
+  return !!proposed && proposed.rows >= minRows;
+}

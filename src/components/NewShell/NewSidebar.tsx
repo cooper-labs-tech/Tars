@@ -12,7 +12,7 @@ import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
 import { settingsButtonAria, shellPlaceFor, slashGoesToSearch, type ShellPlace } from '@/lib/new-shell';
-import { addProject } from '@/lib/add-project';
+import { ADD_PROJECT_REQUEST, addProject } from '@/lib/add-project';
 import { useStore } from '@/store';
 import { MORE_PAGES, type MorePageId } from './more-pages';
 import { hoverEnd, hoverStart } from '@/lib/prefetch-on-hover';
@@ -118,6 +118,13 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
     if (outcome.kind === 'refused') setRefusal(outcome.reason);
     else if (outcome.kind === 'added') router.push('/projects');
   };
+
+  // Home's own Add a project asks for this one, so its refusal shows here too.
+  useEffect(() => {
+    const onRequest = () => { void onAddProject(); };
+    window.addEventListener(ADD_PROJECT_REQUEST, onRequest);
+    return () => window.removeEventListener(ADD_PROJECT_REQUEST, onRequest);
+  });
 
   const moreCurrent = place === 'more' || (openPage !== null && openPage !== 'settings');
   const settings = settingsButtonAria(place, openPage);
