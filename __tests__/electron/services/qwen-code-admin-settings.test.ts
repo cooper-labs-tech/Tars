@@ -50,9 +50,9 @@ vi.mock('fs', async (importOriginal) => {
  *      mcp.allowed) the day Tars writes the same key: only hooks are joined,
  *      every other list is the administrator's alone.
  *  A9. An administrator's file the system will not let Tars read: the refusal holds the system's code (EACCES), where
- *      the cause in words must be; and it is a plain error, which the window's start answers as "Tars could not start
- *      the agent.", losing which file and why, and reports as a fault. It must be a refusal in words that names the
- *      file, the error in the log. Written in a later PR than A1 to A8.
+ *      the cause in words must be; and it is a plain error, as A5's is for a broken file, which the window's start
+ *      answers as "Tars could not start the agent.", losing which file and why, and reports as a fault. It must be a
+ *      refusal in words that names the file, the error in the log. Written in a later PR than A1 to A8.
  */
 
 import { qwenSystemSettingsFile, writeQwenAgentSettings, saveQwenHooks, setQwenMcpServer, underAdministrator } from '../../../electron/services/qwen-code';
@@ -160,6 +160,16 @@ describe('an agent of Qwen Code, and the administrator\'s system settings', () =
     const said = `Qwen Code's system settings file ${admin} cannot be read (the system did not allow it): its administrator's controls would be lost, so Tars does not start a Qwen Code agent.`;
     expect(answerError('start', thrown, 'Tars could not start the agent.')).toEqual({ error: said });
     expect(warned.mock.calls.flat().map(String).join('\n')).toContain('permission denied');
+
+    write(admin, '{ broken');
+    try {
+      writeQwenAgentSettings('a1', { systemFile: admin }, dataDir);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(answerError('start', thrown, 'Tars could not start the agent.')).toEqual({
+      error: `Qwen Code's system settings file ${admin} is not a JSON object: its administrator's controls would be lost, so Tars does not start a Qwen Code agent.`,
+    });
     expect(errored).not.toHaveBeenCalled();
     warned.mockRestore();
     errored.mockRestore();
