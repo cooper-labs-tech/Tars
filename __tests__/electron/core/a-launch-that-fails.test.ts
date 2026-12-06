@@ -13,7 +13,10 @@ import * as path from 'node:path';
  *    launch, a full machine) or the launcher's own answer loses its words.
  * 2. A restart whose launch throws (core/agent-restart.ts, restartNow: a restart asked for, or one for new settings):
  *    the agent's error, on its card and read by wait_for_agent, and the restart's answer carry the error's text. Or,
- *    over-corrected, the launcher's own answer loses its words.
+ *    over-corrected, the launcher's own answer loses its words. Or the cause follows a second colon, after the one the
+ *    clause comes after ("...: its CLI could not be started: the system did not allow it"), where it belongs in
+ *    parentheses ("its CLI could not be started (the system did not allow it)"). That last one written after the
+ *    code, on the Audit's N1 on #846.
  * 3. A command Windows cannot launch (platform/launch.ts, LaunchError): its sentence is Tars's own, yet answerError
  *    takes it for a fault, so the window's start answers "Tars could not start the agent." and loses why, and an error
  *    report is made for a configuration. It must pass word for word, logged at warn.
@@ -121,11 +124,11 @@ describe('a wake whose launch fails', () => {
 });
 
 describe('a restart whose launch fails', () => {
-  it("2. a restart whose launch throws: the agent's error and the answer say the cause in words", async () => {
+  it("2. a restart whose launch throws: the agent's error and the answer say the cause in words, in parentheses", async () => {
     const err = planted();
     h.launch = async () => { throw err; };
     const a = agent('idle');
-    const why = `its CLI could not be started: ${DENIED}`;
+    const why = `its CLI could not be started (${DENIED})`;
     expect(await restartAgent(a.id)).toEqual({ success: false, error: why });
     expect(a.error).toBe(`The restart asked for did not start the agent again: ${why}`);
     expect(errored.mock.calls.flat()).toContain(err);
