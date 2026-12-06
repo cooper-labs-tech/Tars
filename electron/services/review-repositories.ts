@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { safeGit } from '../utils/safe-git';
+import { because, errorCode, type ErrorCode } from '../utils/answer-error';
 
 /**
  * Review, every repository of a project (2.0.4, the frames "Review · projects
@@ -29,11 +30,12 @@ export interface ProjectScan {
 
 const SKIPPED_NAMES = new Set(['node_modules', '.git', '.worktrees']);
 
-function errnoText(err: unknown): string {
-  const code = (err as NodeJS.ErrnoException)?.code;
-  if (code === 'EACCES' || code === 'EPERM') return 'permission denied';
-  if (code === 'ENOENT') return 'gone';
-  return code ?? (err as Error)?.message ?? String(err);
+/**
+ * Why a folder could not be opened, as the clause the Review page ends its sentence on ("Could not open <folder>:
+ * <why>."), in the words the rest of Tars uses.
+ */
+function whyUnopened(code: ErrorCode | undefined): string {
+  return code ? because(code) : 'it could not be read';
 }
 
 /** A folder holding .git: a repository, a worktree (a .git file) included. */
@@ -77,7 +79,9 @@ export async function scanProject(
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch (err) {
-      scan.skipped.push({ path: dir, why: errnoText(err) });
+      // The cause in words on the page; the error itself, its code and path, in the log.
+      console.warn(`[review] could not open ${dir}`, err);
+      scan.skipped.push({ path: dir, why: whyUnopened(errorCode(err)) });
       continue;
     }
     scan.foldersRead++;

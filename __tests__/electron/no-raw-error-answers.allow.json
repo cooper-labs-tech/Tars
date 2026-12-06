@@ -111,8 +111,6 @@
   "electron/services/overseer-gate.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/services/overseer-turn.ts | return { unavailable: why };": 1,
   "electron/services/qwen-code.ts | throw new Error(`Qwen Code's system settings file ${file} cannot be read (${(err as NodeJS.ErrnoException)?.code ?? 'error'}): its administrator's controls would be lost, so Tars does not start a Qwen Code agent`);": 1,
-  "electron/services/review-repositories.ts | return code ?? (err as Error)?.message ?? String(err);": 1,
-  "electron/services/review-repositories.ts | scan.skipped.push({ path: dir, why: errnoText(err) });": 1,
   "electron/services/review-repositories.ts | state.error = ((err as { stderr?: string }).stderr || (err as Error).message || String(err)).trim().split('\\n')[0];": 1,
   "electron/services/save-worktree-work.ts | (err: { stderr?: string; message?: string }) => { throw new Error(`git ${args[0]} failed: ${String(err.stderr || err.message).trim().slice(0, 300)}`); },": 1,
   "electron/services/update-checker.ts | return { started: false, error: message };": 1,
