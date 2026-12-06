@@ -322,7 +322,7 @@ export function rawErrorUses(text, fileName) {
       case ts.SyntaxKind.Identifier:
         return Boolean(lookup(node.text));
       case ts.SyntaxKind.PropertyAccessExpression:
-        return visit(node.expression) || node.name.text === 'stderr';
+        return visit(node.expression) || node.name.text === 'stderr' || node.name.text === 'message';
       case ts.SyntaxKind.ElementAccessExpression: {
         const taint = visit(node.expression);
         visit(node.argumentExpression);
