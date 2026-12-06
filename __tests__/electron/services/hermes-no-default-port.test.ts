@@ -141,12 +141,12 @@ describe('the Hermes pages\' handlers', () => {
     expect(r.error).toMatch(/not configured/);
   });
 
-  it.each(GATEWAY_CALLS)('%s calls no gateway when the file is broken, and says what is wrong with it', async (channel, args) => {
+  it.each(GATEWAY_CALLS)('%s calls no gateway when the file is broken, and says so in Tars\'s words, with a code', async (channel, args) => {
     writeConnection('{"mode": "local", "localPort": 9119');
     const r = await call(channel, args);
     expect(sent, `${channel} sent`).toEqual([]);
-    expect(r.success).toBe(false);
-    expect(r.error).toMatch(/hermes-connection\.json/);
+    // The file's path, which holds the account's name, and what is wrong with it go to the log (hermes-board-advice.test.ts, 8).
+    expect(r).toEqual({ success: false, error: 'Tars could not read the Hermes connection; save it again in Settings, Hermes.', code: 'malformed' });
   });
 
   it('calls the gateway the file names', async () => {
