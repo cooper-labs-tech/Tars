@@ -479,6 +479,9 @@ function load(file: string, now: number): { ok: true; data: Loaded } | { ok: fal
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** The sections this Tars writes in lessons.json. */
 const SECTIONS = new Set(['version', 'lessons', 'refusals', 'notices', 'summaries', 'summarisedTo']);
+/** A lesson in the shape the listing and the guide read without checking: an id, a text, its seenAgain, a quote. */
+const isLessonShape = (l: unknown): boolean => isRecord(l) && typeof l.id === 'string' && typeof l.text === 'string'
+  && Array.isArray(l.seenAgain) && isRecord(l.correction) && typeof l.correction.quote === 'string';
 
 /**
  * The store, taken whole or not at all: the next write puts back only what was taken, so anything left out here (an
@@ -492,8 +495,9 @@ function parse(text: string): Loaded | undefined {
   if (Object.keys(value).some(k => !SECTIONS.has(k))) return undefined;
   const { lessons, refusals = [], notices = {}, summaries = [], summarisedTo } = value;
   // Tars always writes its lessons: a file without the list is not one it wrote.
-  if (!Array.isArray(lessons) || !lessons.every(l => isRecord(l) && typeof l.id === 'string' && typeof l.text === 'string')) return undefined;
-  if (!Array.isArray(refusals) || !isRecord(notices)) return undefined;
+  if (!Array.isArray(lessons) || !lessons.every(isLessonShape)) return undefined;
+  if (!Array.isArray(refusals) || !refusals.every(r => isRecord(r) && typeof r.projectPath === 'string')) return undefined;
+  if (!isRecord(notices)) return undefined;
   if (!Array.isArray(summaries) || !summaries.every(s => isRecord(s) && typeof s.id === 'string' && typeof s.projectPath === 'string')) return undefined;
   if (summarisedTo !== undefined && !(typeof summarisedTo === 'number' && Number.isFinite(summarisedTo))) return undefined;
   return {
