@@ -47,6 +47,11 @@ import * as ts from 'typescript';
  *    it misses a listener in two shapes written on purpose: a callee in brackets, `webContents['on'](...)` (P7), and a
  *    function of one parameter that reads the rest through `arguments`, its own or from an arrow inside it (P8).
  *    Or it takes a nested function's own `arguments`, or a property named arguments, for the listener's.
+ * 8. The receiver rule reads only the type's own declaration (the Audit's N5 on #791): a class of Tars's own that
+ *    extends one of Electron's emitters, `class Shout extends Notification {}` (P9), declares its type in Tars's file,
+ *    and its 'reply' passes. So do a class that extends that one, a generic class over one, an interface that extends
+ *    one, and a type parameter constrained to one. Or, fixed, the same reading flags a class or a type parameter whose
+ *    bases are not Electron's (EventEmitter).
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -272,6 +277,12 @@ const PLANTED_OLD: Array<[string, string, string]> = [
   ['electron/planted/n4-brackets.ts', 'N4 a callee in brackets (P7)', "win.webContents['on']('will-navigate', (e, u) => { void e; void u; });"],
   ['electron/planted/n4-arguments.ts', 'N4 arguments read (P8)', "win.webContents.on('will-navigate', function (e) { void e; void arguments[1]; });"],
   ['electron/planted/n4-arguments-arrow.ts', 'N4 arguments read from an arrow inside', "win.webContents.on('will-navigate', function (e) { const url = () => arguments[1]; void e; void url; });"],
+  // The receiver's bases and constraints (8, the Audit's N5 on #791).
+  ['electron/planted/n5-subclass.ts', 'N5 a class of Tars\'s own over Notification (P9)', "class Shout extends Notification {}\nnew Shout({}).on('reply', (e, reply) => { void e; void reply; });"],
+  ['electron/planted/n5-grandchild.ts', 'N5 a class over a class over Notification', "class Shout extends Notification {}\nclass Louder extends Shout {}\nnew Louder({}).on('reply', (e, reply) => { void e; void reply; });"],
+  ['electron/planted/n5-generic-class.ts', 'N5 a generic class over Notification', "class Boxed<T> extends Notification { held?: T }\nnew Boxed<string>({}).on('action', (e, index) => { void e; void index; });"],
+  ['electron/planted/n5-interface.ts', 'N5 an interface over Notification', "interface Labelled extends Notification { label: string }\ndeclare const labelled: Labelled;\nlabelled.on('reply', (e, reply) => { void e; void reply; });"],
+  ['electron/planted/n5-constraint.ts', 'N5 a type parameter constrained to Notification', "export function watch<T extends Notification>(n: T) { n.on('reply', (e, reply) => { void e; void reply; }); }"],
 ];
 
 /** Each replacement, and comments that name an old call: none flagged. */
@@ -310,6 +321,13 @@ const PLANTED_CURRENT: Array<[string, string, string]> = [
     "new (require('events') as typeof import('events')).EventEmitter().on('reply', (a: unknown, b: unknown) => { void a; void b; });",
     'class Courier extends EventEmitter {}',
     "new Courier().on('action', (kind: string, detail: unknown) => { void kind; void detail; });",
+  ].join('\n')],
+  ['electron/planted/n5-not-electron.ts', 'N5 bases and constraints that are not Electron\'s', [
+    "import { EventEmitter } from 'node:events';",
+    'class Courier extends EventEmitter {}',
+    'class Runner extends Courier {}',
+    "new Runner().on('reply', (a: unknown, b: unknown) => { void a; void b; });",
+    "export function relay<T extends EventEmitter>(e: T) { e.on('action', (kind: unknown, detail: unknown) => { void kind; void detail; }); }",
   ].join('\n')],
   ['electron/planted/n4-not-its-arguments.ts', 'N4 arguments that are not the listener\'s', [
     "win.webContents.on('will-navigate', function (event) { const count = function () { return arguments.length; }; void count; void event.url; });",
