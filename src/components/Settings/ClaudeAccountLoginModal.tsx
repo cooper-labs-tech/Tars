@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button, DialogShell, FieldError, Input, Label, StatusSquare } from '@/components/ui';
+import { Button, DialogShell, Field, FieldError, Input, Label, StatusSquare } from '@/components/ui';
 import type { ElectronAPI } from '@/types/electron';
 import { useClaudeAccounts } from '@/hooks/useClaudeAccounts';
 import { suggestLabel } from '@/lib/claude-accounts';
@@ -184,7 +184,7 @@ export function ClaudeAccountLoginModal({ accountId, onClose }: {
       )}
     >
       {!id && (
-        <div className="flex flex-col gap-1">
+        <Field className="flex flex-col gap-1">
           <Label>Name</Label>
           <Input
             autoFocus
@@ -198,7 +198,7 @@ export function ClaudeAccountLoginModal({ accountId, onClose }: {
           {refusal
             ? <FieldError>{refusal}</FieldError>
             : <p className="text-[11px] text-text-secondary">What your agents show when they run on it.</p>}
-        </div>
+        </Field>
       )}
       {id && (
         <div className="flex flex-col gap-1">

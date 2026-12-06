@@ -1,4 +1,6 @@
+import { useId } from 'react';
 import type { ReactNode } from 'react';
+import { NamedBy } from '@/components/ui';
 
 interface SettingsRowProps {
   label: ReactNode;
@@ -31,6 +33,11 @@ interface SettingsRowProps {
  * inside the card's right border - the trailing edge every settings frame lines
  * its inputs up on. The description is a single muted line under the label; it
  * truncates rather than growing the row.
+ *
+ * The label names the field in the row and the description describes it
+ * (ui/Field's NamedBy): a field there was named only by its placeholder. A
+ * field that names itself keeps its own name. A switch names itself by its
+ * `label`, which Toggle requires.
  */
 export const SettingsRow = ({
   label,
@@ -40,23 +47,30 @@ export const SettingsRow = ({
   wrap = false,
   wide = false,
   className = '',
-}: SettingsRowProps) => (
-  // The data hooks let a spec read a sub-page as rows, whatever its section.
-  <div data-settings-row className={`${wrap ? 'min-h-[57px] py-[11px]' : 'h-[57px]'} shrink-0 px-4 flex items-center gap-4 ${className}`}>
-    <div className="min-w-0 flex-1">
-      <p data-settings-label className="text-[12.5px] leading-tight text-foreground truncate">{label}</p>
-      {description && (
-        <p data-settings-hint className={`mt-0.5 text-[11px] leading-tight text-muted-foreground ${wrap ? 'max-w-[560px]' : 'truncate'}`}>{description}</p>
-      )}
-    </div>
-
-    {(control || secondaryControl) && (
-      <div className={`${wide ? 'w-[358px] xl:w-[458px]' : 'w-[300px]'} shrink-0 flex items-center justify-end gap-2`}>
-        {control && <div className="min-w-0 flex-1 flex items-center justify-end">{control}</div>}
-        {secondaryControl && (
-          <div className="w-[30px] shrink-0 flex items-center justify-end">{secondaryControl}</div>
+}: SettingsRowProps) => {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = description ? `${id}-hint` : undefined;
+  return (
+    // The data hooks let a spec read a sub-page as rows, whatever its section.
+    <div data-settings-row className={`${wrap ? 'min-h-[57px] py-[11px]' : 'h-[57px]'} shrink-0 px-4 flex items-center gap-4 ${className}`}>
+      <div className="min-w-0 flex-1">
+        <p id={labelId} data-settings-label className="text-[12.5px] leading-tight text-foreground truncate">{label}</p>
+        {description && (
+          <p id={hintId} data-settings-hint className={`mt-0.5 text-[11px] leading-tight text-muted-foreground ${wrap ? 'max-w-[560px]' : 'truncate'}`}>{description}</p>
         )}
       </div>
-    )}
-  </div>
-);
+
+      {(control || secondaryControl) && (
+        <NamedBy label={labelId} hint={hintId}>
+          <div className={`${wide ? 'w-[358px] xl:w-[458px]' : 'w-[300px]'} shrink-0 flex items-center justify-end gap-2`}>
+            {control && <div className="min-w-0 flex-1 flex items-center justify-end">{control}</div>}
+            {secondaryControl && (
+              <div className="w-[30px] shrink-0 flex items-center justify-end">{secondaryControl}</div>
+            )}
+          </div>
+        </NamedBy>
+      )}
+    </div>
+  );
+};

@@ -42,7 +42,7 @@ export function TeamOptionsBody({
       </OptionRow>
       <OptionRow label="Start on deploy" hint="Send the brief the moment each agent is created, instead of leaving it idle.">
         <div className="flex justify-end">
-          <Toggle enabled={startOnDeploy} onChange={onToggleStartOnDeploy} />
+          <Toggle label="Start on deploy" enabled={startOnDeploy} onChange={onToggleStartOnDeploy} />
         </div>
       </OptionRow>
     </>

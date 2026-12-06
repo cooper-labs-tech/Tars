@@ -242,6 +242,7 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
         description={enableDescription}
         control={
           <Toggle
+            label="Enable Tasmania"
             enabled={appSettings.tasmaniaEnabled}
             onChange={handleToggleEnabled}
           />

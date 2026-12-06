@@ -7,7 +7,7 @@ import type { LucideIcon } from 'lucide-react';
 import { BrandMark } from '@/components/Brand';
 import AgentTerminalDialog from '@/components/AgentWorld/AgentTerminalDialog';
 import { RichText } from '@/components/Overseer/RichText';
-import { AgentMark, Button, ComposerCard, StatusSquare } from '@/components/ui';
+import { AgentMark, Button, ComposerCard, StatusSquare, useMenuKeys } from '@/components/ui';
 import type { StatusTone } from '@/components/ui';
 import { useElectronAgents } from '@/hooks/useElectron';
 import { useChatFeed } from '@/hooks/useChatFeed';
@@ -183,10 +183,14 @@ function LimitBlock({ outcome, chats }: { outcome: Extract<SendOutcome, { kind: 
 const MENU_ITEM = 'w-full flex items-center h-8 px-3 text-left text-[13px] text-text-secondary transition-colors hover:bg-card hover:text-foreground';
 
 /** The head's `…`: pin, settle, and the room. Rename, snooze and delete stay on the chat's row in the sidebar. */
-function HeadMenu({ chat }: { chat: ChatView }) {
+export function HeadMenu({ chat }: { chat: ChatView }) {
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // Its keys (ui/menu-keys): the focus in, the arrows, Escape and a pick back to the `…`.
+  const onKeyDown = useMenuKeys({ open, menu, anchor: trigger, onClose: () => setOpen(false) });
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setOpen(false); };
@@ -203,11 +207,11 @@ function HeadMenu({ chat }: { chat: ChatView }) {
   };
   return (
     <div ref={area} className="relative">
-      <Button aria-label={`More for ${chat.title}`} aria-expanded={open} onClick={() => setOpen(v => !v)}>
+      <Button ref={trigger} aria-label={`More for ${chat.title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(v => !v)}>
         <MoreHorizontal className="w-[15px] h-[15px]" />
       </Button>
       {open && (
-        <div role="menu" aria-label={`More for ${chat.title}`} className="absolute right-0 top-full mt-1 z-30 w-[200px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
+        <div ref={menu} role="menu" aria-label={`More for ${chat.title}`} onKeyDown={onKeyDown} className="absolute right-0 top-full mt-1 z-30 w-[200px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => void run(api => api.pin({ chatId: chat.id, pinned: !chat.pinned }))}>
             {chat.pinned ? 'Unpin' : 'Pin'}
           </button>

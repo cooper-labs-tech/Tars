@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import Link from 'next/link';
 import {
   CalendarClock, Check, ChevronDown, ChevronRight, Ellipsis, Folder, Inbox, Pencil, Pin, Trash2,
 } from 'lucide-react';
-import { Button, StatusSquare } from '@/components/ui';
+import { Button, StatusSquare, useMenuKeys } from '@/components/ui';
 import { useElectronAgents } from '@/hooks/useElectron';
 import type { ChatError, ChatView, ChatWorkItem } from '@/types/electron';
 import { chatSections, chatStateWord, sectionOf, type ChatSectionName } from '@/lib/chat-sections';
@@ -51,16 +52,22 @@ function workLine(item: ChatWorkItem): string {
 const menuItemClass = (danger = false) =>
   `w-full flex items-center gap-2 h-7 px-2.5 text-left text-xs transition-colors hover:bg-card ${danger ? 'text-status-error' : 'text-text-secondary'}`;
 
-function ChatMenu({ chat, at, onClose, onRename, onAskDelete, onRefused }: {
+function ChatMenu({ chat, at, anchor, onClose, onRename, onAskDelete, onRefused }: {
   chat: ChatView;
   /** When the listing was read (useChats). */
   at: number;
+  /** The row's dots, which the focus goes back to. */
+  anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onRename: () => void;
   onAskDelete: () => void;
   onRefused: (error: ChatError) => void;
 }) {
   const [snoozing, setSnoozing] = useState(false);
+  // Its keys (ui/menu-keys): the focus in, the arrows, Escape and a pick back to the dots. Snooze until
+  // takes the place of the actions, and the focus goes to its first choice.
+  const menu = useRef<HTMLDivElement>(null);
+  const onKeyDown = useMenuKeys({ open: snoozing ? 'snooze' : 'actions', menu, anchor, onClose });
   const run = async (change: Parameters<typeof changeChat>[0]) => {
     onClose();
     const answer = await changeChat(change);
@@ -70,7 +77,7 @@ function ChatMenu({ chat, at, onClose, onRename, onAskDelete, onRefused }: {
 
   if (snoozing) {
     return (
-      <div role="menu" aria-label="Snooze until" className="absolute right-0 top-full mt-1 z-30 w-[180px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
+      <div ref={menu} role="menu" aria-label="Snooze until" onKeyDown={onKeyDown} className="absolute right-0 top-full mt-1 z-30 w-[180px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
         {SNOOZES.map(({ choice, label }) => (
           <button
             key={choice}
@@ -88,7 +95,7 @@ function ChatMenu({ chat, at, onClose, onRename, onAskDelete, onRefused }: {
   }
 
   return (
-    <div role="menu" aria-label={`Actions for ${chat.title}`} className="absolute right-0 top-full mt-1 z-30 w-[196px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
+    <div ref={menu} role="menu" aria-label={`Actions for ${chat.title}`} onKeyDown={onKeyDown} className="absolute right-0 top-full mt-1 z-30 w-[196px] p-1 bg-secondary border border-border-accent flex flex-col gap-px">
       <button type="button" role="menuitem" className={menuItemClass()} onClick={() => void run(api => api.pin({ chatId: chat.id, pinned: !chat.pinned }))}>
         <Pin className="w-3 h-3 text-status-idle" />
         {chat.pinned ? 'Unpin' : 'Pin'}
@@ -148,6 +155,7 @@ function ChatRow({ chat, line, current, at, onDeleted }: { chat: ChatView; line:
   const [asking, setAsking] = useState(false);
   const [refused, setRefused] = useState<ChatError | null>(null);
   const area = useRef<HTMLDivElement>(null);
+  const dots = useRef<HTMLButtonElement>(null);
   const state = chatStateWord(chat);
   const words = state ? STATE_WORDS[state] : null;
   const snooze = snoozeLabel(chat.snoozedUntil, new Date(at));
@@ -240,6 +248,7 @@ function ChatRow({ chat, line, current, at, onDeleted }: { chat: ChatView; line:
 
       {!renaming && (
         <button
+          ref={dots}
           type="button"
           aria-label={`Actions for ${chat.title}`}
           aria-haspopup="menu"
@@ -260,6 +269,7 @@ function ChatRow({ chat, line, current, at, onDeleted }: { chat: ChatView; line:
         <ChatMenu
           chat={chat}
           at={at}
+          anchor={dots}
           onClose={() => setMenuOpen(false)}
           onRename={() => {
             setDraft(chat.title);
@@ -339,7 +349,7 @@ export function ChatList({ query, selectedId, tarsCurrent }: {
   /** Today's room, /chat, is the page on screen: Tars's row is the current one. */
   tarsCurrent: boolean;
 }) {
-  const { chats, at, limit } = useChats();
+  const { chats, problem, at, limit } = useChats();
   const { agents } = useElectronAgents();
   const working = workingLine(limit);
   const [folded, setFolded] = useState<Set<ChatSectionName>>(() => new Set(FOLDED_FIRST));
@@ -387,6 +397,11 @@ export function ChatList({ query, selectedId, tarsCurrent }: {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      {/* chats.json could not be read as it was (useChats' problem): the list then looks empty or short, and
+          said nothing. Read out, in the main process's own sentence; how it shows in the sidebar is the
+          owner's to draw (board 2 of the design review, piece 5). */}
+      {problem && <p role="alert" className="sr-only">{problem.detail}</p>}
+
       {/* How many chats work of the most this Mac runs (system:chatLimit). */}
       {!none && working && (
         <div data-chats-working className="flex items-center gap-2 px-3 pb-1 shrink-0 font-mono text-[11.5px] text-text-secondary">

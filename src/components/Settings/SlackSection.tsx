@@ -97,6 +97,7 @@ export const SlackSection = ({ appSettings, onSaveAppSettings, onSecretChanged }
         description="Receive notifications and drive agents from Slack."
         control={
           <Toggle
+            label="Enable Slack"
             enabled={appSettings.slackEnabled}
             onChange={() => onSaveAppSettings({ slackEnabled: !appSettings.slackEnabled })}
           />

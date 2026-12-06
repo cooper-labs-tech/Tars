@@ -110,6 +110,7 @@ export const SocialDataSection = ({ appSettings, onSaveAppSettings, onSecretChan
         }
         secondaryControl={
           <Toggle
+            label="Read access"
             enabled={appSettings.socialDataEnabled}
             onChange={() => onSaveAppSettings({ socialDataEnabled: !appSettings.socialDataEnabled })}
             disabled={!canEnable}
@@ -151,6 +152,7 @@ export const SocialDataSection = ({ appSettings, onSaveAppSettings, onSecretChan
         }
         secondaryControl={
           <Toggle
+            label="Posting"
             enabled={appSettings.xPostingEnabled}
             onChange={() => onSaveAppSettings({ xPostingEnabled: !appSettings.xPostingEnabled })}
             disabled={!canEnableXPosting}

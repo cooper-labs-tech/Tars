@@ -1,6 +1,7 @@
 'use client';
 
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { UNAVAILABLE, useUnavailable } from './unavailable';
 
 export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   active?: boolean;
@@ -10,6 +11,8 @@ export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,
    * label-only.
    */
   marker?: string;
+  /** Why it is disabled, when the caller knows: read, not shown (ui/unavailable). */
+  reason?: string;
   children?: ReactNode;
 }
 
@@ -21,21 +24,27 @@ export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,
  * second badge span beside it: the design writes the filter as one sentence.
  * Selected is the tint with its ink, a box and never a rule.
  */
-export function Chip({ active = false, marker, className = '', children, ...rest }: ChipProps) {
+export function Chip({ active = false, marker, className = '', disabled, reason, children, ...rest }: ChipProps) {
+  // Disabled, it stays reachable and says why when its caller knows (ui/unavailable).
+  const unavailable = useUnavailable({ disabled, reason, describedBy: rest['aria-describedby'], title: rest.title, onClick: rest.onClick });
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      className={`inline-flex items-center gap-2 h-10 px-3.5 text-[14.5px] border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-        active
-          ? 'bg-accent-dim border-transparent text-accent-ink font-medium'
-          : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary'
-      } ${className}`}
-      {...rest}
-    >
-      {marker && <span className={`w-[7px] h-[7px] shrink-0 ${marker}`} />}
-      {children}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-pressed={active}
+        className={`inline-flex items-center gap-2 h-10 px-3.5 text-[14.5px] border transition-colors cursor-pointer ${UNAVAILABLE} ${
+          active
+            ? 'bg-accent-dim border-transparent text-accent-ink font-medium'
+            : 'border-border text-muted-foreground hover:text-foreground hover:bg-secondary'
+        } ${className}`}
+        {...rest}
+        {...unavailable.props}
+      >
+        {marker && <span className={`w-[7px] h-[7px] shrink-0 ${marker}`} />}
+        {children}
+      </button>
+      {unavailable.reason}
+    </>
   );
 }
 

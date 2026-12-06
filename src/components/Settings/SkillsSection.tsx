@@ -101,7 +101,7 @@ export const SkillsSection = ({ skills }: SkillsSectionProps) => {
             className="font-mono"
             onClick={handleRefresh}
             disabled={!hasElectron || refreshing}
-            title={hasElectron ? undefined : 'Only in the desktop app.'}
+            reason={hasElectron ? undefined : 'Only in the desktop app.'}
           >
             {refreshing ? 'reading' : 'refresh now'}
           </Button>
