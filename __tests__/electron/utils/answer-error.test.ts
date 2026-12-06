@@ -74,10 +74,16 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
   ['SQLite locked', os_({ name: 'SqliteError', code: 'SQLITE_LOCKED' }, 'database table is locked: documents'), 'busy'],
   ['git, with a remote URL holding credentials',os_({ code: 128, stderr: 'fatal: unable to access \'https://someone:ghp_0123456789abcdefTOKEN@github.com/o/r.git/\'' }, 'Command failed: git fetch\nfatal: unable to access \'https://someone:ghp_0123456789abcdefTOKEN@github.com/o/r.git/\''), undefined],
   ['an errno the list does not know', os_({ code: 'EXDEV', syscall: 'rename' }, 'EXDEV: cross-device link not permitted, rename \'/Users/someone/a\' -> \'/Volumes/b\''), undefined],
+  // 13. Node's own codes for a certificate it refused, and one handshake that failed for another reason.
+  ['a self-signed certificate', os_({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }, 'self-signed certificate'), 'tls'],
+  ['an expired certificate, as a fetch\'s cause', os_({ cause: os_({ code: 'CERT_HAS_EXPIRED' }, 'certificate has expired') }, 'fetch failed', TypeError), 'tls'],
+  ['a certificate from an issuer the system does not know', os_({ code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }, 'unable to verify the first certificate'), 'tls'],
+  ['a certificate made for another host, naming both', os_({ code: 'ERR_TLS_CERT_ALTNAME_INVALID', host: 'gateway.example-company.invalid', reason: 'Host: gateway.example-company.invalid. is not in the cert\'s altnames: DNS:other.example-company.invalid' }, 'Hostname/IP does not match certificate\'s altnames: Host: gateway.example-company.invalid. is not in the cert\'s altnames: DNS:other.example-company.invalid'), 'tls'],
+  ['a handshake with a server that speaks another protocol', os_({ code: 'ERR_SSL_WRONG_VERSION_NUMBER', library: 'SSL routines', reason: 'wrong version number' }, 'C0D7F4F701000000:error:0A00010B:SSL routines:ssl3_get_record:wrong version number'), undefined],
 ];
 /** What none of the answers may hold. */
-const LEAKS = [/\/Users\//, /sk-live/, /SECRET123/, /--token/, /ghp_/, /github\.com/, /example-company/, /127\.0\.0\.1/, /11434/, /\bE[A-Z]{3,}\b/, /SQLITE/, /SyntaxError/, /Command failed/, /database/, /tars-answer-error-none/, /fetch failed/, /aborted/, /\/Volumes\//];
-const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed', 'server-error'];
+const LEAKS = [/\/Users\//, /sk-live/, /SECRET123/, /--token/, /ghp_/, /github\.com/, /example-company/, /127\.0\.0\.1/, /11434/, /\bE[A-Z]{3,}\b/, /SQLITE/, /SyntaxError/, /Command failed/, /database/, /tars-answer-error-none/, /fetch failed/, /aborted/, /\/Volumes\//, /CERT/, /altnames/, /SSL routines/];
+const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed', 'server-error', 'tls'];
 
 afterEach(() => { vi.restoreAllMocks(); });
 const quiet = () => ({ error: vi.spyOn(console, 'error').mockImplementation(() => {}), warn: vi.spyOn(console, 'warn').mockImplementation(() => {}) });
@@ -168,6 +174,14 @@ describe('the answer', () => {
     quiet();
     expect(answerError('mcp', PLANTS[2][1], SENTENCE)).toEqual({ error: `Tars could not read the MCP servers' list: ${because('denied')}.`, code: 'denied' });
     expect(answerError('mcp', PLANTS[2][1], 'Tars could not read the MCP servers\' list').error).toBe(`Tars could not read the MCP servers' list: ${because('denied')}.`);
+  });
+
+  it('13. a refused certificate, alone or as a fetch\'s cause, says so in words with its code', () => {
+    quiet();
+    for (const plant of PLANTS.filter(([, , code]) => code === 'tls')) {
+      expect(answerError('hermes', plant[1], 'Tars could not read the Hermes board.'), plant[0]).toEqual({ error: 'Tars could not read the Hermes board: the server\'s certificate was refused.', code: 'tls' });
+    }
+    expect(PLANTS.filter(([, , code]) => code === 'tls')).toHaveLength(4);
   });
 
   it('8. no code fits: the sentence as given, and no code key', () => {
