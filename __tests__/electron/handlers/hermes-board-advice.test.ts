@@ -22,3 +22,156 @@
  *    sentence (the board read, a task added, changed, read or deleted, a comment added), or the error's words.
  * 7. The error is lost to the log: whatever the window reads, the error itself is logged whole.
  */
+
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { AddressInfo } from 'node:net';
+
+type Listener = (event: unknown, ...args: unknown[]) => Promise<unknown>;
+const { handlers, failure } = vi.hoisted(() => ({ handlers: new Map<string, Listener>(), failure: { next: undefined as unknown } }));
+vi.mock('electron', () => ({
+  ipcMain: { handle: (channel: string, fn: Listener) => { handlers.set(channel, fn); } },
+  app: { getPath: () => '/tmp', getAppPath: () => process.cwd(), isPackaged: false, getVersion: () => '2.0.6' },
+  BrowserWindow: Object.assign(vi.fn(), { getAllWindows: () => [] }),
+}));
+vi.mock('child_process', async importOriginal => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  execFile: (_file: string, _args: string[], _opts: unknown, cb: (err: Error) => void) => cb(Object.assign(new Error('not installed'), { code: 'ENOENT' })),
+}));
+// A Kanban call that rejects, once, with the error the case gives: as the client rejects (hermes-unanswered.test.ts
+// drives the real one into a gateway gone quiet), where no real gateway can be made to fail that way here.
+vi.mock('../../../electron/services/hermes-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../electron/services/hermes-client')>();
+  const once = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => (...args: A): Promise<R> => {
+    const err = failure.next;
+    failure.next = undefined;
+    return err === undefined ? call(...args) : Promise.reject(err);
+  };
+  return {
+    ...actual,
+    fetchHermesBoard: once(actual.fetchHermesBoard),
+    createHermesTask: once(actual.createHermesTask),
+    updateHermesTask: once(actual.updateHermesTask),
+    getHermesTask: once(actual.getHermesTask),
+    deleteHermesTask: once(actual.deleteHermesTask),
+    addHermesTaskComment: once(actual.addHermesTaskComment),
+  };
+});
+
+const home = os.homedir(); // a throwaway HOME, per __tests__/setup/home-isolation.ts
+const file = path.join(home, '.tars-private', 'hermes-connection.json');
+
+/** The gateway Settings, Hermes saved. */
+function gatewayAt(connection: Record<string, unknown>): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ authMode: 'token', ...connection }), { mode: 0o600 });
+}
+
+/** A port nothing listens on: one the system gave, then closed. */
+async function closedPort(): Promise<number> {
+  const server = http.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/** What the window reads of its call: the error Electron sends, as it writes it. */
+async function theWindowReads(channel: string, ...args: unknown[]): Promise<string> {
+  const handler = handlers.get(channel);
+  if (!handler) throw new Error(`no handler for ${channel}`);
+  try {
+    await handler({ sender: 'the window' }, ...args);
+  } catch (err) {
+    return String(err);
+  }
+  throw new Error(`${channel} did not reject`);
+}
+
+const NOT_ANSWERING = (at: string) => `Error: Hermes does not answer at ${at}. Start Hermes, or check its address in Settings.`;
+const NOT_IN_TIME = (at: string) => `Error: Hermes did not answer in time at ${at}. It may be offline, or out of the network's reach.`;
+const CERTIFICATE = (at: string) => `Error: The certificate of Hermes at ${at} was refused. Check it, or use http for a tunnelled port.`;
+const NOT_A_URL = 'Error: The Hermes address set in Settings is not a valid URL. Correct it in Settings, Hermes.';
+
+let logged: ReturnType<typeof vi.spyOn>;
+// The handlers bring the overseer with them: loaded once, with the time that takes.
+beforeAll(async () => {
+  (await import('../../../electron/handlers/hermes-handlers')).registerHermesHandlers();
+}, 120_000);
+beforeEach(() => {
+  failure.next = undefined;
+  logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  fs.rmSync(file, { force: true });
+});
+
+describe('a gateway Tars cannot talk to: the board\'s advice, from main', () => {
+  it('1. nothing listening at its address: Hermes does not answer there, on the board and the schedules alike', async () => {
+    const port = await closedPort();
+    gatewayAt({ mode: 'local', localPort: port });
+    expect(await theWindowReads('hermes:kanban:board', {})).toBe(NOT_ANSWERING(`127.0.0.1:${port}`));
+    expect(await theWindowReads('hermes:crons:list')).toBe(NOT_ANSWERING(`127.0.0.1:${port}`));
+  });
+
+  it('1. a host that does not resolve: the same advice, its address to check', async () => {
+    gatewayAt({ mode: 'remote', url: 'https://hermes.example-company.invalid' });
+    failure.next = Object.assign(new Error('getaddrinfo ENOTFOUND hermes.example-company.invalid'), { code: 'ENOTFOUND', syscall: 'getaddrinfo', hostname: 'hermes.example-company.invalid' });
+    expect(await theWindowReads('hermes:kanban:board', {})).toBe(NOT_ANSWERING('hermes.example-company.invalid'));
+  });
+
+  it('2. a gateway gone quiet: it did not answer in time', async () => {
+    gatewayAt({ mode: 'local', localPort: 9 });
+    failure.next = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+    expect(await theWindowReads('hermes:kanban:board', {})).toBe(NOT_IN_TIME('127.0.0.1:9'));
+  });
+
+  it('3. a certificate the system refuses: check it, or use http for a tunnelled port', async () => {
+    gatewayAt({ mode: 'remote', url: 'https://hermes.example-company.invalid:8443' });
+    failure.next = Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+    expect(await theWindowReads('hermes:kanban:board', {})).toBe(CERTIFICATE('hermes.example-company.invalid:8443'));
+  });
+
+  it('4. an address that is not a URL: said in Tars\'s words, without what was typed', async () => {
+    gatewayAt({ mode: 'remote', url: 'my hermes box' });
+    const shown = await theWindowReads('hermes:kanban:board', {});
+    expect(shown).toBe(NOT_A_URL);
+    expect(shown).not.toContain('my hermes box');
+  });
+
+  it('5. the gateway named by its host and port only: no path, no name or password', async () => {
+    const port = await closedPort();
+    gatewayAt({ mode: 'remote', url: `http://someone:hunter2@127.0.0.1:${port}/hermes` });
+    const shown = await theWindowReads('hermes:kanban:board', {});
+    expect(shown).toBe(NOT_ANSWERING(`127.0.0.1:${port}`));
+    for (const leak of ['someone', 'hunter2', '/hermes']) expect(shown, leak).not.toContain(leak);
+  });
+
+  it('7. the error itself is logged whole', async () => {
+    const port = await closedPort();
+    gatewayAt({ mode: 'local', localPort: port });
+    await theWindowReads('hermes:kanban:board', {});
+    const errors = logged.mock.calls.flat().filter((x): x is NodeJS.ErrnoException => x instanceof Error);
+    expect(errors.map(e => e.code)).toContain('ECONNREFUSED');
+  });
+});
+
+describe('a Kanban call that fails for a cause with no advice: its own sentence (6)', () => {
+  it.each([
+    ['hermes:kanban:board', [{}], 'Tars could not read the Hermes board.'],
+    ['hermes:kanban:createTask', [{ title: 'a task' }], 'Tars could not add the task to the Hermes board.'],
+    ['hermes:kanban:updateTask', [{ taskId: 't1', patch: { title: 'b' } }], 'Tars could not change the task on the Hermes board.'],
+    ['hermes:kanban:getTask', [{ taskId: 't1' }], 'Tars could not read the task on the Hermes board.'],
+    ['hermes:kanban:deleteTask', [{ taskId: 't1' }], 'Tars could not delete the task from the Hermes board.'],
+    ['hermes:kanban:addComment', [{ taskId: 't1', body: 'a comment' }], 'Tars could not add the comment to the Hermes board.'],
+  ] as const)('%s', async (channel, args, sentence) => {
+    gatewayAt({ mode: 'local', localPort: 9 });
+    failure.next = Object.assign(new Error(`EXDEV: cross-device link not permitted, rename '${home}/.tars-private/a' -> '/Volumes/b'`), { code: 'EXDEV' });
+    expect(await theWindowReads(channel, ...args)).toBe(`Error: ${sentence}`);
+  });
+});
