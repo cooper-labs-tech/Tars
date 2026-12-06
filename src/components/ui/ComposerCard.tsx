@@ -197,14 +197,17 @@ export function ComposerCard({
   }
 
   return (
-    // Focus is the card's border, one step darker, and never the accent: in
-    // this card orange is send and nothing else. Nothing clips it: the
-    // pickers' panels open upward out of the card, over the thread.
+    // Focus is the card's border in the accent, 1px, a field's focus
+    // (DESIGN.md, Fields), as B's row takes it: one step darker, line to
+    // line-strong, was 1.26:1 between the two states, and where you typed could
+    // not be seen (board 6 of the design review; WCAG 2.4.7). At rest, send is
+    // the only orange. Nothing clips it: the pickers' panels open upward out of
+    // the card, over the thread.
     <div
       role="group"
       aria-label="Message composer"
       className={`shrink-0 flex flex-col rounded border border-border bg-card transition-colors ${
-        disabled ? '' : 'focus-within:border-border-accent'
+        disabled ? '' : 'focus-within:border-primary'
       }`}
     >
       {strip}
