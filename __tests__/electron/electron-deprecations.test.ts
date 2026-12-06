@@ -1,12 +1,25 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import * as ts from 'typescript';
 
 /**
  * No Electron call that 45 deprecates or 46 removes, anywhere Tars's own code runs.
  *
  * Read from Electron 45.6.1's typings (each member marked @deprecated) and Electron's breaking-changes.md (46.0
  * removes the sync safeStorage calls; 47.0 removes console-message's positional arguments), 2026-12-06.
+ *
+ * How it reads: by the compiler, never by line (the Audit's M1 and M2 on #791, which planted fourteen forms a line
+ * regex let through, and found 175 lines of code a hand-made comment stripper never read).
+ * - A member: TypeScript's own deprecation diagnostics (6385, 6387) on the installed Electron's typings, for every
+ *   reference that resolves to a declaration of electron.d.ts, however it is reached: destructured, aliased, renamed,
+ *   `?.`, brackets, over several lines, in a .js, .cjs or .mjs file too (checkJs). The next Electron's new @deprecated
+ *   members are flagged with no list to edit.
+ * - A listener: a parameter is not a reference, so the compiler says nothing of a positional one. Every on, once,
+ *   addListener, prependListener or prependOnceListener call whose event, a literal or a constant, is one whose
+ *   positional arguments 45.6.1 deprecates must be given an inline function of at most one parameter, not a rest:
+ *   anything else (two parameters, a rest, a named handler, a call) is flagged.
+ * - BrowserView by name: the class is deprecated, its constructor carries no mark.
  *
  * How it fails, written before the code:
  * 1. A sync safeStorage call (isEncryptionAvailable, encryptString, decryptString) lands in the main process:
@@ -16,7 +29,8 @@ import { join, relative } from 'node:path';
  * 2. A listener reads the URL that will-navigate, will-redirect, did-start-navigation or did-redirect-navigation pass
  *    as their second argument, deprecated: an Electron that stops passing it leaves the URL undefined, and the
  *    window's navigation guard throws instead of deciding (hardenWindow, security-hardening.test.ts).
- * 3. console-message's positional level, message, line and sourceId are read: gone in 47.
+ * 3. console-message's positional level, message, line and sourceId are read: gone in 47. Or Notification's action
+ *    (actionIndex, selectionIndex) and reply (reply), deprecated too (the Audit's N1).
  * 4. Another member 45.6.1's typings mark deprecated is called: BrowserView and the window's BrowserView methods, the
  *    protocol register and intercept family, webContents' history methods (now navigationHistory), session's
  *    extension and preload methods (now session.extensions and registerPreloadScript), NativeImage.getBitmap,
@@ -24,7 +38,9 @@ import { join, relative } from 'node:path';
  *    enableDeprecatedPaste preference.
  * 5. The scan misses a place Tars's code runs from: electron/ (its compiled dist/ aside), mods/, scripts/ and the
  *    MCP servers' src/.
- * 6. The scan flags the replacements, or a comment that names an old call.
+ * 6. The scan flags the replacements, or a comment that names an old call. Or it misses an old call in a form a line
+ *    does not show: destructured, aliased, a renamed import, `?.`, brackets, over several lines, a destructured or
+ *    rest event, a named handler, a template literal event, code after a comment or a string holding `/*`.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -32,37 +48,88 @@ const SOURCES = ['electron', 'mods', 'scripts', ...readdirSync(ROOT).filter(d =>
 const SKIP = new Set(['node_modules', 'dist', '.next', 'out']);
 const CODE = /\.(ts|tsx|js|cjs|mjs)$/;
 
-/** What 45 deprecates or 46 and 47 remove, as a call or a listener would name it. */
-const DEPRECATED: Array<[string, RegExp]> = [
-  ['sync safeStorage, removed in 46', /\bsafeStorage\.(isEncryptionAvailable|encryptString|decryptString)\s*\(/],
-  ['a navigation event\'s positional URL, deprecated',
-    /\.(?:on|once|addListener|prependListener)\(\s*['"](?:will-navigate|will-redirect|did-start-navigation|did-redirect-navigation)['"]\s*,\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?\(\s*[\w$]+\s*(?::[^,)]*)?,/],
-  ['console-message\'s positional arguments, removed in 47',
-    /\.(?:on|once|addListener|prependListener)\(\s*['"]console-message['"]\s*,\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?\(\s*[\w$]+\s*(?::[^,)]*)?,/],
-  ['BrowserView, deprecated', /\b(?:BrowserView|(?:add|remove|set|get|setTop)BrowserViews?|fromBrowserView)\b/],
-  ['the protocol register and intercept family, deprecated',
-    /\b(?:register|intercept)(?:File|Buffer|String|Http|Stream)Protocol\b|\bisProtocol(?:Registered|Intercepted)\b|\bun(?:register|intercept)Protocol\b/],
-  ['webContents\' history methods, deprecated',
-    /\.(?<!navigationHistory\.)(?:canGoBack|canGoForward|canGoToOffset|clearHistory|goBack|goForward|goToIndex|goToOffset)\s*\(/],
-  ['session\'s extension and preload methods, deprecated',
-    /(?<!extensions)\.(?:loadExtension|removeExtension|getExtension|getAllExtensions|setPreloads|getPreloads)\s*\(/],
-  ['other members deprecated in 45.6.1',
-    /\.getBitmap\s*\(|\baccessibilityDisplayShouldReduceTransparency\b|\bgetFromVersionID\b|\benableDeprecatedPaste\b/],
-];
+/** The Electron the tree is built against: its typings say what is deprecated. */
+const ELECTRON_DTS = join(ROOT, 'node_modules', 'electron', 'electron.d.ts');
 
-/** The file's code, its comments blanked line for line, so a line number still points at the file. */
-function codeOf(text: string): string[] {
-  const blanked = text.replace(/\/\*[\s\S]*?\*\//g, block => block.replace(/[^\n]/g, ' '));
-  return blanked.split('\n').map(line => (/^\s*\/\//.test(line) ? '' : line));
+/** The events whose positional arguments, after the event, 45.6.1's typings mark deprecated (Notification, WebContents). */
+const POSITIONAL_EVENTS = new Set([
+  'will-navigate', 'will-redirect', 'did-start-navigation', 'did-redirect-navigation', 'console-message', 'action', 'reply',
+]);
+const LISTENS = new Set(['on', 'once', 'addListener', 'prependListener', 'prependOnceListener']);
+
+/** TypeScript's "'{0}' is deprecated." and "The signature '{0}' of '{1}' is deprecated." */
+const DEPRECATED_CODES = new Set([6385, 6387]);
+
+/** The main process's compiler options, JavaScript read and checked too, nothing written. */
+function compilerOptions(): ts.CompilerOptions {
+  const config = ts.readConfigFile(join(ROOT, 'electron', 'tsconfig.json'), ts.sys.readFile);
+  const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, join(ROOT, 'electron'));
+  delete options.rootDir;
+  delete options.outDir;
+  return { ...options, allowJs: true, checkJs: true, noEmit: true, sourceMap: false, incremental: false };
 }
 
-/** Every line of `files` that names a deprecated member, as `file:line: why`. */
+/**
+ * Whether a file can reach Electron's API: the main process's, and any other that imports Electron, as TypeScript
+ * reads its imports (import, export from, require, import()). The MCP servers, the state mod and the scripts run in
+ * Node or in Claude Code, where there is no Electron to call; type-checking them all would also take minutes (the
+ * MCP SDK's types).
+ */
+function reachesElectron({ name, text }: { name: string; text: string }): boolean {
+  return name.startsWith('electron/') || ts.preProcessFile(text, true, true).importedFiles.some(f => /^electron(\/|$)/.test(f.fileName));
+}
+
+/** Every place in `files` (paths from the repo's root) that calls what Electron deprecates, as `file:line: why`. */
 function scan(files: Array<{ name: string; text: string }>): string[] {
+  const texts = new Map(files.filter(reachesElectron).map(({ name, text }) => [join(ROOT, name), text]));
+  const options = compilerOptions();
+  const host: ts.LanguageServiceHost = {
+    getScriptFileNames: () => [...texts.keys()],
+    getScriptVersion: () => '1',
+    getScriptSnapshot: file => {
+      const text = texts.get(file) ?? ts.sys.readFile(file);
+      return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
+    },
+    getCurrentDirectory: () => ROOT,
+    getCompilationSettings: () => options,
+    getDefaultLibFileName: o => ts.getDefaultLibFilePath(o),
+    fileExists: file => texts.has(file) || ts.sys.fileExists(file),
+    readFile: file => texts.get(file) ?? ts.sys.readFile(file),
+    readDirectory: ts.sys.readDirectory,
+    directoryExists: ts.sys.directoryExists,
+    getDirectories: ts.sys.getDirectories,
+  };
+  const service = ts.createLanguageService(host, ts.createDocumentRegistry());
+  const program = service.getProgram()!;
+  const checker = program.getTypeChecker();
+  expect(program.getSourceFile(ELECTRON_DTS), 'the scan reads the installed Electron\'s typings').toBeDefined();
   const hits: string[] = [];
-  for (const { name, text } of files) {
-    codeOf(text).forEach((line, i) => {
-      for (const [why, pattern] of DEPRECATED) if (pattern.test(line)) hits.push(`${name}:${i + 1}: ${why}`);
-    });
+  for (const [file] of texts) {
+    const source = program.getSourceFile(file)!;
+    const at = (pos: number) => `${relative(ROOT, file)}:${source.getLineAndCharacterOfPosition(pos).line + 1}`;
+    // Members: what the compiler says is deprecated, when what it names is declared by Electron.
+    for (const d of service.getSuggestionDiagnostics(file)) {
+      if (!DEPRECATED_CODES.has(d.code) || d.start === undefined) continue;
+      const declared = service.getDefinitionAtPosition(file, d.start) ?? [];
+      if (!declared.some(definition => definition.fileName === ELECTRON_DTS)) continue;
+      hits.push(`${at(d.start)}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
+    }
+    // Listeners, and BrowserView by name.
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node) && node.text === 'BrowserView') hits.push(`${at(node.getStart())}: BrowserView is deprecated`);
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && LISTENS.has(node.expression.name.text)) {
+        const [event, listener] = node.arguments;
+        const type = event ? checker.getTypeAtLocation(event) : undefined;
+        const name = type?.isStringLiteral() ? type.value : undefined;
+        if (name && POSITIONAL_EVENTS.has(name)) {
+          const inline = listener && (ts.isArrowFunction(listener) || ts.isFunctionExpression(listener)) ? listener : undefined;
+          const eventAlone = inline && inline.parameters.length <= 1 && !inline.parameters.some(p => p.dotDotDotToken);
+          if (!eventAlone) hits.push(`${at(node.getStart())}: '${name}' handed a listener that may read its deprecated positional arguments`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
   return hits;
 }
@@ -80,17 +147,21 @@ function filesUnder(dir: string): string[] {
 }
 
 describe('Electron calls that 45 deprecates or 46 removes', () => {
-  it('1 to 5. none in electron/, mods/, scripts/ or the MCP servers\' src/', () => {
-    const files = SOURCES.flatMap(filesUnder);
-    // The scan reaches the main process, the state mod and the MCP servers (5).
-    expect(files).toContain('electron/core/window-manager.ts');
-    expect(files.some(f => f.startsWith('mods/'))).toBe(true);
-    expect(files.some(f => f.startsWith('mcp-orchestrator/src/'))).toBe(true);
-    expect(files.some(f => f.startsWith('electron/dist/'))).toBe(false);
-    expect(scan(files.map(name => ({ name, text: readFileSync(join(ROOT, name), 'utf-8') })))).toEqual([]);
+  // A type check of the whole main process: about 45 s on a loaded machine.
+  it('1 to 5. none in electron/, mods/, scripts/ or the MCP servers\' src/', { timeout: 600_000 }, () => {
+    const files = SOURCES.flatMap(filesUnder).map(name => ({ name, text: readFileSync(join(ROOT, name), 'utf-8') }));
+    // The scan looks at the main process, the state mod, the scripts and the MCP servers, and reads with the compiler
+    // the main process and whatever of the rest imports Electron (5; case 6's planted script shows the second).
+    const names = files.map(f => f.name);
+    expect(names).toContain('electron/core/window-manager.ts');
+    expect(names.some(f => f.startsWith('mods/'))).toBe(true);
+    expect(names.some(f => f.startsWith('scripts/'))).toBe(true);
+    expect(names.some(f => f.startsWith('mcp-orchestrator/src/'))).toBe(true);
+    expect(names.some(f => f.startsWith('electron/dist/'))).toBe(false);
+    expect(scan(files)).toEqual([]);
   });
 
-  it('6. the scan flags each old call in every form it can take, and none of its replacements, nor a comment', () => {
+  it('6. the scan flags each old call in every form it can take, and none of its replacements, nor a comment', { timeout: 300_000 }, () => {
     const hits = scan(planted(PLANTED_OLD));
     const missed = PLANTED_OLD.filter(([name]) => !hitIn(hits, name)).map(([name, why]) => `${name}: ${why}`);
     expect(missed, 'old calls the scan does not flag').toEqual([]);
