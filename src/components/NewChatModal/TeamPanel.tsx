@@ -13,6 +13,7 @@ import type { Project } from './types';
 
 export function TeamPanel(props: {
   projects: Project[];
+  projectsReadFailed?: boolean;
   projectPath: string;
   onSelectProject: (path: string) => void;
 
@@ -54,7 +55,8 @@ export function TeamPanel(props: {
           <Dropdown
             mono
             ariaLabel="Project"
-            placeholder="Select a project"
+            // A list that could not be read is not an empty one (#807).
+            placeholder={props.projectsReadFailed && !props.projects.length ? 'Tars could not read your projects.' : 'Select a project'}
             searchable={props.projects.length > 12}
             value={props.projectPath}
             options={[

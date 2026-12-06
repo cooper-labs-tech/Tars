@@ -57,7 +57,7 @@ export default function TerminalsView() {
     sendInput,
     createAgent,
   } = useElectronAgents();
-  const { projects, openFolderDialog } = useElectronFS();
+  const { projects, readFailed: projectsReadFailed, openFolderDialog } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
 
   // Read-only snapshot for callbacks that need the current agent list at call
@@ -802,6 +802,7 @@ export default function TerminalsView() {
             onClose={() => setShowNewChatModal(false)}
             onSubmit={handleNewAgent}
             projects={projects}
+            projectsReadFailed={projectsReadFailed}
             onBrowseFolder={openFolderDialog}
             installedSkills={installedSkills}
             onRefreshSkills={refreshSkills}
