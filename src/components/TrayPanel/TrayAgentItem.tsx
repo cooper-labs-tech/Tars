@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { AgentTickItem, DisplayStatus } from '@/types/electron';
 import { StatusSquare, StatusBadge, type StatusTone } from '@/components/ui';
 import { TERMINAL_SURFACE_CLASS } from '@/lib/terminal-theme';
@@ -33,6 +33,7 @@ export default function TrayAgentItem({
   onToggle,
 }: TrayAgentItemProps) {
   const [terminalEl, setTerminalEl] = useState<HTMLDivElement | null>(null);
+  const terminalId = useId();
 
   useTrayTerminal({ agentId: agent.id, container: terminalEl });
 
@@ -41,8 +42,12 @@ export default function TrayAgentItem({
   return (
     <div className="border-b border-border">
       {/* Collapsed row: square + name, status word right-aligned */}
+      {/* A disclosure: it says whether the terminal under it is open, and names
+          that terminal while it is in the page. */}
       <button
         onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={expanded ? terminalId : undefined}
         className="w-full h-8 px-4 flex items-center gap-2 text-left transition-colors hover:bg-secondary"
       >
         <StatusSquare tone={tone} />
@@ -54,7 +59,7 @@ export default function TrayAgentItem({
 
       {/* Expanded terminal */}
       {expanded && (
-        <div className={TERMINAL_SURFACE_CLASS}>
+        <div id={terminalId} role="region" aria-label={`${agent.name}'s terminal`} className={TERMINAL_SURFACE_CLASS}>
           <div
             ref={setTerminalEl}
             className="h-[380px] w-full overflow-hidden"
