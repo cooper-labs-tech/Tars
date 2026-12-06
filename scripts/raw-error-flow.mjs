@@ -112,13 +112,6 @@ function carriesError(param, index, fn) {
   if (!ts.isIdentifier(param.name)) return false;
   const name = param.name.text;
   if (name === 'stderr') return true;
-  const call = fn.parent;
-  if (index === 0 && call && ts.isCallExpression(call) && call.arguments.includes(fn)) {
-    const { name: method } = calleeNames(call.expression);
-    if (method === 'catch' && call.arguments[0] === fn) return true;
-    const [event] = call.arguments;
-    if (['on', 'once', 'addListener', 'prependListener'].includes(method) && event && ts.isStringLiteral(event) && event.text === 'error') return true;
-  }
   if (name !== 'err' && name !== 'error') return false;
   return !param.type || ERROR_TYPE.test(param.type.getText());
 }
@@ -310,7 +303,7 @@ export function rawErrorUses(text, fileName) {
         return false;
       case ts.SyntaxKind.CatchClause:
         inScope(() => {
-          if (node.variableDeclaration) declare(node.variableDeclaration.name, 'source');
+          if (node.variableDeclaration && ts.isIdentifier(node.variableDeclaration.name) && ['err', 'error', 'e'].includes(node.variableDeclaration.name.text)) declare(node.variableDeclaration.name, 'source');
           node.block.statements.forEach(visit);
         });
         return false;
