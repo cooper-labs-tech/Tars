@@ -211,13 +211,15 @@ test('each Usage chart is one tab stop, its bars move by arrow, show their card 
     values.hourStops = hourStops;
     expect(hourStops.filter(t => t === 0)).toHaveLength(1);
     expect(hourStops.indexOf(0), 'the hourly cost chart\'s tab stop').toBe(23);
+    // The bars grow in one after another: the picture waits for the latest.
+    await expect.poll(() => hourly.nth(23).locator('[data-bar-fill]').evaluate(el => el.getBoundingClientRect().height), { timeout: 10_000 }).toBeGreaterThan(0);
     await stepShot(page, 'hourly-after-switch');
 
     // The seed shows: today holds two replies.
     expect(messageNames[13]).toMatch(/: 2 messages$/);
     expect(errors).toEqual([]);
   } finally {
-    recordValues('usage-charts-keyboard', values);
+    recordValues(values);
     await app.close().catch(() => {});
     removeHome(home);
   }
