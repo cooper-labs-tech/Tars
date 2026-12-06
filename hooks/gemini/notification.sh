@@ -26,10 +26,18 @@ PROJECT_PATH="${DOROTHY_PROJECT_PATH:-$CWD}"
 
 # Forward notification to tars
 if [ -n "$MESSAGE" ]; then
-  SAFE_MSG=$(echo "$MESSAGE" | jq -Rs .)
+  # Built by jq, every value escaped: a project path holding a quote or a
+  # backslash, pasted raw, made the body invalid and the route answered 400.
+  # The message keeps echo's newline, as it always had (and the node runner).
+  BODY=$(jq -n \
+    --arg agent_id "$AGENT_ID" \
+    --arg session_id "$SESSION_ID" \
+    --argjson message "$(echo "$MESSAGE" | jq -Rs .)" \
+    --arg project_path "$PROJECT_PATH" \
+    '{agent_id: $agent_id, session_id: $session_id, type: "permission_prompt", message: $message, project_path: $project_path}')
   curl -s --max-time 3 -X POST "$API_URL/api/hooks/notification" -H @<(tars_auth) \
     -H "Content-Type: application/json" \
-    -d "{\"agent_id\": \"$AGENT_ID\", \"session_id\": \"$SESSION_ID\", \"type\": \"permission_prompt\", \"message\": $SAFE_MSG, \"project_path\": \"$PROJECT_PATH\"}" \
+    -d "$BODY" \
     > /dev/null 2>&1 &
 fi
 
