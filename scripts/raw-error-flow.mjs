@@ -20,7 +20,8 @@
  * Not followed (planted as known limits in the guard's test): an allSettled result's `.reason`, and a child's stdout
  * read on a failure path (`if (r.status !== 0) throw ... r.stdout`).
  *
- * A handler registered with ipcMain.handle itself is a use: what it throws reaches the window in its own words.
+ * A handler registered with ipcMain.handle itself is a use: what it throws reaches the window in its own words. So is
+ * one registered under another name the file gives ipcMain: an alias, an import renamed or destructured, electron.ipcMain.
  * Through handle() (core/ipc-handle.ts), a throw is answered by answerError, and the use is named by its channel.
  *
  * Not read: the boundaries that take an error whole, answer-error.ts, ipc-handle.ts and error-reports/ (which strips
@@ -91,17 +92,40 @@ function isTested(node) {
   return ts.isBinaryExpression(p) && TESTS_BOTH.has(p.operatorToken.kind) && isTested(p);
 }
 
-/** Whether `call` is ipcMain's own registration, of one of `kinds`. */
-function isIpcMain(call, kinds) {
-  const callee = call.expression;
-  return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'ipcMain' && kinds.has(callee.name.text);
+/** Whether `expr` is ipcMain: by its name or one of `mains`, or as a property (`electron.ipcMain`). */
+function isIpcMainExpr(expr, mains) {
+  const b = bare(expr);
+  if (ts.isIdentifier(b)) return b.text === 'ipcMain' || mains.has(b.text);
+  return ts.isPropertyAccessExpression(b) && b.name.text === 'ipcMain';
 }
 
-function channelOf(node) {
+/**
+ * The other names a file gives ipcMain: an import renamed (`{ ipcMain as main }`), a name destructured
+ * (`{ ipcMain: bus } = ...`), an alias (`const ipc = ipcMain`, `= electron.ipcMain`, or of another alias).
+ */
+function ipcMainNames(source) {
+  const mains = new Set();
+  const visit = (node) => {
+    if (ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === 'ipcMain') mains.add(node.name.text);
+    if (ts.isBindingElement(node) && ts.isIdentifier(node.name) && (node.propertyName ?? node.name).getText() === 'ipcMain') mains.add(node.name.text);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isIpcMainExpr(node.initializer, mains)) mains.add(node.name.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return mains;
+}
+
+/** Whether `call` is ipcMain's own registration, of one of `kinds`, under any name `mains` gives it. */
+function isIpcMain(call, kinds, mains) {
+  const callee = call.expression;
+  return ts.isPropertyAccessExpression(callee) && isIpcMainExpr(callee.expression, mains) && kinds.has(callee.name.text);
+}
+
+function channelOf(node, mains) {
   for (let n = node; n; n = n.parent) {
     if (!ts.isCallExpression(n)) continue;
     const wrapped = ts.isIdentifier(n.expression) && n.expression.text === 'handle';
-    if (!wrapped && !isIpcMain(n, LISTENS)) continue;
+    if (!wrapped && !isIpcMain(n, LISTENS, mains)) continue;
     const [first] = n.arguments;
     if (first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) return first.text;
   }
@@ -148,6 +172,7 @@ export function rawErrorUses(text, fileName) {
   if (broken.length) throw new Error(`${fileName} could not be parsed: ${ts.flattenDiagnosticMessageText(broken[0].messageText, ' ')}`);
   const lines = text.split(/\r?\n/);
   const uses = [];
+  const mains = ipcMainNames(source);
   /** Name → 'source' | 'alias' | false, per scope, innermost last. */
   const scopes = [new Map()];
 
@@ -217,7 +242,7 @@ export function rawErrorUses(text, fileName) {
     const at = firstTainted(node);
     const line = source.getLineAndCharacterOfPosition(at.getStart(source)).line;
     const fn = functionOf(node);
-    uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node) ?? (fn ? `fn:${fn}` : '(top)') });
+    uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node, mains) ?? (fn ? `fn:${fn}` : '(top)') });
   };
   const any = (nodes) => nodes.map(visit).some(Boolean);
 
@@ -247,10 +272,10 @@ export function rawErrorUses(text, fileName) {
   }
 
   function visitCall(node) {
-    if (isIpcMain(node, INVOKES) && quiet === 0) {
+    if (isIpcMain(node, INVOKES, mains) && quiet === 0) {
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
       const fn = functionOf(node);
-      uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node) ?? (fn ? `fn:${fn}` : '(top)') });
+      uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node, mains) ?? (fn ? `fn:${fn}` : '(top)') });
     }
     const { name, dotted } = calleeNames(node.expression);
     const callee = bare(node.expression);
