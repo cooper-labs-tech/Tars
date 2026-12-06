@@ -30,8 +30,9 @@ const macName = (): string => os.hostname().replace(/\.local$/i, '');
 function create() {
   const registry = deviceRegistry(sealedStore(privatePath('mobile-devices.sealed'), sealBackend(PRIVATE_DIR)), { now: Date.now });
   // Read once now, before the API answers: the registry keeps the highest generation it read, so an older copy put
-  // back after Tars starts is refused from the start, not only after the first read (the Audit's N17 on #747).
-  registry.active();
+  // back after Tars starts is refused from the start, not only after the first read (the Audit's N17 on #747). The
+  // read is async, but first in the file's queue: every step a request asks for takes its turn after it.
+  void registry.active().catch((err: unknown) => console.error('[mobile] the paired phones\' record was not read at start:', err));
   const verifier = proofVerifier({ now: Date.now, startedAt: STARTED_AT, find: (id) => registry.lookup(id) });
   const name = macName();
   const version = app.getVersion();
@@ -51,10 +52,10 @@ function create() {
     registry,
   });
   const events = mobileEvents({
-    live: (id) => registry.find(id) !== undefined,
+    live: async (id) => (await registry.find(id)) !== undefined,
     after: (ms, fn) => { setTimeout(fn, ms).unref?.(); },
   });
-  setInterval(() => events.tick(), HEARTBEAT_MS).unref?.();
+  setInterval(() => { events.tick().catch((err: unknown) => console.error('[mobile] the event streams\' heartbeat failed:', err)); }, HEARTBEAT_MS).unref?.();
   // What the holders tell (the held asks, the owner's questions, a chat's events) goes to every open stream, as a name.
   onPhoneNews(what => events.announce(what));
   // A change in the fleet: its rows, and the thread of the chat the agent runs, as the fleet confirms it (runnerOf).
@@ -66,22 +67,22 @@ function create() {
   });
 
   /** The window's revoke: every open stream is told, so the phones on it fetch and pin the new count (M14); then the phone's streams close. */
-  const revoke = (id: string) => {
-    const done = registry.revoke(id);
+  const revoke = async (id: string) => {
+    const done = await registry.revoke(id);
     if (done.ok) {
       events.announce('state');
-      events.check();
+      await events.check();
     }
     return done;
   };
   /** The phone's own unpair (`DELETE /device`): its streams close. The count stays, so no other phone is told. */
-  const unpair = (id: string) => {
-    const done = registry.unpair(id);
-    if (done.ok) events.check();
+  const unpair = async (id: string) => {
+    const done = await registry.unpair(id);
+    if (done.ok) await events.check();
     return done;
   };
-  const forgetAll = () => {
-    const done = registry.forgetAll();
+  const forgetAll = async () => {
+    const done = await registry.forgetAll();
     if (done.ok) events.closeAll();
     return done;
   };

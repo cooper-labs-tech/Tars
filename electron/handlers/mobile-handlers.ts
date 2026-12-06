@@ -29,8 +29,8 @@ export function registerMobileHandlers(): void {
   ipcMain.handle('mobile:pair:status', () => svc.windows.status());
   ipcMain.handle('mobile:pair:approve', (_e, comparison: unknown) => svc.windows.approve(comparison));
   ipcMain.handle('mobile:pair:refuse', () => { svc.windows.refuse(); return { ok: true }; });
-  ipcMain.handle('mobile:devices', () => {
-    const active = svc.registry.active();
+  ipcMain.handle('mobile:devices', async () => {
+    const active = await svc.registry.active();
     return active.ok ? { ok: true, devices: active.devices.map(view) } : active;
   });
   ipcMain.handle('mobile:revoke', (_e, id: unknown) => (typeof id === 'string' ? svc.revoke(id) : { ok: false, why: 'No such phone.' }));

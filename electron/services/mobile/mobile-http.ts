@@ -46,13 +46,13 @@ type Asked = { param?: string; query: URLSearchParams; body: unknown };
  */
 type Route = { method: string; path: string | RegExp; need: 'read' | 'act'; right?: MobileRight } & (
   | { run(device: MobileDevice, asked: Asked): Answer | Promise<Answer> }
-  | { open(device: MobileDevice, res: http.ServerResponse): void });
+  | { open(device: MobileDevice, res: http.ServerResponse): Promise<void> });
 
 const ROUTES: Route[] = [
   {
     // What changed, as it changes: names only (M11). A revoked or lapsed phone is told so in a signed 410 instead.
     method: 'GET', path: '/api/mobile/v1/events', need: 'read', right: 'read',
-    open: (device, res) => mobileService().events.open(device.id, res),
+    open: async (device, res) => mobileService().events.open(device.id, res),
   },
   {
     // The fleet and its threads, what needs the owner first (phone-state.ts), with this Mac and this phone.
@@ -127,8 +127,8 @@ const ROUTES: Route[] = [
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
     method: 'DELETE', path: '/api/mobile/v1/device', need: 'read',
-    run: (device) => {
-      const done = mobileService().unpair(device.id);
+    run: async (device) => {
+      const done = await mobileService().unpair(device.id);
       return done.ok ? { status: 200, body: { state: 'revoked' } } : { status: 500, body: { error: done.why } };
     },
   },
@@ -158,9 +158,10 @@ async function readCapped(req: http.IncomingMessage, cap: number): Promise<Buffe
 /** A signature over an answer, with the count of revocations it was signed with. */
 type Signed = { signature: string; revocations: number } | null;
 
-function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => Signed): void {
+/** The signature waits for the sealed registry's key (async), so the answer is written once it came. */
+async function send(res: http.ServerResponse, status: number, body: Record<string, unknown>, sign?: (text: string) => Promise<Signed>): Promise<void> {
   const text = JSON.stringify(body);
-  const signed = sign?.(text) ?? null;
+  const signed = (await sign?.(text)) ?? null;
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'X-Content-Type-Options': 'nosniff',
@@ -178,13 +179,13 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
   const body = await readCapped(req, isPair ? PAIR_BODY_MAX : BODY_MAX);
   if (body === 'cut') return;
   if (body === null) {
-    send(res, 413, { error: 'Request body too large' });
+    await send(res, 413, { error: 'Request body too large' });
     return;
   }
 
   if (isPair) {
     if (req.method !== 'POST') {
-      send(res, 404, { error: 'Not found' });
+      await send(res, 404, { error: 'Not found' });
       return;
     }
     let parsed: unknown = null;
@@ -198,8 +199,8 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
       : step === 'reveal' ? svc.windows.reveal(parsed)
         : step === 'wait' ? await svc.windows.wait(parsed)
           : svc.windows.status().open ? { status: 400, body: { error: 'A pairing request names its step: commit, reveal or wait.' } } : { status: 404, body: { error: 'Not found' } };
-    const mac = answer.status === 404 ? null : svc.registry.macKey();
-    send(res, answer.status, answer.body, (text) => (mac?.ok
+    const mac = answer.status === 404 ? null : await svc.registry.macKey();
+    await send(res, answer.status, answer.body, async (text) => (mac?.ok
       ? { signature: signPairAnswer(mac.privateKey, body, answer.status, mac.revocations, text), revocations: mac.revocations } : null));
     return;
   }
@@ -213,31 +214,44 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     return !!found;
   });
   if (!route) {
-    send(res, 404, { error: 'Not found' });
+    await send(res, 404, { error: 'Not found' });
     return;
   }
-  const checked = svc.verifier.verify({
+  const checked = await svc.verifier.verify({
     method: req.method ?? '', rawUrl, body, deviceHeader: req.headers['tars-device'], proofHeader: req.headers['tars-proof'],
     need: route.need, right: route.right,
   });
   if (!checked.ok && checked.status === 401) {
-    send(res, 401, { error: checked.error });
+    await send(res, 401, { error: checked.error });
     return;
   }
   // The key and the count from one read, made once the route ran: the answer says the record as it is now.
-  const signer = (device: MobileDevice, canonical: string, status: number) => (text: string): Signed => {
-    const mac = svc.registry.macKey();
+  const signer = (device: MobileDevice, canonical: string, status: number) => async (text: string): Promise<Signed> => {
+    const mac = await svc.registry.macKey();
     if (!mac.ok) return null;
     return { signature: signAnswer(mac.privateKey, { deviceId: device.id, canonical, status, revocations: mac.revocations, body: text }), revocations: mac.revocations };
   };
   if (!checked.ok) {
     const said = checked.status === 410 ? { state: checked.standing } : { error: checked.error };
-    send(res, checked.status, said, signer(checked.device, checked.canonical, checked.status));
+    await send(res, checked.status, said, signer(checked.device, checked.canonical, checked.status));
     return;
   }
-  svc.registry.touch(checked.device.id);
+  // The phone read again in the touch's own turn, after the proof's: a revoke or "Forget all phones" that came between
+  // them ends it before its route runs, told as the proof's check would have told it (the Audit's S1 on #803).
+  // So a request opens the sealed record three times, in three turns queued with every other step on it (the proof's
+  // lookup, this touch, the key its answer is signed with): apart on purpose, each reading the record as it is then,
+  // so no open is shared. Fine at three phones; to weigh again if the push code adds steps (the Audit's N4 on #803).
+  const standing = await svc.registry.touch(checked.device.id);
+  if (standing === 'unknown') {
+    await send(res, 401, { error: 'Unauthorized' });
+    return;
+  }
+  if (standing !== 'live') {
+    await send(res, 410, { state: standing }, signer(checked.device, checked.canonical, 410));
+    return;
+  }
   if ('open' in route) {
-    route.open(checked.device, res);
+    await route.open(checked.device, res);
     return;
   }
   // The door is outside the API's own catch (api-server.ts): a route that reads files (a thread's transcripts) answers
@@ -255,5 +269,5 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     console.error(`[mobile] a phone's ${route.need === 'act' ? 'act' : 'read'} failed:`, err instanceof Error ? err.message : err);
     out = { status: 500, body: { error: route.need === 'act' ? 'Tars could not do this.' : 'Tars could not read this.' } };
   }
-  send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
+  await send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
 }

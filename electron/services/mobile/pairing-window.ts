@@ -46,11 +46,12 @@ export interface PairingDeps {
   onChange?(): void;
   /** Runs `fn` once after `ms`: the window's end at its time, said when it comes. */
   schedule?(fn: () => void, ms: number): void;
+  /** The sealed registry, which answers after a wait (device-registry.ts); `temporary`: its store is locked for now. */
   registry: {
-    active(): { ok: true; devices: MobileDevice[] } | { ok: false; why: string };
-    macKey(): { ok: true; privateKey: crypto.KeyObject; point: Buffer; revocations: number } | { ok: false; why: string };
-    add(device: NewDevice): { ok: true; device: MobileDevice } | { ok: false; why: string };
-    revoke(id: string): { ok: true } | { ok: false; why: string };
+    active(): Promise<{ ok: true; devices: MobileDevice[] } | { ok: false; why: string; temporary?: true }>;
+    macKey(): Promise<{ ok: true; privateKey: crypto.KeyObject; point: Buffer; revocations: number } | { ok: false; why: string }>;
+    add(device: NewDevice): Promise<{ ok: true; device: MobileDevice } | { ok: false; why: string }>;
+    unpair(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   };
 }
 
@@ -80,6 +81,8 @@ interface Window {
   commit?: { C: Buffer; name: string; sentName: string; platform: 'ios' | 'android'; nm: Buffer; txid: string };
   pending?: { readKey: Buffer; actKey: Buffer; pushToken?: string; comparison: string };
   deviceId?: string;
+  /** The owner's approval is being written to the registry: a second one waits for nothing and pairs nothing. */
+  approving?: boolean;
   waiters: Array<() => void>;
 }
 
@@ -94,15 +97,16 @@ export class PairingWindows {
 
   constructor(private readonly deps: PairingDeps) {}
 
-  start(rights: unknown): Started {
+  async start(rights: unknown): Promise<Started> {
     if (!Array.isArray(rights) || rights.length === 0 || new Set(rights).size !== rights.length
       || !rights.every((r) => MOBILE_RIGHTS.includes(r as MobileRight))) {
       return { ok: false, why: 'Choose what the phone may do: read, write, answer.' };
     }
-    const active = this.deps.registry.active();
-    if (!active.ok) return { ok: false, why: `${active.why} Forget all phones to pair again.` };
+    const active = await this.deps.registry.active();
+    // A store locked for now needs unlocking, not every phone forgotten.
+    if (!active.ok) return { ok: false, why: active.temporary ? active.why : `${active.why} Forget all phones to pair again.` };
     if (active.devices.length >= MAX_DEVICES) return { ok: false, why: `${MAX_DEVICES} phones are paired: revoke one first.` };
-    const mac = this.deps.registry.macKey();
+    const mac = await this.deps.registry.macKey();
     if (!mac.ok) return mac;
     if (this.w && this.w.phase !== 'ended') this.end('replaced');
     const code = newPairCode(this.deps.randomBytes);
@@ -214,18 +218,33 @@ export class PairingWindows {
    * The owner's approval, given for the comparison code the window showed (the Audit's N11 of #747): if the phone that
    * waits is not the one that code belongs to, nothing is paired.
    */
-  approve(comparison: unknown): { ok: true; deviceId: string } | { ok: false; why: string } {
+  async approve(comparison: unknown): Promise<{ ok: true; deviceId: string } | { ok: false; why: string }> {
     this.expireIfDue();
     const w = this.w;
     if (!w || w.phase !== 'pending' || !w.commit || !w.pending) return { ok: false, why: 'No phone waits for your approval.' };
+    if (w.approving) return { ok: false, why: 'This phone is being paired already.' };
     if (comparison !== w.pending.comparison) {
       return { ok: false, why: 'The code you approved is not the one of the phone that waits: compare the codes again.' };
     }
-    const added = this.deps.registry.add({
-      name: w.commit.name, platform: w.commit.platform, readKey: b64u.encode(w.pending.readKey), actKey: b64u.encode(w.pending.actKey),
-      rights: w.rights, ...(w.pending.pushToken ? { pushToken: w.pending.pushToken } : {}),
-    });
+    // The registry answers after a wait, in which the window can end (refused, replaced, past its time): a phone added
+    // to a window that ended is unpaired again, so nothing is paired that the window says was not.
+    w.approving = true;
+    let added: Awaited<ReturnType<PairingDeps['registry']['add']>>;
+    try {
+      added = await this.deps.registry.add({
+        name: w.commit.name, platform: w.commit.platform, readKey: b64u.encode(w.pending.readKey), actKey: b64u.encode(w.pending.actKey),
+        rights: w.rights, ...(w.pending.pushToken ? { pushToken: w.pending.pushToken } : {}),
+      });
+    } finally {
+      w.approving = false;
+    }
     if (!added.ok) return added;
+    // Read again after the wait: TypeScript keeps the check above's 'pending', which the wait may have ended.
+    if ((w.phase as Window['phase']) === 'ended') {
+      const undone = await this.deps.registry.unpair(added.device.id);
+      if (!undone.ok) console.error(`[mobile] a phone added after its pairing ended was not unpaired: ${undone.why}`);
+      return { ok: false, why: 'The pairing ended while the phone was being added, so it is not paired.' };
+    }
     w.deviceId = added.device.id;
     this.end('approved');
     return { ok: true, deviceId: added.device.id };

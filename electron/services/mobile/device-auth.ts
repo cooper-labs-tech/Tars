@@ -65,14 +65,16 @@ function payloadOf(v: Record<string, unknown> | null): Payload | null {
 
 /**
  * `find` gives the phone whatever its standing, revoked and lapsed ones included, from a registry that opened: a
- * revoked phone's proof is checked against its own keys before it is told so.
+ * revoked phone's proof is checked against its own keys before it is told so. It answers after a wait (the sealed
+ * registry's async read): everything after it, the nonce's note included, runs in one stretch once it answered, so
+ * one proof checked twice at once passes once.
  */
-export function proofVerifier(deps: { now(): number; startedAt: number; find(id: string): MobileDevice | undefined }) {
+export function proofVerifier(deps: { now(): number; startedAt: number; find(id: string): Promise<MobileDevice | undefined> }) {
   const seen = new Map<string, number>();
   const unauthorized: ProofResult = { ok: false, status: 401, error: 'Unauthorized' };
 
   return {
-    verify(c: ProofCheck): ProofResult {
+    async verify(c: ProofCheck): Promise<ProofResult> {
       if (typeof c.deviceHeader !== 'string' || !DEVICE_ID.test(c.deviceHeader)) return unauthorized;
       if (typeof c.proofHeader !== 'string' || c.proofHeader.length > 4096) return unauthorized;
       const parts = c.proofHeader.split('.');
@@ -82,7 +84,7 @@ export function proofVerifier(deps: { now(): number; startedAt: number; find(id:
       if (!header || header.alg !== 'ES256' || header.typ !== 'tars-proof' || (header.kid !== 'read' && header.kid !== 'act') || !payload) return unauthorized;
       const kid = header.kid;
       if (payload.d !== c.deviceHeader) return unauthorized;
-      const device = deps.find(payload.d);
+      const device = await deps.find(payload.d);
       if (!device) return unauthorized;
       const point = b64u.decode(kid === 'act' ? device.actKey : device.readKey, 65);
       if (!point || !verifyRaw(point, Buffer.from(`${parts[0]}.${parts[1]}`, 'ascii'), b64u.decode(parts[2], 64))) return unauthorized;
