@@ -43,7 +43,10 @@
  *   the Audit's gate of #263). The copy leaves them all out, and
  *   claudeCredentialOverrides names the ones Claude Code would sign in with,
  *   from the file and from Tars's own environment, so the option can refuse
- *   to turn on while every account would in fact run on that one credential.
+ *   to turn on while every account would in fact run on that one credential;
+ * - a folder it refuses thrown as a plain error: the Settings page then
+ *   answers with its own sentence, and the reason is lost. Each is a Refusal,
+ *   word for word.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
@@ -68,6 +71,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { provisionAccountDir, accountDirProblem, claudeCredentialOverrides, projectsProblem, SHARED_ENTRIES } from '../../../electron/services/claude-accounts/provision';
+import { Refusal } from '../../../electron/utils/answer-error';
 
 let home: string;
 let claudeDir: string;
@@ -143,6 +147,29 @@ describe.skipIf(claudeAccountsNotPorted())('the directory', () => {
       expect(accountDirProblem(bad)).not.toBeNull();
     }
     expect(fs.existsSync(path.join(home, 'Documents', 'settings.json'))).toBe(false);
+  });
+
+  it('refuses with a Refusal, word for word, so the Settings page reads the reason', () => {
+    const thrown = (act: () => unknown): unknown => {
+      try {
+        act();
+      } catch (err) {
+        return err;
+      }
+      return undefined;
+    };
+    const elsewhere = thrown(() => provisionAccountDir(path.join(home, 'Documents'), home));
+    expect(elsewhere).toBeInstanceOf(Refusal);
+    expect((elsewhere as Error).message).toBe('This is not an account folder under ~/.claude-accounts.');
+    provisionAccountDir(dir, home);
+    fs.chmodSync(dir, 0o755);
+    try {
+      const open = thrown(() => provisionAccountDir(dir, home));
+      expect(open).toBeInstanceOf(Refusal);
+      expect((open as Error).message).toBe('This account folder is open to other users.');
+    } finally {
+      fs.chmodSync(dir, 0o700);
+    }
   });
 });
 

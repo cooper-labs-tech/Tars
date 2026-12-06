@@ -63,6 +63,8 @@
  *   binary's path, as the row's error;
  * - a write the system refuses (a folder of a new account) answers with fs's
  *   message and its path: the channel's sentence, with the cause's clause;
+ * - the same for the folder of an account deleted by hand, made again at its
+ *   removal: Tars's sentence and the clause, then that nothing was done;
  * - and over-correction: a sentence Tars throws on purpose (a label, a sixth
  *   account, a folder that fails the checks, a registry that does not parse,
  *   a credential for every folder, a chat's runner, an unknown id) swallowed
@@ -769,6 +771,26 @@ describe.skipIf(claudeAccountsNotPorted())('what the page reads when something f
       fs.chmodSync(root, 0o700);
     }
     expect((await view()).accounts.map(x => x.label)).toEqual(['Account 1', 'Max two']);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("a folder deleted by hand the system will not make again: the removal says why, never fs's path", async () => {
+    const a = await add('Max two');
+    const root = path.join(realHome(), '.claude-accounts');
+    fs.rmSync(a.configDir!, { recursive: true, force: true });
+    fs.chmodSync(root, 0o500);
+    try {
+      const r = await call<{ success: boolean; error?: string }>('claude-accounts:remove', a.id);
+      expect(r).toMatchObject({
+        success: false,
+        error: "Tars could not check this account's folder: the system did not allow it. Nothing was signed out or moved.",
+      });
+      holdsNone(r.error, 'EACCES', 'mkdir', a.id);
+      expect(logged()).toMatch(/EACCES/);
+      expect(fake.calls().filter(c => c.endsWith('auth logout'))).toEqual([]);
+    } finally {
+      fs.chmodSync(root, 0o700);
+    }
+    expect((await view()).accounts.map(x => x.id)).toContain(a.id);
   });
 
   it('every sentence Tars throws on purpose reaches the page word for word', async () => {

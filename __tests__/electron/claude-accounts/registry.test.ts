@@ -27,7 +27,10 @@
  * - a file that does not parse, overwritten: it reads as account 1 alone, and
  *   the next change would write that over it, the other accounts gone from
  *   Tars while their folders stay signed in (the Audit's gate of #263). No
- *   write while it does not parse.
+ *   write while it does not parse;
+ * - a sentence it refuses with thrown as a plain error: the Settings page then
+ *   answers with its own sentence, and the reason (which label, which account)
+ *   is lost. Each is a Refusal, word for word.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
@@ -52,7 +55,9 @@ import {
   setEnabled,
   validateLabel,
   registryProblem,
+  accountDir,
 } from '../../../electron/services/claude-accounts/registry';
+import { Refusal } from '../../../electron/utils/answer-error';
 
 const ROOT = accountsRoot();
 
@@ -288,5 +293,41 @@ describe('the file', () => {
     const root = accountsRoot();
     expect(root).toBe(path.join(fs.realpathSync(os.homedir()), '.claude-accounts'));
     expect(root.startsWith(path.join(fs.realpathSync(os.homedir()), '.tars'))).toBe(false);
+  });
+});
+
+describe('the sentences it refuses with', () => {
+  const two = () => addAccount(defaultAccountsSettings(), 'Max two', ROOT);
+  const full = () => {
+    let s = defaultAccountsSettings();
+    for (let i = 2; i <= 5; i++) s = addAccount(s, `Max ${i}`, ROOT).settings;
+    return s;
+  };
+  const cases: Array<[string, () => unknown, string]> = [
+    ['a label that is not a string', () => validateLabel(5), 'An account needs a label.'],
+    ['an empty label', () => validateLabel('   '), 'An account needs a label.'],
+    ['a label over 40 characters', () => validateLabel('x'.repeat(41)), 'An account label is 40 characters at most.'],
+    ['a label with a control character', () => validateLabel(`a${String.fromCharCode(7)}b`), 'An account label cannot hold control or direction characters.'],
+    ['an id that is not one', () => accountDir('../Documents', ROOT), 'There is no such account.'],
+    ['an account that is not there', () => renameAccount(defaultAccountsSettings(), 'acct-ffffff', 'x'), 'There is no such account.'],
+    ['a label another account has', () => renameAccount(two().settings, 'default', 'max two'), 'Another account already has the label "max two".'],
+    ['a relative root', () => addAccount(defaultAccountsSettings(), 'Max two', 'relative'), 'The accounts folder must be an absolute path.'],
+    ['a sixth account', () => addAccount(full(), 'Six', ROOT), 'Tars manages 5 Claude accounts at most.'],
+    ['an account turned on with a word', () => setAccountEnabled(defaultAccountsSettings(), 'default', 'yes'), 'Enabled is on or off.'],
+    ['an order that leaves one out', () => reorderAccounts(two().settings, ['default']), 'A new order names every account once.'],
+    ['account 1 removed', () => removeAccount(defaultAccountsSettings(), 'default'), 'Account 1 is the Claude Code account this Mac already uses, and stays.'],
+    ['a threshold out of range', () => setThresholds(defaultAccountsSettings(), 49, 90), 'A threshold is a whole percentage from 50 to 100.'],
+    ['the option turned on with a word', () => setEnabled(defaultAccountsSettings(), 'yes'), 'The option is on or off.'],
+  ];
+
+  it.each(cases)('%s is a Refusal, word for word', (_what, act, sentence) => {
+    let thrown: unknown;
+    try {
+      act();
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Refusal);
+    expect((thrown as Error).message).toBe(sentence);
   });
 });
