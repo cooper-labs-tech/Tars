@@ -49,7 +49,8 @@ import { promisify } from 'node:util';
  * 11. win32: the CLI's terminal cannot be opened (ConPTY refuses the spawn,
  *    or another terminal was being opened for the agent) and the agent, from
  *    a window or a bot, is left `running` with the task saved, no terminal
- *    and no watch; or the error is swallowed instead of reaching the caller.
+ *    and no watch; or the error is swallowed instead of reaching the caller,
+ *    or reaches the window in the spawn's own words instead of Tars's.
  * 12. win32: a terminal in Windows PowerShell 5.1 (an agent's, pty:create,
  *    shell:startPty, the quick terminal) inherits the PSModulePath of a Tars
  *    started from PowerShell 7, finds pwsh 7's modules first and loses core
@@ -632,7 +633,8 @@ describe('2-6. on win32', () => {
     handlers.clear();
     registerIpcHandlers(deps({ initAgentPty: async () => { throw new Error('ConPTY refused the spawn'); } }));
 
-    await expect(handlers.get('agent:start')!({}, { id: agent.id, prompt: TASK })).rejects.toThrow(/ConPTY refused the spawn/);
+    // It reaches the window in Tars's words; the spawn's own go to the log.
+    await expect(handlers.get('agent:start')!({}, { id: agent.id, prompt: TASK })).rejects.toThrow(/^Tars could not start the agent\.$/);
 
     expect(agent.status).toBe('completed');
     expect(agent.currentTask).toBe('the task it finished');
