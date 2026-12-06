@@ -1243,7 +1243,13 @@ goes.
 #726, which refuses a file edited since it sealed it. It seals through
 safeStorage's async calls, which never hold Tars on a keychain prompt, and each
 step that reads, changes and writes the record takes its turn on the file: a
-request's update never writes over a revoke made in the meantime. A store that
+request's update never writes over a revoke made in the meantime, and a revoke
+or "Forget all phones" that lands between a request's proof check and its act
+stops the act: the phone is read again in the update's own turn, and told it is
+revoked (a signed 410) or refused (401) instead. A turn has no time bound: a
+keychain prompt holds the turn that asked until the owner answers it, and every
+phone request and every window call on the paired phones waits behind it, each
+keeping its connection open. The window and the terminals do not wait. A store that
 cannot open the file for now (a locked keychain) is said to be so, the record
 is not called damaged, and nothing is written over it. On Linux the async calls
 choose their own provider, a fallback for systems with no secret service among

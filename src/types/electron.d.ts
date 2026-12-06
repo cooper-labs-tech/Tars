@@ -2934,14 +2934,19 @@ export interface ElectronAPI {
     pairRefuse: () => Promise<{ ok: true }>;
     /** Each change of the status: a pairing started, a wrong code, a phone waiting, an end. */
     onPairChanged: (callback: (status: MobilePairStatus) => void) => () => void;
-    /** The paired phones (never their keys), or why their record could not be read. */
+    /**
+     * The paired phones (never their keys), or why their record could not be read. `temporary`: the system's store
+     * could not open it for now (a locked keychain); the record is not damaged, and "Forget all phones" is not the way
+     * back (the Audit's N1 on #803).
+     */
     devices: () => Promise<
       | { ok: true; devices: Array<{ id: string; name: string; platform: 'ios' | 'android'; rights: Array<'read' | 'write' | 'answer'>; pairedAt: number; lastSeenAt: number }> }
-      | { ok: false; why: string }
+      | { ok: false; why: string; temporary?: true }
     >;
-    revoke: (id: string) => Promise<{ ok: true } | { ok: false; why: string }>;
-    /** Every phone forgotten and a new pairing key, also when the record could not be read. */
-    forgetAll: () => Promise<{ ok: true } | { ok: false; why: string }>;
+    /** `temporary` as for `devices`: nothing was changed, and the same revoke may be asked again once the store opens. */
+    revoke: (id: string) => Promise<{ ok: true } | { ok: false; why: string; temporary?: true }>;
+    /** Every phone forgotten and a new pairing key, also when the record could not be read. `temporary` as for `devices`. */
+    forgetAll: () => Promise<{ ok: true } | { ok: false; why: string; temporary?: true }>;
   };
 
   /** The owner's inbox, the same list a paired phone reads (reports/mobile/PLAN.md, PR 3, S12): the last 200, 30 days. */
