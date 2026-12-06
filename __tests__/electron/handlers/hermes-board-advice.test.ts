@@ -49,14 +49,14 @@ const { handlers, failure, socket } = vi.hoisted(() => ({
   failure: { next: undefined as unknown },
   socket: { next: undefined as unknown },
 }));
-// The next https request fails, once, with the error the case gives, as a socket's own: a host that does not resolve,
-// a gateway gone quiet, a certificate refused. The probe reaches the gateway through hermesRequest, never mocked here.
+// Every https request of the case fails with the error the case gives, as a socket's own: a host that does not
+// resolve, a gateway gone quiet, a certificate refused. Every one, as the Brain's source makes two at once and none may
+// leave the machine. The probe reaches the gateway through hermesRequest, never mocked here.
 vi.mock('https', async (importOriginal) => {
   const actual = await importOriginal<typeof import('https')>();
   const { EventEmitter } = await import('node:events');
   const request = (...args: Parameters<typeof actual.request>) => {
     const err = socket.next;
-    socket.next = undefined;
     if (err === undefined) return actual.request(...args);
     const req = Object.assign(new EventEmitter(), {
       write: () => true,
@@ -312,6 +312,47 @@ describe('the gateway\'s probe: the board\'s advice, from main (9)', () => {
   it('the error\'s words go to the log', async () => {
     const port = await closedPort();
     await probed('hermes:connection:test', typed({ mode: 'local', localPort: port }));
+    const said = [...warned.mock.calls, ...logged.mock.calls].flat().map(x => (x instanceof Error ? x.message : String(x))).join('\n');
+    expect(said).toContain('ECONNREFUSED');
+  });
+});
+
+describe('the Brain page\'s Hermes source: the board\'s advice, from main (10)', () => {
+  const advice = (shown: string) => shown.replace(/^Error: /, '');
+  const AT = 'hermes.example-company.invalid:8443';
+  /** The Hermes source as memory:sources answers it, for the connection given (the channel passes the saved one). */
+  async function hermesSource(connection: Record<string, unknown>) {
+    const { memoryStatus } = await import('../../../electron/services/memory-hub');
+    const sources = await memoryStatus({ settings: {}, hermes: { authMode: 'token', ...connection } as never });
+    return sources.find(s => s.id === 'hermes');
+  }
+
+  it('nothing listening: Hermes does not answer there', async () => {
+    const port = await closedPort();
+    expect(await hermesSource({ mode: 'local', localPort: port })).toMatchObject({ reachable: false, detail: advice(NOT_ANSWERING(`127.0.0.1:${port}`)) });
+  });
+
+  it.each([
+    ['a host that does not resolve', Object.assign(new Error(`getaddrinfo ENOTFOUND ${AT}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' }), NOT_ANSWERING(AT)],
+    ['a gateway gone quiet', Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }), NOT_IN_TIME(AT)],
+    ['a certificate the system refuses', Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), CERTIFICATE(AT)],
+  ])('%s: the same advice as the board', async (_what, cause, shown) => {
+    socket.next = cause;
+    expect((await hermesSource({ mode: 'remote', url: `https://${AT}` }))?.detail).toBe(advice(shown));
+  });
+
+  it('a failure with no advice: Tars\'s sentence, not the error\'s words', async () => {
+    socket.next = Object.assign(new Error('write EPROTO 8:error:0A00010B:SSL routines:ssl3_get_record:wrong version number'), { code: 'ERR_SSL_WRONG_VERSION_NUMBER' });
+    expect((await hermesSource({ mode: 'remote', url: `https://${AT}` }))?.detail).toBe('Tars could not read the Hermes memory.');
+  });
+
+  it('an address that is not a URL: the Refusal\'s words, as they are', async () => {
+    expect((await hermesSource({ mode: 'remote', url: 'my hermes box' }))?.detail).toBe(advice(NOT_A_URL));
+  });
+
+  it('the error\'s words go to the log', async () => {
+    const port = await closedPort();
+    await hermesSource({ mode: 'local', localPort: port });
     const said = [...warned.mock.calls, ...logged.mock.calls].flat().map(x => (x instanceof Error ? x.message : String(x))).join('\n');
     expect(said).toContain('ECONNREFUSED');
   });
