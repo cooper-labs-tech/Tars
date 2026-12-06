@@ -13,6 +13,7 @@ export const CHANGELOG: Release[] = [
     updates: [
       'A desktop notification of an agent asking permission or waiting for your answer now names the agent and the provider it runs on, as "Rex, on DeepSeek, asks permission to use Bash", instead of Claude Code\'s own "Claude needs your permission", which every agent on a provider that runs the claude binary showed.',
       'Three messages shown on Windows and Linux too no longer speak of the Mac: the chats\' limit, a launch refused on a full disk, and why the first Claude account cannot be removed. They say "this computer".',
+      'A notification\'s sound now follows what happened, never words in the agent\'s name: an agent called "Waiting Room" no longer plays the waiting sound when it completes, a task marked done plays "Task complete" rather than "Response finished", and "Response finished" now plays when a response ends.',
     ],
   },
   {
