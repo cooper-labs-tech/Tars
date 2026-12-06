@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'Deleting a Hermes task on the Kanban page now asks first, naming the task, as deleting an agent, a schedule or a template does. Until now one click on Delete removed it from Hermes.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

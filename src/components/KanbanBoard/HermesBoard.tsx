@@ -208,6 +208,9 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
 
   const deleteTask = async () => {
     if (!selectedId) return;
+    // Asks first, as the app's other deletes do (an agent, a schedule in Hermes, a template): the task goes from the
+    // gateway, not only from this board. Named by its title, or by its id when the task could not be read.
+    if (!window.confirm(`Delete the task "${detail?.task?.title || selectedId}" in Hermes?`)) return;
     setBusy(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanDeleteTask({ taskId: selectedId });
