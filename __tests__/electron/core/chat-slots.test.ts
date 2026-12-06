@@ -95,6 +95,17 @@
  *     userinfo is taken out, the URL kept, and no path cut out of the URL.
  * 32. Or, cut, it changes what holds no absolute path: a relative path, a
  *     branch's name with a slash, a ref, words.
+ * Git's reason and the error's cause (written before the code, 2026-12-06):
+ * gitRefusal is handed the error git failed with too, and reads its cause as
+ * Tars names it (errorCode, because).
+ * 33. git wrote no reason because it never ran (not installed, the system
+ *     refusing to start it): the page reads "git refused it without saying
+ *     why", which is not what happened. The cause must be said in words, never
+ *     its code (ENOENT, EACCES) nor the error's message (a path).
+ * 34. The cause takes the place of git's own reason when git wrote one: git's
+ *     reason, cut, is the more exact, and stays.
+ * 35. Over-correction: no error, or one whose cause Tars cannot name (an exit
+ *     status, a signal, EMFILE), changes Tars's own sentence, or shows its code.
  */
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
@@ -319,6 +330,37 @@ describe("the refusal of a runner's worktree (#394's gate)", () => {
     expect(gitRefusal("fatal: a branch named 'chat/1a2b3c4d' already exists\n")).toBe("a branch named 'chat/1a2b3c4d' already exists");
     expect(gitRefusal("fatal: invalid reference: origin/feature/x\nerror: could not lock config file .git/config: File exists\n"))
       .toBe('invalid reference: origin/feature/x; could not lock config file .git/config: File exists');
+  });
+
+  // Typed as the call sites will make it: the error git failed with, as its caller caught it.
+  const refusal = gitRefusal as (stderr: string, err?: unknown) => string;
+  const spawnFailed = (code: string) => Object.assign(new Error(`spawn /Users/someone/bin/git ${code}`), {
+    code, errno: -2, syscall: 'spawn /Users/someone/bin/git', path: '/Users/someone/bin/git', spawnargs: ['worktree', 'add'],
+  });
+  const exited = (status: number) => Object.assign(new Error('Command failed: git worktree add /Users/someone/p/.worktrees/x'), { code: status });
+
+  it('33. the cause in words when git never ran, never its code or message', () => {
+    for (const stderr of ['', progress]) {
+      expect(refusal(stderr, spawnFailed('ENOENT'))).toBe('the program is not installed');
+      expect(refusal(stderr, spawnFailed('EACCES'))).toBe('the system did not allow it');
+    }
+    for (const said of [refusal('', spawnFailed('ENOENT')), refusal(progress, spawnFailed('EACCES'))]) {
+      expect(said).not.toMatch(/ENOENT|EACCES|spawn|someone/);
+    }
+  });
+
+  it("34. git's own reason, when it wrote one, before the cause", () => {
+    expect(refusal("fatal: '/Users/someone/p/.worktrees/x' already exists\n", exited(128))).toBe("'x' already exists");
+    expect(refusal("error: could not lock config file .git/config: Permission denied\n", Object.assign(exited(255), { cause: spawnFailed('EACCES') })))
+      .toBe('could not lock config file .git/config: Permission denied');
+  });
+
+  it("35. Tars's own sentence for no error, or a cause it cannot name", () => {
+    const killed = Object.assign(new Error('Command failed: git fetch'), { killed: true, signal: 'SIGTERM', code: null });
+    for (const err of [undefined, null, exited(128), killed, spawnFailed('EMFILE'), 'fatal: /Users/someone/p']) {
+      const said = refusal(progress, err);
+      expect(said).toBe('git refused it without saying why');
+    }
   });
 });
 

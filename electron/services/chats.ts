@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { describeSecretFileError, writeAtomicSync } from '../utils/secret-file';
+import { codeTag } from '../utils/answer-error';
 import { twoZones } from '../utils/two-zones';
 import type { TaskRequest } from '../core/task-requests';
 
@@ -445,7 +446,7 @@ export function createChatStore(opts: {
     try {
       writeAtomicSync(file, serialize(state));
     } catch (err) {
-      console.error(`[chats] chats.json could not be written again (${describeSecretFileError(err)})`);
+      console.error(`[chats] chats.json could not be written again (${describeSecretFileError(err)}${codeTag(err)})`);
     }
     report({ kind: 'repaired', file: aside, dropped: read.dropped, detail: read.dropped
       ? `chats.json held ${read.dropped} record(s) that do not hold: they were dropped, the file as it was set aside`
@@ -458,6 +459,7 @@ export function createChatStore(opts: {
     try {
       writeAtomicSync(file, serialize(next));
     } catch (err) {
+      console.error('[chats] chats.json could not be written', err);
       return { error: 'write_failed', reason: `The chats file could not be written (${describeSecretFileError(err)}): nothing was changed.` };
     }
     state = next;

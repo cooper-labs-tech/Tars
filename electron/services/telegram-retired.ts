@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { APP_SETTINGS_FILE, privatePath } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
+import { codeTag } from '../utils/answer-error';
 
 /**
  * Tars's own Telegram bot is gone (2.0.5; JeanBrasse's decision of 2026-10-01, "le bot Telegram de Tars est SUPPRIMÉ
@@ -51,7 +52,7 @@ function readObject(file: string): Record<string, unknown> | null | undefined {
     raw = fs.readFileSync(file, 'utf-8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
-    console.warn(`[telegram] ${file} cannot be read (${describeSecretFileError(err)}): the old bot's settings stay in it for now`);
+    console.warn(`[telegram] ${file} cannot be read (${describeSecretFileError(err)}${codeTag(err)}): the old bot's settings stay in it for now`);
     return null;
   }
   try {
@@ -92,7 +93,7 @@ export function retireTelegramBot(now: Date = new Date()): { retired: boolean; h
     }
     return { retired: tell || tokenSince, hadToken: (tell || tokenSince) && hadToken };
   } catch (err) {
-    console.error(`[telegram] the old bot's settings could not all be removed (${describeSecretFileError(err)}): the next launch tries again`);
+    console.error(`[telegram] the old bot's settings could not all be removed (${describeSecretFileError(err)}${codeTag(err)}): the next launch tries again`);
     return { retired: false, hadToken: false };
   }
 }

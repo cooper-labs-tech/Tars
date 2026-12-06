@@ -6,6 +6,7 @@ import {
   restrictToOwnerSync, restrictToOwner, restrictDirToOwner, ownerOnlyDirSync, closesByAccessList,
 } from '../platform/owner-only';
 import { pathKey } from '../platform/path-compare';
+import { because, codeTag, errorCode } from './answer-error';
 
 /**
  * Windows only: what the startup pass named (closeSecretsToOtherAccounts),
@@ -225,7 +226,7 @@ export function oneTimeRotationDone(marker: string): void {
     fs.mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 });
     fs.writeFileSync(marker, `${new Date().toISOString()}\n`);
   } catch (err) {
-    console.warn(`[secret-acl] ${marker} could not be written, so api-token will be minted again next start: ${describeSecretFileError(err)}`);
+    console.warn(`[secret-acl] ${marker} could not be written, so api-token will be minted again next start: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
 }
 
@@ -326,7 +327,7 @@ async function rebornClosed(file: string, stagingDir: string): Promise<void> {
     before = fs.readFileSync(file);
     tmp = stageSync(file, before, stagingDir, '.pass.tmp');
   } catch (err) {
-    console.warn(`[secret-acl] ${file} could not be copied into ${stagingDir}: ${describeSecretFileError(err)}`);
+    console.warn(`[secret-acl] ${file} could not be copied into ${stagingDir}: ${describeSecretFileError(err)}${codeTag(err)}`);
     await restrictToOwner(file, { replaceExplicit: true });
     return;
   }
@@ -339,7 +340,7 @@ async function rebornClosed(file: string, stagingDir: string): Promise<void> {
     renameReplacingSync(tmp, file);
   } catch (err) {
     fs.rmSync(tmp, { force: true });
-    console.warn(`[secret-acl] ${file} kept its file object, closed in place instead: ${describeSecretFileError(err)}`);
+    console.warn(`[secret-acl] ${file} kept its file object, closed in place instead: ${describeSecretFileError(err)}${codeTag(err)}`);
     await restrictToOwner(file, { replaceExplicit: true });
   }
 }
@@ -359,16 +360,16 @@ async function rebornClosed(file: string, stagingDir: string): Promise<void> {
  * NAME=value), and an arbitrary ten-character slice of a file matches none of
  * them, so it would pass `es_session` through and look like it had worked.
  *
- * What a reader needs is why the file was unusable, not what was in it: the
- * parser rejected it, or the filesystem did and here is its code.
+ * What a reader needs is why the file was unusable, not what was in it. The
+ * answer reaches the window as well as the log (chats.json's problem, a chat
+ * that could not be written), so it is the cause in Tars's words, as answerError
+ * says it (a parser's refusal is 'what it read was not valid'), never the
+ * error's code, name or message. A clause: it reads in parentheses or after a
+ * colon.
  */
 export function describeSecretFileError(err: unknown): string {
-  if (err instanceof SyntaxError) return 'not valid JSON';
-  if (err && typeof err === 'object' && 'code' in err) {
-    return String((err as { code: unknown }).code);
-  }
-  if (err instanceof Error) return err.name;
-  return 'unknown error';
+  const code = errorCode(err);
+  return code ? because(code) : 'an error Tars cannot name';
 }
 
 /**

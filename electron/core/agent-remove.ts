@@ -111,7 +111,7 @@ export async function removeAgent(id: string): Promise<RemovedAgent> {
     } catch (err) {
       // The agent goes all the same; its folder, when there is one, stays, and the window says why. A worktree
       // already gone (removed outside Tars, or moved then pruned: "is not a working tree") keeps nothing.
-      const reason = gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''));
+      const reason = gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''), err);
       if (fs.existsSync(agent.worktreePath)) worktreeKept = `git could not remove it (${reason}), so its worktree was kept at ${agent.worktreePath}`;
       console.warn(`[agent:remove] git worktree remove ${agent.worktreePath}: ${reason}`);
     }

@@ -41,6 +41,9 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    rule that reads them, a registration through another name for ipcMain goes unseen: an alias (`const ipc =
  *    ipcMain`), ipcMain imported or destructured under another name, `electron.ipcMain`. Or, over-read, another
  *    object's `handle`, or an alias's listener (`on`, which answers nothing), is counted.
+ * 8. Written before the code: a file's failure said through describeSecretFileError (electron/utils/secret-file.ts),
+ *    which answers Tars's words (errorCode, because) and never the error's code or text, is still counted: the
+ *    chats.json answers that say why stay listed, and the list never empties.
  *
  * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
  * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
@@ -171,5 +174,15 @@ describe('no error\'s own text leaves main', () => {
   ];
   it.each(MISSED)('a known limit, not counted: %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
+  });
+
+  it("8. it counts nothing for a file's failure in words, through describeSecretFileError", () => {
+    const planted = [
+      CATCH("return { error: 'write_failed', reason: `The chats file could not be written (${describeSecretFileError(err)}): nothing was changed.` };"),
+      CATCH("report({ kind: 'unreadable', detail: `chats.json could not be read (${describeSecretFileError(err)})` }); return null;"),
+    ];
+    for (const text of planted) expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
+    // Beside it, the error itself is still counted.
+    expect(rawErrorUses(CATCH('return { reason: `(${describeSecretFileError(err)}) ${(err as Error).message}` };'), 'planted.ts')).toHaveLength(1);
   });
 });

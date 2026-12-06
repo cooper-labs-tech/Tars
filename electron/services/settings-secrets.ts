@@ -3,6 +3,7 @@ import * as path from 'path';
 import { APP_SETTINGS_FILE, DATA_DIR, privatePath } from '../constants';
 import type { AppSettings } from '../types';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
+import { codeTag } from '../utils/answer-error';
 
 /**
  * The settings' secrets, apart from the rest: in ~/.tars-private, which no
@@ -76,14 +77,14 @@ function readSecretsFile(): Secrets | null {
     raw = fs.readFileSync(SECRETS_FILE, 'utf-8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return {};
-    console.error(`[secrets] ${SECRETS_FILE} cannot be read: ${describeSecretFileError(err)}`);
+    console.error(`[secrets] ${SECRETS_FILE} cannot be read: ${describeSecretFileError(err)}${codeTag(err)}`);
     return null;
   }
   try {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return secretsOf(parsed);
   } catch (err) {
-    console.error(`[secrets] ${SECRETS_FILE} cannot be read: ${describeSecretFileError(err)}`);
+    console.error(`[secrets] ${SECRETS_FILE} cannot be read: ${describeSecretFileError(err)}${codeTag(err)}`);
     return null;
   }
   console.error(`[secrets] ${SECRETS_FILE} holds no object`);
@@ -196,7 +197,7 @@ function setAside(file: string): void {
     fs.renameSync(file, aside);
     console.error(`[secrets] ${path.basename(file)} could not be read and was kept as ${path.basename(aside)} in the private folder`);
   } catch (err) {
-    console.error(`[secrets] ${path.basename(file)} could not be set aside: ${describeSecretFileError(err)}`);
+    console.error(`[secrets] ${path.basename(file)} could not be set aside: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
 }
 
@@ -237,7 +238,7 @@ function erase(file: string): boolean {
     fs.unlinkSync(file);
     return true;
   } catch (err) {
-    console.error(`[secrets] ${path.basename(file)} could not be erased: ${describeSecretFileError(err)}`);
+    console.error(`[secrets] ${path.basename(file)} could not be erased: ${describeSecretFileError(err)}${codeTag(err)}`);
     return false;
   }
 }
@@ -264,7 +265,7 @@ export function moveOutOfAgentReach(legacy: string, target: string): boolean {
       }
     }
   } catch (err) {
-    console.error(`[secrets] ${path.basename(legacy)} could not move to the private folder: ${describeSecretFileError(err)}`);
+    console.error(`[secrets] ${path.basename(legacy)} could not move to the private folder: ${describeSecretFileError(err)}${codeTag(err)}`);
     return false;
   }
   return erase(legacy);
@@ -303,7 +304,7 @@ export function migrateSecrets(): { moved: number; copiesRemoved: number; filesM
     if (filesMoved) console.log(`[secrets] out of ~/.tars: ${filesMoved} credential file(s) moved`);
     return { ...moveKeys(), filesMoved };
   } catch (err) {
-    console.error(`[secrets] the keys could not all leave ~/.tars (${describeSecretFileError(err)}): they stay where they are, are read from there, and the next start tries again`);
+    console.error(`[secrets] the keys could not all leave ~/.tars (${describeSecretFileError(err)}${codeTag(err)}): they stay where they are, are read from there, and the next start tries again`);
     return { moved: 0, copiesRemoved: 0, filesMoved, failed: true };
   }
 }
