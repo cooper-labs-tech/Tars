@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';
 import { PROJECT_FILES_DIR_NAME, moveNotesOut, projectFilesKey } from '../utils/project-files';
+import { because, errorCode, type ErrorCode } from '../utils/answer-error';
 
 /**
  * The Vault's side of each project's folder, ~/.tars/project-files/<key>
@@ -65,10 +66,16 @@ const KINDS: Record<string, FileKind> = {
 };
 const kindOf = (name: string): FileKind => KINDS[path.extname(name).toLowerCase()] ?? 'other';
 
-/** `errno` when the system said why (EACCES, ENOENT...). */
-export type Failure = { error: string; code: string; errno?: string };
-const fail = (code: string, error: string, errno?: string): Failure => (errno ? { code, error, errno } : { code, error });
-const errnoOf = (err: unknown) => (err as NodeJS.ErrnoException).code ?? (err as Error).message;
+/** A sentence for the window, and its code (invalid_place, heavy, link, no_folder, unreadable...). */
+export type Failure = { error: string; code: string };
+const fail = (code: string, error: string): Failure => ({ code, error });
+
+/**
+ * Why the system refused, in the words the rest of Tars uses (utils/answer-error.ts), as the clause a sentence ends
+ * on; nothing when Tars has no words for it. The error itself, its code and its path, goes to the log.
+ */
+const clause = (code: ErrorCode | undefined) => (code ? `: ${because(code)}` : '');
+const isGone = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 
 const root = () => path.join(DATA_DIR, PROJECT_FILES_DIR_NAME);
 
@@ -139,10 +146,9 @@ function placeOf(key: unknown, place: unknown): { dir: string; segments: string[
     try {
       stat = fs.lstatSync(dir);
     } catch (err) {
-      const errno = errnoOf(err);
-      return errno === 'ENOENT'
-        ? fail('no_folder', `${[key, ...segments].join('/')} is no longer there.`, errno)
-        : fail('unreadable', `${s} could not be read: ${errno}`, errno);
+      if (isGone(err)) return fail('no_folder', `${[key, ...segments].join('/')} is no longer there.`);
+      console.warn(`[vault] ${s} could not be read`, err);
+      return fail('unreadable', `${s} could not be read${clause(errorCode(err))}.`);
     }
     if (stat.isSymbolicLink()) return fail('link', `${s} is a link: the Vault does not follow it.`);
     if (!stat.isDirectory()) return fail('not_folder', `${s} is not a folder.`);
@@ -233,7 +239,8 @@ export function listProjectFiles(key: unknown, sub: unknown): { files: ProjectFi
   try {
     names = fs.readdirSync(folder.dir);
   } catch (err) {
-    return fail('unreadable', `${String(sub)} could not be read: ${errnoOf(err)}`, errnoOf(err));
+    console.warn(`[vault] ${String(sub)} could not be read`, err);
+    return fail('unreadable', `${String(sub)} could not be read${clause(errorCode(err))}.`);
   }
   const files: ProjectFileEntry[] = [];
   for (const name of names) {
@@ -252,8 +259,8 @@ export function listProjectFiles(key: unknown, sub: unknown): { files: ProjectFi
 }
 
 /**
- * A folder of a place: how many entries it shows (counted, not walked), or the
- * code that kept it from being read; a heavy one is only named.
+ * A folder of a place: how many entries it shows (counted, not walked), or why
+ * it could not be read, in words; a heavy one is only named.
  */
 export interface PlaceFolderEntry { name: string; type: 'folder'; entries?: number; heavy?: true; error?: string }
 /** A file; `hardlink` when it has a second name elsewhere, and is then never read. */
@@ -271,7 +278,9 @@ function countOf(dir: string): { entries: number } | { error: string } {
   try {
     return { entries: fs.readdirSync(dir, { withFileTypes: true }).filter((d) => shown(d.name, d.isDirectory())).length };
   } catch (err) {
-    return { error: errnoOf(err) };
+    console.warn(`[vault] ${path.basename(dir)} could not be counted`, err);
+    const code = errorCode(err);
+    return { error: code ? because(code) : 'it could not be read' };
   }
 }
 
@@ -282,7 +291,7 @@ const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? 
  * its files and links newest first, `PAGE_DEFAULT` at a time from `offset`
  * (`LIST_MAX` at most), with the `total` and how many are `more`. A link is
  * said with its target, a heavy folder named, and a folder that cannot be
- * read said with its code, never shown as empty.
+ * read said with why, never shown as empty.
  */
 export function listProjectPlace(key: unknown, place: unknown, opts: { offset?: unknown; limit?: unknown } = {}): PlaceList | Failure {
   const at = placeOf(key, place);
@@ -293,7 +302,9 @@ export function listProjectPlace(key: unknown, place: unknown, opts: { offset?: 
   try {
     names = fs.readdirSync(at.dir);
   } catch (err) {
-    return fail('unreadable', `${at.segments.at(-1) ?? String(key)} could not be read: ${errnoOf(err)}`, errnoOf(err));
+    const named = at.segments.at(-1) ?? String(key);
+    console.warn(`[vault] ${named} could not be read`, err);
+    return fail('unreadable', `${named} could not be read${clause(errorCode(err))}.`);
   }
   const folders: PlaceFolderEntry[] = [];
   const rest: Array<PlaceFileEntry | PlaceLinkEntry> = [];
@@ -362,8 +373,9 @@ export function readProjectFile(key: unknown, place: unknown, name: unknown): Pr
     if (refused) return refused;
     fd = fs.openSync(at.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    return code === 'ENOENT' ? fail('not_found', 'This file is no longer there.') : fail('unreadable', `It could not be read: ${code ?? (err as Error).message}`);
+    if (isGone(err)) return fail('not_found', 'This file is no longer there.');
+    console.warn(`[vault] ${name as string} could not be opened`, err);
+    return fail('unreadable', `It could not be read${clause(errorCode(err))}.`);
   }
   try {
     const stat = fs.fstatSync(fd);
@@ -440,8 +452,8 @@ export function writeProjectFile(key: unknown, place: unknown, name: unknown, te
     return { ok: true, mtimeMs: fs.statSync(at.file).mtimeMs };
   } catch (err) {
     fs.rmSync(temp, { force: true });
-    const code = (err as NodeJS.ErrnoException).code;
-    return fail('unwritable', `Could not save: ${code === 'EACCES' || code === 'EPERM' ? 'permission denied' : code === 'ENOSPC' ? 'the disk is full' : code ?? (err as Error).message} on ${name as string}.`);
+    console.warn(`[vault] ${name as string} could not be saved`, err);
+    return fail('unwritable', `Could not save ${name as string}${clause(errorCode(err))}.`);
   }
 }
 
