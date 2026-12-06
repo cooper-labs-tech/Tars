@@ -14,8 +14,10 @@ import { makeUnreadable } from '../../setup/file-access';
  * E1. An agents.json that is not JSON, with no backup: the boot save writes an empty list over it. The only copy was
  *     agents.json.corrupt, best effort, and the next failure wrote over that one too.
  * E2. An agents.json Tars may not read: no copy at all, and the boot save renames the empty list over it.
- * E3. A list with one entry the loader cannot take (null): the agents read before it stay in the map, and the boot
- *     save writes that partial fleet back, losing every agent after it.
+ * E3. A list with one entry the loader cannot take: the load stops there and says it is done. A null stops it before
+ *     any agent is kept, and the boot save writes an empty list over the good ones; an entry that stops it later (an
+ *     id JSON writes as an object with no usable text) leaves the agents read before it, and the boot save writes that
+ *     partial fleet back, losing every agent after it.
  * E4. A backup restored over an unparseable agents.json: the boot save writes the backup's fleet over the file, and
  *     whatever it held since the backup is lost with no copy.
  *
@@ -116,6 +118,20 @@ describe('the boot save after a load that failed', () => {
 
     expect(fs.readFileSync(AGENTS_FILE, 'utf-8')).toBe(withNull);
     expect([...manager.agents.keys()], 'a partial fleet').toEqual([]);
+  });
+
+  it('E3b. never keeps, nor writes back, the agents read before an entry that stops the load later', () => {
+    // Through the roles, then stopped where the loader writes the id into a line: no text to write.
+    const odd = { id: { toString: 1 }, projectPath: path.join(tmp, 'gone') };
+    const withOdd = JSON.stringify({ version: 4, agents: [agent('a'), odd, agent('b')] }, null, 2);
+    fs.writeFileSync(AGENTS_FILE, withOdd);
+
+    manager.loadAgents();
+    manager.saveAgents();
+
+    expect(fs.readFileSync(AGENTS_FILE, 'utf-8')).toBe(withOdd);
+    expect([...manager.agents.keys()], 'a partial fleet').toEqual([]);
+    expect(manager.agentsLoadFailure()?.reason).toMatch(/holds an agent Tars could not read/);
   });
 
   it('E4. keeps a copy of the unparseable agents.json before the backup\'s fleet is written over it', () => {
