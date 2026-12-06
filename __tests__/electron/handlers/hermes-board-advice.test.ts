@@ -370,3 +370,187 @@ describe('the Brain page\'s Hermes source: the board\'s advice, from main (10)',
     expect(said).toContain('ECONNREFUSED');
   });
 });
+
+describe('Settings\' sign-in: the board\'s advice, from main (11)', () => {
+  const advice = (shown: string) => shown.replace(/^Error: /, '');
+  const AT = 'hermes.example-company.invalid:8443';
+  /** What Settings sends to sign in: the connection as typed in the form, and the credentials. */
+  const signIn = async (connection: Record<string, unknown>) =>
+    (await theWindowGets('hermes:signIn', { connection: { authMode: 'oauth', ...connection }, username: 'someone', password: 'hunter2' })) as { success: boolean; error?: string };
+
+  it('nothing listening: Hermes does not answer there', async () => {
+    const port = await closedPort();
+    expect(await signIn({ mode: 'local', localPort: port })).toEqual({ success: false, error: advice(NOT_ANSWERING(`127.0.0.1:${port}`)) });
+  });
+
+  it.each([
+    ['a host that does not resolve', Object.assign(new Error(`getaddrinfo ENOTFOUND ${AT}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' }), NOT_ANSWERING(AT)],
+    ['a gateway gone quiet', Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }), NOT_IN_TIME(AT)],
+    ['a certificate the system refuses', Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), CERTIFICATE(AT)],
+  ])('%s: the same advice as the board', async (_what, cause, shown) => {
+    socket.next = cause;
+    expect((await signIn({ mode: 'remote', url: `https://${AT}` })).error).toBe(advice(shown));
+  });
+
+  it('a failure with no advice: Tars\'s sentence, not the error\'s words', async () => {
+    socket.next = Object.assign(new Error('write EPROTO 8:error:0A00010B:SSL routines:ssl3_get_record:wrong version number'), { code: 'ERR_SSL_WRONG_VERSION_NUMBER' });
+    expect((await signIn({ mode: 'remote', url: `https://${AT}` })).error).toBe('Tars could not sign in to Hermes.');
+  });
+
+  it('an address that is not a URL: the Refusal\'s words, as they are', async () => {
+    expect((await signIn({ mode: 'remote', url: 'my hermes box' })).error).toBe(advice(NOT_A_URL));
+  });
+
+  it('the error\'s words go to the log', async () => {
+    const port = await closedPort();
+    await signIn({ mode: 'local', localPort: port });
+    const said = [...warned.mock.calls, ...logged.mock.calls].flat().map(x => (x instanceof Error ? x.message : String(x))).join('\n');
+    expect(said).toContain('ECONNREFUSED');
+  });
+});
+
+describe('a Brain search\'s Hermes error: the board\'s advice, from main (12)', () => {
+  const advice = (shown: string) => shown.replace(/^Error: /, '');
+  const AT = 'hermes.example-company.invalid:8443';
+  /** What a Brain search lists for Hermes, as memory:search and memory_search answer it. */
+  async function hermesErrors(connection: Record<string, unknown>) {
+    const { searchMemory } = await import('../../../electron/services/memory-hub');
+    const found = await searchMemory({ query: 'deploy', settings: {}, hermes: { authMode: 'token', ...connection } as never, sources: ['hermes'] });
+    return found.errors.filter(e => e.source === 'hermes').map(e => e.error);
+  }
+
+  it('nothing listening: Hermes does not answer there', async () => {
+    const port = await closedPort();
+    expect(await hermesErrors({ mode: 'local', localPort: port })).toEqual([advice(NOT_ANSWERING(`127.0.0.1:${port}`))]);
+  });
+
+  it.each([
+    ['a host that does not resolve', Object.assign(new Error(`getaddrinfo ENOTFOUND ${AT}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' }), NOT_ANSWERING(AT)],
+    ['a gateway gone quiet', Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }), NOT_IN_TIME(AT)],
+    ['a certificate the system refuses', Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), CERTIFICATE(AT)],
+  ])('%s: the same advice as the board', async (_what, cause, shown) => {
+    socket.next = cause;
+    expect(await hermesErrors({ mode: 'remote', url: `https://${AT}` })).toEqual([advice(shown)]);
+  });
+
+  it('a failure with no advice: Tars\'s sentence, not the error\'s words', async () => {
+    socket.next = Object.assign(new Error('write EPROTO 8:error:0A00010B:SSL routines:ssl3_get_record:wrong version number'), { code: 'ERR_SSL_WRONG_VERSION_NUMBER' });
+    expect(await hermesErrors({ mode: 'remote', url: `https://${AT}` })).toEqual(['Tars could not search the Hermes memory.']);
+  });
+
+  it('an address that is not a URL: the Refusal\'s words, as they are', async () => {
+    expect(await hermesErrors({ mode: 'remote', url: 'my hermes box' })).toEqual([advice(NOT_A_URL)]);
+  });
+
+  it('the error\'s words go to the log', async () => {
+    const port = await closedPort();
+    await hermesErrors({ mode: 'local', localPort: port });
+    const said = [...warned.mock.calls, ...logged.mock.calls].flat().map(x => (x instanceof Error ? x.message : String(x))).join('\n');
+    expect(said).toContain('ECONNREFUSED');
+  });
+});
+
+/** Everything the log was told, errors by their message: where a path that left the answer must be. */
+const theLog = () => [...warned.mock.calls, ...logged.mock.calls].flat().map(x => (x instanceof Error ? x.message : String(x))).join('\n');
+/** An empty folder where a file goes: any write of the file fails, as root too. */
+const inTheWay = (at: string) => fs.mkdirSync(at, { recursive: true });
+/** What inTheWay left, whatever mode a write gave it on the way (a secret file is set to 0600). */
+function clear(at: string): void {
+  try { fs.chmodSync(at, 0o700); } catch { /* not there */ }
+  fs.rmSync(at, { recursive: true, force: true });
+}
+
+describe('saving the connection: Tars\'s sentence and a code, the path to the log (13)', () => {
+  const SAVE = 'Tars could not save the Hermes connection.';
+  const save = async () => (await theWindowGets('hermes:connection:save', { mode: 'local', localPort: 9119, authMode: 'token' })) as Record<string, unknown>;
+
+  it('a folder where the file goes: the sentence, never the path', async () => {
+    inTheWay(file);
+    try {
+      const answer = await save();
+      expect(answer).toEqual({ success: false, error: SAVE });
+      expect(JSON.stringify(answer)).not.toContain(home);
+      expect(theLog()).toContain(file);
+    } finally {
+      clear(file);
+    }
+  });
+
+  it('a private folder the system will not let Tars write: denied', async (ctx) => {
+    const folder = path.dirname(file);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.chmodSync(folder, 0o500);
+    try {
+      // Root writes through a 500 mode, and Windows keeps no such mode: there the save succeeds, and this case has nothing to say.
+      let writable = true;
+      try { fs.writeFileSync(path.join(folder, 'probe'), ''); fs.rmSync(path.join(folder, 'probe')); } catch { writable = false; }
+      if (writable) ctx.skip();
+      const answer = await save();
+      expect(answer).toEqual({ success: false, error: 'Tars could not save the Hermes connection: the system did not allow it.', code: 'denied' });
+      expect(theLog()).toContain(folder);
+    } finally {
+      fs.chmodSync(folder, 0o700);
+    }
+  });
+});
+
+describe('the Hermes gateways: Tars\'s own sentences word for word, a machine error in Tars\'s words (14)', () => {
+  type Answer = { success: boolean; error?: string; code?: string };
+  const call = async (channel: string, params: unknown) => (await theWindowGets(channel, params)) as Answer;
+  const ID = 'gw-abc123';
+  async function files() {
+    const { HERMES_GATEWAYS_FILE, HERMES_WEBHOOK_SECRET_FILE } = await import('../../../electron/constants');
+    return { registry: HERMES_GATEWAYS_FILE, secretOf: (id: string) => path.join(path.dirname(HERMES_WEBHOOK_SECRET_FILE), `hermes-webhook-${id}.secret`) };
+  }
+  /** A gateway the registry has, without the dialog adding one opens. */
+  async function registered() {
+    const { registry } = await files();
+    fs.mkdirSync(path.dirname(registry), { recursive: true });
+    fs.writeFileSync(registry, JSON.stringify({ gateways: [{ id: ID, label: 'VPS', projects: [] }] }), { mode: 0o600 });
+  }
+  afterEach(async () => {
+    const { registry, secretOf } = await files();
+    clear(registry);
+    clear(secretOf(ID));
+  });
+
+  it.each([
+    ['hermes:gateways:add', { label: '' }, 'A gateway is added with a name.'],
+    ['hermes:gateways:rotate', { id: 'gw-ffffff' }, 'There is no such gateway.'],
+    ['hermes:gateways:copySecret', { id: 'gw-ffffff' }, 'There is no such gateway.'],
+    ['hermes:gateways:setProjects', { id: 'gw-ffffff', projects: ['/work/alpha'] }, 'There is no such gateway.'],
+    ['hermes:gateways:setProjects', { id: ID, projects: ['work/alpha'] }, 'A gateway reaches projects named by their absolute paths.'],
+    ['hermes:gateways:rotate', { id: '../../.ssh/id_ed25519' }, 'Not a gateway: an id is "default" or "gw-" and 6 hex.'],
+  ])('%s %j: Tars\'s own sentence, word for word', async (channel, params, sentence) => {
+    expect(await call(channel, params)).toEqual({ success: false, error: sentence });
+  });
+
+  it('adding one, the registry cannot be written: Tars\'s sentence, the path to the log', async () => {
+    const { registry } = await files();
+    inTheWay(registry);
+    const answer = await call('hermes:gateways:add', { label: 'VPS' });
+    expect(answer).toEqual({ success: false, error: 'Tars could not add the gateway.' });
+    expect(theLog()).toContain(registry);
+  });
+
+  it('its projects, the registry cannot be written: Tars\'s sentence, the path to the log', async () => {
+    const { registry } = await files();
+    inTheWay(registry);
+    const answer = await call('hermes:gateways:setProjects', { id: 'default', projects: ['/work/alpha'] });
+    expect(answer).toEqual({ success: false, error: 'Tars could not save the gateway\'s projects.' });
+    expect(theLog()).toContain(registry);
+  });
+
+  it.each([
+    ['hermes:gateways:rotate', 'Tars could not give the gateway a new secret.'],
+    ['hermes:gateways:copySecret', 'Tars could not copy the gateway\'s secret.'],
+  ])('%s, its secret cannot be written: Tars\'s sentence, the path to the log', async (channel, sentence) => {
+    await registered();
+    const { secretOf } = await files();
+    inTheWay(secretOf(ID));
+    const answer = await call(channel, { id: ID });
+    expect(answer).toEqual({ success: false, error: sentence });
+    expect(JSON.stringify(answer)).not.toContain(home);
+    expect(theLog()).toContain(secretOf(ID));
+  });
+});
