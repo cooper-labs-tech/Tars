@@ -977,6 +977,19 @@ describe.each(['darwin', 'linux', 'win32'] as const)('14-18. on %s, a start whil
     expect(launches()).toBe(1);
   });
 
+  it("14. a chat's runner started twice at once from a window launches once", async () => {
+    const agent = await createAgent();
+    agent.kind = 'chat';
+    const both = Promise.all([start(agent.id, 'hello'), start(agent.id, 'hello again')]);
+    await quiet();
+    expect(launches(), 'two launches for two starts of a runner at once').toBe(1);
+    up(agent);
+
+    const answers = await both;
+    expect(answers.filter(a => a.success)).toHaveLength(1);
+    expect(answers.find(a => !a.success)).toMatchObject({ cliRunning: true });
+  });
+
   it('15. the second start leaves the agent as the first start made it', async () => {
     const agent = await createAgent();
     await start(agent.id, TASK);
