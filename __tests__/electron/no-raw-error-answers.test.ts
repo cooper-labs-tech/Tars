@@ -27,8 +27,12 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    a child's stdout read on purpose, a parameter named `error` typed as a code, a Refusal holding what the person
  *    typed. Or, fixed, it lets one through beside them: a branch that shows the text, an error rebuilt around it.
  * 6. It reads nothing and passes:a folder moved, a file it cannot parse. It counts the files it
- *    reads, and fails loudly. It reads all of electron/ but the two boundaries that are there to take an error
- *    whole: electron/utils/answer-error.ts and electron/services/error-reports/ (which strips the words itself).
+ *    reads, and fails loudly. It reads all of electron/ but the boundaries that are there to take an error whole:
+ *    electron/utils/answer-error.ts, electron/core/ipc-handle.ts and electron/services/error-reports/ (which strips
+ *    the words itself).
+ * 7. A handler registered straight with ipcMain.handle: what it throws reaches the window as the error's own text.
+ *    Each goes through handle() (electron/core/ipc-handle.ts), which answers Tars's sentence; a direct registration is
+ *    a use, named by its channel. Or the uses inside a handle() lose their channel's name.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -53,7 +57,7 @@ describe('no error\'s own text leaves main', () => {
     expect(() => rawErrorUses("ipcMain.handle('z', async () => { return { error: String(err) ", 'broken.ts')).toThrow(/could not be parsed/);
   });
 
-  const CATCH = (body: string) => `ipcMain.handle('x:a', async () => { try { await f(); } catch (err) { ${body} } });`;
+  const CATCH = (body: string) => `handle('x:a', async () => { try { await f(); } catch (err) { ${body} } });`;
   const COUNTED: Array<[string, string]> = [
     ['err.message answered', CATCH("return { error: err instanceof Error ? err.message : 'no' };")],
     ['err?.message', CATCH('return { error: (err as Error | undefined)?.message };')],
@@ -86,14 +90,16 @@ describe('no error\'s own text leaves main', () => {
     ['a branch beside a tested helper', CATCH("return refused(err) ? 'Tars could not do it.' : (err as Error).message;")],
     ['an error\'s text in answerError\'s own sentence', CATCH("return { success: false, ...answerError('x', err, `Tars could not do it (${(err as Error).message}).`) };")],
     ['an error handed up with words of its own', "function explain(err: unknown) { return full ? new NoTerminalLeft() : new Error(`no terminal: ${err}`); }"],
+    ['a handler registered straight with ipcMain.handle', "ipcMain.handle('x:direct', async (_event, id: string) => load(id));"],
   ];
   it.each(COUNTED)('3, 4. it counts %s, once', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts').map(use => use.text)).toHaveLength(1);
   });
 
-  it('1. it names the channel or the function a use sits in', () => {
+  it('1, 7. it names the channel or the function a use sits in', () => {
     expect(rawErrorUses(COUNTED[0][1], 'planted.ts').map(use => use.where)).toEqual(['x:a']);
     expect(rawErrorUses(COUNTED[13][1], 'planted.ts').map(use => use.where)).toEqual(['fn:failure']);
+    expect(rawErrorUses(COUNTED[COUNTED.length - 1][1], 'planted.ts').map(use => use.where)).toEqual(['x:direct']);
   });
 
   const CLEAN: Array<[string, string]> = [
@@ -109,6 +115,7 @@ describe('no error\'s own text leaves main', () => {
     ['a helper whose answer is only tested', CATCH("if (code(err) !== 'ENOENT') return undefined; if (!missing(err)) throw err; if (refused(err)) return null; return refused(err) && gone(err) ? 1 : 2;")],
     ['an error parameter typed as a code', "const fail = (error: Exclude<ChatErrorCode, 'write_failed'>): ChatError => ({ error, reason: REASONS[error] });"],
     ['the same error handed up', "function explain(err: unknown) { return full ? new NoTerminalLeft() : err; } const call = () => new Promise((resolve, reject) => execFile('git', [], (err, stdout) => { if (err) reject(Object.assign(err, { stdout })); }));"],
+    ['a handler registered through handle(), with or without its own sentence', "handle('x:wrapped', async (_event, id: string) => load(id)); handle('x:own', () => start(), 'Tars could not start it.'); ipcMain.on('x:sent', () => {}); ipcMain.removeHandler('x:wrapped');"],
   ];
   it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
