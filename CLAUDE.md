@@ -174,7 +174,7 @@ Every design or feature change goes through, in this order:
 3. **The landing page**: `landing/` picks up the change
 4. **`README.md`**: last
 
-Never the other way round. Do not "build it then draw it". If a surface is new, add it to `design/UI-INVENTORY.md` and to `e2e/surfaces.mjs` in the same change, or `npm run e2e:guard` fails.
+Never the other way round. Do not "build it then draw it". If a surface is new, add it to `design/UI-INVENTORY.md`, and QA adds it to `e2e/surfaces.mjs` in the same PR (Rule 3, point 6), or `npm run e2e:guard` fails.
 
 **And every user-visible change carries five more edits with it**, in the same PR. JeanBrasse asks for these every time they are missed:
 
@@ -241,7 +241,7 @@ Pencil traps that will cost you an afternoon:
 3. **A unit tested in isolation is written failures first.** A parser, `electron/core/input-draft.ts`, `src/lib/usage-window.ts`, the worktree path guard: the PR first writes down every way the unit can fail, in the test file's header, then the tests, then the code. No unit test is written after the code it tests
 4. **The vitest suite stays the regression net.** Nobody deletes tests to comply. A test that only restates a constant or asserts a mock call may go during the cleanup, with QA's agreement, in the same PR as the code it covered
 5. **A test is shown to bite**, E2E specs included: the old build or a mutant turns it red (negative witness, mutation bench)
-6. **A feature's PR may carry its own E2E spec** (JeanBrasse's decision of 2026-12-06). It is written before the code, shown red on the old build or a mutant (point 5), and gated by QA like any other spec. The rest of `e2e/` stays QA's alone, its machinery above all: `e2e/fixture.mjs`, `e2e/ports.mjs`, `playwright.config.ts`, the guards (`npm run e2e:guard`) and `e2e/surfaces.mjs`. A change there that the feature needs, a new surface's entry in `e2e/surfaces.mjs` included, is QA's to make
+6. **A feature's PR may carry its own E2E spec** (JeanBrasse's decision of 2026-12-06). It is written before the code, shown red on the old build or a mutant (point 5), and gated by QA like any other spec. The rest of `e2e/` and `playwright.config.ts` stay QA's alone, the machinery above all: `e2e/fixture.mjs`, `e2e/ports.mjs`, `playwright.config.ts`, the guards (`npm run e2e:guard`) and `e2e/surfaces.mjs`. A change there that the feature needs, a new surface's entry in `e2e/surfaces.mjs` included, is QA's to make
 
 Two E2E runs share the machine when each takes its own `E2E_PORT_OFFSET` (`e2e/ports.mjs`): it moves `next dev` (3100) and every suite's API port together. Unset, nothing moves.
 
