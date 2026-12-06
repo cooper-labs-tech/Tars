@@ -35,7 +35,8 @@ import type { AgentStatus } from '../../../../electron/types';
  * P10. A verdict relayed by an orchestrator teaches as the reviewer's: it teaches only if the orchestrator is a
  *     corrector, and then as the orchestrator's correction.
  * P11. A steering-like refusal is not told to the owner, or is told more than once a day for one agent.
- * P12. The notice that leaves the machine carries a refused token or a private name.
+ * P12. The notice that leaves the machine carries a refused token or a private name; or a refusal kept for the window
+ *     holds one unmasked, in its attempt or in its reason (the name rule's reason quotes the name it found).
  */
 
 const A = '/projects/alpha';
@@ -226,5 +227,7 @@ describe('P11, P12. the owner is told', () => {
     expect(notices[1].phoneText ?? '').not.toContain('Zorvana');
     expect(notices[1].windowText).not.toContain('Zorvana');
     expect(store.refusals().length).toBe(3);
+    expect(store.refusals()[2].detail).toContain('[masked]');
+    expect(JSON.stringify(store.refusals())).not.toMatch(/Zorvana|sk-ant/);
   });
 });
