@@ -120,7 +120,7 @@ Four roles work this tree. They map to the long-lived branches `feat/frontend`, 
 
 ### Frontend Agent
 - **Owns**: `src/app/`, `src/components/`, `src/hooks/`, `src/lib/`, `src/store/`, `landing/`
-- **Never touches**: `electron/`, `mcp-*/`, `hooks/`, `__tests__/`, `e2e/`
+- **Never touches**: `electron/`, `mcp-*/`, `hooks/`, `__tests__/`, and `e2e/` but for a feature's own spec in its PR (Workflow Rule 3, point 6)
 - **Design rule**: the frames in `design/tars-redesign.pen`, plus `design/chat-redesign-a.pen` for the Chat and `design/landing.pen` for the landing site, and the tokens in `DESIGN.md` are the specification. Never invent a layout, a colour, or a control height. Controls are **26px** (small) or **32px** (standard), nothing else. The shell is identical on every page: sidebar 240 wide (72 collapsed), header 84 tall with padding `22/26/14/26`, content `0/26/22/26`
 - **Never** mark an active state with an accent rule: no 2px orange line under a tab, beside a menu item, or under a button. Active is a **box**: tinted fill, or surface plus border
 - **Never** hardcode a hex or a raw Tailwind palette class outside `src/components/ui/`. `npm run lint:design` will catch you
@@ -129,7 +129,7 @@ Four roles work this tree. They map to the long-lived branches `feat/frontend`, 
 
 ### Backend Agent
 - **Owns**: `electron/`, `mcp-*/`, `hooks/`, `scripts/`
-- **Never touches**: `src/components/`, `src/app/`, `design/`
+- **Never touches**: `src/components/`, `src/app/`, `design/`, and `e2e/` but for a feature's own spec in its PR (Workflow Rule 3, point 6)
 - **Owns the contract**: `electron/preload.ts` and `src/types/electron.d.ts` change together, in one commit, or the renderer breaks silently
 - **Spawn rule**: `spawnAgentSession()` in `electron/services/api-routes/agent-routes.ts` is the only place an API-driven session is started: the skills prefix, MCP config, model flag, `--disallowed-tools`, workspace trust, identity header and `--add-dir ~/.tars` all live there. Underneath it, `initAgentPty()` in `electron/core/agent-manager.ts` is the one function that spawns a PTY; `main.ts`, `ipc-handlers.ts`, the Slack and Discord bots and the Hermes relay's routing already call it directly. Route new work through one of those two. Do not add a third way in
 - **Session rule**: status, output and task-completed posts are authoritative only from `agent.currentSessionId`. Anything from another session, or matching `lastKilledSessionId`, is `stale` and must be dropped. Never clear `currentSessionId` on idle
@@ -137,7 +137,7 @@ Four roles work this tree. They map to the long-lived branches `feat/frontend`, 
 - **Auth rule**: exactly two routes are exempt from the bearer token: `/api/local-file` and `/api/health`. Anything you add under `/api/` is authenticated. `/api/hooks/*` was exempt until 2026-09-23 and now takes the agent's own token (`CLAUDE_MGR_API_TOKEN`, which the hooks inherit from the CLI they run in), for the `agent_id` it names and no other: the shared token is refused there, and so is a delegated ACP run's token (`isTerminalToken`), and a terminal's token dies with its terminal. It was four until `/api/kanban/complete` was removed: unauthenticated, uncalled, and it deleted agents
 
 ### QA Agent
-- **Owns**: `__tests__/`, `e2e/`, `vitest.config.mts`, `playwright.config.ts`
+- **Owns**: `__tests__/`, `e2e/`, `vitest.config.mts`, `playwright.config.ts`. A feature's PR may carry the feature's own spec, which QA gates; every other file of `e2e/`, its machinery above all, is QA's alone (Workflow Rule 3, point 6)
 - **Read-only** everywhere else: report defects, do not patch them
 - **Done when**: both `tsc` passes are clean, `npm test` is green, `npm run lint`, `npm run lint:design` and `npm run check:names` are clean, `npm run e2e:auto` shows no new visual diff and no page error, and a feature's own E2E spec passes and leaves its artefact (Workflow Rule 3)
 - **Refused at the gate**: a unit test written after the code it tests, a test that restates a constant, a test that only checks a mock was called, and a spec nobody has seen turn red on the old build or a mutant
@@ -241,6 +241,7 @@ Pencil traps that will cost you an afternoon:
 3. **A unit tested in isolation is written failures first.** A parser, `electron/core/input-draft.ts`, `src/lib/usage-window.ts`, the worktree path guard: the PR first writes down every way the unit can fail, in the test file's header, then the tests, then the code. No unit test is written after the code it tests
 4. **The vitest suite stays the regression net.** Nobody deletes tests to comply. A test that only restates a constant or asserts a mock call may go during the cleanup, with QA's agreement, in the same PR as the code it covered
 5. **A test is shown to bite**, E2E specs included: the old build or a mutant turns it red (negative witness, mutation bench)
+6. **A feature's PR may carry its own E2E spec** (JeanBrasse's decision of 2026-12-06). It is written before the code, shown red on the old build or a mutant (point 5), and gated by QA like any other spec. The rest of `e2e/` stays QA's alone, its machinery above all: `e2e/fixture.mjs`, `e2e/ports.mjs`, `playwright.config.ts`, the guards (`npm run e2e:guard`) and `e2e/surfaces.mjs`. A change there that the feature needs, a new surface's entry in `e2e/surfaces.mjs` included, is QA's to make
 
 Two E2E runs share the machine when each takes its own `E2E_PORT_OFFSET` (`e2e/ports.mjs`): it moves `next dev` (3100) and every suite's API port together. Unset, nothing moves.
 
