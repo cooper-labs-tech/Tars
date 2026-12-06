@@ -350769,7 +350769,7 @@
                   "fill": "$b-text-2",
                   "textGrowth": "fixed-width",
                   "width": 300,
-                  "content": "list() reports the file set aside (#801): what happened, where the copy is, and that nothing is written. Retry reads it again once it is fixed or replaced. The tabs and the project picker stay usable.",
+                  "content": "list() says why (#801): the file is not the store, with or without a copy kept beside it, or Tars may not read it, with the system's code. The file stays where it is and nothing is written; Retry reads it again once it is fixed or replaced. The tabs and the project picker stay usable.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 13,
@@ -350786,9 +350786,20 @@
               "gap": 14,
               "children": [
                 {
+                  "type": "text",
+                  "id": "u0TFIN",
+                  "name": "t",
+                  "fill": "$b-text-3",
+                  "content": "unparsable, a copy kept",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 11.5,
+                  "fontWeight": "normal"
+                },
+                {
                   "type": "frame",
                   "id": "b1kpDz",
-                  "name": "stack",
+                  "name": "failure unparsable, a copy kept",
                   "width": "fill_container",
                   "stroke": "$b-line",
                   "strokeWidth": 1,
@@ -350834,7 +350845,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 700,
-                      "content": "The lessons file could not be read. Tars set it aside as a copy, lessons.json.unreadable-1765010400000, and writes nothing until it is fixed or replaced. Meanwhile no lesson is given to an agent.",
+                      "content": "The lessons file is not the store Tars writes. It stays where it is, and a copy of it is kept beside it, lessons.json.unreadable-1796546400000. Tars writes nothing until it reads, and meanwhile no lesson is given to an agent.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13.5,
@@ -350865,6 +350876,216 @@
                             {
                               "type": "text",
                               "id": "E3nT00",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Retry",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "LCD98",
+                  "name": "t",
+                  "fill": "$b-text-3",
+                  "content": "unparsable, no copy kept",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 11.5,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "wSAr4",
+                  "name": "failure unparsable, no copy kept",
+                  "width": "fill_container",
+                  "stroke": "$b-line",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": [
+                    16,
+                    20
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "zxk5O",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "P8tOeq",
+                          "name": "square",
+                          "fill": "$b-err",
+                          "width": 8,
+                          "height": 8
+                        },
+                        {
+                          "type": "text",
+                          "id": "Ko9HE",
+                          "name": "t",
+                          "fill": "$b-text",
+                          "content": "Could not read the lessons",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "biK4S",
+                      "name": "t",
+                      "fill": "$b-text-2",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "The lessons file is not the store Tars writes, and no copy of it could be kept. It stays where it is. Tars writes nothing until it reads, and meanwhile no lesson is given to an agent.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "el3R2",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "m7VoZ",
+                          "name": "button Retry",
+                          "height": 32,
+                          "stroke": "$b-line-strong",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "UCNLG",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Retry",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "n6xV3",
+                  "name": "t",
+                  "fill": "$b-text-3",
+                  "content": "unreadable, the system's code",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 11.5,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "e25R3",
+                  "name": "failure unreadable, the system's code",
+                  "width": "fill_container",
+                  "stroke": "$b-line",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": [
+                    16,
+                    20
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "EIZOM",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "CL93C",
+                          "name": "square",
+                          "fill": "$b-err",
+                          "width": 8,
+                          "height": 8
+                        },
+                        {
+                          "type": "text",
+                          "id": "anUbu",
+                          "name": "t",
+                          "fill": "$b-text",
+                          "content": "Could not read the lessons",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "ue9Qg",
+                      "name": "t",
+                      "fill": "$b-text-2",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Tars may not read the lessons file (EACCES). It stays where it is. Tars writes nothing until it reads, and meanwhile no lesson is given to an agent.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "w66Kc9",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "TeRXf",
+                          "name": "button Retry",
+                          "height": 32,
+                          "stroke": "$b-line-strong",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "mXGkz",
                               "name": "t",
                               "fill": "$b-text",
                               "content": "Retry",
@@ -353258,7 +353479,7 @@
                   "fill": "$b-text-2",
                   "textGrowth": "fixed-width",
                   "width": 300,
-                  "content": "list() reports the file set aside (#801): what happened, where the copy is, and that nothing is written. Retry reads it again once it is fixed or replaced. The tabs and the project picker stay usable.",
+                  "content": "list() says why (#801): the file is not the store, with or without a copy kept beside it, or Tars may not read it, with the system's code. The file stays where it is and nothing is written; Retry reads it again once it is fixed or replaced. The tabs and the project picker stay usable.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 13,
@@ -353275,9 +353496,20 @@
               "gap": 14,
               "children": [
                 {
+                  "type": "text",
+                  "id": "fp6LC",
+                  "name": "t",
+                  "fill": "$b-text-3",
+                  "content": "unparsable, a copy kept",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 11.5,
+                  "fontWeight": "normal"
+                },
+                {
                   "type": "frame",
                   "id": "HAimT",
-                  "name": "stack",
+                  "name": "failure unparsable, a copy kept",
                   "width": "fill_container",
                   "stroke": "$b-line",
                   "strokeWidth": 1,
@@ -353323,7 +353555,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 700,
-                      "content": "The lessons file could not be read. Tars set it aside as a copy, lessons.json.unreadable-1765010400000, and writes nothing until it is fixed or replaced. Meanwhile no lesson is given to an agent.",
+                      "content": "The lessons file is not the store Tars writes. It stays where it is, and a copy of it is kept beside it, lessons.json.unreadable-1796546400000. Tars writes nothing until it reads, and meanwhile no lesson is given to an agent.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13.5,
@@ -353354,6 +353586,216 @@
                             {
                               "type": "text",
                               "id": "L5vvc",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Retry",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "bJqAV",
+                  "name": "t",
+                  "fill": "$b-text-3",
+                  "content": "unparsable, no copy kept",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 11.5,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "x2ALwd",
+                  "name": "failure unparsable, no copy kept",
+                  "width": "fill_container",
+                  "stroke": "$b-line",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": [
+                    16,
+                    20
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fkYjr",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "IrNKL",
+                          "name": "square",
+                          "fill": "$b-err",
+                          "width": 8,
+                          "height": 8
+                        },
+                        {
+                          "type": "text",
+                          "id": "mBAcA",
+                          "name": "t",
+                          "fill": "$b-text",
+                          "content": "Could not read the lessons",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "y1oTom",
+                      "name": "t",
+                      "fill": "$b-text-2",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "The lessons file is not the store Tars writes, and no copy of it could be kept. It stays where it is. Tars writes nothing until it reads, and meanwhile no lesson is given to an agent.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Puh1y",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qJ9wa",
+                          "name": "button Retry",
+                          "height": 32,
+                          "stroke": "$b-line-strong",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "kQZrX",
+                              "name": "t",
+                              "fill": "$b-text",
+                              "content": "Retry",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "oqvvG",
+                  "name": "t",
+                  "fill": "$b-text-3",
+                  "content": "unreadable, the system's code",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 11.5,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "fUlIA",
+                  "name": "failure unreadable, the system's code",
+                  "width": "fill_container",
+                  "stroke": "$b-line",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": [
+                    16,
+                    20
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "qXx4V",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "JAJXY",
+                          "name": "square",
+                          "fill": "$b-err",
+                          "width": 8,
+                          "height": 8
+                        },
+                        {
+                          "type": "text",
+                          "id": "jDcfQ",
+                          "name": "t",
+                          "fill": "$b-text",
+                          "content": "Could not read the lessons",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist",
+                          "fontSize": 15,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "K1yCq5",
+                      "name": "t",
+                      "fill": "$b-text-2",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Tars may not read the lessons file (EACCES). It stays where it is. Tars writes nothing until it reads, and meanwhile no lesson is given to an agent.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 13.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "mpjdy",
+                      "name": "row",
+                      "gap": 10,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "h8fVV",
+                          "name": "button Retry",
+                          "height": 32,
+                          "stroke": "$b-line-strong",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "crYda",
                               "name": "t",
                               "fill": "$b-text",
                               "content": "Retry",
