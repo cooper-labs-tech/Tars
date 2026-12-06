@@ -26,10 +26,18 @@ import { createLessons, LESSON_SECTION_MAX, type LessonInput } from '../../../el
  * L15. A lessons file Tars may not read (its permissions, a folder in its place), one that does not parse, or one that
  *     parses but is not the store, is taken for an empty store, or for no file, without a word: the failure is not
  *     reported, or reported with the file's content; the file is moved or changed; no byte for byte copy is kept at
- *     0600, or a new one at every launch of the same content.
+ *     0600, or a new one at every launch of the same content; the copy is not named as agents.json's are
+ *     (`<file>.unreadable-<ISO time, ':' and '.' as '-'>`, then `-2`, `-3` for another content at the same time).
  * L16. While the load has failed, something is written: a lesson, a refusal, an act, a notice's record, the flush at
  *     quit, so a fresh empty store replaces what could not be read. Once the file reads again, a retry does not load it,
  *     or writes do not resume.
+ * L17. A lessons file with something this Tars would drop on reading is loaded without it, and the next write loses it
+ *     for good: a lesson or a summary it cannot take, a section in another shape (refusals, notices, summaries,
+ *     summarisedTo), a section it does not know, or a newer Tars's file (version above 1) and its sections.
+ * L18. A correctors file Tars may not read, or that is not the list it writes (it does not parse, an id or a project
+ *     it would drop, a newer Tars's), is taken for no corrector without a word, and naming one project's correctors
+ *     writes over every other project's, with no copy kept; or a missing file is taken for a failure; or, once the
+ *     file reads again, naming does not resume.
  */
 
 let dir: string;
@@ -58,6 +66,8 @@ function input(over: Partial<LessonInput> = {}): LessonInput {
   };
 }
 const worker = (projectPath = A, id = 'w2') => ({ id, projectPath });
+/** How agents.json's copies are named (#813): the ISO time, its ':' and '.' as '-'. */
+const stamp = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-lessons-'));
@@ -290,7 +300,7 @@ describe('L15, L16. a lessons file Tars could not read', () => {
       const file = path.join(folder, 'lessons.json');
       fs.writeFileSync(file, bad);
       const f = makeIn(folder).loadFailure();
-      expect(f, bad).toEqual({ reason: 'unparsable', setAside: `lessons.json.unreadable-${clock}` });
+      expect(f, bad).toEqual({ reason: 'unparsable', setAside: `lessons.json.unreadable-${stamp(clock)}` });
       expect(JSON.stringify(f)).not.toContain('Zebra');
       expect(fs.readFileSync(file, 'utf8')).toBe(bad);
       expect(fs.readFileSync(path.join(folder, f!.setAside!), 'utf8')).toBe(bad);
@@ -306,8 +316,11 @@ describe('L15, L16. a lessons file Tars could not read', () => {
     const first = makeIn(folder).loadFailure()!.setAside!;
     clock += 60_000;
     fs.writeFileSync(path.join(folder, 'lessons.json'), '{"lessons"');
-    expect(makeIn(folder).loadFailure()?.setAside).toBe(`lessons.json.unreadable-${clock}`);
-    expect(copiesIn(folder)).toEqual([first, `lessons.json.unreadable-${clock}`].sort());
+    expect(makeIn(folder).loadFailure()?.setAside).toBe(`lessons.json.unreadable-${stamp(clock)}`);
+    expect(copiesIn(folder)).toEqual([first, `lessons.json.unreadable-${stamp(clock)}`].sort());
+    // A third content at that same time: the same name, then -2.
+    fs.writeFileSync(path.join(folder, 'lessons.json'), '{"lessons":[');
+    expect(makeIn(folder).loadFailure()?.setAside).toBe(`lessons.json.unreadable-${stamp(clock)}-2`);
   });
 
   it('L15: a file Tars may not read is reported unreadable, left where it is, never taken for no file', () => {
@@ -357,5 +370,96 @@ describe('L15, L16. a lessons file Tars could not read', () => {
     expect(s.list()).toHaveLength(1);
     expect(s.record(input({ text: 'Run the tests before you report that a fix works.' })).ok).toBe(true);
     expect(make().list()).toHaveLength(2);
+  });
+});
+
+describe('L17. a lessons file with something this Tars would drop', () => {
+  it('fails the whole load, with its copy, and stays byte for byte as it was after a record and the flush', () => {
+    const good = make();
+    expect(good.record(input()).ok).toBe(true);
+    good.flush();
+    const file = path.join(dir, 'lessons.json');
+    const store = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> & { lessons: unknown[] };
+    const variants: Record<string, Record<string, unknown>> = {
+      'a lesson with no id': { ...store, lessons: [...store.lessons, { text: 'Run the tests before you report a fix.' }] },
+      'a lesson that is not one': { ...store, lessons: [...store.lessons, null] },
+      'a summary with no id': { ...store, summaries: [{ projectPath: A, from: 'x', to: 'y' }] },
+      'refusals not a list': { ...store, refusals: {} },
+      'notices not a record': { ...store, notices: 'none' },
+      'summarisedTo not a time': { ...store, summarisedTo: 'last Monday' },
+      'a newer Tars': { ...store, version: 2, rules: [{ id: 'r1', text: 'A section this Tars does not know.' }] },
+      'a newer Tars, its sections the same': { ...store, version: 2 },
+      'a section this Tars does not know': { ...store, rules: [] },
+    };
+    for (const [what, value] of Object.entries(variants)) {
+      const text = `${JSON.stringify(value, null, 2)}\n`;
+      fs.writeFileSync(file, text);
+      const s = make();
+      expect(s.loadFailure(), what).toEqual({ reason: 'unparsable', setAside: expect.stringMatching(/^lessons\.json\.unreadable-/) });
+      expect(fs.readFileSync(path.join(dir, s.loadFailure()!.setAside!), 'utf8'), what).toBe(text);
+      expect(s.list(), what).toEqual([]);
+      expect(s.record(input({ text: 'Run the tests before you report that a fix works.' })), what).toMatchObject({ ok: false, code: 'lesson_unavailable' });
+      s.flush();
+      expect(fs.readFileSync(file, 'utf8'), what).toBe(text);
+      clock += 1000;
+    }
+    // The file as this Tars writes it still loads.
+    fs.writeFileSync(file, `${JSON.stringify(store, null, 2)}\n`);
+    expect(make().loadFailure()).toBeUndefined();
+  });
+});
+
+describe('L18. a correctors file Tars could not read', () => {
+  const correctors = () => path.join(dir, 'lesson-correctors.json');
+  const copies = () => fs.readdirSync(dir).filter(n => n.startsWith('lesson-correctors.json.unreadable-')).sort();
+
+  it('no file is no corrector yet, and naming writes it', () => {
+    const s = make();
+    expect(s.correctorsLoadFailure()).toBeUndefined();
+    expect(s.setCorrectors(A, ['audit'])).toBe(true);
+    expect(make().correctorsOf(A)).toEqual(['audit']);
+  });
+
+  it("one that does not parse, or is not the list, is left as it is, copied once per content, and naming any project's correctors writes nothing", () => {
+    const bad = [
+      '{"version":1,"projects":{"/projects/beta":["b1"',
+      'null',
+      '[]',
+      '{"version":1}',
+      '{"version":1,"projects":{"/projects/beta":"b1"}}',
+      '{"version":1,"projects":{"/projects/beta":["b1",7]}}',
+      '{"version":2,"projects":{"/projects/beta":["b1"]},"groups":{"g":["b1"]}}',
+      '{"version":2,"projects":{"/projects/beta":["b1"]}}',
+      '{"version":1,"projects":{"/projects/beta":["b1"]},"groups":{}}',
+    ];
+    for (const text of bad) {
+      fs.writeFileSync(correctors(), text);
+      const s = make();
+      const f = s.correctorsLoadFailure();
+      expect(f, text).toEqual({ reason: 'unparsable', setAside: `lesson-correctors.json.unreadable-${stamp(clock)}` });
+      expect(fs.readFileSync(path.join(dir, f!.setAside!), 'utf8'), text).toBe(text);
+      if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, f!.setAside!)).mode & 0o777).toBe(0o600);
+      expect(s.correctorsOf(B), text).toEqual([]);
+      expect(s.setCorrectors(A, ['audit']), text).toBe(false);
+      expect(fs.readFileSync(correctors(), 'utf8'), text).toBe(text);
+      // Read again, the same content: the same copy.
+      expect(s.correctorsLoadFailure()?.setAside).toBe(f!.setAside);
+      clock += 1000;
+    }
+    expect(copies()).toHaveLength(bad.length);
+  });
+
+  it('one Tars may not read is reported unreadable and left where it is; naming resumes once it reads', () => {
+    fs.mkdirSync(correctors());
+    const s = make();
+    expect(s.correctorsLoadFailure()).toEqual({ reason: 'unreadable', error: expect.stringMatching(/^E[A-Z]+$/) });
+    expect(s.setCorrectors(A, ['audit'])).toBe(false);
+    expect(fs.statSync(correctors()).isDirectory()).toBe(true);
+    expect(copies()).toEqual([]);
+    fs.rmdirSync(correctors());
+    fs.writeFileSync(correctors(), '{"version":1,"projects":{"/projects/beta":["b1"]}}');
+    expect(s.correctorsLoadFailure()).toBeUndefined();
+    expect(s.setCorrectors(A, ['audit'])).toBe(true);
+    expect([s.correctorsOf(A), s.correctorsOf(B)]).toEqual([['audit'], ['b1']]);
   });
 });

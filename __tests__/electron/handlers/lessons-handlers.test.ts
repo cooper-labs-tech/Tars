@@ -34,7 +34,10 @@ import type { AgentStatus } from '../../../electron/types';
  *     window could never say "Not named: ... Nothing changed." (#796). A corrector named before its agent left the
  *     project cannot be kept or removed; or, once removed, is named again.
  * W8. The listing hides that the lessons file could not be read, showing no lesson as if there were none; or says it
- *     with any of the file's content; or Retry (the listing asked again) does not read the file again.
+ *     with any of the file's content; or Retry (the listing asked again) does not read the file again; or the copy is
+ *     not named as agents.json's are (the ISO time).
+ * W9. While the correctors file cannot be read, naming correctors answers true or writes over it (every other
+ *     project's correctors lost); or the correctors and the listing show no corrector without saying why.
  */
 
 const A = '/projects/alpha';
@@ -117,22 +120,22 @@ describe('W2, W5. promote', () => {
 describe('W3, W7. correctors', () => {
   it('W3: set for one project, agents of that project only', async () => {
     expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(true);
-    expect(await invoke('lessons:correctors', A)).toEqual(['audit']);
-    expect(await invoke('lessons:correctors', B)).toEqual([]);
+    expect(await invoke('lessons:correctors', A)).toEqual({ correctors: ['audit'] });
+    expect(await invoke('lessons:correctors', B)).toEqual({ correctors: [] });
   });
 
   it('W7: an agent not of the project answers false and changes nothing; one named before it left can be kept or removed', async () => {
     expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(true);
     for (const ids of [['audit', 'beta'], ['audit', 'nobody'], ['w', 42], 'audit']) {
       expect(await invoke('lessons:correctors:set', A, ids), JSON.stringify(ids)).toBe(false);
-      expect(await invoke('lessons:correctors', A)).toEqual(['audit']);
+      expect(await invoke('lessons:correctors', A)).toEqual({ correctors: ['audit'] });
     }
     agents.delete('audit');
     expect(await invoke('lessons:correctors:set', A, ['audit', 'w'])).toBe(true);
-    expect(await invoke('lessons:correctors', A)).toEqual(['audit', 'w']);
+    expect(await invoke('lessons:correctors', A)).toEqual({ correctors: ['audit', 'w'] });
     expect(await invoke('lessons:correctors:set', A, ['w'])).toBe(true);
     expect(await invoke('lessons:correctors:set', A, ['audit', 'w'])).toBe(false);
-    expect(await invoke('lessons:correctors', A)).toEqual(['w']);
+    expect(await invoke('lessons:correctors', A)).toEqual({ correctors: ['w'] });
   });
 });
 
@@ -180,11 +183,30 @@ describe('W8. the listing when the lessons file could not be read', () => {
     resetLessonsStore(store);
     const out = await invoke('lessons:list') as { lessons: unknown[]; loadFailure?: { reason: string; setAside?: string } };
     expect(out.lessons).toEqual([]);
-    expect(out.loadFailure).toEqual({ reason: 'unparsable', setAside: expect.stringMatching(/^lessons\.json\.unreadable-\d+$/) });
+    expect(out.loadFailure).toEqual({ reason: 'unparsable', setAside: expect.stringMatching(/^lessons\.json\.unreadable-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/) });
     expect(JSON.stringify(out)).not.toContain('Zorvana');
     fs.writeFileSync(file, `${JSON.stringify({ version: 1, lessons: [], refusals: [{ id: 'lr-a', at: '2026-12-07T09:00:00.000Z', agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_stale', detail: 'stale', text: 'Run it.' }] })}\n`);
     const again = await invoke('lessons:list') as { refusals: Array<{ id: string }>; loadFailure?: unknown };
     expect(again.loadFailure).toBeUndefined();
     expect(again.refusals.map(r => r.id)).toEqual(['lr-a']);
+  });
+});
+
+describe('W9. the correctors when their file could not be read', () => {
+  it('naming answers false and writes nothing; the correctors and the listing say why, by the copy\'s name', async () => {
+    const file = path.join(dir, 'lesson-correctors.json');
+    const text = '{"version":1,"projects":{"/projects/beta":["b1"],"/projects/alpha":["audit"';
+    fs.writeFileSync(file, text);
+    expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+    const failure = { reason: 'unparsable', setAside: expect.stringMatching(/^lesson-correctors\.json\.unreadable-/) };
+    expect(await invoke('lessons:correctors', A)).toEqual({ correctors: [], loadFailure: failure });
+    const out = await invoke('lessons:list') as { correctorsLoadFailure?: unknown; loadFailure?: unknown };
+    expect(out.correctorsLoadFailure).toEqual(failure);
+    expect(out.loadFailure).toBeUndefined();
+    fs.writeFileSync(file, '{"version":1,"projects":{"/projects/beta":["b1"]}}');
+    expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(true);
+    expect(await invoke('lessons:correctors', A)).toEqual({ correctors: ['audit'] });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).projects['/projects/beta']).toEqual(['b1']);
   });
 });
