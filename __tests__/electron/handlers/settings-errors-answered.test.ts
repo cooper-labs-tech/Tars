@@ -437,6 +437,16 @@ describe('Settings > the orchestrator', () => {
     clean(answer);
   });
 
+  it('9. the setup, its server not in a Tars kept under the home folder, says so without the path, and logs it', async () => {
+    const kept = path.join(home(), 'Applications', 'Tars.app', 'Contents', 'Resources');
+    withResources.resourcesPath = kept;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const answer = await call('orchestrator:setup');
+    expect(answer).toEqual({ success: false, error: 'The orchestrator\'s server is missing from this copy of Tars: reinstalling Tars puts it back.', code: 'missing' });
+    clean(answer);
+    expect(logged.mock.calls.flat().map(String).join(' ')).toContain(kept);
+  });
+
   it('4, 7. a Tars run from its disk image is told so, as before', async () => {
     withResources.resourcesPath = '/Volumes/Tars/Tars.app/Contents/Resources';
     expect(await call('orchestrator:setup')).toEqual({ success: false, error: 'Tars is running from its disk image or a temporary copy. Move it to Applications, open it from there, then set up the orchestrator.' });
