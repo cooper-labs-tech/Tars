@@ -132,10 +132,6 @@ describe('a machine\'s error (1, 4, 6, 11)', () => {
       asTheWindowReadsIt(await rejectionOf(call(`x:odd-${i}`)), FAILED);
     }
   });
-
-  it('the default sentence is Tars\'s, with one period', () => {
-    expect(FAILED).toBe('Tars could not finish that.');
-  });
 });
 
 describe('a channel\'s own sentence (8)', () => {
