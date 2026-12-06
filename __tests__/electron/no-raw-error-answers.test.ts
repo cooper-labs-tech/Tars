@@ -110,6 +110,11 @@ describe('no error\'s own text leaves main', () => {
     ['an fs callback\'s first parameter, whatever its name', 'fs.readFile(file, (problem) => { if (problem) send(problem.message); });'],
     ['.then\'s rejection handler, whatever its name', 'export const k = () => p().then(() => ({ ok: true }), (e) => ({ error: e.message }));'],
     ['a Refusal holding an alias of a path of Tars\'s own', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${file} is not a list.`);"],
+    // 7. Another name for ipcMain.
+    ['a handler registered through an alias of ipcMain', "const ipc = ipcMain; ipc.handle('x:alias', async () => load());"],
+    ['a handler registered through electron.ipcMain', "electron.ipcMain.handle('x:dotted', async () => load());"],
+    ['a handler registered through ipcMain imported under another name', "import { ipcMain as main } from 'electron'; main.handleOnce('x:renamed', async () => load());"],
+    ['a handler registered through ipcMain destructured under another name', "const { ipcMain: bus } = require('electron'); bus.handle('x:destructured', async () => load());"],
     // Last: the channel case below reads it by its place.
     ['a handler registered straight with ipcMain.handle', "ipcMain.handle('x:direct', async (_event, id: string) => load(id));"],
   ];
@@ -121,6 +126,11 @@ describe('no error\'s own text leaves main', () => {
     expect(rawErrorUses(COUNTED[0][1], 'planted.ts').map(use => use.where)).toEqual(['x:a']);
     expect(rawErrorUses(COUNTED[13][1], 'planted.ts').map(use => use.where)).toEqual(['fn:failure']);
     expect(rawErrorUses(COUNTED[COUNTED.length - 1][1], 'planted.ts').map(use => use.where)).toEqual(['x:direct']);
+  });
+
+  it('7. a registration through another name for ipcMain is named by its channel', () => {
+    const named = COUNTED.filter(([name]) => name.includes('another name') || name.includes('alias of ipcMain') || name.includes('electron.ipcMain'));
+    expect(named.flatMap(([, text]) => rawErrorUses(text, 'planted.ts').map(use => use.where))).toEqual(['x:alias', 'x:dotted', 'x:renamed', 'x:destructured']);
   });
 
   const CLEAN: Array<[string, string]> = [
@@ -143,6 +153,8 @@ describe('no error\'s own text leaves main', () => {
     // Written after the guard read aliases and node callbacks: what those rules must leave alone.
     ['a property, or a parameter, that shares a path alias\'s name', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${entry.file} is not a list.`); function f(file: string) { throw new Refusal(`${file} is not a list.`); }"],
     ['an fs watcher\'s listener, which gets no error', 'fs.watch(dir, (eventType, name) => send({ eventType, name }));'],
+    // 7. Written before the rule that reads another name for ipcMain: what it must leave alone.
+    ['another object\'s handle, and an alias\'s listener, which answers nothing', "router.handle('x:other', async () => load()); const ipc = ipcMain; ipc.on('x:listen', (event) => event.reply(load()));"],
   ];
   it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
