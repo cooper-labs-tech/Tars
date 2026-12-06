@@ -1,4 +1,5 @@
 import { describe, it, expect, afterAll } from 'vitest';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -56,7 +57,9 @@ import { exportDigest } from '../../scripts/third-party/licences.mjs';
  *     history.json) holds more than one snapshot, or none; an export whose meta names another snapshot than that
  *     one; an out/ that changed between the build and the end of the export; or a stamp
  *     (build/third-party/renderer-graph.json) missing, or not saying how next build ran, which snapshot the graph
- *     is, and out/'s digest; or an earlier build's stamp left where a failed one wrote none.
+ *     is, and out/'s digest; or an earlier build's stamp left where a failed one wrote none; or (the Audit on #783,
+ *     S1) a stamp that does not hold the sha256 of the graph file it stamps, so that a graph cut short or written
+ *     again into the same file after it passes.
  */
 
 const SCRIPT = path.join(__dirname, '../../scripts/build-renderer.mjs');
@@ -379,11 +382,12 @@ describe('the renderer\'s module graph, for the third-party list', { timeout: 60
     expectPutBack(c);
   });
 
-  it('16. stamps the graph: how next build ran, the snapshot it is, and out/\'s digest', async () => {
+  it('16. stamps the graph: how next build ran, the snapshot it is, out/\'s digest and the graph file\'s own', async () => {
     const c = checkout({ graph: {} });
     expect((await run(c)).status).toBe(0);
     expect(JSON.parse(fs.readFileSync(stampFile(c), 'utf8'))).toEqual({
       build: ['build', '--analyze'], snapshot: id(c), out: exportDigest(at(c, 'out')),
+      graph: crypto.createHash('sha256').update(fs.readFileSync(graphFile(c))).digest('hex'),
     });
   });
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, afterAll, vi } from 'vitest';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import fsModule from 'node:fs';
 import * as os from 'node:os';
@@ -63,6 +64,10 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *        size that differs from out/'s is a warning, given with the list, never a refusal;
  *     d. out/'s digest blind to a change: a file's bytes, a file added or removed, a file renamed; or different for
  *        the same tree, by the order its files were written in.
+ *     e. (the Audit on #783, S1) a graph that is not the one build:renderer took, though it names the same snapshot:
+ *        `next analyze export` run again into the same file and stopped (a disk full, a kill) leaves a graph cut
+ *        short that passes every other check, and lists too little. The stamp holds the graph's sha256: a graph cut
+ *        short or rewritten, or a stamp with no digest, is refused.
  * 15. (06/12, the orchestrator's decision) Next's vendored packages lose their licences: next ships packages of others
  *     inside its own folder (node_modules/next/dist/compiled/<name>, 153 in next 16.4.2; the renderer's graph names
  *     20, and app.asar packs them all), which the last node_modules on the path takes for next itself. Ways it fails:
@@ -89,6 +94,20 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *     (next-x, @next/x), unpacked by asarUnpack; or left out while the main process or an MCP server loads next (an
  *     import, a require, a dynamic import of next or next/<path>, in electron/, electron/dist when it is built, or an
  *     mcp-* server's src).
+ * 17. (the Audit on #783, M1) a file of next that is not under dist/compiled bundles packages of others: next's
+ *     nomodule polyfill (dist/build/polyfills/polyfill-nomodule.js), which out/index.html loads as its noModule
+ *     script, holds core-js 3.38.1, whatwg-fetch 3.0.0 and object-assign 4.1.1 (the devDependencies of
+ *     @next/polyfill-nomodule 16.4.2). Read as next's, their copyright lines are missing. Ways it fails:
+ *     a. rendererPackages does not hand over the files the graph names, so nothing can tell the polyfill shipped;
+ *     b. the polyfill ships and its packages are not listed, each as "<name> <version> (bundled in next <v>'s
+ *        <what>)", with the parts that ship it, the table's copyright lines, its licence's standard text from
+ *        licenses/ and where its facts came from;
+ *     c. listed when the polyfill does not ship (another file of next does);
+ *     d. held to no next version: the bundles are in scripts/third-party/next-vendored.json, reviewed for one next,
+ *        and another next stops the pack;
+ *     e. the table in the repo out of step with the bundle installed: a bundle file next does not hold, or a package
+ *        whose evidence (a string of its own code, its version where the bundle records one) the bundle does not
+ *        hold, or one with no copyright line or no source, or not permissive.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -116,7 +135,7 @@ function tree(pkgs: Record<string, { json: Record<string, unknown>; files?: Reco
 const pkg = (name: string, version: string, license: unknown, files: Record<string, string> = { LICENSE: MIT(name) }, extra: Record<string, unknown> = {}) =>
   ({ json: { name, version, license, ...extra }, files });
 
-function list(root: string, parts: Array<{ label: string; dirs: string[] }>, opts: { fonts?: unknown[]; reviewed?: unknown[]; vendored?: unknown } = {}): string {
+function list(root: string, parts: Array<{ label: string; dirs: string[]; files?: string[] }>, opts: { fonts?: unknown[]; reviewed?: unknown[]; vendored?: unknown } = {}): string {
   return tp.thirdPartyList({ root, parts, fonts: opts.fonts ?? [], reviewed: opts.reviewed ?? [], licencesDir: LICENCES, vendored: opts.vendored });
 }
 
@@ -184,7 +203,12 @@ describe('14. the renderer\'s packages: every one its export\'s own graph names,
   );
   const stamp = { build: ['build', '--analyze'], snapshot: 'snap-1', out: 'digest-1' };
   const shipped = [{ name: 'f1.js', size: 1000 }, { name: 'f2.js', size: 500 }];
-  const read = (over: Record<string, unknown> = {}) => tp.rendererPackages({ graph: G, stamp, outDigest: 'digest-1', shipped, ...over });
+  const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
+  const read = (over: Record<string, unknown> = {}) => {
+    const g = (over.graph ?? G) as string;
+    const s = ('stamp' in over ? over.stamp : stamp) as Record<string, unknown> | null;
+    return tp.rendererPackages({ graph: g, outDigest: 'digest-1', shipped, ...over, stamp: s && !('graph' in s) ? { ...s, graph: sha(g) } : s });
+  };
 
   it('a. lists the packages hoisted into another\'s module, the client modules no chunk lists, and the server\'s', () => {
     expect(read().dirs).toEqual(['node_modules/@dnd-kit/core', 'node_modules/clsx', 'node_modules/react-dom', 'node_modules/server-pkg', 'node_modules/zustand']);
@@ -232,6 +256,24 @@ describe('14. the renderer\'s packages: every one its export\'s own graph names,
 
   it('b. refuses a graph with no module record', () => {
     expect(() => read({ graph: '{"type":"meta","snapshot_name":"snap-1"}\n' })).toThrow(/no module/);
+  });
+
+  it('e. refuses a graph cut short or rewritten since build:renderer stamped it, though it names the same snapshot', () => {
+    const cut = `${G.split('\n').slice(0, 2).join('\n')}\n`;
+    expect(cut).toMatch(/snap-1/);
+    expect(() => read({ graph: cut, stamp: { ...stamp, graph: sha(G) } })).toThrow(/renderer-graph\.jsonl.*(changed|not the one)/);
+    expect(() => read({ graph: `${G}${G.split('\n')[1]}\n`, stamp: { ...stamp, graph: sha(G) } })).toThrow(/renderer-graph\.jsonl/);
+    expect(() => read({ stamp: { ...stamp, graph: undefined } })).toThrow(/renderer-graph\.jsonl/);
+    expect(read({ stamp: { ...stamp, graph: sha(G) } }).dirs).toContain('node_modules/zustand');
+  });
+
+  it('17 a. hands over the files the graph names, as the list reads them', () => {
+    const poly = '[project]/node_modules/next/dist/build/polyfills/polyfill-nomodule.js';
+    const g = graph([M('node_modules/clsx/dist/clsx.mjs')], [], [[C('aaa.js'), poly, 1000], [C('bbb.js'), '[project]/src/app/page.tsx', 500]]);
+    const r = read({ graph: g });
+    expect(r.files).toContain('node_modules/next/dist/build/polyfills/polyfill-nomodule.js');
+    expect(r.files).toContain('node_modules/clsx/dist/clsx.mjs');
+    expect(r.dirs).toEqual(['node_modules/clsx', 'node_modules/next']);
   });
 });
 
@@ -534,6 +576,79 @@ describe('15. the packages next vendors, under next', () => {
     for (const [name, e] of Object.entries(table.packages) as Array<[string, { licence: string; source: string }]>) {
       expect(tp.classify(e.licence).verdict, name).toBe('permissive');
       expect(e.source, name).toBeTruthy();
+    }
+  });
+});
+
+describe('17. the packages a file of next bundles: its nomodule polyfill', () => {
+  const POLY = 'dist/build/polyfills/polyfill-nomodule.js';
+  const polyTree = (nextVersion = '16.4.2') => {
+    const root = tree({ 'node_modules/next': pkg('next', nextVersion, 'MIT', { 'license.md': 'The MIT License (MIT)\n\nCopyright (c) 2025 Vercel, Inc.\n' }) });
+    fs.mkdirSync(path.join(root, 'node_modules/next/dist/build/polyfills'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'node_modules/next', POLY), '/* bundled */\n');
+    fs.writeFileSync(path.join(root, 'node_modules/next/dist/build/polyfills/polyfill-module.js'), '/* next\'s own */\n');
+    return root;
+  };
+  const TABLE = {
+    next: '16.4.2',
+    packages: {},
+    bundles: {
+      [POLY]: {
+        what: 'nomodule polyfill',
+        packages: [
+          { name: 'core-js', version: '3.38.1', licence: 'MIT', copyright: ['Copyright (c) 2014-2024 Denis Pushkarev'], author: null, evidence: 'version:"3.38.1"', source: 'its LICENSE at 3.38.1' },
+          { name: 'whatwg-fetch', version: '3.0.0', licence: 'MIT', copyright: ['Copyright (c) 2014-2016 GitHub, Inc.'], author: null, evidence: '_bodyInit', source: 'its LICENSE at 3.0.0' },
+        ],
+      },
+    },
+  };
+  const part = (files: string[]) => [{ label: 'the renderer', dirs: ['node_modules/next'], files }];
+  const section = (text: string, title: string) => text.split('='.repeat(72)).find(s => s.includes(`=== ${title} ===`)) ?? '';
+
+  it('b. lists each package the polyfill bundles when the renderer ships it, with its copyright, licence text and source', () => {
+    const text = list(polyTree(), part([`node_modules/next/${POLY}`, 'node_modules/next/dist/client/index.js']), { vendored: TABLE });
+    expect(tp.sectionTitles(text)).toEqual([
+      'core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)', 'next 16.4.2', 'whatwg-fetch 3.0.0 (bundled in next 16.4.2\'s nomodule polyfill)',
+    ]);
+    const core = section(text, 'core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)');
+    expect(core).toMatch(/Shipped by: the renderer\n/);
+    expect(core).toMatch(/Licence: MIT\n/);
+    expect(core).toMatch(/Copyright: Copyright \(c\) 2014-2024 Denis Pushkarev/);
+    expect(core).toMatch(/next-vendored\.json, its LICENSE at 3\.38\.1/);
+    expect(core).toContain(fs.readFileSync(path.join(LICENCES, 'MIT.txt'), 'utf8'));
+    expect(core).not.toMatch(/Vercel/);
+    expect(section(text, 'whatwg-fetch 3.0.0 (bundled in next 16.4.2\'s nomodule polyfill)')).toMatch(/GitHub, Inc\./);
+  });
+
+  it('b. reads the polyfill\'s path as the graph gives it, [project]/ and a transform after the file included', () => {
+    const text = list(polyTree(), part([`[project]/node_modules/next/${POLY} { x => "y" }`]), { vendored: TABLE });
+    expect(tp.sectionTitles(text)).toContain('core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)');
+  });
+
+  it('c. lists none of them when another file of next ships and the polyfill does not', () => {
+    const text = list(polyTree(), part(['node_modules/next/dist/build/polyfills/polyfill-module.js']), { vendored: TABLE });
+    expect(tp.sectionTitles(text)).toEqual(['next 16.4.2']);
+  });
+
+  it('d. refuses the polyfill\'s packages from a table reviewed for another next', () => {
+    expect(() => list(polyTree('16.5.0'), part([`node_modules/next/${POLY}`]), { vendored: TABLE })).toThrow(/reviewed for next 16\.4\.2.*16\.5\.0/);
+  });
+
+  it('e. the table in the repo: each bundle a file of the next installed, each package\'s evidence in it, a copyright line, a source, permissive', () => {
+    const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/third-party/next-vendored.json'), 'utf8'));
+    const bundles = Object.entries(table.bundles ?? {}) as Array<[string, { what: string; packages: Array<{ name: string; version: string; licence: string; copyright: string[]; evidence: string; source: string }> }]>;
+    expect(bundles.map(([f]) => f)).toContain(POLY);
+    for (const [file, b] of bundles) {
+      const text = fs.readFileSync(path.join(ROOT, 'node_modules/next', file), 'utf8');
+      expect(b.what, file).toBeTruthy();
+      expect(b.packages.length, file).toBeGreaterThan(0);
+      for (const e of b.packages) {
+        expect(text.includes(e.evidence), `${e.name}: ${e.evidence}`).toBe(true);
+        expect(e.copyright.length, e.name).toBeGreaterThan(0);
+        expect(e.source, e.name).toBeTruthy();
+        expect(e.version, e.name).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(tp.classify(e.licence).verdict, e.name).toBe('permissive');
+      }
     }
   });
 });
