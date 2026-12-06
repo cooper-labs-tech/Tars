@@ -332,9 +332,36 @@ describe("the refusal of a runner's worktree (#394's gate)", () => {
       .toBe('invalid reference: origin/feature/x; could not lock config file .git/config: File exists');
   });
 
-  it.todo('33. the cause in words when git never ran, never its code or message');
-  it.todo("34. git's own reason, when it wrote one, before the cause");
-  it.todo("35. Tars's own sentence for no error, or a cause it cannot name");
+  // Typed as the call sites will make it: the error git failed with, as its caller caught it.
+  const refusal = gitRefusal as (stderr: string, err?: unknown) => string;
+  const spawnFailed = (code: string) => Object.assign(new Error(`spawn /Users/someone/bin/git ${code}`), {
+    code, errno: -2, syscall: 'spawn /Users/someone/bin/git', path: '/Users/someone/bin/git', spawnargs: ['worktree', 'add'],
+  });
+  const exited = (status: number) => Object.assign(new Error('Command failed: git worktree add /Users/someone/p/.worktrees/x'), { code: status });
+
+  it('33. the cause in words when git never ran, never its code or message', () => {
+    for (const stderr of ['', progress]) {
+      expect(refusal(stderr, spawnFailed('ENOENT'))).toBe('the program is not installed');
+      expect(refusal(stderr, spawnFailed('EACCES'))).toBe('the system did not allow it');
+    }
+    for (const said of [refusal('', spawnFailed('ENOENT')), refusal(progress, spawnFailed('EACCES'))]) {
+      expect(said).not.toMatch(/ENOENT|EACCES|spawn|someone/);
+    }
+  });
+
+  it("34. git's own reason, when it wrote one, before the cause", () => {
+    expect(refusal("fatal: '/Users/someone/p/.worktrees/x' already exists\n", exited(128))).toBe("'x' already exists");
+    expect(refusal("error: could not lock config file .git/config: Permission denied\n", Object.assign(exited(255), { cause: spawnFailed('EACCES') })))
+      .toBe('could not lock config file .git/config: Permission denied');
+  });
+
+  it("35. Tars's own sentence for no error, or a cause it cannot name", () => {
+    const killed = Object.assign(new Error('Command failed: git fetch'), { killed: true, signal: 'SIGTERM', code: null });
+    for (const err of [undefined, null, exited(128), killed, spawnFailed('EMFILE'), 'fatal: /Users/someone/p']) {
+      const said = refusal(progress, err);
+      expect(said).toBe('git refused it without saying why');
+    }
+  });
 });
 
 describe('a send while the orchestrator is off claude (2.0.1)', () => {

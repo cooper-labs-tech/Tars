@@ -176,5 +176,13 @@ describe('no error\'s own text leaves main', () => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
   });
 
-  it.todo("8. it counts nothing for a file's failure in words, through describeSecretFileError");
+  it("8. it counts nothing for a file's failure in words, through describeSecretFileError", () => {
+    const planted = [
+      CATCH("return { error: 'write_failed', reason: `The chats file could not be written (${describeSecretFileError(err)}): nothing was changed.` };"),
+      CATCH("report({ kind: 'unreadable', detail: `chats.json could not be read (${describeSecretFileError(err)})` }); return null;"),
+    ];
+    for (const text of planted) expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
+    // Beside it, the error itself is still counted.
+    expect(rawErrorUses(CATCH('return { reason: `(${describeSecretFileError(err)}) ${(err as Error).message}` };'), 'planted.ts')).toHaveLength(1);
+  });
 });
