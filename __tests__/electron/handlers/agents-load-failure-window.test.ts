@@ -216,6 +216,8 @@ describe('what reads the fleet to tell what is an agent\'s (the Audit\'s S2 on #
   it('F14, F16. the folders no agent owns: an empty listing that says why, and a removal that says it and removes nothing', async () => {
     const folder = path.join(tmp, 'project', '.worktrees', 'left');
     fs.mkdirSync(folder, { recursive: true });
+    // A project of Tars's own (projects.json in DATA_DIR): a listing that looked would name it or its folder.
+    fs.writeFileSync(path.join(tmp, 'projects.json'), JSON.stringify([path.join(tmp, 'project')]));
     expect(await call('system:orphanFolders')).toEqual({ folders: [], count: 0, totalBytes: 0, unreadProjects: [], refusal: foldersRefusal() });
     const removal = await call('system:removeOrphanFolders', [folder]) as { error?: string };
     expect(removal.error).toBe(foldersRefusal());
