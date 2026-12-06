@@ -25,7 +25,9 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    reportHandledError, an instanceof, a code compared, a message tested, a helper whose answer is only tested, a
  *    rethrow or a return of the same error (`Object.assign(err, ...)` included), a `.message` that is not an error's,
  *    a child's stdout read on purpose, a parameter named `error` typed as a code, a Refusal holding what the person
- *    typed. Or, fixed, it lets one through beside them: a branch that shows the text, an error rebuilt around it.
+ *    typed, git's reason through gitRefusal (electron/core/chat-slots.ts), which cuts each path to its last segment
+ *    and a remote's credentials out. Or, fixed, it lets one through beside them: a branch that shows the text, an
+ *    error rebuilt around it.
  * 6. It reads nothing and passes:a folder moved, a file it cannot parse. It counts the files it
  *    reads, and fails loudly. It reads all of electron/ but the boundaries that are there to take an error whole:
  *    electron/utils/answer-error.ts, electron/core/ipc-handle.ts and electron/services/error-reports/ (which strips
@@ -115,6 +117,7 @@ describe('no error\'s own text leaves main', () => {
     ['a helper whose answer is only tested', CATCH("if (code(err) !== 'ENOENT') return undefined; if (!missing(err)) throw err; if (refused(err)) return null; return refused(err) && gone(err) ? 1 : 2;")],
     ['an error parameter typed as a code', "const fail = (error: Exclude<ChatErrorCode, 'write_failed'>): ChatError => ({ error, reason: REASONS[error] });"],
     ['the same error handed up', "function explain(err: unknown) { return full ? new NoTerminalLeft() : err; } const call = () => new Promise((resolve, reject) => execFile('git', [], (err, stdout) => { if (err) reject(Object.assign(err, { stdout })); }));"],
+    ['git\'s reason through gitRefusal, which cuts its paths and credentials', CATCH("return { error: `The worktree could not be made: ${gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''))}` };")],
     ['a handler registered through handle(), with or without its own sentence', "handle('x:wrapped', async (_event, id: string) => load(id)); handle('x:own', () => start(), 'Tars could not start it.'); ipcMain.on('x:sent', () => {}); ipcMain.removeHandler('x:wrapped');"],
   ];
   it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
