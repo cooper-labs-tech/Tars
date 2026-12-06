@@ -26,6 +26,10 @@
  *  9. A phone paired without the right to answer answers a question or decides a Sentry go-ahead through a reply,
  *     rather than 403 in the verifier's own words with nothing decided: the question still open, the go-ahead still
  *     asking, nobody told; or a reply to a report or to a message asks for more than the right to write.
+ * Written on 2026-12-06 for the Audit's S1 on #806, before any change to the guard it holds (the guard was there, and
+ * no test caught its removal):
+ * 10. A reply to a message whose chat has since moved to another project goes to that chat, so into the other
+ *     project, rather than to the inbox chat of the item's own project, as the relay sends it.
  * The go-ahead answered on Telegram and on the phone at once: sentry-go-ahead.test.ts, behind the real relay.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -268,5 +272,23 @@ describe("a phone's reply to an item of the owner's inbox", () => {
     // With the right to answer, the same go-ahead is decided.
     expect(await reply(toGoAhead, { text: 'oui' })).toMatchObject({ status: 200, body: { state: 'released' } });
     expect(notes).toHaveLength(1);
+  });
+
+  it("10. (the Audit's S1) to a message whose chat moved to another project: the item's project's inbox chat, nothing to the moved chat", async () => {
+    // The other project, with its own orchestrator, and the chat as the move left it: in that project, its runner
+    // asleep, still under the id the item kept.
+    const other = path.join(dir, 'atlas');
+    fs.mkdirSync(other);
+    put('lead-b', { role: 'orchestrator', projectPath: other });
+    const moved = (await handlers.get('chat:create')!({}, { projectPath: other, title: 'Release' })) as { id: string; projectPath: string };
+    expect(moved.projectPath).toBe(other);
+    put('runner-b', { role: 'worker', kind: 'chat', chatId: moved.id, teamOrchestratorId: 'lead-b', projectPath: other, status: 'asleep' });
+    store.setRunner(moved.id, 'runner-b');
+    const id = kept({ text: 'Tagged v2.1.0.', kind: 'report', ref: 'message:m10', chatId: moved.id, from: { agentId: 'runner-b', name: 'runner-b' } });
+
+    expect(await reply(id, { text: 'Go ahead' })).toEqual({ status: 200, body: { state: 'started' } });
+    expect(launched.map((l) => l.id)).toEqual(['lead']);
+    expect(launched[0].prompt).toMatch(/Reply to your message of [^\n]+:\nGo ahead/);
+    expect(phoneWords().map((w) => [w.text, w.chatId])).toEqual([['Go ahead', main().id]]);
   });
 });
