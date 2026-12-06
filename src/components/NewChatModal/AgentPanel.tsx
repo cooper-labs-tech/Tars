@@ -19,7 +19,6 @@ export function AgentPanel(props: {
   namePlaceholder: string;
 
   projects: Project[];
-  projectsReadFailed?: boolean;
   projectPath: string;
   onSelectProject: (path: string) => void;
   onBrowseFolder?: () => Promise<string | null>;
@@ -106,8 +105,7 @@ export function AgentPanel(props: {
           <Dropdown
             mono
             ariaLabel="Project"
-            // A list that could not be read is not an empty one (#807). The folder button still works.
-            placeholder={props.projectsReadFailed && !orderedProjects.length ? 'Tars could not read your projects: pick a folder' : 'Select a project'}
+            placeholder="Select a project"
             searchable={orderedProjects.length > 12}
             searchPlaceholder={`filter ${orderedProjects.length} projects`}
             value={props.projectPath}

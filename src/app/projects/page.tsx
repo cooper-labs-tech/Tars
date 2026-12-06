@@ -45,7 +45,7 @@ const stripAnsi = (str: string): string => {
 export default function ProjectsPage() {
   const { data, loading, error, refresh } = useClaude();
   const { agents, createAgent, startAgent, wakeAgent, isElectron: hasElectron } = useElectronAgents();
-  const { projects: electronProjects, readFailed: projectsReadFailed, openFolderDialog, refresh: refreshFolders } = useElectronFS();
+  const { projects: electronProjects, openFolderDialog, refresh: refreshFolders } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
   const [selectedProject, setSelectedProject] = useState<ClaudeProject | null>(null);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
@@ -925,7 +925,6 @@ export default function ProjectsPage() {
         onClose={() => setShowAgentDialog(false)}
         onSubmit={handleCreateAgent}
         projects={electronProjects.map(p => ({ path: p.path, name: p.name }))}
-        projectsReadFailed={projectsReadFailed}
         onBrowseFolder={isElectron() ? openFolderDialog : undefined}
         installedSkills={installedSkills}
         onRefreshSkills={refreshSkills}

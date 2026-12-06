@@ -52,7 +52,7 @@ export default function AgentsPage() {
     wakeAgent,
     removeAgent,
   } = useElectronAgents();
-  const { projects, readFailed: projectsReadFailed, openFolderDialog } = useElectronFS();
+  const { projects, openFolderDialog } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
   const { create: createTemplate } = useElectronTemplates();
   const { data: claudeData } = useClaude();
@@ -417,7 +417,6 @@ export default function AgentsPage() {
         onClose={() => setShowNewChatModal(false)}
         onSubmit={handleCreateAgent}
         projects={projects.map(p => ({ path: p.path, name: p.name }))}
-        projectsReadFailed={projectsReadFailed}
         onBrowseFolder={isElectron() ? openFolderDialog : undefined}
         installedSkills={installedSkills}
         allInstalledSkills={claudeData?.skills || []}
@@ -435,7 +434,6 @@ export default function AgentsPage() {
         onUpdate={handleUpdateAgent}
         editAgent={editAgentData}
         projects={projects.map(p => ({ path: p.path, name: p.name }))}
-        projectsReadFailed={projectsReadFailed}
         onBrowseFolder={isElectron() ? openFolderDialog : undefined}
         installedSkills={installedSkills}
         allInstalledSkills={claudeData?.skills || []}
