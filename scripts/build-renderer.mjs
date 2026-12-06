@@ -47,13 +47,15 @@
  * snapshot history must hold this build's snapshot alone, the export must say
  * it is that snapshot, and out/ must be the same, byte for byte, before and
  * after it. Then build/third-party/renderer-graph.json stamps the graph: how
- * next build ran, the snapshot, and out/'s digest, which the third-party list
- * checks against the out/ it packs.
+ * next build ran, the snapshot, out/'s digest and the graph file's sha256,
+ * which the third-party list checks against the out/ it packs and the graph
+ * it reads.
  *
  * Tested in __tests__/scripts/build-renderer.test.ts.
  */
 
 import { execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { constants } from 'node:os';
@@ -97,7 +99,7 @@ export function nextBuild() {
 
 /** Where the renderer's module graph goes, from the checkout's root. */
 export const GRAPH_FILE = path.join('build', 'third-party', 'renderer-graph.jsonl');
-/** Its stamp: how next build ran, which snapshot the graph is, and the digest of the out/ that build wrote. */
+/** Its stamp: how next build ran, which snapshot the graph is, the digest of the out/ that build wrote, and the graph's sha256. */
 export const GRAPH_STAMP = path.join('build', 'third-party', 'renderer-graph.json');
 /** Next's index of the analyzer's snapshots, latest first, which `next analyze export` reads. */
 const SNAPSHOT_HISTORY = path.join('.next', 'diagnostics', 'analyze', 'history', 'history.json');
@@ -216,7 +218,9 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
         return failed;
       }
       fs.renameSync(at(`${GRAPH_FILE}.part`), at(GRAPH_FILE));
-      fs.writeFileSync(at(GRAPH_STAMP), `${JSON.stringify({ build: ran.args.slice(1), snapshot, out })}\n`);
+      // The graph's own bytes too: a graph written again into the same file and cut short names the same snapshot.
+      const graphSha = crypto.createHash('sha256').update(fs.readFileSync(at(GRAPH_FILE))).digest('hex');
+      fs.writeFileSync(at(GRAPH_STAMP), `${JSON.stringify({ build: ran.args.slice(1), snapshot, out, graph: graphSha })}\n`);
       return exported;
     })();
   } catch (err) {

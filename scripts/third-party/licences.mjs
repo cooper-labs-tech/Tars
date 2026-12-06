@@ -20,7 +20,9 @@
  *
  * The packages next vendors (next/dist/compiled/<name>) are listed under next, as "<name> (vendored by next <v>)",
  * with their own licence files; what a folder does not say comes from scripts/third-party/next-vendored.json, which
- * holds for the one next version it was reviewed for: another next stops the build until it is reviewed again.
+ * holds for the one next version it was reviewed for: another next stops the build until it is reviewed again. So
+ * do the packages a file of next bundles (its nomodule polyfill: core-js, whatwg-fetch, object-assign), listed from
+ * the same table whenever a part ships that file, as "<name> <version> (bundled in next <v>'s <what>)".
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -129,6 +131,8 @@ export function rendererPackages({ graph, stamp, outDigest, shipped }) {
   if (!stamp) refuse('the renderer\'s module graph has no stamp from build:renderer (build/third-party/renderer-graph.json): it is not a graph build:renderer took with the export');
   if (!stamp.build?.includes('--analyze')) refuse(`the renderer's module graph was stamped from a next build without --analyze (${JSON.stringify(stamp.build)}): it is not that build's own graph`);
   if (stamp.out !== outDigest) refuse('out/ changed since the renderer\'s module graph was taken with it: build the renderer again (npm run build:renderer)');
+  // The graph's own bytes: an export run again into the same file and stopped names the same snapshot, cut short.
+  if (stamp.graph !== crypto.createHash('sha256').update(String(graph)).digest('hex')) refuse('build/third-party/renderer-graph.jsonl is not the one build:renderer took: its bytes changed since it was stamped (an export cut short, or run again). Build the renderer again (npm run build:renderer)');
   // An ident is the file, then its layer and transforms after a space; a record's path is the file alone.
   const file = ident => String(ident).split(' ', 1)[0];
   const recorded = new Map();
@@ -162,7 +166,8 @@ export function rendererPackages({ graph, stamp, outDigest, shipped }) {
   const graphBytes = [...clientSizes.values()].reduce((a, b) => a + b, 0);
   const outBytes = shipped.reduce((a, c) => a + c.size, 0);
   if (Math.abs(graphBytes - outBytes) > SIZE_SLACK * outBytes) warnings.push(`the graph's client chunks come to ${graphBytes} bytes, and out/'s to ${outBytes}`);
-  return { dirs: sortedUnique(paths.map(packageDir).filter(Boolean)), warnings };
+  const files = sortedUnique(paths.map(p => posix(p).replace(/^\[project\]\//, '')));
+  return { dirs: sortedUnique(paths.map(packageDir).filter(Boolean)), files, warnings };
 }
 
 /** Licences that ask for attribution and their text, and no more. */
@@ -396,16 +401,44 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
       packages.set(key, entry);
     }
   }
+  // A file of next that bundles packages of others (its nomodule polyfill), shipped by a part: each package it holds,
+  // from the reviewed table, held to the next it was reviewed for.
+  for (const part of parts) {
+    for (const f of part.files ?? []) {
+      // As the graph names a file: [project]/ before it, a layer or a transform after a space.
+      const p = posix(f).replace(/^\[project\]\//, '').split(' ', 1)[0];
+      const at = p.lastIndexOf('node_modules/next/');
+      if (at < 0 || (at > 0 && p[at - 1] !== '/')) continue;
+      const nextDir = p.slice(0, at + 'node_modules/next'.length);
+      const rel = p.slice(at + 'node_modules/next/'.length);
+      const next = JSON.parse(fs.readFileSync(path.join(root, nextDir, 'package.json'), 'utf8')).version;
+      if (vendored?.next !== next) {
+        if (/^dist\/build\/polyfills\//.test(rel) || vendored?.bundles?.[rel]) staleTable.add(`scripts/third-party/next-vendored.json was reviewed for next ${vendored?.next ?? '(none)'}, and next ${next} vendors packages the app ships: review it again for ${next}`);
+        continue;
+      }
+      const bundle = vendored.bundles?.[rel];
+      if (!bundle) continue;
+      for (const b of bundle.packages) {
+        const key = `bundled ${b.name} ${b.version} ${next} ${rel}`;
+        const entry = packages.get(key) ?? { name: b.name, version: b.version, json: {}, dirs: [nextDir], parts: new Set(), bundled: { ...b, what: bundle.what, next, rel } };
+        entry.parts.add(part.label);
+        packages.set(key, entry);
+      }
+    }
+  }
   problems.push(...staleTable);
   const byName = (a, b) => (a.name === b.name ? a.version.localeCompare(b.version, 'en', { numeric: true }) : a.name < b.name ? -1 : 1);
   const sections = [];
   for (const p of [...packages.values()].sort(byName)) {
-    const named = p.inNext ? `${p.name} (vendored by next ${p.version})` : `${p.name} ${p.version}`;
+    const named = p.inNext ? `${p.name} (vendored by next ${p.version})`
+      : p.bundled ? `${p.name} ${p.version} (bundled in next ${p.bundled.next}'s ${p.bundled.what})`
+      : `${p.name} ${p.version}`;
     const shippedBy = [...p.parts].sort().join(', ');
     const dir = path.join(root, p.dirs.sort()[0]);
-    const names = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
+    // A bundled package has no folder of its own: nothing of next's is read for it.
+    const names = p.bundled ? [] : fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
     const declared = declaredLicence(p.json);
-    let licence = declared;
+    let licence = p.bundled ? p.bundled.licence : declared;
     if (p.inNext) {
       // The reviewed table answers what the vendored folder does not say: its licence, or its copyright when it has
       // no licence file. It must not contradict what the folder says.
@@ -425,10 +458,13 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
     let files = [...own, ...names.filter(n => NOTICE_FILE.test(n) && !own.includes(n))].map(read);
     const source = p.inNext
       ? `Source: vendored in next ${p.version}, ${posix(path.relative(root, dir))}${p.vendored ? ` (reviewed facts: scripts/third-party/next-vendored.json, ${p.vendored.source})` : ''}`
+      : p.bundled
+      ? `Source: bundled in next ${p.bundled.next}, ${posix(path.relative(root, dir))}/${p.bundled.rel} (reviewed facts: scripts/third-party/next-vendored.json, ${p.bundled.source})`
       : `Source: https://www.npmjs.com/package/${p.name}/v/${p.version}`;
     const head = [`Shipped by: ${shippedBy}`, `Licence: ${licence || '(none declared)'}`, source];
     const found = copyrights(files);
     if (p.inNext && found.length === 0 && own.length === 0) found.push(...(p.vendored?.copyright ?? []));
+    if (p.bundled) found.push(...p.bundled.copyright);
     if (own.length === 0) {
       const standard = chosen && path.join(licencesDir, `${chosen}.txt`);
       if (!standard || !fs.existsSync(standard)) {
@@ -439,7 +475,7 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
       files = [{ name: `licenses/${chosen}.txt`, text: fs.readFileSync(standard, 'utf8') }, ...files];
     }
     const by = author(p.json.author);
-    const tableAuthor = p.inNext ? p.vendored?.author : null;
+    const tableAuthor = p.inNext ? p.vendored?.author : p.bundled ? p.bundled.author : null;
     head.push(...(found.length ? found.map(c => `Copyright: ${c}`)
       : by ? [`Copyright: not stated in its files; author (package.json): ${by}`]
       : tableAuthor ? [`Copyright: not stated in its files; author (scripts/third-party/next-vendored.json): ${tableAuthor}`]

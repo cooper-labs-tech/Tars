@@ -55,7 +55,7 @@ export default async function afterPack(context) {
   for (const w of renderer.warnings) console.log(`  • third-party list, warning: ${w}`);
 
   const parts = [
-    { label: 'the renderer', dirs: renderer.dirs },
+    { label: 'the renderer', dirs: renderer.dirs, files: renderer.files },
     { label: 'the main process', dirs: tp.packagesFromAsar(packedFiles(resources)) },
   ];
   for (const mcp of fs.readdirSync(root).filter(d => isBundledMcp(path.join(root, d))).sort()) {

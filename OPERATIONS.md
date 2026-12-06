@@ -595,7 +595,7 @@ graph names the chunks before their final names, so it is tied to `out/` by cons
 construction is checked: Next's snapshot history holds this build's snapshot alone, the export says
 it is that snapshot, and `out/` is byte for byte the same before and after it. Any of those failing
 fails the command and leaves no graph. `build/third-party/renderer-graph.json` then stamps the graph:
-next build's arguments, the snapshot, and `out/`'s digest. See "Full build" below.
+next build's arguments, the snapshot, `out/`'s digest and the graph file's sha256. See "Full build" below.
 
 `next.config.ts` switches to `output: 'export'` when `ELECTRON_BUILD=1`, and a static export
 cannot contain route handlers or a dynamic `icon.tsx`: hence the move-and-restore dance. The
@@ -659,7 +659,8 @@ electron-builder config lives inline in `package.json` under `"build"`:
     the module the others were hoisted into). `build:renderer` saves the graph with the export
     (`next build --analyze`, then `next analyze export` into
     `build/third-party/renderer-graph.jsonl`) and stamps it. The pack stops when the stamp is
-    missing, its build ran without `--analyze`, the graph is another snapshot, or `out/` is not
+    missing, its build ran without `--analyze`, the graph is another snapshot, the graph's bytes
+    are not the ones stamped (an export run again into it and cut short), or `out/` is not
     the one the graph was taken with (its digest differs): run `npm run build:renderer` again. A
     chunk count or total size that differs from `out/`'s is printed as a warning only;
   - each MCP server: its bundle's esbuild metafile, `mcp-*/dist/meta.json`;
@@ -683,6 +684,15 @@ electron-builder config lives inline in `package.json` under `"build"`:
   its folder, and set `next`. A vendored package the renderer comes to ship with no entry, when
   it needs one, stops the pack, named. `__tests__/scripts/third-party-licences.test.ts` checks
   each entry against the next installed
+
+  One file of next outside `dist/compiled` bundles packages of others: its nomodule polyfill
+  (`dist/build/polyfills/polyfill-nomodule.js`, the export's `noModule` script), which holds
+  core-js 3.38.1, whatwg-fetch 3.0.0 and object-assign 4.1.1. The table's `bundles` name them,
+  each with its version, licence, copyright, a string of its own code the file holds, and where
+  each fact came from; whenever the renderer's graph names the file, each is listed as
+  `<name> <version> (bundled in next <version>'s nomodule polyfill)`. On a next bump, check the
+  bundle's packages against `@next/polyfill-nomodule`'s devDependencies at that version; the test
+  checks each one's string is still in the file
 
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the
