@@ -17,6 +17,10 @@ import * as path from 'node:path';
  * 2. A chat's runner keeps git's raw stderr: a fetch that fails logs the remote's URL with its credentials
  *    (https://user:token@host), where git's reason, its paths cut and its credentials out, is what the log needs.
  * 3. Over-correction: git's own refusal (a folder already there, its path) no longer reaches the page, cut as before.
+ * 4. A folder that is gone: Node reports a working folder that does not exist as a spawn failure (ENOENT, syscall
+ *    spawn), which reads as git not installed. A chat's worktree, or an agent's removal, in a project folder deleted
+ *    under it says "the program is not installed" and sends the person to install git. safe-git refuses the folder
+ *    first, as not found, through safeGit and safeGitSync alike, and git is not started.
  *
  * git is planted at safe-git (electron/utils/safe-git.ts), the one way Tars runs it: a case answers the calls it
  * names, and every other call reaches the real git.
@@ -158,4 +162,8 @@ describe("an agent's removal, whose worktree git cannot remove", () => {
     expect(removed.worktreeKept).toBe(`git could not remove it (${words}), so its worktree was kept at ${wt}`);
     expect(fs.existsSync(wt)).toBe(true);
   });
+});
+
+describe('a folder that is gone', () => {
+  it.todo('4. not found, through safeGit and safeGitSync, never git not installed, and git not started');
 });

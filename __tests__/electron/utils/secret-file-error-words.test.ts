@@ -25,6 +25,13 @@ import * as path from 'path';
  *    cannot be set aside, a write that fails: the problem and the write's reason hold the code, the message or a path,
  *    where they must say the cause in words; and the failed write's error is in no log, since the code it showed was
  *    its only trace. A file kept aside after a repair goes through the same helper.
+ * 9. The log lines through the helper lose the code: for a code Tars has no words for (EISDIR, EMFILE), a log line says
+ *    'an error Tars cannot name' and nothing more, where whoever reads the log needs the code. codeTag
+ *    (utils/answer-error.ts) adds it beside the words, in a log line only: " (EISDIR)" for a code shaped as the
+ *    system's (E then capitals and digits, or SQLITE_...), read through the causes as errorCode reads them, and nothing
+ *    for anything else: never the message, the name, an exit status, a Node code (ERR_...), nor a code that holds more
+ *    than a code. Or it reaches an answer: chats.json's problem stays words only, and the guard counts codeTag
+ *    anywhere but a log line.
  *
  * chats.json is a real file under the test's home; `fs` throws what a case plants when one call reaches one path.
  */
@@ -201,4 +208,12 @@ describe('chats.json, as the window reads it', () => {
     holdsNone((answer as ChatError).reason, code);
     expect(logged()).toContain(err.message);
   });
+
+  it.todo('9. chats.json put right but not written again: the log line keeps the code, the problem holds none');
+});
+
+describe('the code beside the words, in a log line only', () => {
+  it.todo('9. codeTag: a code shaped as the system\'s, read through a cause');
+  it.todo('9. codeTag: nothing for anything else');
+  it.todo('9. the guard counts codeTag anywhere but a log line');
 });
