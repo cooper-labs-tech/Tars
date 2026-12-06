@@ -21,6 +21,11 @@
  * 6. A Kanban call that fails for a cause with no advice says "Tars could not finish that." instead of its own
  *    sentence (the board read, a task added, changed, read or deleted, a comment added), or the error's words.
  * 7. The error is lost to the log: whatever the window reads, the error itself is logged whole.
+ * 8. A connection file Tars cannot use (not JSON, no connection in it, no address its mode needs, or one the system
+ *    will not let Tars read) is answered with the file's full path, which holds the account's name, and with no code
+ *    the window can act on. It must answer Tars's sentence, "Tars could not read the Hermes connection; save it again
+ *    in Settings, Hermes.", with a code: malformed for a file that holds no connection Tars can use, denied for one the
+ *    system will not let it read. The path, and why the file cannot be used, go to the log.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
