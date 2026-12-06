@@ -15,6 +15,7 @@ import { dropRejectedTails, keysHandedToClaude, maskKeyFragments } from './key-f
 import { ensureDataDir, sendNotification } from '../utils';
 import { isSkillName } from '../utils/skill-name';
 import { quoted } from '../utils/reveal';
+import { setAsideCopy } from '../utils/set-aside';
 import { hasOrchestratorPowers, rolesOnLoad } from './agent-role';
 import { holdsMessages } from './one-task';
 import { deliveryVerdict, sessionTail, taskOnRecord } from './delivery-proof';
@@ -646,30 +647,9 @@ export function retryAgentsLoad(): AgentsLoadFailure | null {
   return loadFailure;
 }
 
-/**
- * The bytes read from agents.json, copied beside it at 0600 under a name of the time alone, never over a file. A copy
- * already there with the same bytes is that copy: the same broken file, read again or at the next launch, is kept once.
- */
+/** The bytes read from agents.json, set aside beside it (utils/set-aside.ts): the copy's path. */
 function setAside(raw: Buffer): string {
-  const dir = path.dirname(AGENTS_FILE);
-  const prefix = `${path.basename(AGENTS_FILE)}.unreadable-`;
-  for (const name of fs.readdirSync(dir)) {
-    if (name.startsWith(prefix) && sameBytes(path.join(dir, name), raw)) return path.join(dir, name);
-  }
-  const time = new Date().toISOString().replace(/[:.]/g, '-');
-  let copy = `${AGENTS_FILE}.unreadable-${time}`;
-  for (let n = 2; fs.existsSync(copy); n += 1) copy = `${AGENTS_FILE}.unreadable-${time}-${n}`;
-  fs.writeFileSync(copy, raw, { flag: 'wx', mode: 0o600 });
-  return copy;
-}
-
-function sameBytes(file: string, raw: Buffer): boolean {
-  try {
-    return fs.statSync(file).size === raw.length && fs.readFileSync(file).equals(raw);
-  } catch {
-    // A copy Tars cannot read is not this one: a new copy is made beside it, and the other is left as it is.
-    return false;
-  }
+  return setAsideCopy(AGENTS_FILE, raw);
 }
 
 /** The backup's fleet, when it holds agents. */
