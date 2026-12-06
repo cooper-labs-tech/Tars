@@ -211,7 +211,18 @@ describe('translating a turn', () => {
 
   // Written before the bridge answered through answerError: a block it cannot translate is refused in its own words,
   // a 400, and the vendor is never asked.
-  it.todo('refuses a block it cannot translate with its own sentence, without calling the vendor');
+  it('refuses a block it cannot translate with its own sentence, without calling the vendor', async () => {
+    received.length = 0;
+    const r = await callBridge('/custom/v1/messages', {
+      model: 'm',
+      max_tokens: 10,
+      messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'text', data: 'x' } }] }],
+    });
+
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.text)).toEqual({ type: 'error', error: { type: 'invalid_request_error', message: 'Unsupported Anthropic content block type for Venice: document' } });
+    expect(received).toEqual([]);
+  });
 
   it('streams as Anthropic block-delta events', async () => {
     received.length = 0;

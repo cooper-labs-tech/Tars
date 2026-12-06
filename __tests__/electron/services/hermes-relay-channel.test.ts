@@ -247,7 +247,13 @@ describe('the status', () => {
     expect(states).toEqual({ ok: 'ready', down: 'unreachable', missing: 'plugin-missing', unconfigured: 'not-configured', unauthorized: 'unauthorized', off: 'off' });
   });
 
-  it.todo('12. with no Hermes connection at all, says so, not that Hermes is down');
+  it('12. with no Hermes connection at all, says so, not that Hermes is down', async () => {
+    fs.rmSync(path.join(os.homedir(), '.tars-private'), { recursive: true, force: true });
+    await relay.relayTick(T0);
+
+    expect(relay.relayStatus().state).toBe('no-connection');
+    expect(fake.calls).toEqual([]);
+  });
 
   it('7. counts what waits for Hermes', async () => {
     fake.mode = 'down';

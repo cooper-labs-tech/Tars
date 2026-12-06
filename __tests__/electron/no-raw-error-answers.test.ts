@@ -195,8 +195,36 @@ describe('no error\'s own text leaves main', () => {
     expect(rawErrorUses(CATCH('return { reason: `(${describeSecretFileError(err)}) ${(err as Error).message}` };'), 'planted.ts')).toHaveLength(1);
   });
 
-  it.todo("9. it counts nothing in gitRefusal's own body, in its own file");
-  it.todo('9. it still counts the same body under the same name in another file');
-  it.todo("10. it counts nothing for NoTerminalLeft's sentence handed on through its three helpers, at the call and in their bodies");
-  it.todo("10. it still counts a body of one of their names in another file, and another error's text beside a call");
+  // gitRefusal as electron/core/chat-slots.ts writes it, its cut of each path left out: what the guard reads is the flow.
+  const GIT_REFUSAL = "export function gitRefusal(stderr: string, err?: unknown): string { const reasons = stderr.split('\\n').filter(l => /^(error|fatal):/.test(l)); const code = reasons.length ? undefined : errorCode(err); if (code) return because(code); return reasons.length ? reasons.join('; ') : 'git refused it without saying why'; }";
+
+  it("9. it counts nothing in gitRefusal's own body, in its own file", () => {
+    expect(rawErrorUses(GIT_REFUSAL, 'electron/core/chat-slots.ts')).toEqual([]);
+  });
+
+  it('9. it still counts the same body under the same name in another file', () => {
+    expect(rawErrorUses(GIT_REFUSAL, 'electron/services/elsewhere.ts').map(use => use.where)).toEqual(['fn:gitRefusal']);
+  });
+
+  // The three helpers as their files write them, and the calls the tree makes.
+  const NO_TERMINAL_HELPERS: Array<[string, string]> = [
+    ['electron/core/no-terminal.ts', "export function markNoTerminal(agent: AgentStatus, err: unknown, save: () => void): boolean { if (!(err instanceof NoTerminalLeft)) return false; agent.error = err.message; save(); return true; } export function noTerminalAnswer(err: unknown) { return err instanceof NoTerminalLeft ? { success: false, error: err.message, code: err.code } : undefined; }"],
+    ['electron/core/pty-pool.ts', "export function apiAnswerForError(err: unknown) { if (err instanceof NoTerminalLeft) return { status: 503, body: { error: err.message, code: err.code } }; return { status: 500, body: { error: 'Internal server error' } }; }"],
+  ];
+  const NO_TERMINAL_CALLS = [
+    CATCH('markNoTerminal(agent, err, saveAgents); throw err;'),
+    CATCH('const answer = noTerminalAnswer(err); if (answer) return answer; throw err;'),
+    'try { await route(); } catch (error) { const answer = apiAnswerForError(error); sendJson(answer.body, answer.status); }',
+  ];
+
+  it("10. it counts nothing for NoTerminalLeft's sentence handed on through its three helpers, at the call and in their bodies", () => {
+    for (const text of NO_TERMINAL_CALLS) expect(rawErrorUses(text, 'planted.ts'), text).toEqual([]);
+    for (const [file, text] of NO_TERMINAL_HELPERS) expect(rawErrorUses(text, file), file).toEqual([]);
+  });
+
+  it("10. it still counts a body of one of their names in another file, and another error's text beside a call", () => {
+    expect(NO_TERMINAL_HELPERS.flatMap(([, text]) => rawErrorUses(text, 'electron/services/elsewhere.ts').map(use => use.where)))
+      .toEqual(['fn:markNoTerminal', 'fn:noTerminalAnswer', 'fn:apiAnswerForError']);
+    expect(rawErrorUses(CATCH('markNoTerminal(agent, err, saveAgents); return { error: (err as Error).message };'), 'planted.ts')).toHaveLength(1);
+  });
 });

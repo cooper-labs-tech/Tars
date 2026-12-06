@@ -423,7 +423,12 @@ describe('the folder handed besides the project', () => {
     expect(saveAgents).not.toHaveBeenCalled();
   });
 
-  it.todo("12d. the window's agent:update answers a role it does not know with the refusal's sentence, word for word");
+  it("12d. the window's agent:update answers a role it does not know with the refusal's sentence, word for word", async () => {
+    const before = recordOf('w2');
+    expect(await updateAgent({ id: 'w2', role: 'admin' } as Parameters<typeof updateAgent>[0])).toEqual({ success: false, error: 'Invalid role: admin' });
+    expect(recordOf('w2')).toEqual(before);
+    expect(saveAgents).not.toHaveBeenCalled();
+  });
 });
 
 describe('when it applies: a running turn is never cut', () => {
