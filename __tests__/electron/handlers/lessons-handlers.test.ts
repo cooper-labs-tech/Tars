@@ -29,6 +29,11 @@ import type { AgentStatus } from '../../../electron/types';
  * W5. An unknown id is reported done.
  * W6. A project's thread (the notices and weekly summaries the window shows in its inbox chat) holds another project's,
  *     or a refusal the owner was not told of; or answers anything but an empty thread for a project that is no string.
+ * W7. Naming as corrector an agent that is not one of the project answers true, or keeps the rest of the list: the
+ *     window could never say "Not named: ... Nothing changed." (#796). A corrector named before its agent left the
+ *     project cannot be kept or removed; or, once removed, is named again.
+ * W8. The listing hides that the lessons file could not be read, showing no lesson as if there were none; or says it
+ *     with any of the file's content; or Retry (the listing asked again) does not read the file again.
  */
 
 const A = '/projects/alpha';
@@ -51,12 +56,14 @@ function seed(over: Record<string, unknown> = {}) {
   return r.lesson;
 }
 
+const open = () => createLessons({
+  file: path.join(dir, 'lessons.json'), correctorsFile: path.join(dir, 'lesson-correctors.json'),
+  tripwireKey: () => Buffer.alloc(32, 5), names: () => ({ privateNames: ['Zorvana'], fleetNames: [] }), writeDelayMs: 0,
+});
+
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-lessons-ipc-'));
-  store = createLessons({
-    file: path.join(dir, 'lessons.json'), correctorsFile: path.join(dir, 'lesson-correctors.json'),
-    tripwireKey: () => Buffer.alloc(32, 5), names: () => ({ privateNames: ['Zorvana'], fleetNames: [] }), writeDelayMs: 0,
-  });
+  store = open();
   resetLessonsStore(store);
   agents.clear();
   agent('w', A);
@@ -104,11 +111,25 @@ describe('W2, W5. promote', () => {
   });
 });
 
-describe('W3. correctors', () => {
-  it('set for one project, agents of that project only', async () => {
-    await invoke('lessons:correctors:set', A, ['audit', 'beta', 'nobody']);
+describe('W3, W7. correctors', () => {
+  it('W3: set for one project, agents of that project only', async () => {
+    expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(true);
     expect(await invoke('lessons:correctors', A)).toEqual(['audit']);
     expect(await invoke('lessons:correctors', B)).toEqual([]);
+  });
+
+  it('W7: an agent not of the project answers false and changes nothing; one named before it left can be kept or removed', async () => {
+    expect(await invoke('lessons:correctors:set', A, ['audit'])).toBe(true);
+    for (const ids of [['audit', 'beta'], ['audit', 'nobody'], ['w', 42], 'audit']) {
+      expect(await invoke('lessons:correctors:set', A, ids), JSON.stringify(ids)).toBe(false);
+      expect(await invoke('lessons:correctors', A)).toEqual(['audit']);
+    }
+    agents.delete('audit');
+    expect(await invoke('lessons:correctors:set', A, ['audit', 'w'])).toBe(true);
+    expect(await invoke('lessons:correctors', A)).toEqual(['audit', 'w']);
+    expect(await invoke('lessons:correctors:set', A, ['w'])).toBe(true);
+    expect(await invoke('lessons:correctors:set', A, ['audit', 'w'])).toBe(false);
+    expect(await invoke('lessons:correctors', A)).toEqual(['w']);
   });
 });
 
@@ -137,5 +158,23 @@ describe("W6. a project's thread", () => {
     expect(out.notices.map(n => [n.id, n.notifiedAt])).toEqual([['lr-a', at]]);
     expect(out.summaries).toEqual([]);
     for (const bad of [42, undefined, null, { projectPath: A }]) expect(await invoke('lessons:thread', bad)).toEqual({ notices: [], summaries: [] });
+  });
+});
+
+describe('W8. the listing when the lessons file could not be read', () => {
+  it("says so by the copy's name and none of the file; asked again once the file reads, it lists it", async () => {
+    const file = path.join(dir, 'lessons.json');
+    expect((await invoke('lessons:list') as { loadFailure?: unknown }).loadFailure).toBeUndefined();
+    fs.writeFileSync(file, '{"version":1,"lessons":[{"text":"Ask Zorvana');
+    store = open();
+    resetLessonsStore(store);
+    const out = await invoke('lessons:list') as { lessons: unknown[]; loadFailure?: { reason: string; setAside?: string } };
+    expect(out.lessons).toEqual([]);
+    expect(out.loadFailure).toEqual({ reason: 'unparsable', setAside: expect.stringMatching(/^lessons\.json\.unreadable-\d+$/) });
+    expect(JSON.stringify(out)).not.toContain('Zorvana');
+    fs.writeFileSync(file, `${JSON.stringify({ version: 1, lessons: [], refusals: [{ id: 'lr-a', at: '2026-12-07T09:00:00.000Z', agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_stale', detail: 'stale', text: 'Run it.' }] })}\n`);
+    const again = await invoke('lessons:list') as { refusals: Array<{ id: string }>; loadFailure?: unknown };
+    expect(again.loadFailure).toBeUndefined();
+    expect(again.refusals.map(r => r.id)).toEqual(['lr-a']);
   });
 });

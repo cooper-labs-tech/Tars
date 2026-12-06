@@ -23,6 +23,13 @@ import { createLessons, LESSON_SECTION_MAX, type LessonInput } from '../../../el
  * L12. A steering-like refusal tells the owner more than once a day for the same agent, or not at all.
  * L13. The correctors list is read from anywhere but its own file in the private folder.
  * L14. The store is lost at a restart, or readable by others (not 0600).
+ * L15. A lessons file Tars may not read (its permissions, a folder in its place), one that does not parse, or one that
+ *     parses but is not the store, is taken for an empty store, or for no file, without a word: the failure is not
+ *     reported, or reported with the file's content; the file is moved or changed; no byte for byte copy is kept at
+ *     0600, or a new one at every launch of the same content.
+ * L16. While the load has failed, something is written: a lesson, a refusal, an act, a notice's record, the flush at
+ *     quit, so a fresh empty store replaces what could not be read. Once the file reads again, a retry does not load it,
+ *     or writes do not resume.
  */
 
 let dir: string;
@@ -263,5 +270,92 @@ describe('L13, L14. the files', () => {
     s.flush();
     if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'lessons.json')).mode & 0o777).toBe(0o600);
     expect(make().forAgent(worker(A)).active).toHaveLength(1);
+  });
+});
+
+describe('L15, L16. a lessons file Tars could not read', () => {
+  const makeIn = (folder: string) => createLessons({
+    file: path.join(folder, 'lessons.json'), correctorsFile: path.join(folder, 'lesson-correctors.json'),
+    now: () => clock, tripwireKey: () => key, names: () => names, writeDelayMs: 0,
+  });
+  const copiesIn = (folder: string) => fs.readdirSync(folder).filter(n => n.startsWith('lessons.json.unreadable-')).sort();
+
+  it('L15: no file is a first run, not a failure', () => {
+    expect(make().loadFailure()).toBeUndefined();
+  });
+
+  it("L15: a file that does not parse, or is not the store, is left as it is, copied once per content, reported by the copy's name", () => {
+    for (const bad of ['{"version":1,"lessons":[{"text":"Zebra', 'null', '[]', '42', '{"version":1}', '{"version":1,"lessons":{}}']) {
+      const folder = fs.mkdtempSync(path.join(dir, 'case-'));
+      const file = path.join(folder, 'lessons.json');
+      fs.writeFileSync(file, bad);
+      const f = makeIn(folder).loadFailure();
+      expect(f, bad).toEqual({ reason: 'unparsable', setAside: `lessons.json.unreadable-${clock}` });
+      expect(JSON.stringify(f)).not.toContain('Zebra');
+      expect(fs.readFileSync(file, 'utf8')).toBe(bad);
+      expect(fs.readFileSync(path.join(folder, f!.setAside!), 'utf8')).toBe(bad);
+      if (process.platform !== 'win32') expect(fs.statSync(path.join(folder, f!.setAside!)).mode & 0o777).toBe(0o600);
+      clock += 60_000;
+      // The same content at the next launch: the same copy, no second one.
+      expect(makeIn(folder).loadFailure()?.setAside).toBe(f!.setAside);
+      expect(copiesIn(folder)).toEqual([f!.setAside]);
+    }
+    // Other content: a copy of its own.
+    const folder = fs.mkdtempSync(path.join(dir, 'case-'));
+    fs.writeFileSync(path.join(folder, 'lessons.json'), '{');
+    const first = makeIn(folder).loadFailure()!.setAside!;
+    clock += 60_000;
+    fs.writeFileSync(path.join(folder, 'lessons.json'), '{"lessons"');
+    expect(makeIn(folder).loadFailure()?.setAside).toBe(`lessons.json.unreadable-${clock}`);
+    expect(copiesIn(folder)).toEqual([first, `lessons.json.unreadable-${clock}`].sort());
+  });
+
+  it('L15: a file Tars may not read is reported unreadable, left where it is, never taken for no file', () => {
+    fs.mkdirSync(path.join(dir, 'lessons.json'));
+    const f = make().loadFailure();
+    expect(f).toEqual({ reason: 'unreadable', error: expect.stringMatching(/^E[A-Z]+$/) });
+    expect(fs.statSync(path.join(dir, 'lessons.json')).isDirectory()).toBe(true);
+    expect(copiesIn(dir)).toEqual([]);
+  });
+
+  it('L16: while the load has failed, nothing is written, by a lesson, a refusal, an act, a record or the flush', () => {
+    const file = path.join(dir, 'lessons.json');
+    const bad = '{"version":1,"lessons":[';
+    fs.writeFileSync(file, bad);
+    const s = make();
+    expect(s.record(input())).toMatchObject({ ok: false, code: 'lesson_unavailable' });
+    expect(s.list()).toEqual([]);
+    expect(s.refuse({ id: 'lr-x', agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'x', text: 'Run it.' })).toBe(false);
+    expect(s.refusals()).toEqual([]);
+    expect(s.noteRefusal('lr-x', { notifiedAt: new Date(clock).toISOString() })).toBe(false);
+    s.setSummarisedTo(clock);
+    s.flush();
+    expect(fs.readFileSync(file, 'utf8')).toBe(bad);
+    // A folder in its place: the flush leaves it, and does not throw.
+    const folder = fs.mkdtempSync(path.join(dir, 'case-'));
+    fs.mkdirSync(path.join(folder, 'lessons.json'));
+    const u = makeIn(folder);
+    expect(u.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'x', text: 'Run it.' })).toBe(false);
+    expect(() => u.flush()).not.toThrow();
+    expect(fs.statSync(path.join(folder, 'lessons.json')).isDirectory()).toBe(true);
+  });
+
+  it('L16: once the file reads again, a retry loads it and writes resume', () => {
+    const good = make();
+    expect(good.record(input()).ok).toBe(true);
+    good.flush();
+    const file = path.join(dir, 'lessons.json');
+    const text = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, text.slice(0, 40));
+    const s = make();
+    expect(s.loadFailure()?.reason).toBe('unparsable');
+    expect(s.retryLoad()).toBe(false);
+    expect(s.list()).toEqual([]);
+    fs.writeFileSync(file, text);
+    expect(s.retryLoad()).toBe(true);
+    expect(s.loadFailure()).toBeUndefined();
+    expect(s.list()).toHaveLength(1);
+    expect(s.record(input({ text: 'Run the tests before you report that a fix works.' })).ok).toBe(true);
+    expect(make().list()).toHaveLength(2);
   });
 });
