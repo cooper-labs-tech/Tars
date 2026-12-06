@@ -534,14 +534,10 @@ function parseAgentsFile(raw: string): { agents: AgentStatus[]; version: number 
  */
 export function saveAgents() {
   try {
-    // Never over an agents.json Tars could not read: every save comes here, the launch's, the quit's, a status
-    // change's and the autosave's (agentsLoadFailure).
-    if (loadFailure) {
-      console.warn(`[agents] not saved: ${agentsRefusal()}`);
-      return;
-    }
+    // Not loaded, or a load that failed: never over an agents.json Tars has not read. Every save comes here, the
+    // launch's, the quit's, a status change's and the autosave's (agentsLoadFailure).
     if (!agentsLoaded) {
-      console.log('Skipping save - agents not loaded yet');
+      console.warn(loadFailure ? `[agents] not saved: ${agentsRefusal()}` : 'Skipping save - agents not loaded yet');
       return;
     }
 
