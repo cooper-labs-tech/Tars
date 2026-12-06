@@ -100,13 +100,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     } catch (err) {
       // The failure this fixes: a transport error rejects the IPC call instead
       // of returning a result, so the raw "Error invoking remote method ...
-      // ECONNREFUSED" used to land on screen. Kanban is the Hermes board with
-      // nothing to fall back to, so say which gateway went silent.
+      // ECONNREFUSED" used to land on screen. Main now says which gateway went
+      // silent and what to do (#826), and that is what the board shows.
       // The raw failure goes to the console, never under the sentence.
-      let baseUrl: string | null = null;
-      try { baseUrl = (await window.electronAPI?.hermes?.getConnection())?.baseUrl || null; } catch { /* best effort */ }
       setNeedsSignIn(false);
-      setError(hermesFailureSentence(err, { at: baseUrl, otherwise: 'Tars could not read the Hermes board.' }));
+      setError(hermesFailureSentence(err, { otherwise: 'Tars could not read the Hermes board.' }));
     } finally {
       setLoading(false);
     }

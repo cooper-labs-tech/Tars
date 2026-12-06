@@ -1,5 +1,5 @@
 import type { HermesGatewayView } from '@/types/electron';
-import { answerSentence } from '@/lib/error-sentence';
+import { looksRaw } from '@/lib/error-sentence';
 
 /**
  * What Settings, Hermes, Gateways says of each gateway (2.0.4, the window of #469; frames `Gateways · Settings,
@@ -86,12 +86,13 @@ export function projectsLine(count: number): { hint: string; waiting: boolean } 
 }
 
 /**
- * What a refused save says: a folder Tars may not write or a full disk in the page's words, main's own reason
- * otherwise, and any other raw reason in Tars's words, logged (answerSentence).
+ * What a refused save says: main's own reason, which says the cause too ("Tars could not add the gateway: the system
+ * did not allow it."), and a raw one in Tars's words. Nothing is logged here: main logs a refused save whole
+ * (answerError), and a raw reason holds a path or an errno, which the renderer's console, its page errors and the
+ * error reports must not get.
  */
 export function notSavedLine(error: string | undefined): string {
   if (!error) return 'Not saved.';
-  if (/\b(EACCES|EPERM)\b|permission denied/i.test(error)) return 'Not saved: Tars could not write its private settings (permission denied).';
-  if (/\bENOSPC\b/.test(error)) return 'Not saved: Tars could not write its private settings (the disk is full).';
-  return `Not saved: ${answerSentence(error, 'Tars could not write its private settings.')}`;
+  const words = error.trim();
+  return `Not saved: ${words && !looksRaw(words) ? words : 'Tars could not write its private settings.'}`;
 }

@@ -178,7 +178,7 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
       if (!reachable) {
         setSignedIn(false);
         setNeedsSignIn(false);
-        setGatewayResult({ success: false, message: hermesFailureSentence(r.error ?? `HTTP ${r.status}`, { at: r.baseUrl, otherwise: 'Hermes refused the connection.' }) });
+        setGatewayResult({ success: false, message: hermesFailureSentence(r.error ?? `HTTP ${r.status}`, { otherwise: 'Hermes refused the connection.' }) });
         return;
       }
       const bits = [`Hermes ${r.version ?? '?'}`];
