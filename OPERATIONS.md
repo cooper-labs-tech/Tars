@@ -202,6 +202,9 @@ or a mock:
    Spell it `/tmp/...`: the app reports its folders under `/tmp`, so a HOME spelled
    `/private/tmp/...` fails the fixture's check. The fixture adds `--user-data-dir` and
    `CFFIXED_USER_HOME`, and fails the launch if the app reports any folder outside the sandbox.
+   Make the HOME with `makeHome('<prefix>')` and add `test.afterEach(removeTestHomes)`: a home
+   made that way or handed to `launchSandboxed` that is still there when the run ends fails the
+   run, which names its spec and test and removes it (`e2e/global-setup.mjs`).
 2. **A CLI** in the feature is real claude (its path in the seed's `cliPaths.claude` or the
    agent's `cliPath`; a fake Messages API behind `ANTHROPIC_BASE_URL` when no real turn is
    needed), or the recording fake CLI through `cliPath`. The sweep's agents run the fake CLI
