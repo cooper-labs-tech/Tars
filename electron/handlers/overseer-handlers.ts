@@ -115,7 +115,7 @@ export function registerOverseerHandlers(): void {
           bytes: stat.size,
         });
         if (uploaded.success) attachments.push(uploaded.attachment);
-        else errors.push(`${name}: ${uploaded.error}`);
+        else errors.push(uploaded.error);
       } catch (err) {
         errors.push(answerError('overseer', err, `${name} was not attached.`).error);
       }
