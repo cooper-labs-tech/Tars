@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { lastPathPart } from '@/lib/display-path';
 import type { AgentTemplate } from '@/types/electron';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
-import { Button, DialogShell, Dropdown, Input, Label } from '@/components/ui';
+import { Button, DialogShell, Dropdown, Field, Input, Label } from '@/components/ui';
 import type { DropdownOption } from '@/components/ui';
 import { Toggle } from '@/components/Settings/Toggle';
 import { revealLine, startsWithPromptByDefault, templateFacts } from '@/lib/template-review';
@@ -115,7 +115,7 @@ export function InstantiateDialog({ template, onClose, onCreated }: InstantiateD
       }
     >
       <div className="space-y-4">
-        <div>
+        <Field>
           <Label>Agent name</Label>
           <Input
             type="text"
@@ -124,7 +124,7 @@ export function InstantiateDialog({ template, onClose, onCreated }: InstantiateD
             maxLength={40}
             placeholder={facts.name}
           />
-        </div>
+        </Field>
 
         <div>
           <div className="flex items-center justify-between gap-3 mb-1">
@@ -134,6 +134,7 @@ export function InstantiateDialog({ template, onClose, onCreated }: InstantiateD
             </Button>
           </div>
           <Dropdown
+            ariaLabel="Project"
             value={projectPath ?? ''}
             options={projectOptions}
             onChange={setProjectPath}

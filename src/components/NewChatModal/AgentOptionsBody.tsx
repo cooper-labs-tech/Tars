@@ -101,7 +101,7 @@ export function AgentOptionsBody(props: {
           className="font-mono"
           ariaLabel="Permission mode"
           options={PERMISSION_OPTIONS.map(option => (option.value === 'plan' && !hasPlanMode(props.provider)
-            ? { ...option, disabled: true, title: noPlanReason(props.provider) }
+            ? { ...option, disabled: true, title: undefined, reason: noPlanReason(props.provider) }
             : option))}
           value={props.permissionMode}
           onChange={props.onPermissionModeChange}
@@ -109,7 +109,7 @@ export function AgentOptionsBody(props: {
       </OptionRow>
 
       <OptionRow label="Its own worktree" hint="A separate checkout on its own branch, so two agents cannot overwrite each other.">
-        <Toggle enabled={props.useWorktree} onChange={props.onToggleWorktree} disabled={props.worktreeLocked} />
+        <Toggle label="Its own worktree" enabled={props.useWorktree} onChange={props.onToggleWorktree} disabled={props.worktreeLocked} />
       </OptionRow>
 
       <OptionRow label="Branch" hint="Created from the current HEAD.">

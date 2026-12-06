@@ -76,6 +76,7 @@ export const NotificationsSection = ({ appSettings, onSaveAppSettings }: Notific
           <Toggle
             enabled={appSettings.notificationsEnabled}
             onChange={() => onSaveAppSettings({ notificationsEnabled: !appSettings.notificationsEnabled })}
+            label="Enable notifications"
           />
         }
       />
@@ -89,6 +90,7 @@ export const NotificationsSection = ({ appSettings, onSaveAppSettings }: Notific
           <Toggle
             enabled={appSettings.notifyOnWaiting}
             onChange={() => onSaveAppSettings({ notifyOnWaiting: !appSettings.notifyOnWaiting })}
+            label="Waiting for input"
           />
         }
       />
@@ -102,6 +104,7 @@ export const NotificationsSection = ({ appSettings, onSaveAppSettings }: Notific
           <Toggle
             enabled={appSettings.notifyOnStop}
             onChange={() => onSaveAppSettings({ notifyOnStop: !appSettings.notifyOnStop })}
+            label="Response finished"
           />
         }
       />
@@ -115,6 +118,7 @@ export const NotificationsSection = ({ appSettings, onSaveAppSettings }: Notific
           <Toggle
             enabled={appSettings.notifyOnComplete}
             onChange={() => onSaveAppSettings({ notifyOnComplete: !appSettings.notifyOnComplete })}
+            label="Task complete"
           />
         }
       />
@@ -128,6 +132,7 @@ export const NotificationsSection = ({ appSettings, onSaveAppSettings }: Notific
           <Toggle
             enabled={appSettings.notifyOnError}
             onChange={() => onSaveAppSettings({ notifyOnError: !appSettings.notifyOnError })}
+            label="Error alerts"
           />
         }
       />

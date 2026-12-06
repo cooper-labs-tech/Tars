@@ -93,7 +93,7 @@ function FilePane({
             className="font-mono"
             onClick={onDelete}
             disabled={file.isEntrypoint || deleting}
-            title={file.isEntrypoint ? 'The entrypoint file cannot be deleted' : undefined}
+            reason={file.isEntrypoint ? 'The entrypoint file cannot be deleted' : undefined}
           >
             delete
           </Button>

@@ -74,6 +74,7 @@ export const GeneralSection = ({ appSettings, onSaveAppSettings }: GeneralSectio
         description="Tars from its fork, never upstream, and the claude and Amp CLIs your agents run: at launch, every 30 min."
         control={
           <Toggle
+            label="Check for updates"
             enabled={appSettings.autoCheckUpdates !== false}
             onChange={() => onSaveAppSettings({ autoCheckUpdates: !appSettings.autoCheckUpdates })}
           />
@@ -113,6 +114,7 @@ export const GeneralSection = ({ appSettings, onSaveAppSettings }: GeneralSectio
         description="Resumes the agents you left idle, once, at launch. Navigating back to the dashboard never starts anything."
         control={
           <Toggle
+            label="Start agents when Tars opens"
             enabled={appSettings.autoStartAgentsOnLaunch !== false}
             onChange={() => onSaveAppSettings({ autoStartAgentsOnLaunch: appSettings.autoStartAgentsOnLaunch === false })}
           />

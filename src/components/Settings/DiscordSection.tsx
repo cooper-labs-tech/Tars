@@ -131,6 +131,7 @@ export const DiscordSection = ({ appSettings, onSaveAppSettings, onSecretChanged
         description="Receive notifications and drive agents from Discord."
         control={
           <Toggle
+            label="Enable Discord"
             enabled={!!appSettings.discordEnabled}
             onChange={() => onSaveAppSettings({ discordEnabled: !appSettings.discordEnabled })}
           />
@@ -229,6 +230,7 @@ export const DiscordSection = ({ appSettings, onSaveAppSettings, onSecretChanged
         description="In server channels the bot only answers when mentioned. Direct messages always work."
         control={
           <Toggle
+            label="Require @mention"
             enabled={requireMention}
             onChange={() => onSaveAppSettings({ discordRequireMention: !requireMention })}
           />

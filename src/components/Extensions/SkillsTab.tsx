@@ -18,7 +18,7 @@ import { installsLabel } from '@/lib/install-count';
 import { PROVIDER_REGISTRY } from '@/lib/providers';
 import TerminalDialog from '@/components/TerminalDialog';
 import ProviderBadge from '@/components/ui/ProviderBadge';
-import { BrandSpinner, Button, DialogShell, ErrorState, Input, Label, LoadingPanel, LoadingState } from '@/components/ui';
+import { BrandSpinner, Button, DialogShell, ErrorState, Field, Input, Label, LoadingPanel, LoadingState } from '@/components/ui';
 
 /** Providers with a local CLI binary that have their own skill directory */
 const CLI_PROVIDER_IDS = PROVIDER_REGISTRY.filter((p) => p.requiresCli).map((p) => p.id);
@@ -331,7 +331,7 @@ export default function SkillsTab() {
         }
       >
         <div className="space-y-4">
-          <div>
+          <Field>
             <Label>Repository (owner/repo)</Label>
             <Input
               type="text"
@@ -340,9 +340,9 @@ export default function SkillsTab() {
               onChange={(e) => setCustomRepo(e.target.value)}
               placeholder="e.g., anthropics/skills"
             />
-          </div>
+          </Field>
 
-          <div>
+          <Field>
             <Label>Skill Name (optional)</Label>
             <Input
               type="text"
@@ -354,7 +354,7 @@ export default function SkillsTab() {
             <p className="text-xs text-muted-foreground mt-1">
               Leave empty to install all skills from the repository
             </p>
-          </div>
+          </Field>
 
           <div className="p-3 bg-secondary border border-border font-mono text-xs text-muted-foreground">
             npx skills add https://github.com/{customRepo}{customSkillName ? ` --skill ${customSkillName}` : ''}

@@ -2,6 +2,7 @@
 
 import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { UNAVAILABLE, useUnavailable } from './unavailable';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg' | 'icon';
@@ -48,6 +49,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Selected state for tabs, chips and segmented controls. Replaces the
    *  variant's fill and border - it does not stack on top of them. */
   active?: boolean;
+  /** Why it is disabled, when the caller knows: its description for a screen
+   *  reader, and its tooltip unless it has a title of its own. Read only
+   *  while disabled. Where the reason shows on the page is the owner's to draw. */
+  reason?: string;
   children?: ReactNode;
 }
 
@@ -55,10 +60,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
  * The one button. No inline styles, no shadows, no radius overrides - the
  * shape comes from the theme so a future rebrand never has to hunt through
  * component files.
+ *
+ * Disabled, it stays in the Tab order, says so (aria-disabled), and a press
+ * does nothing: the disabled attribute took it out of the Tab order, so a
+ * keyboard never found it nor learnt why (board 1 of the design review, "La
+ * raison d'un bouton grisé").
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', active = false, className = '', children, ...rest }, ref,
+  { variant = 'secondary', size = 'md', active = false, className = '', disabled, reason, children, ...rest }, ref,
 ) {
+  const unavailable = useUnavailable({ disabled, reason, describedBy: rest['aria-describedby'], title: rest.title, onClick: rest.onClick });
   // `active` painted the box and told a screen reader nothing, so a selected
   // tab and an unselected one read identically. `aria-pressed` is the right
   // default because a button that carries a selected state is usually a toggle,
@@ -70,14 +81,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     'aria-expanded' in rest || 'aria-current' in rest;
 
   return (
-    <button
-      ref={ref}
-      data-active={active || undefined}
-      {...(saysItsOwnState ? {} : { 'aria-pressed': active })}
-      className={`inline-flex items-center justify-center font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${active ? ACTIVE : VARIANTS[variant]} ${SIZES[size]} ${className}`}
-      {...rest}
-    >
-      {children}
-    </button>
+    <>
+      <button
+        ref={ref}
+        data-active={active || undefined}
+        {...(saysItsOwnState ? {} : { 'aria-pressed': active })}
+        className={`inline-flex items-center justify-center font-medium transition-colors cursor-pointer ${UNAVAILABLE} ${active ? ACTIVE : VARIANTS[variant]} ${SIZES[size]} ${className}`}
+        {...rest}
+        {...unavailable.props}
+      >
+        {children}
+      </button>
+      {unavailable.reason}
+    </>
   );
 });

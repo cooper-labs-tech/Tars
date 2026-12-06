@@ -129,7 +129,8 @@ export default function HomePage() {
           <Button
             variant="secondary"
             disabled={!canMakeChat}
-            title={canMakeChat ? 'New chat' : 'A chat is with the orchestrator of a project, and no project has one yet.'}
+            title={canMakeChat ? 'New chat' : undefined}
+            reason="A chat is with the orchestrator of a project, and no project has one yet."
             onClick={() => router.push('/chats?new=1')}
             className="shrink-0"
           >

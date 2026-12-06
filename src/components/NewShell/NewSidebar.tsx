@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { ChatList } from './ChatList';
 import { BrandGrid } from '@/components/Brand';
+import { useMenuKeys } from '@/components/ui';
 import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
@@ -73,6 +74,10 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
   // Why Tars refused the last folder picked with Add a project, until closed or the next one.
   const [refusal, setRefusal] = useState<string | null>(null);
   const moreArea = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreMenu = useRef<HTMLDivElement>(null);
+  // Its keys: the focus in on open, the arrows, Escape and a pick back to More.
+  const onMoreKeyDown = useMenuKeys({ open: moreOpen, menu: moreMenu, anchor: moreButton, onClose: () => setMoreOpen(false) });
   const searchField = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { openFolderDialog } = useElectronFS();
@@ -230,8 +235,10 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         <div ref={moreArea} className="relative">
           {moreOpen && (
             <div
+              ref={moreMenu}
               role="menu"
               aria-label="More"
+              onKeyDown={onMoreKeyDown}
               className="absolute left-0 bottom-full mb-2 w-[232px] p-1 bg-card border border-border-accent flex flex-col gap-px z-20"
             >
               <button
@@ -264,6 +271,7 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
             </div>
           )}
           <button
+            ref={moreButton}
             type="button"
             aria-label="More"
             aria-haspopup="menu"
