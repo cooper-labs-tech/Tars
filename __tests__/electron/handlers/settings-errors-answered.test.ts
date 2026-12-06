@@ -114,7 +114,11 @@ let settings: Partial<AppSettings> = {};
 const slackApp = { client: { chat: { postMessage: async () => { throw plant.slack; } } } };
 
 function deps(): IpcHandlerDependencies {
-  const fixed: Record<string, unknown> = { getAppSettings: () => settings as AppSettings, getSlackApp: () => slackApp };
+  const fixed: Record<string, unknown> = {
+    getAppSettings: () => settings as AppSettings,
+    getSlackApp: () => slackApp,
+    saveAppSettings: () => { if (plant.saveApp) throw plant.saveApp; },
+  };
   return new Proxy(fixed, {
     get(target, key: string) {
       if (key in target) return target[key];
@@ -295,6 +299,22 @@ describe('Settings > Google Workspace', () => {
     const status = await call('gws:getMcpStatus');
     expect(status).toEqual({ configured: false, error: 'Tars could not tell whether Google Workspace is set up in the CLIs.' });
     clean(status);
+  });
+});
+
+describe('Settings, saved: the app\'s own and a key typed in a page', () => {
+  it('1, 2. the settings, saved where the system refuses', async () => {
+    plant.saveApp = refusedByTheSystem();
+    const answer = await call('app:saveSettings', { notificationsEnabled: true });
+    expect(answer).toEqual({ success: false, error: 'Tars could not save the settings: the system did not allow it.', code: 'denied' });
+    clean(answer);
+  });
+
+  it('1, 2. a key, set where the system refuses', async () => {
+    plant.saveApp = refusedByTheSystem();
+    const answer = await call('secrets:set', 'xApiKey', 'sk-planted-0123');
+    expect(answer).toEqual({ success: false, error: 'Tars could not save the settings: the system did not allow it.', code: 'denied' });
+    clean(answer);
   });
 });
 
