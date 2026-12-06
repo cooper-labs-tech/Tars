@@ -1,24 +1,9 @@
 import type { AgentStatus, AgentWaitingOn } from '../types';
 import { dialogOpen } from '../core/agent-launch';
+import { oneLine } from './one-line';
 
-/** Long enough for a command line or a question, short enough for one line of a card. */
-const MAX_TEXT = 200;
-
-/**
- * A text an agent chose (a command, a path, a question), made fit to show in
- * one line: controls become spaces, direction overrides and marks go, runs of
- * space become one, and it is cut. A U+202E in a command would otherwise turn
- * the sentence around it on screen, which is how the notice "a message waits"
- * was once made to say the opposite of what it meant.
- */
-export function oneLine(text: string): string {
-  const flat = text
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
-    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return flat.length > MAX_TEXT ? `${flat.slice(0, MAX_TEXT - 1)}…` : flat;
-}
+// Where it was written first, and where its callers still take it.
+export { oneLine };
 
 /**
  * What a permission dialog asks, from the tool and its input as the
