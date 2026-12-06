@@ -62,7 +62,10 @@ function ownCode(err: object): ErrorCode | undefined {
   return undefined;
 }
 
-/** The cause of `err` Tars can name, read from it and its causes, or nothing. */
+/**
+ * The cause of `err` Tars can name, read from it and its causes, or nothing. A cause is the standard `cause`, or
+ * `original` where a client keeps it there instead (Slack's, for a request that failed on the network).
+ */
 export function errorCode(err: unknown): ErrorCode | undefined {
   const seen = new Set<object>();
   let at = err;
@@ -70,7 +73,8 @@ export function errorCode(err: unknown): ErrorCode | undefined {
     seen.add(at);
     const code = ownCode(at);
     if (code) return code;
-    at = (at as { cause?: unknown }).cause;
+    const { cause, original } = at as { cause?: unknown; original?: unknown };
+    at = cause ?? original;
   }
   return undefined;
 }
