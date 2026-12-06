@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { projectFolders } from './project-index';
+import { projectFolders, type ProjectFolder } from './project-index';
 import { memoryProjectDirName, knownProjectsByFolder, claudeProjectDirNames } from '../platform/claude-project-dir';
 import { unlinkRetryingSync } from '../platform/rename-replacing';
 import { spellingsOf } from '../utils/resume-session';
@@ -110,8 +110,10 @@ function encodeProjectPath(projectPath: string): string {
  * @param extraProjectPaths Tars's own projects (agent folders, projects
  * page). They belong in Brain even when Claude Code never opened them:
  * otherwise a freshly added project is invisible here.
+ * @param unreadable Where the CLIs whose folder is there and could not be read (its permissions, a file where the
+ * folder should be) are named: that CLI's rows are missing, the others' are listed (the Audit's M2 on #807).
  */
-export async function listProjectMemories(extraProjectPaths: string[] = []): Promise<ProjectMemory[]> {
+export async function listProjectMemories(extraProjectPaths: string[] = [], unreadable: string[] = []): Promise<ProjectMemory[]> {
   const results: ProjectMemory[] = [];
   const seenPaths = new Set<string>();
   // On Windows, a folder a known project's own name points at is that project
@@ -122,7 +124,15 @@ export async function listProjectMemories(extraProjectPaths: string[] = []): Pro
 
   for (const { provider, dir: projectsDir } of PROVIDER_MEMORY_DIRS) {
     // Read without blocking, each folder's path decoded once (project-index.ts).
-    for (const folder of await projectFolders(projectsDir)) {
+    let folders: ProjectFolder[];
+    try {
+      folders = await projectFolders(projectsDir);
+    } catch (err) {
+      console.warn(`[memory] could not read ${provider}'s memory folders:`, err);
+      unreadable.push(provider);
+      continue;
+    }
+    for (const folder of folders) {
       const memoryDir = path.join(folder.dir, 'memory');
       const decodedPath = knownByFolder.get(folder.name) ?? folder.projectPath;
 

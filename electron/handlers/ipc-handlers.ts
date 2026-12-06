@@ -182,6 +182,30 @@ function writeCustomProjects(list: string[]): void {
 }
 
 /**
+ * The projects added by hand, changed by `change` (null: nothing to write), or why not, in Tars's own words. The
+ * window shows the answer: the error itself, with the home's path or a piece of the file, goes to the log only.
+ * Never written over when it could not be read: the list would lose every other project.
+ */
+function changeCustomProjects(change: (list: string[]) => string[] | null): { success: boolean; projects?: string[]; error?: string } {
+  let list: string[];
+  try {
+    list = readCustomProjectsOrThrow();
+  } catch (err) {
+    console.error('[projects] could not read the projects added by hand:', err);
+    return { success: false, error: 'Tars could not read its list of projects (~/.tars/projects.json), so it changes nothing.' };
+  }
+  const next = change(list);
+  if (!next) return { success: true, projects: list };
+  try {
+    writeCustomProjects(next);
+  } catch (err) {
+    console.error('[projects] could not save the projects added by hand:', err);
+    return { success: false, error: 'Tars could not save its list of projects (~/.tars/projects.json).' };
+  }
+  return { success: true, projects: next };
+}
+
+/**
  * An agent's own worktree, for a new agent (agent:create) or set in its
  * settings (agent:update): made, or why not, before anything else is. The
  * answer is what the window shows, after "Not saved:" on the Agents page and
@@ -2288,8 +2312,18 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
   const { getMainWindow, agents, getClaudeSkills } = deps;
 
   // [] only when there is no project. A list main could not read rejects, and the window says it could not read
-  // them (Home, the template picker), where an empty answer read as "no project yet".
+  // them (Home, the template picker), where an empty answer read as "no project yet". It rejects in Tars's own
+  // words: the error itself, with the home's path or a piece of projects.json, goes to the log only.
   ipcMain.handle('fs:list-projects', async () => {
+    try {
+      return await listProjects();
+    } catch (err) {
+      console.error('[projects] could not list the projects:', err);
+      throw new Error('Tars could not read the projects.');
+    }
+  });
+
+  async function listProjects(): Promise<Array<{ id: string; path: string; name: string; custom?: boolean }>> {
     const claudeDir = path.join(os.homedir(), '.claude', 'projects');
     const projects: Array<{ id: string; path: string; name: string; custom?: boolean }> = [];
     const seen = new Set<string>();
@@ -2312,7 +2346,7 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
     for (const folder of await projectFolders(claudeDir)) await push(folder.projectPath, folder.name);
 
     return projects;
-  });
+  }
 
   /**
    * Reads well-known project files without a shell. The Brain graph used to
@@ -2431,30 +2465,14 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
   });
 
   ipcMain.handle('fs:add-custom-project', async (_event, projectPath: string) => {
-    try {
-      const clean = String(projectPath || '').trim();
-      if (!clean || !fs.existsSync(clean)) return { success: false, error: 'Folder not found' };
-      if (!mayBeProject(clean)) return { success: false, error: 'A folder of credentials or of Tars\'s own cannot be a project' };
-      // Never written over when it could not be read: the list would lose every other project.
-      const list = readCustomProjectsOrThrow();
-      if (!list.includes(clean)) {
-        list.push(clean);
-        writeCustomProjects(list);
-      }
-      return { success: true, projects: list };
-    } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
-    }
+    const clean = String(projectPath || '').trim();
+    if (!clean || !fs.existsSync(clean)) return { success: false, error: 'Folder not found' };
+    if (!mayBeProject(clean)) return { success: false, error: 'A folder of credentials or of Tars\'s own cannot be a project' };
+    return changeCustomProjects(list => (list.includes(clean) ? null : [...list, clean]));
   });
 
   ipcMain.handle('fs:remove-custom-project', async (_event, projectPath: string) => {
-    try {
-      const list = readCustomProjectsOrThrow().filter(p => p !== projectPath);
-      writeCustomProjects(list);
-      return { success: true, projects: list };
-    } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
-    }
+    return changeCustomProjects(list => list.filter(p => p !== projectPath));
   });
 
   // Open folder dialog
