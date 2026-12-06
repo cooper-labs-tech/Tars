@@ -71,9 +71,95 @@ afterEach(() => {
   errored.mockRestore();
 });
 
+/** Everything Tars logged, as text. */
+const logged = () => [...warned.mock.calls, ...errored.mock.calls].flat().map(v => (v instanceof Error ? `${v.name}: ${v.message}` : String(v))).join('\n');
+/** No path of the home, and no word of what was planted. */
+function holdsNone(text: unknown, ...planted: string[]): void {
+  expect(typeof text).toBe('string');
+  expect(text).not.toContain(os.homedir());
+  for (const p of planted) expect(text).not.toContain(p);
+}
+
+type Carrier = [string, (at: string) => Error, string, string[]];
+/** What the system can throw at a path: [what, the error, Tars's words for it, words the window must not read]. */
+const CARRIERS: Carrier[] = [
+  ['the system refusing',
+    at => Object.assign(new Error(`EACCES: permission denied, scandir '${at}'`), { code: 'EACCES', errno: -13, syscall: 'scandir', path: at }),
+    'the system did not allow it', ['EACCES', 'permission denied', 'scandir']],
+  ['too many files open, which Tars has no words for',
+    at => Object.assign(new Error(`EMFILE: too many open files, scandir '${at}'`), { code: 'EMFILE', errno: -24, syscall: 'scandir', path: at }),
+    '', ['EMFILE', 'too many open files']],
+  ['an error with no code, naming a path',
+    () => new Error(`gone while read, see ${os.homedir()}/.ssh/id_ed25519`),
+    '', ['gone while read', '.ssh']],
+];
+
+/** Each answer: [what, the call that fails, where under the project's folder, the call the window makes, its code, Tars's sentence]. */
+const SITES: Array<[string, string, string[], () => unknown, string, string]> = [
+  ['a folder of a place looked at', 'lstatSync', ['reports', 'deep'], () => listProjectPlace(key, ['reports', 'deep']), 'unreadable', 'deep could not be read'],
+  ['a subfolder\'s list', 'readdirSync', ['reports'], () => listProjectFiles(key, 'reports'), 'unreadable', 'reports could not be read'],
+  ['a place\'s list', 'readdirSync', ['reports', 'deep'], () => listProjectPlace(key, ['reports', 'deep']), 'unreadable', 'deep could not be read'],
+  ['a file opened', 'openSync', ['reports', 'a.md'], () => readProjectFile(key, ['reports'], 'a.md'), 'unreadable', 'It could not be read'],
+];
+const CASES = SITES.flatMap(site => CARRIERS.map(carrier => [site[0], carrier[0], site, carrier] as const));
+
+/** What a save can meet: [what, the error, Tars's words for it, words the window must not read]. */
+const SAVES: Carrier[] = [
+  ['a full disk',
+    at => Object.assign(new Error(`ENOSPC: no space left on device, rename '${at}.tmp' -> '${at}'`), { code: 'ENOSPC', errno: -28, syscall: 'rename', path: at }),
+    'the disk is full', ['ENOSPC', 'no space left', 'rename']],
+  ['the system refusing',
+    at => Object.assign(new Error(`EACCES: permission denied, rename '${at}.tmp' -> '${at}'`), { code: 'EACCES', errno: -13, syscall: 'rename', path: at }),
+    'the system did not allow it', ['EACCES', 'permission denied', 'rename']],
+  ['an error with no code, naming a path',
+    () => new Error(`gone while written, see ${os.homedir()}/.ssh/id_ed25519`),
+    '', ['gone while written', '.ssh']],
+];
+
 describe('what the Vault says when the system refuses', () => {
-  it.todo('1, 2, 4, 6, 7. a folder of a place, a list, a file opened: the sentence, the clause in words, no errno, the log');
-  it.todo('3, 6, 7. a folder counted in a list: why in words, still said, the log');
-  it.todo('5, 6, 7. a save: the file named, the clause in words, the log');
-  it.todo('1, 8. what is gone, and what the Vault refuses on purpose, keep their words, with no errno');
+  it.each(CASES)('1, 2, 4, 6, 7. %s, on %s: the sentence, the clause in words, no errno, the log',
+    (_site, _what, [, call, under, answer, code, sentence], [, planted, words, banned]) => {
+      const at = path.join(real, ...under);
+      const err = planted(at);
+      h.plant = { call, at, err };
+      const said = answer();
+      expect(said).toEqual({ code, error: `${sentence}${words ? `: ${words}` : ''}.` });
+      holdsNone((said as { error: string }).error, ...banned);
+      expect(logged()).toContain(err.message);
+      expect(errored).not.toHaveBeenCalled();
+    });
+
+  it.each(CARRIERS)('3, 6, 7. a folder counted in a list, on %s: why in words, still said, the log', (_what, planted, words, banned) => {
+    const at = path.join(real, 'reports', 'deep');
+    const err = planted(at);
+    h.plant = { call: 'readdirSync', at, err };
+    const listed = listProjectPlace(key, ['reports']);
+    if ('error' in listed) throw new Error(listed.error);
+    const deep = listed.entries.find(e => e.name === 'deep');
+    expect(deep).toEqual({ name: 'deep', type: 'folder', error: words || 'it could not be read' });
+    holdsNone((deep as { error: string }).error, ...banned);
+    expect(listed.entries.map(e => e.name)).toEqual(['deep', 'a.md']);
+    expect(logged()).toContain(err.message);
+    expect(errored).not.toHaveBeenCalled();
+  });
+
+  it.each(SAVES)('5, 6, 7. a save, on %s: the file named, the clause in words, the log', (_what, planted, words, banned) => {
+    const at = path.join(real, 'reports', 'new.md');
+    const err = planted(at);
+    h.plant = { call: 'renameSync', at, err };
+    const said = writeProjectFile(key, ['reports'], 'new.md', '# new', null);
+    expect(said).toEqual({ code: 'unwritable', error: `Could not save new.md${words ? `: ${words}` : ''}.` });
+    holdsNone((said as { error: string }).error, ...banned);
+    expect(fs.existsSync(at)).toBe(false);
+    expect(logged()).toContain(err.message);
+    expect(errored).not.toHaveBeenCalled();
+  });
+
+  it('1, 8. what is gone, and what the Vault refuses on purpose, keep their words, with no errno', () => {
+    expect(listProjectPlace(key, ['reports', 'gone'])).toEqual({ code: 'no_folder', error: `${key}/reports/gone is no longer there.` });
+    expect(readProjectFile(key, ['reports'], 'gone.md')).toEqual({ code: 'not_found', error: 'This file is no longer there.' });
+    expect(listProjectPlace(key, ['node_modules'])).toEqual({ code: 'heavy', error: 'node_modules is not opened: it holds what tools rebuild, not what agents write.' });
+    fs.symlinkSync(os.homedir(), path.join(real, 'reports', 'home'), 'junction');
+    expect(listProjectPlace(key, ['reports', 'home'])).toEqual({ code: 'link', error: 'home is a link: the Vault does not follow it.' });
+  });
 });

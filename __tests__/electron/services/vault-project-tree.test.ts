@@ -209,15 +209,15 @@ describe('T4. one level, in the order the frames show', () => {
     expect(readProjectFile(key, ['briefs'], 'x.md')).toMatchObject({ text: 'x' });
   });
 
-  it.skipIf(!posix || process.getuid?.() === 0)('says a folder that cannot be read, with its code, and lists the rest', () => {
+  it.skipIf(!posix || process.getuid?.() === 0)('says a folder that cannot be read, and why in words, and lists the rest', () => {
     fs.mkdirSync(path.join(dir, 'reports', 'locked'));
     write(path.join(dir, 'reports', 'ok.md'), 'ok');
     fs.chmodSync(path.join(dir, 'reports', 'locked'), 0o000);
     try {
       const listed = listProjectPlace(key, ['reports']);
       if ('error' in listed) throw new Error(listed.error);
-      expect(listed.entries.find(e => e.name === 'locked')).toMatchObject({ type: 'folder', error: 'EACCES' });
-      expect(listProjectPlace(key, ['reports', 'locked'])).toMatchObject({ code: 'unreadable', errno: 'EACCES' });
+      expect(listed.entries.find(e => e.name === 'locked')).toEqual({ name: 'locked', type: 'folder', error: 'the system did not allow it' });
+      expect(listProjectPlace(key, ['reports', 'locked'])).toEqual({ code: 'unreadable', error: 'locked could not be read: the system did not allow it.' });
     } finally {
       fs.chmodSync(path.join(dir, 'reports', 'locked'), 0o700);
     }
