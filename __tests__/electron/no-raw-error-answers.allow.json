@@ -146,7 +146,7 @@
   "electron/services/git-review.ts | if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return { text: stdout ?? '', cut: true };": 1,
   "electron/services/hermes-client.ts | return { baseUrl, reachable: false, authRequired: false, authFlows: [], authProviders: [], signedIn: false, error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/services/hermes-client.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 1,
-  "electron/services/hermes-config.ts | return unusable(`cannot be read (${describeSecretFileError(err)})`);": 1,
+  "electron/services/hermes-config.ts | return unusable(`cannot be read (${describeSecretFileError(err)})`, errorCode(err));": 1,
   "electron/services/hermes-relay.ts | if (!answer) return (err as { relayState?: RelayState } | undefined)?.relayState ?? 'unreachable';": 1,
   "electron/services/hermes-relay.ts | return { state: stateOf(null, err) };": 1,
   "electron/services/hermes-relay.ts | setStatus({ state: stateOf(null, err), lastError: STATE_WORDS[stateOf(null, err)], checkedAt: new Date(now).toISOString() });": 2,

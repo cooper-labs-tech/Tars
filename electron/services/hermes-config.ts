@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { DATA_DIR, privatePath } from '../constants';
 import { defaultHermesConnection, type HermesConnection } from '../types/hermes';
+import { errorCode, type ErrorCode } from '../utils/answer-error';
 import { describeSecretFileError, ensureSecretFileMode, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
 
@@ -90,18 +91,20 @@ export function writeHermesConnection(conn: HermesConnection): void {
  * Hermes: a broken file sent a sandbox's kanban to his board (the Backend's gate
  * of #171). Here the file must read, parse to an object and name the address its
  * mode needs. Null when there is no file; otherwise the reason, which never quotes
- * the file: it holds the gateway's token.
+ * the file: it holds the gateway's token. The reason names the file by its full
+ * path, for the log; `code` is what the window gets of it (malformed, or the
+ * cause's own code when the file could not be read).
  */
-export function configuredHermesConnection(): { conn: HermesConnection } | { unusable: string } | null {
+export function configuredHermesConnection(): { conn: HermesConnection } | { unusable: string; code?: ErrorCode } | null {
   moved();
   if (!fs.existsSync(HERMES_CONNECTION_FILE)) return null;
-  const unusable = (why: string) => ({ unusable: `${HERMES_CONNECTION_FILE} ${why}: save the connection again in Settings, Hermes.` });
+  const unusable = (why: string, code: ErrorCode | undefined = 'malformed') => ({ unusable: `${HERMES_CONNECTION_FILE} ${why}: save the connection again in Settings, Hermes.`, code });
   let parsed: unknown;
   try {
     ensureSecretFileMode(HERMES_CONNECTION_FILE);
     parsed = JSON.parse(fs.readFileSync(HERMES_CONNECTION_FILE, 'utf-8'));
   } catch (err) {
-    return unusable(`cannot be read (${describeSecretFileError(err)})`);
+    return unusable(`cannot be read (${describeSecretFileError(err)})`, errorCode(err));
   }
   if (!parsed || typeof parsed !== 'object') return unusable('holds no connection');
   const file = withoutToken(parsed as Partial<HermesConnection>);

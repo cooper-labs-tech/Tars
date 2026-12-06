@@ -84,6 +84,8 @@ const HERMES_DESKTOP_REGISTRY = path.join(path.dirname(HERMES_DESKTOP_CONFIG), '
 
 const readConnection = readHermesConnection;
 const writeConnection = writeHermesConnection;
+/** What the window reads of a connection file Tars cannot use (viaGateway). */
+const CONNECTION_UNUSABLE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes.';
 
 /**
  * The connection as the Hermes form gets it: its dashboard token as the mask,
@@ -105,12 +107,17 @@ function keepToken(incoming: HermesConnection, kept: string | undefined): Hermes
  * A call to the gateway, with the connection a file names: never the default
  * port for a file that is missing or broken (configuredHermesConnection), which
  * on JeanBrasse's machine is the SSH tunnel to his Hermes. The Settings form still
- * shows the default, to be saved (hermes:connection:get).
+ * shows the default, to be saved (hermes:connection:get). A file Tars cannot use
+ * is answered in Tars's words and a code; its path, and what is wrong with it, go
+ * to the log.
  */
-async function viaGateway<T>(call: (conn: HermesConnection) => Promise<T>): Promise<T | { success: false; error: string }> {
+async function viaGateway<T>(call: (conn: HermesConnection) => Promise<T>): Promise<T | { success: false; error: string; code?: ErrorCode }> {
   const configured = configuredHermesConnection();
   if (!configured) return { success: false, error: 'Hermes is not configured. Set it up in Settings.' };
-  if ('unusable' in configured) return { success: false, error: configured.unusable };
+  if ('unusable' in configured) {
+    console.warn(`[hermes] ${configured.unusable}`);
+    return { success: false, error: CONNECTION_UNUSABLE, code: configured.code };
+  }
   try {
     return await call(configured.conn);
   } catch (err) {
