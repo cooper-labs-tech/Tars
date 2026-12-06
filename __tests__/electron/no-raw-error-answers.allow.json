@@ -138,7 +138,6 @@
   "electron/services/error-triage.ts | if (!(err instanceof Error)) return String(err);": 1,
   "electron/services/error-triage.ts | log(`Sentry ${g.name}: the go-ahead could not be asked (${messageOf(err)}); asked again at the next poll`);": 1,
   "electron/services/error-triage.ts | log(`the poll failed: ${messageOf(err)}`);": 1,
-  "electron/services/error-triage.ts | refusal = `Hermes did not answer: ${messageOf(err)}`;": 1,
   "electron/services/error-triage.ts | return { broken: messageOf(err) };": 4,
   "electron/services/error-triage.ts | return { error: `Sentry did not answer: ${messageOf(err)}` };": 1,
   "electron/services/error-triage.ts | return cause ? `${err.message} (${cause.code || cause.message})` : err.message;": 2,
