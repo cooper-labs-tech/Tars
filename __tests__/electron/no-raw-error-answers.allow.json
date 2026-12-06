@@ -158,7 +158,6 @@
   "electron/services/kanban-board.ts | return unreachable(err);": 1,
   "electron/services/mcp-http-client.ts | return { reachable: false, tools: [], error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/services/mcp-orchestrator.ts | reportUnrunnable(err);": 3,
-  "electron/services/memory-hub.ts | detail: err instanceof Error ? err.message : String(err),": 1,
   "electron/services/memory-hub.ts | errors.push({ source: 'hermes', error: err instanceof Error ? err.message : String(err) });": 1,
   "electron/services/memory-hub.ts | errors.push({ source: id, error: err instanceof Error ? err.message : String(err) });": 1,
   "electron/services/memory-hub.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 2,

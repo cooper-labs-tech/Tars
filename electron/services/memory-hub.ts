@@ -14,7 +14,8 @@ import {
   fetchHermesMemoryState,
   appendHermesMemory,
 } from './hermes-client';
-import type { HermesConnection } from '../types/hermes';
+import { gatewayAdvice, type HermesConnection } from '../types/hermes';
+import { answerError, errorCode, Refusal } from '../utils/answer-error';
 
 /**
  * One memory for every agent, whatever CLI it runs.
@@ -660,12 +661,16 @@ export async function memoryStatus(opts: {
         detail: `provider ${active}, ${count} file${count === 1 ? '' : 's'} readable`,
       });
     } catch (err) {
+      // What the Brain page shows: the board's advice, chosen by the cause's code; a Refusal's words; otherwise Tars's
+      // sentence. Never the error's own words, which name the address as it was typed: they go to the log.
+      const advice = err instanceof Refusal ? undefined : gatewayAdvice(errorCode(err), hermes);
+      if (advice) console.warn(`[memory-hub] ${advice}`, err);
       out.push({
         id: 'hermes',
         label: 'Hermes memory',
         configured: true,
         reachable: false,
-        detail: err instanceof Error ? err.message : String(err),
+        detail: advice ?? answerError('memory-hub', err, 'Tars could not read the Hermes memory.').error,
       });
     }
   })());
