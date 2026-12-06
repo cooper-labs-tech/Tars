@@ -18,7 +18,7 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    `toString()`, `+`, `JSON.stringify()`, git's `.stderr`; a catch binding of any name, a `.catch` or an error
  *    listener's parameter, a helper's `err`, a node callback's `stderr`, a stream's stderr text; an alias (`const`, or
  *    a `let` assigned in the catch), a stored property, a pushed list, an error's code shown, the bare error handed to
- *    a helper, a concise arrow body.
+ *    a helper, a concise arrow body, answerError's own sentence holding it (found by a mutant).
  * 4. A Refusal carries what it must not:an error's text in a hole, or a path of Tars's own (a
  *    `*_FILE`, `*_DIR` or `*_PATH` constant, homedir(), getPath()).
  * 5. It counts what shows nothing: a log line (and a helper called inside one), answerError, errorCode,
@@ -83,7 +83,9 @@ describe('no error\'s own text leaves main', () => {
     ['a Refusal with an error\'s text', CATCH('throw new Refusal(`Done, but the folder could not be moved (${err}).`);')],
     ['a Refusal holding a path of Tars\'s own', 'if (!list) throw new Refusal(`${PROJECTS_FILE} holds no list.`);'],
     ['a Refusal holding the home folder',"throw new Refusal(`Nothing was found in ${path.join(os.homedir(), '.tars')}.`);"],
-    ['a branch beside a tested helper', CATCH("return refused(err) ? 'Tars could not do it.' : (err as Error).message;")],    ['an error handed up with words of its own', "function explain(err: unknown) { return full ? new NoTerminalLeft() : new Error(`no terminal: ${err}`); }"],
+    ['a branch beside a tested helper', CATCH("return refused(err) ? 'Tars could not do it.' : (err as Error).message;")],
+    ['an error\'s text in answerError\'s own sentence', CATCH("return { success: false, ...answerError('x', err, `Tars could not do it (${(err as Error).message}).`) };")],
+    ['an error handed up with words of its own', "function explain(err: unknown) { return full ? new NoTerminalLeft() : new Error(`no terminal: ${err}`); }"],
   ];
   it.each(COUNTED)('3, 4. it counts %s, once', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts').map(use => use.text)).toHaveLength(1);
