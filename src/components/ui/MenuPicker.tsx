@@ -65,6 +65,7 @@ export function MenuPicker<T extends string = string>({
   leading,
   label,
   mono = false,
+  placement = 'top-start',
 }: {
   value: T;
   options: MenuPickerOption<T>[];
@@ -77,6 +78,12 @@ export function MenuPicker<T extends string = string>({
   /** The trigger's words. The current option's label when absent. */
   label?: string;
   mono?: boolean;
+  /**
+   * Where the panel opens: above the trigger from its left edge, as in a
+   * composer, or below it from its right edge, for a picker at the top of a
+   * page whose row ends at the window's edge (Plugins' filters).
+   */
+  placement?: 'top-start' | 'bottom-end';
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -239,7 +246,7 @@ export function MenuPicker<T extends string = string>({
           tabIndex={-1}
           aria-activedescendant={highlighted}
           // Focused, it draws no ring of its own: the highlighted row is where the focus shows.
-          className="absolute z-[90] bottom-full mb-1.5 left-0 w-max min-w-[220px] max-w-[min(24rem,calc(100vw-2rem))] max-h-[320px] overflow-y-auto border border-border bg-card p-1 outline-none"
+          className={`absolute z-[90] ${placement === 'bottom-end' ? 'top-full mt-1.5 right-0' : 'bottom-full mb-1.5 left-0'} w-max min-w-[220px] max-w-[min(24rem,calc(100vw-2rem))] max-h-[320px] overflow-y-auto border border-border bg-card p-1 outline-none`}
         >
           {options.map((o, i) => (
             <Fragment key={o.value}>
