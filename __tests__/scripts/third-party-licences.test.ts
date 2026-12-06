@@ -101,7 +101,7 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *     a. rendererPackages does not hand over the files the graph names, so nothing can tell the polyfill shipped;
  *     b. the polyfill ships and its packages are not listed, each as "<name> <version> (bundled in next <v>'s
  *        <what>)", with the parts that ship it, the table's copyright lines, its licence's standard text from
- *        licenses/ and where its facts came from;
+ *        licenses/ and where its facts came from; or listed once per part that ships the file, not once;
  *     c. listed when the polyfill does not ship (another file of next does);
  *     d. held to no next version: the bundles are in scripts/third-party/next-vendored.json, reviewed for one next,
  *        and another next stops the pack;
@@ -623,6 +623,14 @@ describe('17. the packages a file of next bundles: its nomodule polyfill', () =>
   it('b. reads the polyfill\'s path as the graph gives it, [project]/ and a transform after the file included', () => {
     const text = list(polyTree(), part([`[project]/node_modules/next/${POLY} { x => "y" }`]), { vendored: TABLE });
     expect(tp.sectionTitles(text)).toContain('core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)');
+  });
+
+  it('b. lists each of them once, with every part that ships the polyfill', () => {
+    const parts = [...part([`node_modules/next/${POLY}`]), { label: 'the main process', dirs: ['node_modules/next'], files: [`node_modules/next/${POLY}`] }];
+    const text = list(polyTree(), parts, { vendored: TABLE });
+    const titles = tp.sectionTitles(text);
+    expect(titles.filter(t => t.startsWith('core-js '))).toEqual(['core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)']);
+    expect(section(text, 'core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)')).toMatch(/Shipped by: the main process, the renderer\n/);
   });
 
   it('c. lists none of them when another file of next ships and the polyfill does not', () => {
