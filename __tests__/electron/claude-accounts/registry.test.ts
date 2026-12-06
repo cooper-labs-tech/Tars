@@ -33,7 +33,11 @@
  *   is lost. Each is a Refusal, word for word;
  * - a file the system will not let Tars read said with its errno code,
  *   "(EACCES)", which means nothing on a screen: the page reads the cause in
- *   words, or none when Tars cannot name it, and the error goes to the log.
+ *   words, or none when Tars cannot name it, and the error goes to the log;
+ * - that error logged on every read: the Settings page asks on each list,
+ *   refresh and toggle, so one broken file fills the log with the same line.
+ *   It is logged once, and again when what is wrong changes, or comes back
+ *   after the file was fine.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
