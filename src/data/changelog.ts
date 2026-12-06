@@ -12,6 +12,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-06',
     updates: [
       'Tars never writes over agents it could not read. When your agents file is damaged or cannot be opened, Tars leaves it as it is, keeps a copy beside it, and tells you so with Retry; until it can read the file, no agent is created, nothing is saved over it, and the tasks waiting in your agents\' queues wait for it. Until now the next start replaced it with an empty list, and your agents were gone.',
+      'Settings, System says why it offers no folder to remove when Tars could not read your agents, or could not look through your projects\' .worktrees. It said "None", as if every folder belonged to a worktree.',
     ],
   },
   {

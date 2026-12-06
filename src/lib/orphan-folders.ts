@@ -74,6 +74,9 @@ export function changedLabel(iso: string | null, now = new Date()): string {
 
 export const removeLabel = (count: number) => `remove ${count} ${plural(count, 'folder')}`;
 
+/** The row's sentence when the listing itself failed: what Tars could not do, never "None". The failure goes to the console. */
+export const LISTING_FAILED = 'Tars could not look through your projects\' .worktrees, so no folder is offered.';
+
 /** The row's sentence over its list, or that there is none: never that every folder is known when git could not list a project. */
 export function listingHint(listing: Pick<OrphanListing, 'count' | 'totalBytes' | 'unreadProjects'>): string {
   const { count, totalBytes } = listing;
