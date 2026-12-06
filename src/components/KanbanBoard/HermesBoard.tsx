@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { Button, Dropdown, Input, LoadingPanel, PanelCaption, Textarea, PageHeader } from '@/components/ui';
 import { DialogShell } from '@/components/ui';
 import { describeHermesFailure } from './hermes-error';
+import { oneLine } from '@/lib/one-line';
 
 /**
  * Hermes-backed board. The harness - task lifecycle, workers, runs - lives in
@@ -143,24 +144,32 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     }
   };
 
+  // The task the dialog is open on: an answer for another one (opened, closed, then another opened before the
+  // gateway answered) is dropped, never shown as the open task nor named by its Delete.
+  const openedRef = useRef<string | null>(null);
+
   const openTask = async (id: string) => {
+    openedRef.current = id;
     setSelectedId(id);
     setDetail(null);
     setDetailError(null);
     setDetailLoading(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanGetTask({ taskId: id });
+      if (openedRef.current !== id) return;
       if (!r?.success) { setDetailError(r?.error || 'Could not load the task.'); return; }
       const d = r.detail as HermesTaskDetail;
       setDetail(d);
       setAssigneeDraft(d.task?.assignee ?? '');
     } finally {
-      setDetailLoading(false);
+      if (openedRef.current === id) setDetailLoading(false);
     }
   };
 
   const closeTask = () => {
+    openedRef.current = null;
     setSelectedId(null);
+    setDetailLoading(false);
     setDetail(null);
     setDetailError(null);
     setCommentDraft('');
@@ -209,8 +218,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
   const deleteTask = async () => {
     if (!selectedId) return;
     // Asks first, as the app's other deletes do (an agent, a schedule in Hermes, a template): the task goes from the
-    // gateway, not only from this board. Named by its title, or by its id when the task could not be read.
-    if (!window.confirm(`Delete the task "${detail?.task?.title || selectedId}" in Hermes?`)) return;
+    // gateway, not only from this board. Named by its title, or by its id when the task could not be read, and by
+    // its title only when the detail read is this task's. The title is the gateway's, written by whoever wrote the
+    // task: on one line and cut (oneLine), so it cannot write the question.
+    const title = detail?.task?.id === selectedId ? detail.task.title : undefined;
+    if (!window.confirm(`Delete the task "${oneLine(title || selectedId)}" in Hermes?`)) return;
     setBusy(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanDeleteTask({ taskId: selectedId });

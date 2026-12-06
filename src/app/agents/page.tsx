@@ -24,6 +24,7 @@ import type { AgentPermissionMode } from '@/types/agent';
 import { templateModeOf } from '@/lib/plan-mode';
 import { agentDeletedNotice, type DeletedNotice } from '@/lib/chat-deleted';
 import { ipcReason } from '@/lib/ipc-error';
+import { oneLine } from '@/lib/one-line';
 
 // The words the cards print, in the frames' order: stopped sits between idle
 // and error (`Agent stopped · who and why`), asleep between idle and stopped
@@ -240,7 +241,7 @@ export default function AgentsPage() {
         : `\n\nIts worktree ${agent.worktreePath} is removed. ${kept}`;
     }
 
-    if (!window.confirm(`Delete "${agentName}"? This stops it and cannot be undone.${worktreeNote}`)) return;
+    if (!window.confirm(`Delete "${oneLine(agentName)}"? This stops it and cannot be undone.${worktreeNote}`)) return;
     const notice = agentDeletedNotice(await removeAgent(agentId), agentName);
     if (notice) setDeleted(notice);
   }, [agents, removeAgent]);
@@ -251,7 +252,7 @@ export default function AgentsPage() {
     // window.prompt throws in Electron renderers; confirm() works. The name
     // can be edited afterwards in the Templates manager.
     const name = agent.name?.trim() || `Agent ${agent.id.slice(0, 4)}`;
-    if (!window.confirm(`Save "${name}" as a template? (You can rename it in Templates.)`)) return;
+    if (!window.confirm(`Save "${oneLine(name)}" as a template? (You can rename it in Templates.)`)) return;
     const result = await createTemplate({
       displayName: name.trim(),
       description: `Saved from agent "${agent.name ?? ''}"`.trim(),

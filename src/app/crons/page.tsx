@@ -9,6 +9,7 @@ import {
 // Hermes sends `schedule` as an object, not a string. Putting it straight into
 // JSX threw React error #31 and killed the whole document - see schedule-text.ts.
 import { formatSchedule, scheduleExpression, type CronSchedule } from './schedule-text';
+import { oneLine } from '@/lib/one-line';
 
 // Row actions are words, not glyphs (R7): 26px bordered lowercase-mono
 // buttons, 8px apart, in the same order on every row.
@@ -186,7 +187,7 @@ export default function CronsPage() {
   }
 
   async function remove(job: CronJob) {
-    if (!confirm(`Delete the schedule "${job.name || job.title || job.id}" in Hermes?`)) return;
+    if (!confirm(`Delete the schedule "${oneLine(job.name || job.title || job.id)}" in Hermes?`)) return;
     setBusyId(job.id);
     try {
       await window.electronAPI?.hermes?.cronDelete({ jobId: job.id, profile: job.profile });
