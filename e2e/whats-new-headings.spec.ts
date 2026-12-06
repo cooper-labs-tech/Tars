@@ -52,14 +52,15 @@ test('each What\'s New release is a level 2 heading that looks as the version di
     await expect(page.getByRole('heading', { name: 'What\'s New', exact: true })).toBeVisible({ timeout: 60_000 });
 
     // 1, 2: one level 2 heading per release, named by its version, in order.
-    const headings = page.getByRole('heading', { level: 2 });
+    // The window holds level 2 headings of its own: count those named as a version.
+    const headings = page.getByRole('heading', { level: 2 }).filter({ hasText: /^\s*\d+\.\d+\.\d+\s*$/ });
     await expect(headings).toHaveCount(CHANGELOG.length, { timeout: 30_000 });
     seen.headings = (await headings.allTextContents()).map(t => t.trim());
     expect(seen.headings).toEqual(CHANGELOG.map(r => r.version));
 
     // 3: the newest release's heading against a span of the same classes, beside it.
-    seen.style = await page.evaluate((props) => {
-      const h = Array.from(document.querySelectorAll('h2')).find(el => el.textContent?.trim()) as HTMLElement;
+    seen.style = await page.evaluate(([props, newest]) => {
+      const h = Array.from(document.querySelectorAll('h2')).find(el => el.textContent?.trim() === newest) as HTMLElement;
       const span = document.createElement('span');
       span.className = h.className;
       span.textContent = h.textContent;
@@ -71,7 +72,7 @@ test('each What\'s New release is a level 2 heading that looks as the version di
       const box = [h.getBoundingClientRect().height, span.getBoundingClientRect().height];
       span.remove();
       return { props: out, heights: box };
-    }, [...PROPS]);
+    }, [[...PROPS], CHANGELOG[0].version] as const);
     const style = seen.style as { props: Record<string, [string, string]>; heights: [number, number] };
     for (const p of PROPS) {
       // An inline span and the heading differ in display by nature; the rest must match.

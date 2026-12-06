@@ -80,7 +80,8 @@ test('the Logs search has a name and a visible focus, says when a regex is searc
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${DEV_URL}/logs`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 90_000 });
-    const pick = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) });
+    // An agent of the list, not a result row: its name ends on its chunk count.
+    const pick = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}.* chunks$`) });
     await expect(pick('Indexer')).toHaveCount(1, { timeout: 60_000 });
     await expect(pick('Reviewer')).toHaveCount(1);
 
