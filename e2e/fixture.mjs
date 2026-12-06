@@ -194,19 +194,26 @@ export async function markWhatsNewSeen(page, key, lastSeen) {
   }, [key, lastSeen]);
 }
 
-/** The rule that hides Next's dev indicator, as the pictures take it (e2e/screenshot.css). */
-const DEV_INDICATOR_CSS = fs.readFileSync(path.join(process.cwd(), 'e2e', 'screenshot.css'), 'utf8');
+/**
+ * The one rule that hides Next's dev overlay, the same as e2e/screenshot.css's for the pictures. Written
+ * here, not read from that file, so a rule added there for the pictures alone never reaches the clicks.
+ */
+const DEV_INDICATOR_CSS = 'nextjs-portal { display: none !important; }';
 
 /**
- * Next's dev indicator hidden for the clicks too, in this document and every one the page loads after.
+ * Next's dev indicator hidden for the clicks too, in this document and every one the page loads after,
+ * and the page's uncaught errors, returned, for the spec to assert empty.
  *
  * The suite drives `next dev`, whose indicator sits in the window's bottom left corner, over B's main
  * menu at the sidebar's foot: 36 pixels wide on Home's icon, 124 with a count of issues, over Workspace
  * and Kanban as well. Playwright then waits 30 s on "<nextjs-portal> intercepts pointer events" and the
  * spec times out (QA's D3 on #766). A packaged Tars has no indicator: hidden, the app is the one a user
- * clicks. A page error still reaches the spec's own listener.
+ * clicks. Next mounts its whole dev overlay in that element, the dialog that shows a runtime error
+ * included, so hiding it hides the error too: the list returned is where the spec sees it instead.
  */
 export async function hideDevIndicator(page) {
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(String(error)));
   await page.addInitScript(css => {
     const add = () => {
       const style = document.createElement('style');
@@ -217,6 +224,7 @@ export async function hideDevIndicator(page) {
     else document.addEventListener('DOMContentLoaded', add, { once: true });
   }, DEV_INDICATOR_CSS);
   await page.addStyleTag({ content: DEV_INDICATOR_CSS });
+  return pageErrors;
 }
 
 /**
