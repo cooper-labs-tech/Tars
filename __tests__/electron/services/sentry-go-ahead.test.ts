@@ -51,6 +51,14 @@ vi.mock('electron', () => ({ app: electronApp }));
  *     archived and handed on), rather than being refused as an answer already being decided.
  * 16. A phone's answer neither "oui" nor "non" decides something, or asks again on the relay, rather than being refused
  *     with the request still open.
+ * Written on 2026-12-06, before their code, for the Audit's M2 and N2 on #806: every write of the go-aheads reads the
+ * file again and changes only what its step owns, with no wait between the read and the write.
+ * 17. A poll that waited for Sentry writes back its copy of the go-aheads from before the wait: a "oui" given meanwhile
+ *     is undone, the go-ahead asking again, so a second "oui" hands the task on twice and the orchestrator is told twice.
+ * 18. The same when the poll waited for the relay to send a request.
+ * 19. The same when Telegram's answer that is neither word waited for the request to be asked again.
+ * 20. An answer refused while another is being decided does not say to reply again should that one fail, so it is lost
+ *     when the board refuses the first.
  *
  * Sentry is a real HTTP server on the loopback, Hermes's board the fake of fixtures/fake-hermes.ts, the plugin a real
  * HTTP stand-in (fixtures/fake-tars-relay.ts) behind the real relay channel; the real triage is loaded again to play
@@ -79,6 +87,9 @@ function issue(n: number, extra: Record<string, unknown> = {}) {
 let sentry: http.Server;
 let sentryApi: string;
 let issues: unknown[];
+/** Sentry answers once this settles, when set; `sentryWaiting` once a poll waits on it. */
+let sentryHold: Promise<void> | null;
+let sentryWaiting: boolean;
 let plugin: FakeRelay;
 let relay: Relay;
 let triage: Triage;
@@ -95,7 +106,10 @@ beforeAll(async () => {
   sentry = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://sentry.test');
     if (url.pathname !== ISSUES_PATH) return void res.writeHead(404).end('{}');
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(issues));
+    const answer = () => void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(issues));
+    if (!sentryHold) return answer();
+    sentryWaiting = true;
+    void sentryHold.then(answer);
   });
   await new Promise<void>(resolve => sentry.listen(0, '127.0.0.1', resolve));
   sentryApi = `http://127.0.0.1:${(sentry.address() as AddressInfo).port}/api/0`;
@@ -140,6 +154,8 @@ beforeEach(async () => {
   fs.rmSync(path.join(os.homedir(), '.tars-private'), { recursive: true, force: true });
   seenFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tars-go-ahead-')), 'error-triage.json');
   issues = [issue(1)];
+  sentryHold = null;
+  sentryWaiting = false;
   plugin.mode = 'ok';
   plugin.sends.length = 0;
   plugin.replies.length = 0;
@@ -440,7 +456,7 @@ describe("a phone's answer (S13: the first answer wins, on whichever channel)", 
     expect(told).toEqual([]);
   });
 
-  it('15. a phone\'s "oui" while a "non" from Telegram waits for the board is refused, and the task is archived only', async () => {
+  it('15, 20. a phone\'s "oui" while a "non" from Telegram waits for the board is refused, saying to reply again should that fail, and the task is archived only', async () => {
     await triage.triageOnce(deps());
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -455,7 +471,7 @@ describe("a phone's answer (S13: the first answer wins, on whichever channel)", 
     const telegram = reply('non');
     await until(() => archiving);
     expect(archiving).toBe(true);
-    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: false, refused: 'deciding' });
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: false, refused: 'deciding', why: expect.stringMatching(/TARS-1[\s\S]*fails[\s\S]*reply again/) });
     release();
     await telegram;
 
@@ -471,6 +487,73 @@ describe("a phone's answer (S13: the first answer wins, on whichever channel)", 
     expect(told).toEqual([]);
     expect(taskOf().status).toBe('scheduled');
     expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: true, state: 'released' });
+  });
+
+  /** The relay's send, held until `go()`; `sending()` once a request waits on it. */
+  const heldSend = () => {
+    let go!: () => void;
+    const held = new Promise<void>(resolve => { go = resolve; });
+    let sending = false;
+    const send: Relay['relaySend'] = async (message, at) => {
+      sending = true;
+      await held;
+      return relay.relaySend(message, at);
+    };
+    const over = { relay: { enabled: relay.relayEnabled, send, wasSent: relay.relayWasSent, onReply: relay.onRelayReply, tellUser: relay.tellUser } };
+    return { go: () => go(), sending: () => sending, over };
+  };
+  /** A second "oui" from the phone finds the go-ahead released, and the orchestrator has been told once. */
+  const releasedOnce = async () => {
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: false, refused: 'decided', state: 'released' });
+    expect(told).toEqual([expect.objectContaining({ project: PROJECT, message: expect.stringMatching(/TARS-1/) })]);
+    expect(taskOf().status).toBe('scheduled');
+  };
+
+  it('17. a phone\'s "oui" while a poll waits for Sentry stays: the poll adds its new error alone, and a second "oui" is refused', async () => {
+    await triage.triageOnce(deps());
+    issues = [issue(1), issue(2)];
+    let answer!: () => void;
+    sentryHold = new Promise<void>(resolve => { answer = resolve; });
+    const poll = triage.triageOnce(deps());
+    await until(() => sentryWaiting);
+    expect(sentryWaiting).toBe(true);
+
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: true, state: 'released' });
+    answer();
+    await poll;
+
+    expect(asks(2)).toHaveLength(1);
+    await releasedOnce();
+  });
+
+  it('18. a phone\'s "oui" while the poll waits for the relay to send the request stays, and a second "oui" is refused', async () => {
+    const send = heldSend();
+    const poll = triage.triageOnce(deps(send.over));
+    await until(send.sending);
+    expect(send.sending()).toBe(true);
+
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: true, state: 'released' });
+    send.go();
+    await poll;
+
+    expect(asks()).toHaveLength(1);
+    await releasedOnce();
+  });
+
+  it('19. a phone\'s "oui" while Telegram\'s answer that is neither word is asked again stays, and a second "oui" is refused', async () => {
+    await triage.triageOnce(deps());
+    const send = heldSend();
+    triage.listenForGoAheads(deps(send.over));
+    const telegram = reply('peut-être');
+    await until(send.sending);
+    expect(send.sending()).toBe(true);
+
+    expect(await triage.answerGoAheadFromPhone(ID, 'oui', now)).toMatchObject({ ok: true, state: 'released' });
+    send.go();
+    await telegram;
+
+    expect(asks()).toHaveLength(2);
+    await releasedOnce();
   });
 });
 

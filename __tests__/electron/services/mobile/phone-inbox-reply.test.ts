@@ -22,6 +22,10 @@
  *  8. (S13) A reply to a Sentry go-ahead is typed into a chat, rather than taken as the go-ahead's answer, the first
  *     answer winning on whichever channel: "oui" from the phone releases it, and a second answer is 409 with what it
  *     was; an answer neither "oui" nor "non" is 400 and sends nothing on the relay; with the triage not running, 503.
+ * Written on 2026-12-06, before its code, for the Audit's M1 on #806 (the route asks for the right to write only):
+ *  9. A phone paired without the right to answer answers a question or decides a Sentry go-ahead through a reply,
+ *     rather than 403 in the verifier's own words with nothing decided: the question still open, the go-ahead still
+ *     asking, nobody told; or a reply to a report or to a message asks for more than the right to write.
  * The go-ahead answered on Telegram and on the phone at once: sentry-go-ahead.test.ts, behind the real relay.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -47,11 +51,18 @@ import { ownerWords } from '../../../../electron/services/owner-words';
 import { keepForOwner, ownerInbox } from '../../../../electron/services/owner-inbox';
 import { listenForGoAheads } from '../../../../electron/services/error-triage';
 import { replyToInbox } from '../../../../electron/services/mobile/phone-acts';
+import type { MobileRight } from '../../../../electron/services/mobile/device-registry';
 import type { AgentStatus } from '../../../../electron/types';
 
 const ZW = String.fromCodePoint(0x200b);
 const LINE = 'Message from the user via phone: ';
 const INBOX = () => path.join(os.homedir(), '.tars-private', 'owner-inbox.json');
+const QUESTIONS = () => path.join(os.homedir(), '.tars-private', 'user-questions.json');
+
+/** A phone's rights, as its record holds them: a reply to a question or a go-ahead needs `answer` (the Audit's M1). */
+const FULL = { rights: ['read', 'write', 'answer'] as MobileRight[] };
+const WRITE = { rights: ['read', 'write'] as MobileRight[] };
+const reply = (id: string, body: unknown, phone = FULL) => replyToInbox(id, body, Date.now(), phone);
 
 let dir = '';
 let project = '';
@@ -84,7 +95,8 @@ function kept(message: { text: string; kind: 'question' | 'report' | 'sentry'; r
 
 beforeEach(async () => {
   fs.rmSync(INBOX(), { force: true });
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-reply-'));
+  fs.rmSync(QUESTIONS(), { force: true });
+  dir =fs.mkdtempSync(path.join(os.tmpdir(), 'phone-reply-'));
   project = path.join(dir, 'tars');
   fs.mkdirSync(project);
   agents.clear();
@@ -101,7 +113,7 @@ describe("a phone's reply to an item of the owner's inbox", () => {
   it("1. to Tars's report: the project's inbox chat, under the phone's line, saying what it answers, the report not retyped", async () => {
     const id = kept({ text: 'Release 2.1.0 is cut.', kind: 'report', ref: 'report:r1' });
 
-    expect(await replyToInbox(id, { text: 'Ship it' })).toEqual({ status: 200, body: { state: 'started' } });
+    expect(await reply(id, { text: 'Ship it' })).toEqual({ status: 200, body: { state: 'started' } });
     expect(launched.map((l) => l.id)).toEqual(['lead']);
     expect(launched[0].options?.sender).toEqual({ kind: 'user', via: 'phone' });
     expect(launched[0].prompt.startsWith(`${LINE}\n`)).toBe(true);
@@ -117,7 +129,7 @@ describe("a phone's reply to an item of the owner's inbox", () => {
     store.setRunner(chat.id, 'runner');
     const id = kept({ text: 'Tagged v2.1.0.', kind: 'report', ref: 'message:m1', chatId: chat.id, from: { agentId: 'runner', name: 'runner' } });
 
-    expect((await replyToInbox(id, { text: 'Go ahead' })).status).toBe(200);
+    expect((await reply(id, { text: 'Go ahead' })).status).toBe(200);
     expect(launched.map((l) => l.id)).toEqual(['runner']);
     expect(launched[0].prompt).toMatch(/Reply to your message of [^\n]+:\nGo ahead/);
     expect(phoneWords().map((w) => [w.text, w.chatId])).toEqual([['Go ahead', chat.id]]);
@@ -125,13 +137,13 @@ describe("a phone's reply to an item of the owner's inbox", () => {
 
     expect(store.remove(chat.id, () => [])).toEqual({ success: true });
     launched.length = 0;
-    expect((await replyToInbox(id, { text: 'Still there?' })).status).toBe(200);
+    expect((await reply(id, { text: 'Still there?' })).status).toBe(200);
     expect(launched.map((l) => l.id)).toEqual(['lead']);
   });
 
   it('3. to a question: taken as its answer, never typed as a message; one Tars does not keep is 404', async () => {
     const id = kept({ text: 'Which tag?', kind: 'question', ref: `question:${randomUUID()}` });
-    const r = await replyToInbox(id, { text: 'v2.1.0' });
+    const r = await reply(id, { text: 'v2.1.0' });
     expect(r.status).toBe(404);
     expect(launched).toEqual([]);
     expect(phoneWords()).toEqual([]);
@@ -139,21 +151,21 @@ describe("a phone's reply to an item of the owner's inbox", () => {
 
   it('4. to a word from Tars: 409, it reaches nobody, nothing typed', async () => {
     const id = kept({ text: 'Passed to lead.', kind: 'report', ref: `notice:${randomUUID()}` });
-    const r = await replyToInbox(id, { text: 'Thanks' });
+    const r = await reply(id, { text: 'Thanks' });
     expect(r).toMatchObject({ status: 409, body: { error: expect.stringMatching(/word from Tars/) } });
     expect(launched).toEqual([]);
     expect(phoneWords()).toEqual([]);
   });
 
   it('5. an id the inbox does not list is 404; an item kept before Tars kept where a reply goes is 409', async () => {
-    expect((await replyToInbox(randomUUID(), { text: 'Hello' })).status).toBe(404);
+    expect((await reply(randomUUID(), { text: 'Hello' })).status).toBe(404);
     const old = kept({ text: 'Old report.', kind: 'report', ref: 'report:old' }, Date.now() - 31 * 24 * 3_600_000);
-    expect((await replyToInbox(old, { text: 'Hello' })).status).toBe(404);
+    expect((await reply(old, { text: 'Hello' })).status).toBe(404);
     const ahead = kept({ text: 'Ahead.', kind: 'report', ref: 'report:ahead' }, Date.now() + 3_600_000);
-    expect((await replyToInbox(ahead, { text: 'Hello' })).status).toBe(404);
+    expect((await reply(ahead, { text: 'Hello' })).status).toBe(404);
     // Written as 2.0.6 kept it: no ref.
     fs.writeFileSync(INBOX(), JSON.stringify([{ id: 'before', at: new Date(Date.now() - 1_000).toISOString(), kind: 'report', from: { kind: 'tars' }, text: 'Before.' }]));
-    expect(await replyToInbox('before', { text: 'Hello' })).toMatchObject({ status: 409 });
+    expect(await reply('before', { text: 'Hello' })).toMatchObject({ status: 409 });
     expect(launched).toEqual([]);
     expect(phoneWords()).toEqual([]);
   });
@@ -171,11 +183,11 @@ describe("a phone's reply to an item of the owner's inbox", () => {
   it('7. refuses a body past what it may say: 400, nothing typed, nothing recorded; at the cap, whole', async () => {
     const id = kept({ text: 'Release 2.1.0 is cut.', kind: 'report', ref: 'report:r7' });
     for (const body of [undefined, null, 'hi', [], {}, { text: 7 }, { text: '' }, { text: ` ${ZW} \n ` }, { text: 'x'.repeat(4_097) }]) {
-      expect((await replyToInbox(id, body)).status, JSON.stringify(body)?.slice(0, 30)).toBe(400);
+      expect((await reply(id, body)).status, JSON.stringify(body)?.slice(0, 30)).toBe(400);
     }
     expect(launched).toEqual([]);
     expect(phoneWords()).toEqual([]);
-    expect((await replyToInbox(id, { text: 'y'.repeat(4_096) })).status).toBe(200);
+    expect((await reply(id, { text: 'y'.repeat(4_096) })).status).toBe(200);
     expect(launched[0].prompt).toContain('y'.repeat(4_096));
   });
 
@@ -184,7 +196,7 @@ describe("a phone's reply to an item of the owner's inbox", () => {
     const id = kept({ text: 'Sentry, a new error in Tars: TARS-1, 3 events.', kind: 'sentry', ref: `sentry:${issueId}` });
     const goAheadFile = path.join(dir, 'sentry-go-aheads.json');
     // No triage running yet (this file's first registration is below): nothing decides it.
-    expect((await replyToInbox(id, { text: 'oui' })).status).toBe(503);
+    expect((await reply(id, { text: 'oui' })).status).toBe(503);
 
     fs.writeFileSync(goAheadFile, JSON.stringify({
       version: 1,
@@ -200,14 +212,61 @@ describe("a phone's reply to an item of the owner's inbox", () => {
       goAheadFile,
     });
 
-    expect((await replyToInbox(id, { text: 'peut-être' })).status).toBe(400);
+    expect((await reply(id, { text: 'peut-être' })).status).toBe(400);
     expect(sent).toEqual([]);
     expect(notes).toEqual([]);
 
-    expect(await replyToInbox(id, { text: 'Oui.' })).toMatchObject({ status: 200, body: { state: 'released' } });
+    expect(await reply(id, { text: 'Oui.' })).toMatchObject({ status: 200, body: { state: 'released' } });
     expect(notes).toHaveLength(1);
-    expect(await replyToInbox(id, { text: 'non' })).toMatchObject({ status: 409, body: { state: 'released' } });
+    expect(await reply(id, { text: 'non' })).toMatchObject({ status: 409, body: { state: 'released' } });
     expect(notes).toHaveLength(1);
     expect(launched).toEqual([]);
+  });
+
+  it("9. (the Audit's M1) without the right to answer, no question answered and no go-ahead decided: 403 in the verifier's words; a report and a message need only the right to write", async () => {
+    const question = randomUUID();
+    const asked = Date.now() - 60_000;
+    // An open question, as ask_user keeps it.
+    fs.writeFileSync(QUESTIONS(), JSON.stringify([{
+      id: question, agentId: 'lead', agentName: 'lead', projectPath: project, question: 'Which tag?', askedAt: asked, expiresAt: asked + 3_600_000, state: 'open',
+    }]));
+    const toQuestion = kept({ text: 'Which tag?', kind: 'question', ref: `question:${question}` });
+    const goAheadFile = path.join(dir, 'sentry-go-aheads.json');
+    const goAheads = JSON.stringify({
+      version: 1,
+      issues: { 4002: { task: 't_2', name: 'TARS-2', project, request: 'Sentry, a new error in Tars: TARS-2.', state: 'asking', askedAt: 1 } },
+    });
+    fs.writeFileSync(goAheadFile, goAheads);
+    const notes: string[] = [];
+    listenForGoAheads({
+      settings: () => ({ sentryAuthToken: 't', sentryTriageProject: project, errorReportsEnabled: true }),
+      hermes: () => null,
+      tell: async (_p, message) => { notes.push(message); return 'typed'; },
+      goAheadFile,
+    });
+    const toGoAhead = kept({ text: 'Sentry, a new error in Tars: TARS-2, 2 events.', kind: 'sentry', ref: 'sentry:4002' });
+
+    for (const [id, text] of [[toQuestion, 'v2.1.0'], [toGoAhead, 'oui']]) {
+      expect(await reply(id, { text }, WRITE), text).toEqual({ status: 403, body: { error: 'This phone was not paired with that right.' } });
+    }
+    expect(JSON.parse(fs.readFileSync(QUESTIONS(), 'utf8'))).toEqual([expect.objectContaining({ id: question, state: 'open' })]);
+    expect(fs.readFileSync(goAheadFile, 'utf8')).toBe(goAheads);
+    expect(notes).toEqual([]);
+    expect(launched).toEqual([]);
+    expect(phoneWords()).toEqual([]);
+
+    // A reply to Tars's report, and to a message a chat sent: the right to write is enough.
+    const report = kept({ text: 'Release 2.1.0 is cut.', kind: 'report', ref: 'report:r9' });
+    expect(await reply(report, { text: 'Ship it' }, WRITE)).toEqual({ status: 200, body: { state: 'started' } });
+    const chat = await create('Release');
+    put('runner', { role: 'worker', kind: 'chat', chatId: chat.id, teamOrchestratorId: 'lead', status: 'asleep' });
+    store.setRunner(chat.id, 'runner');
+    const message = kept({ text: 'Tagged v2.1.0.', kind: 'report', ref: 'message:m9', chatId: chat.id, from: { agentId: 'runner', name: 'runner' } });
+    expect(await reply(message, { text: 'Go ahead' }, WRITE)).toEqual({ status: 200, body: { state: 'started' } });
+    expect(launched.map((l) => l.id)).toEqual(['lead', 'runner']);
+
+    // With the right to answer, the same go-ahead is decided.
+    expect(await reply(toGoAhead, { text: 'oui' })).toMatchObject({ status: 200, body: { state: 'released' } });
+    expect(notes).toHaveLength(1);
   });
 });

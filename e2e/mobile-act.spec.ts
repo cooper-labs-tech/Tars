@@ -650,7 +650,7 @@ test("a project whose orchestrator is named after the launch has its Main at onc
   }
 });
 
-test("a phone's reply to its inbox reaches the orchestrator that wrote, and a go-ahead decided on Telegram first is a 409", async () => {
+test("a phone's reply to its inbox reaches the orchestrator that wrote, a go-ahead decided on Telegram first is a 409, and one paired without the right to answer is refused it", async () => {
   test.setTimeout(240_000);
   const sb = sandbox('dorothy-e2e-mobile-act-reply-', 31641);
   const project = path.join(sb.home, 'projects', 'atlas');
@@ -680,22 +680,28 @@ test("a phone's reply to its inbox reaches the orchestrator that wrote, and a go
   try {
     const { page } = run;
     const a = new FakePhone({ base: sb.url, name: 'Phone A' });
-    await pair(page, a, ['read', 'write']);
+    await pair(page, a, ['read', 'write', 'answer']);
+    // Paired to write, not to answer: a go-ahead is not its to decide, through a reply either (the Audit's M1 on #806).
+    const b = new FakePhone({ base: sb.url, name: 'Phone B' });
+    await pair(page, b, ['read', 'write']);
     await pastFirstMinute(a);
 
     const listed = await a.request('GET', '/api/mobile/v1/inbox');
     const items = (listed.body?.items ?? []) as Array<Record<string, unknown>>;
     const reply = await a.perform(actPrompt('Reply', 'Atlas Lead', 'PHONE-SEVEN ship the notes'), 'POST', `/api/mobile/v1/inbox/${message}/reply`, { text: 'PHONE-SEVEN ship the notes' });
+    const unanswerable = await b.perform(actPrompt('Reply', 'Tars', 'oui'), 'POST', `/api/mobile/v1/inbox/${sentry}/reply`, { text: 'oui' });
     const oui = await a.perform(actPrompt('Reply', 'Tars', 'oui'), 'POST', `/api/mobile/v1/inbox/${sentry}/reply`, { text: 'oui' });
     const said = {
       reply: { status: reply.status, body: reply.body, signed: reply.signed },
+      unanswerable: { status: unanswerable.status, body: unanswerable.body, signed: unanswerable.signed },
       oui: { status: oui.status, body: oui.body, signed: oui.signed },
     };
-    sb.keep({ items, ...said, prompts: a.prompts });
+    sb.keep({ items, ...said, prompts: a.prompts, promptsOfB: b.prompts });
     expect(items.map((i) => i.id).sort()).toEqual([message, sentry].sort());
     expect(items.every((i) => !('to' in i))).toBe(true);
     expect(JSON.stringify(items)).not.toContain(project);
     expect(said.reply).toEqual({ status: 200, body: { state: 'started' }, signed: true });
+    expect(said.unanswerable).toEqual({ status: 403, body: { error: 'This phone was not paired with that right.' }, signed: true });
     expect(said.oui).toMatchObject({ status: 409, body: { state: 'archived', error: expect.stringMatching(/TARS-7[\s\S]*already archived/) }, signed: true });
     expect(fs.readFileSync(path.join(priv, 'sentry-go-aheads.json'), 'utf8')).toBe(goAheads);
 
@@ -707,6 +713,7 @@ test("a phone's reply to its inbox reaches the orchestrator that wrote, and a go
     expect(got()).toMatch(/Message from the user via phone: [\s\S]*Reply to your message of [^\n"]*:(?:\s|\\n)*PHONE-SEVEN ship the notes/);
     expect(got()).not.toContain('Release notes drafted.');
     expect(a.unverified).toEqual([]);
+    expect(b.unverified).toEqual([]);
   } finally {
     await run.app.close();
     await removeHome(sb.home);
