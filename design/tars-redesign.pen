@@ -258899,8 +258899,8 @@
                       "id": "uAxGJ",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -258918,13 +258918,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "fUXxs",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -260349,10 +260349,10 @@
                             {
                               "type": "frame",
                               "id": "qZBVp",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -260370,14 +260370,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "jlEls",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -260467,8 +260467,8 @@
                               "id": "QCNkz",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -260486,13 +260486,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "W4rTZG",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -261923,8 +261923,8 @@
                       "id": "XOHzQ",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -261942,13 +261942,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "gEZg0",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -263373,10 +263373,10 @@
                             {
                               "type": "frame",
                               "id": "Lcn5D",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -263394,14 +263394,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "ZdGJy",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -263491,8 +263491,8 @@
                               "id": "asvEQ",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -263510,13 +263510,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "XTjtB",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -265376,8 +265376,8 @@
                       "id": "oH38H",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -265395,13 +265395,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "CE0o2",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -266826,10 +266826,10 @@
                             {
                               "type": "frame",
                               "id": "doREj",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -266847,14 +266847,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Uljg6",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -266944,8 +266944,8 @@
                               "id": "DGSfn",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -266963,13 +266963,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "HD6jM",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -269939,8 +269939,8 @@
                       "id": "SZlv5",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -269958,13 +269958,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "JVcFw",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -271389,10 +271389,10 @@
                             {
                               "type": "frame",
                               "id": "fpHcQ",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -271410,14 +271410,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "cEU0C",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -271507,8 +271507,8 @@
                               "id": "uaiOG",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -271526,13 +271526,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "bWJux",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -272963,8 +272963,8 @@
                       "id": "v5omr",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -272982,13 +272982,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "sQl5Z",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -274413,10 +274413,10 @@
                             {
                               "type": "frame",
                               "id": "mLK4T",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -274434,14 +274434,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "i2oiE",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -274531,8 +274531,8 @@
                               "id": "qeWr8",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -274550,13 +274550,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Q8lDD",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -276416,8 +276416,8 @@
                       "id": "rTUEQ",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -276435,13 +276435,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "OSiza",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -277866,10 +277866,10 @@
                             {
                               "type": "frame",
                               "id": "yrYNS",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -277887,14 +277887,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "YmL5h",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -277984,8 +277984,8 @@
                               "id": "EdBLH",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -278003,13 +278003,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "ihQeE",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -297761,8 +297761,8 @@
                       "id": "TStgw",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -297780,13 +297780,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "HqZBD",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -298863,10 +298863,10 @@
                             {
                               "type": "frame",
                               "id": "deQv7",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -298884,14 +298884,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "XU9X6",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -298981,8 +298981,8 @@
                               "id": "jstoO",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -299000,13 +299000,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "E0eY4J",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -303409,8 +303409,8 @@
                       "id": "kkupr",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -303428,13 +303428,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "f0o3Fo",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -304511,10 +304511,10 @@
                             {
                               "type": "frame",
                               "id": "nEFLJ",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -304532,14 +304532,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "sEBMu",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -304629,8 +304629,8 @@
                               "id": "btnLI",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -304648,13 +304648,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "B5kBew",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -597810,8 +597810,8 @@
                       "id": "FKj2R",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -597829,13 +597829,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "h5X5P5",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -599106,10 +599106,10 @@
                             {
                               "type": "frame",
                               "id": "tnlTP",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -599127,14 +599127,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Z3ir62",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -599224,8 +599224,8 @@
                               "id": "edmPb",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -599243,13 +599243,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "qQktJ",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -600459,8 +600459,8 @@
                       "id": "M4HQ0",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -600478,13 +600478,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "eIsU6",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -601755,10 +601755,10 @@
                             {
                               "type": "frame",
                               "id": "xY4kd",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -601776,14 +601776,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "vpuXU",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -601873,8 +601873,8 @@
                               "id": "MCdrO",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -601892,13 +601892,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Q5hh0",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -848910,8 +848910,8 @@
                       "id": "R87y6k",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -848929,13 +848929,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "HGEq2",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -850360,10 +850360,10 @@
                             {
                               "type": "frame",
                               "id": "b4OnX",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -850381,14 +850381,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "f6XOD",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -850478,8 +850478,8 @@
                               "id": "PmYOG",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -850497,13 +850497,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "oxLXe",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -855290,8 +855290,8 @@
                       "id": "H7kaL",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -855309,13 +855309,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "TKYt8",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -856740,10 +856740,10 @@
                             {
                               "type": "frame",
                               "id": "OVcAR",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -856761,14 +856761,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "nz3f7",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -856858,8 +856858,8 @@
                               "id": "v2gTW1",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -856877,13 +856877,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "GctIe",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -861670,8 +861670,8 @@
                       "id": "bkjId",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -861689,13 +861689,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "Twm6z",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -863120,10 +863120,10 @@
                             {
                               "type": "frame",
                               "id": "uzuqH",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -863141,14 +863141,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "LrjKw",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -863238,8 +863238,8 @@
                               "id": "C9OCdL",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -863257,13 +863257,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "dahEi",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -865668,8 +865668,8 @@
                       "id": "z2vMS",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -865687,13 +865687,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "qQikZ",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -867118,10 +867118,10 @@
                             {
                               "type": "frame",
                               "id": "DYK18",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -867139,14 +867139,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "fUogR",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -867236,8 +867236,8 @@
                               "id": "IJyYM",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -867255,13 +867255,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "C38OeV",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -869666,8 +869666,8 @@
                       "id": "iEsus",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -869685,13 +869685,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "HCCpc",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -871116,10 +871116,10 @@
                             {
                               "type": "frame",
                               "id": "DCVZ8",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -871137,14 +871137,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "qyFjV",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -871234,8 +871234,8 @@
                               "id": "L2uiBR",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -871253,13 +871253,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "ArVZj",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -873655,8 +873655,8 @@
                       "id": "AsCqC",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -873674,13 +873674,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "EPVeA",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -875105,10 +875105,10 @@
                             {
                               "type": "frame",
                               "id": "e2lQbt",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -875126,14 +875126,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "BoBYr",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -875223,8 +875223,8 @@
                               "id": "kVA5t",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -875242,13 +875242,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "kZYKg",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -877644,8 +877644,8 @@
                       "id": "dGhoA",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -877663,13 +877663,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "p0HfM",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -879094,10 +879094,10 @@
                             {
                               "type": "frame",
                               "id": "iNu5g",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -879115,14 +879115,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "WRu3M",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -879212,8 +879212,8 @@
                               "id": "A9iX1r",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -879231,13 +879231,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "hsiTV",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -881687,8 +881687,8 @@
                       "id": "jqu5R",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -881706,13 +881706,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "R055dE",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -883137,10 +883137,10 @@
                             {
                               "type": "frame",
                               "id": "SDXsf",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -883158,14 +883158,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "M60DPb",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -883255,8 +883255,8 @@
                               "id": "hxxTK",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -883274,13 +883274,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "FCiwh",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -885730,8 +885730,8 @@
                       "id": "qu8mQ",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -885749,13 +885749,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "G7WDH",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -887180,10 +887180,10 @@
                             {
                               "type": "frame",
                               "id": "FtxMz",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -887201,14 +887201,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "z7q3K",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -887298,8 +887298,8 @@
                               "id": "VXdRv",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -887317,13 +887317,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "q77utF",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -889761,8 +889761,8 @@
                       "id": "j3a1Y4",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -889780,13 +889780,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "GMAVv",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -891211,10 +891211,10 @@
                             {
                               "type": "frame",
                               "id": "Vkv5f",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -891232,14 +891232,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "bRsMw",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -891329,8 +891329,8 @@
                               "id": "OWC4H",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -891348,13 +891348,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "LZmcQ",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -893792,8 +893792,8 @@
                       "id": "AAHiJ",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -893811,13 +893811,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "T0P43",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -895242,10 +895242,10 @@
                             {
                               "type": "frame",
                               "id": "KYI2Y",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -895263,14 +895263,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "AZiXr",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -895360,8 +895360,8 @@
                               "id": "j980FH",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -895379,13 +895379,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "N57npK",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -899571,8 +899571,8 @@
                       "id": "a4orI",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -899590,13 +899590,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "hvZic",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -901021,10 +901021,10 @@
                             {
                               "type": "frame",
                               "id": "Z3fJU",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -901042,14 +901042,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "pfTRu",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -901139,8 +901139,8 @@
                               "id": "rcTVB",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -901158,13 +901158,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "UnvEG",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -905182,8 +905182,8 @@
                       "id": "KoHzF",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -905201,13 +905201,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "ZljBv",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -906632,10 +906632,10 @@
                             {
                               "type": "frame",
                               "id": "yrVYp",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -906653,14 +906653,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "CeXce",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -906750,8 +906750,8 @@
                               "id": "v78nCZ",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -906769,13 +906769,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "fyEOA",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -910033,8 +910033,8 @@
                       "id": "UKyF2",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -910052,13 +910052,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "t9JSa",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -911483,10 +911483,10 @@
                             {
                               "type": "frame",
                               "id": "o6pv4Z",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -911504,14 +911504,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "uQFDz",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -911601,8 +911601,8 @@
                               "id": "Ui3vz",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -911620,13 +911620,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "EhJCr",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -914884,8 +914884,8 @@
                       "id": "GBpzm",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -914903,13 +914903,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "vnlQf",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -916334,10 +916334,10 @@
                             {
                               "type": "frame",
                               "id": "mCx68",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -916355,14 +916355,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Utrud",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -916452,8 +916452,8 @@
                               "id": "pDRXy",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -916471,13 +916471,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "eBJgE",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -918709,8 +918709,8 @@
                       "id": "sIS9b",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -918728,13 +918728,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "H9AWeV",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -920159,10 +920159,10 @@
                             {
                               "type": "frame",
                               "id": "I5leX",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -920180,14 +920180,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "kr5lj",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -920277,8 +920277,8 @@
                               "id": "RJVEw",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -920296,13 +920296,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "XuUss",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -922534,8 +922534,8 @@
                       "id": "yhdkK",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -922553,13 +922553,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "Y8lVni",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -923984,10 +923984,10 @@
                             {
                               "type": "frame",
                               "id": "E4RC1",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -924005,14 +924005,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Ljgp7",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -924102,8 +924102,8 @@
                               "id": "s18yhz",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -924121,13 +924121,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "tKxkN",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -926164,8 +926164,8 @@
                       "id": "HaEbP",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -926183,13 +926183,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "zdPfB",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -927614,10 +927614,10 @@
                             {
                               "type": "frame",
                               "id": "K69Igf",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -927635,14 +927635,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "i5PPO",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -927732,8 +927732,8 @@
                               "id": "h3BM1",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -927751,13 +927751,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "h5i72",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -929794,8 +929794,8 @@
                       "id": "TiSsc",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -929813,13 +929813,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "kv7FV",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -931244,10 +931244,10 @@
                             {
                               "type": "frame",
                               "id": "iHqMU",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -931265,14 +931265,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "XZblv",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -931362,8 +931362,8 @@
                               "id": "FgDIJ",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -931381,13 +931381,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "DasUV",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -934113,8 +934113,8 @@
                       "id": "jmKUA",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -934132,13 +934132,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "YsywS",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -935563,10 +935563,10 @@
                             {
                               "type": "frame",
                               "id": "rmhvH",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -935584,14 +935584,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "itblF",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -935681,8 +935681,8 @@
                               "id": "GPhSi",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -935700,13 +935700,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "OuYyW",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -938429,8 +938429,8 @@
                       "id": "KM7Vq",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -938448,13 +938448,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "mQjkd",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -939879,10 +939879,10 @@
                             {
                               "type": "frame",
                               "id": "gwxLQ",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -939900,14 +939900,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "u0AUwo",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -939997,8 +939997,8 @@
                               "id": "H53WPC",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -940016,13 +940016,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "K2q2R",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -941531,8 +941531,8 @@
                       "id": "CDwNQ",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -941550,13 +941550,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "NDgsg",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -942981,10 +942981,10 @@
                             {
                               "type": "frame",
                               "id": "PDAZU",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -943002,14 +943002,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "W42Jc6",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -943099,8 +943099,8 @@
                               "id": "ZmIMg",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -943118,13 +943118,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "O0TW9M",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -944636,8 +944636,8 @@
                       "id": "EW7CX",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -944655,13 +944655,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "EbOAB",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -946086,10 +946086,10 @@
                             {
                               "type": "frame",
                               "id": "DMXou",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -946107,14 +946107,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "R2bMEl",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -946204,8 +946204,8 @@
                               "id": "BgayH",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -946223,13 +946223,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "xk6Oy",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
@@ -949283,8 +949283,8 @@
                       "id": "PiJqS",
                       "name": "button Open terminals",
                       "height": 32,
-                      "fill": "$surface",
-                      "stroke": "$border",
+                      "fill": "#00000000",
+                      "stroke": "$border-strong",
                       "strokeWidth": 1,
                       "gap": 6,
                       "padding": [
@@ -949302,13 +949302,13 @@
                           "height": 14,
                           "icon": "layout-dashboard",
                           "library": "lucide",
-                          "fill": "$text-secondary"
+                          "fill": "$text-primary"
                         },
                         {
                           "type": "text",
                           "id": "gi4jx",
                           "name": "label",
-                          "fill": "$text-secondary",
+                          "fill": "$text-primary",
                           "content": "Open terminals",
                           "lineHeight": 1.4,
                           "fontFamily": "$font-ui",
@@ -950733,10 +950733,10 @@
                             {
                               "type": "frame",
                               "id": "D567L",
-                              "name": "button Open the Dashboard",
+                              "name": "button Open the Workspace",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -950754,14 +950754,14 @@
                                   "height": 12,
                                   "icon": "layout-dashboard",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "Rgj9f",
                                   "name": "label",
-                                  "fill": "$text-secondary",
-                                  "content": "Open the Dashboard",
+                                  "fill": "$text-primary",
+                                  "content": "Open the Workspace",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 11.5,
@@ -950851,8 +950851,8 @@
                               "id": "N3qwO",
                               "name": "button Open the room",
                               "height": 26,
-                              "fill": "$surface",
-                              "stroke": "$border",
+                              "fill": "#00000000",
+                              "stroke": "$border-strong",
                               "strokeWidth": 1,
                               "gap": 6,
                               "padding": [
@@ -950870,13 +950870,13 @@
                                   "height": 12,
                                   "icon": "users",
                                   "library": "lucide",
-                                  "fill": "$text-secondary"
+                                  "fill": "$text-primary"
                                 },
                                 {
                                   "type": "text",
                                   "id": "H2jqK",
                                   "name": "label",
-                                  "fill": "$text-secondary",
+                                  "fill": "$text-primary",
                                   "content": "Open the room",
                                   "lineHeight": 1.4,
                                   "fontFamily": "$font-ui",

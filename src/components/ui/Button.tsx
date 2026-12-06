@@ -16,7 +16,7 @@ type Size = 'sm' | 'md' | 'lg' | 'icon';
 // fill, secondary is an outline in the strong line, ghost is text alone, danger
 // is an outline and text in the error colour. The filled one keeps a border of
 // its own colour so it stays the height of the outline beside it.
-const VARIANTS: Record<Variant, string> = {
+export const VARIANTS: Record<Variant, string> = {
   primary: 'border border-primary bg-primary text-primary-foreground hover:bg-primary/90',
   secondary: 'border border-border-accent text-foreground hover:bg-secondary',
   ghost: 'border border-transparent text-muted-foreground hover:text-foreground hover:bg-secondary',
@@ -32,7 +32,7 @@ const ACTIVE = 'border border-transparent bg-secondary text-foreground';
 // Padding-driven heights drifted with the content: an icon made a button taller
 // than the one beside it holding only a word. Callers may not pass a `py-*` or
 // `h-*` override in `className`: pick a size instead.
-const SIZES: Record<Size, string> = {
+export const SIZES: Record<Size, string> = {
   sm: 'h-8 px-3 text-[13px] gap-1.5',
   md: 'h-10 px-4 text-[13.5px] gap-2',
   lg: 'h-11 px-5 text-[13.5px] gap-2',

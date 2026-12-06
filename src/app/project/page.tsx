@@ -4,7 +4,8 @@ import { Suspense, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LayoutDashboard, Plus, Users } from 'lucide-react';
-import { Button, LoadingPanel, PageHeader, PanelCaption } from '@/components/ui';
+import { Button, ButtonLink, LoadingPanel, PageHeader, PanelCaption } from '@/components/ui';
+import { roomOf, terminalsOf } from '@/lib/project-links';
 import { useElectronAgents } from '@/hooks/useElectron';
 import { projectNameOf, useChats } from '@/hooks/useChats';
 import { sectionOf } from '@/lib/chat-sections';
@@ -57,10 +58,10 @@ function ProjectPageInner() {
         subtitle={<span className="font-mono">{team.length} agent{team.length === 1 ? '' : 's'} · {mine.length} chat{mine.length === 1 ? '' : 's'}</span>}
         actions={(
           <>
-            <Link href="/" className="h-8 px-3 flex items-center gap-2 border border-border bg-card text-sm text-text-secondary hover:bg-secondary transition-colors">
-              <LayoutDashboard className="w-3.5 h-3.5" />
+            <ButtonLink href={terminalsOf(project)}>
+              <LayoutDashboard aria-hidden className="w-3.5 h-3.5" />
               Open terminals
-            </Link>
+            </ButtonLink>
             <Button variant="primary" onClick={() => router.push(`/chats?new=1&project=${encodeURIComponent(project)}`)}>
               <Plus className="w-3.5 h-3.5" />
               New chat in {name}
@@ -72,7 +73,8 @@ function ProjectPageInner() {
         <section aria-label={`Chats in ${name}`} className="flex-1 min-w-0 self-start border border-border bg-card">
           <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
             <PanelCaption>Chats in {name}</PanelCaption>
-            <span className="font-mono text-[10.5px] text-status-idle">{open.length} open, {snoozed} snoozed, {settled} settled</span>
+            {/* Nothing to count says nothing: the line below says there is no open chat. */}
+            {mine.length > 0 && <span className="font-mono text-[10.5px] text-status-idle">{open.length} open, {snoozed} snoozed, {settled} settled</span>}
           </div>
           {open.length === 0 && <p className="px-4 py-3 border-t border-border text-xs text-status-idle">No open chat in {name}.</p>}
           {open.map(chat => (
@@ -122,10 +124,10 @@ function ProjectPageInner() {
             </div>
             <div className="flex items-center gap-2 px-4 pt-1 pb-3.5">
               <span className="flex-1 text-xs text-text-secondary">One terminal per agent of {name}, live.</span>
-              <Link href="/" className="h-[26px] px-2.5 flex items-center gap-1.5 border border-border bg-card text-xs text-text-secondary hover:bg-secondary transition-colors">
-                <LayoutDashboard className="w-3 h-3" />
+              <ButtonLink href={terminalsOf(project)} size="sm">
+                <LayoutDashboard aria-hidden className="w-3 h-3" />
                 Open the Workspace
-              </Link>
+              </ButtonLink>
             </div>
           </section>
 
@@ -133,10 +135,10 @@ function ProjectPageInner() {
             <div className="px-4 pt-3 pb-2"><PanelCaption>Room</PanelCaption></div>
             <div className="flex items-center gap-2.5 px-4 pb-3.5">
               <span className="flex-1 text-xs leading-[1.45] text-text-secondary">In the Chat page, under Tars: what this project and Tars say to each other.</span>
-              <Link href="/chat" className="h-[26px] px-2.5 flex items-center gap-1.5 border border-border bg-card text-xs text-text-secondary hover:bg-secondary transition-colors shrink-0">
-                <Users className="w-3 h-3" />
+              <ButtonLink href={roomOf(project)} size="sm" className="shrink-0">
+                <Users aria-hidden className="w-3 h-3" />
                 Open the room
-              </Link>
+              </ButtonLink>
             </div>
           </section>
         </div>
