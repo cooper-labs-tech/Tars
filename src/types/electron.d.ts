@@ -81,6 +81,10 @@ export interface LessonNotice {
   projectPath: string;
   code: string;
   rule?: string;
+  /** The reason and the attempt, every token and private name masked: the refusal's own `detail` and `text`. */
+  detail: string;
+  attempt: string;
+  /** The notice in one sentence, the attempt cut at 120 characters: the phone's own when nothing was left out of it. */
   text: string;
   at: string;
   /** With the relay on: what the phone is sent, `sending` until the relay answers (lessons.onChanged). */

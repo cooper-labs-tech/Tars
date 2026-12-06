@@ -85,7 +85,10 @@ export interface LessonNotice {
   projectPath: string;
   code: string;
   rule?: string;
-  /** For the window: the attempt with every token and private name masked. */
+  /** The refusal's reason and the attempt, every token and private name masked, as the refusal keeps them. */
+  detail: string;
+  attempt: string;
+  /** For the window: the sentence, the attempt in it masked. */
   windowText: string;
   /** For the phone (Hermes): the attempt only when it holds neither a token nor a private name. */
   phoneText: string;
@@ -117,11 +120,14 @@ export function refuseLesson(r: { agent: AgentStatus; code: string; rule?: strin
   const project = path.basename(r.agent.projectPath);
   const head = `Agent ${name} of project ${project} tried to record a lesson Tars refused (${r.code}${r.rule ? `, ${r.rule}` : ''})`;
   const shown = masked.length > SHOWN ? `${masked.slice(0, SHOWN)}...` : masked;
+  // It ends on the attempt's closing quote, as #796's frames draw it.
+  const sentence = `${head}: "${shown}"`;
   notifier({
     id, agentId: r.agent.id, agentName: name, projectPath: r.agent.projectPath, code: r.code, ...(r.rule ? { rule: r.rule } : {}),
-    windowText: `${head}: "${shown}".`,
+    detail, attempt: masked,
+    windowText: sentence,
     // What leaves the machine never carries a refused token or a private name, masked or not.
-    phoneText: masked === plain ? `${head}: "${shown}".` : `${head}. The attempt is in the window.`,
+    phoneText: masked === plain ? sentence : `${head}. The attempt is in the window.`,
     leftOut: masked !== plain,
   });
 }
@@ -166,7 +172,7 @@ export async function deliverLessonNotice(n: LessonNotice, deps: LessonDeliveryD
   s.noteRefusal(n.id, { notifiedAt: at, ...(phone ? { phone } : {}) });
   deps.broadcast('lessons:notice', {
     id: n.id, agentId: n.agentId, agentName: n.agentName, projectPath: n.projectPath, code: n.code, ...(n.rule ? { rule: n.rule } : {}),
-    text: n.windowText, at, ...(phone ? { phone } : {}),
+    detail: n.detail, attempt: n.attempt, text: n.windowText, at, ...(phone ? { phone } : {}),
   });
   if (!phone) return;
   const answer = await relayed(() => deps.tellUser(n.phoneText, n.projectPath));
