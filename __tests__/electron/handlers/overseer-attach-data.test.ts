@@ -21,6 +21,9 @@ import * as path from 'path';
  * 7. The cause dropped: the page says the file was not attached and not why, when Tars can say it (it was not
  *    found, the system did not allow it, the server could not be reached); or the error not in the log.
  * 8. A file the gateway refused named twice: its name put before the upload's own sentence, which names it already.
+ * 9. A gateway that does not answer, or not in time, said with the bare clause rather than the advice the other Hermes
+ *    pages give: where Tars looked for it (the host and port of the settings, never the error's address) and what to
+ *    do about it.
  */
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
