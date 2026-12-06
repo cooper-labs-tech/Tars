@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -323,6 +323,28 @@ describe('8b. every refusal of Hermes says what to do (2.0.4)', () => {
     says(await listTasks(h, dune, {}));
     says(await listTasks(null, dune, {}));
     says(await listTasks({ unusable: 'its file is not JSON.' }, dune, {}));
+  });
+});
+
+describe('20. a connection file Tars cannot use, as the agent reads it', () => {
+  const FILE = '/Users/someone/.tars-private/hermes-connection.json';
+  // What configuredHermesConnection gives for a file the system will not let Tars read: the path first, for the log.
+  const broken = { unusable: `${FILE} cannot be read (EACCES): save the connection again in Settings, Hermes.` };
+
+  it('says Tars\'s sentence and what to do, never the path; the path goes to the log', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const r = await listTasks(broken, dune, {});
+      expect(r.ok ? 0 : r.status).toBe(503);
+      const error = r.ok ? '' : r.error;
+      expect(error).toContain('Tars could not read the Hermes connection; save it again in Settings, Hermes.');
+      expect(error).toMatch(/[Nn]othing was written/);
+      expect(error).toMatch(/reports\//);
+      for (const leak of ['/Users/someone', 'hermes-connection.json', 'EACCES']) expect(error, leak).not.toContain(leak);
+      expect(warned.mock.calls.flat().map(String).join('\n')).toContain(FILE);
+    } finally {
+      warned.mockRestore();
+    }
   });
 });
 

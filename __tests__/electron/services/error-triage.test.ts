@@ -635,3 +635,37 @@ describe('main.ts', () => {
     expect(main).toMatch(/\['stopErrorTriage', stopErrorTriage\]/);
   });
 });
+
+describe('11. a Hermes connection file Tars cannot use', () => {
+  const FILE = '/Users/someone/.tars-private/hermes-connection.json';
+  // What configuredHermesConnection gives for a file that is not JSON: the path first, for the log.
+  const broken = { unusable: `${FILE} cannot be read (not valid JSON): save the connection again in Settings, Hermes.` };
+  const SENTENCE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes';
+  const LEAKS = ['/Users/someone', 'hermes-connection.json', 'not valid JSON'];
+
+  it('the triage\'s reason says Tars\'s sentence, not the path', async () => {
+    const result = await triageOnce(deps({ hermes: () => broken }));
+    const why = result.ran ? '' : result.why;
+    expect(why).toContain(SENTENCE);
+    for (const leak of LEAKS) expect(why, leak).not.toContain(leak);
+  });
+
+  it('a "non" whose task cannot be archived tells the user Tars\'s sentence, not the path', async () => {
+    const said: string[] = [];
+    let conn: ReturnType<TriageDeps['hermes']> = hermes;
+    const run = deps({ hermes: () => conn, relay: relay({ tellUser: async (text: string) => { said.push(text); return { state: 'sent', messageId: '1' }; } }) });
+    issues = [issue(16)];
+    listenForGoAheads(run);
+    await triageOnce(run);
+    expect(asks.map(a => a.ref)).toEqual(['sentry:4016']);
+
+    // The file breaks between the question and the user's answer.
+    conn = broken;
+    await replyTo('4016', 'non');
+
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/not archived/);
+    expect(said[0]).toContain(SENTENCE);
+    for (const leak of LEAKS) expect(said[0], leak).not.toContain(leak);
+  });
+});
