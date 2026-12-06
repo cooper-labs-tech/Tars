@@ -1,0 +1,107 @@
+/**
+ * What main answers when something fails: Tars's sentence, never the error's own text.
+ *
+ * An error's message, a child's stderr and an errno are written for a developer, and the window, the local API and
+ * through them Telegram would repeat them: paths (so the account's name), codes, what a parser quotes of the text it
+ * read, a command line and its arguments, a host and its port. A handler that fails
+ * logs the error whole and answers its own sentence, plus, when the cause is one Tars can name, a clause in words
+ * and a code from a closed list the window can act on.
+ *
+ * A Refusal is a sentence Tars throws on purpose ("That name is already taken."), which reaches the person as it is.
+ * Its words are Tars's own. Its holes may hold only what the person typed or chose (a label, a name, a model id, a
+ * folder they picked) and Tars's constants: never an error's text, a child's output, or a path of Tars's own. A
+ * sentence that needs the cause says it in two parts: the Refusal's words, or the handler's sentence, then
+ * answerError's clause. __tests__/electron/no-raw-error-answers.test.ts holds every handler of main to that.
+ *
+ * Its name stays Error: Electron rejects an invoke with the error's toString(), and the window strips "Error: ".
+ * Main tells a Refusal by instanceof.
+ */
+
+export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed';
+
+export class Refusal extends Error {
+  constructor(sentence: string, readonly code?: ErrorCode) {
+    super(sentence);
+  }
+}
+
+const ERRNO = new Map<string, ErrorCode>([
+  ['EACCES', 'denied'], ['EPERM', 'denied'],
+  ['ENOENT', 'missing'], ['ENOTDIR', 'missing'],
+  ['ENOSPC', 'disk-full'], ['EDQUOT', 'disk-full'],
+  ['EBUSY', 'busy'],
+  ['ENOTFOUND', 'offline'], ['EAI_AGAIN', 'offline'], ['ECONNREFUSED', 'offline'], ['ECONNRESET', 'offline'],
+  ['ENETUNREACH', 'offline'], ['EHOSTUNREACH', 'offline'],
+  ['ETIMEDOUT', 'timeout'], ['UND_ERR_CONNECT_TIMEOUT', 'timeout'],
+]);
+
+/** better-sqlite3's codes, by family: SQLITE_READONLY_DBMOVED is a SQLITE_READONLY. */
+const SQLITE = new Map<string, ErrorCode>([
+  ['BUSY', 'busy'], ['LOCKED', 'busy'],
+  ['FULL', 'disk-full'],
+  ['READONLY', 'denied'], ['PERM', 'denied'], ['CANTOPEN', 'denied'],
+  ['CORRUPT', 'malformed'], ['NOTADB', 'malformed'],
+]);
+
+/** How many causes deep errorCode reads: fetch's network cause sits one level down. */
+const CAUSES_READ = 4;
+
+function ownCode(err: object): ErrorCode | undefined {
+  const { code, syscall, name } = err as { code?: unknown; syscall?: unknown; name?: unknown };
+  // An exit status is a number, and says nothing Tars can name.
+  if (typeof code === 'string') {
+    if (code === 'ENOENT' && typeof syscall === 'string' && syscall.startsWith('spawn')) return 'not-installed';
+    const errno = ERRNO.get(code);
+    if (errno) return errno;
+    const family = /^SQLITE_([A-Z]+)/.exec(code)?.[1];
+    if (family && SQLITE.has(family)) return SQLITE.get(family);
+  }
+  if (name === 'SyntaxError') return 'malformed';
+  // AbortSignal.timeout's. A person's own abort (AbortError) is no timeout.
+  if (name === 'TimeoutError') return 'timeout';
+  return undefined;
+}
+
+/** The cause of `err` Tars can name, read from it and its causes, or nothing. */
+export function errorCode(err: unknown): ErrorCode | undefined {
+  const seen = new Set<object>();
+  let at = err;
+  for (let depth = 0; depth <= CAUSES_READ && typeof at === 'object' && at !== null && !seen.has(at); depth += 1) {
+    seen.add(at);
+    const code = ownCode(at);
+    if (code) return code;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+const BECAUSE: Record<ErrorCode, string> = {
+  denied: 'the system did not allow it',
+  missing: 'it was not found',
+  'disk-full': 'the disk is full',
+  busy: 'it was in use, so try again in a moment',
+  malformed: 'what it read was not valid',
+  offline: 'the server could not be reached',
+  timeout: 'it took too long to answer',
+  'not-installed': 'the program is not installed',
+};
+
+/** The clause a code adds to a sentence, in words. */
+export function because(code: ErrorCode): string {
+  return BECAUSE[code];
+}
+
+/**
+ * The answer for a failure: a Refusal's own sentence, or `sentence` with the cause's clause when one fits. Logs the
+ * error whole: a machine's at error level (error reports take it, without its words), a Refusal at warn level.
+ */
+export function answerError(scope: string, err: unknown, sentence: string): { error: string; code?: ErrorCode } {
+  if (err instanceof Refusal) {
+    console.warn(`[${scope}] ${err.message}`);
+    return err.code ? { error: err.message, code: err.code } : { error: err.message };
+  }
+  console.error(`[${scope}] ${sentence}`, err);
+  const code = errorCode(err);
+  if (!code) return { error: sentence };
+  return { error: `${sentence.replace(/\.$/, '')}: ${because(code)}.`, code };
+}
