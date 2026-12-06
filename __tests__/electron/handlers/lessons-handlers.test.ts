@@ -26,7 +26,9 @@ import type { AgentStatus } from '../../../electron/types';
  * W2. Promoting does not make the lesson every project's; a withdrawn lesson can be promoted back.
  * W3. The correctors are not set for that project alone, or an id that is no agent of the project is kept.
  * W4. The listing hands the window the tripwire, or a refusal's unmasked text; or a refusal's text or reason holding a
- *     name put on the private list after it was kept (masked when it was kept, with that day's names only).
+ *     name put on the private list after it was kept (masked when it was kept, with that day's names only); or a
+ *     lesson accepted before its name was listed, whole (its text, the corrector's quote, what the correction was
+ *     about), or without saying it is no longer given for it (`allowed`).
  * W5. An unknown id is reported done.
  * W6. A project's thread (the notices and weekly summaries the window shows in its inbox chat) holds another project's,
  *     or a refusal the owner was not told of; or answers anything but an empty thread for a project that is no string.
@@ -140,6 +142,25 @@ describe('W3, W7. correctors', () => {
 });
 
 describe('W4. the listing', () => {
+  it("W4: a lesson accepted before its name was listed is shown masked with today's names, and said not to be given", async () => {
+    const named = seed({
+      text: 'Before the Quillon release, read the whole checklist twice and note each gap.',
+      correction: { ref: 'in-q', quote: 'Quillon wants the whole checklist read first.', deliveredAt: new Date().toISOString(), about: 'the Quillon release' },
+    });
+    const plain = seed();
+    privateNames.push('Quillon');
+    const out = await invoke('lessons:list') as { lessons: Array<{ id: string; text: string; allowed: boolean; correction: { quote: string; about?: string } }> };
+    expect(JSON.stringify(out.lessons)).not.toMatch(/quillon/i);
+    const shown = out.lessons.find(l => l.id === named.id)!;
+    expect([shown.text, shown.correction.quote, shown.correction.about, shown.allowed]).toEqual([
+      'Before the [masked] release, read the whole checklist twice and note each gap.',
+      '[masked] wants the whole checklist read first.', 'the [masked] release', false,
+    ]);
+    expect(out.lessons.find(l => l.id === plain.id)?.allowed).toBe(true);
+    // Shown masked, kept as it was.
+    expect(store.list().find(l => l.id === named.id)?.text).toContain('Quillon');
+  });
+
   it("W4: a refusal kept before a name was listed is shown masked with today's names", async () => {
     store.refuse({ agentId: 'w', agentName: 'W', projectPath: A, code: 'lesson_refused', detail: 'code: ask Quillon', text: 'Ask Quillon-api first.' });
     privateNames.push('Quillon');
