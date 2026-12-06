@@ -6,7 +6,7 @@ import { HermesConnection, resolveHermesBaseUrl, sessionToken, NOT_A_GATEWAY_URL
 import { DATA_DIR, privatePath } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
-import { answerError, because, errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
+import { answerError, because, codeTag, errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
 
 /**
  * Minimal Hermes gateway client.
@@ -74,7 +74,7 @@ function loadJars(): void {
     // one sign-in.
     // The error itself is not logged: Node's JSON.parse message quotes the
     // start of the file back, and this one is a jar of session cookies.
-    console.error(`[hermes] could not restore the session jar: ${describeSecretFileError(err)}`);
+    console.error(`[hermes] could not restore the session jar: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
 }
 

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { DATA_DIR, privatePath } from '../constants';
 import { defaultHermesConnection, type HermesConnection } from '../types/hermes';
-import { errorCode, type ErrorCode } from '../utils/answer-error';
+import { codeTag, errorCode, type ErrorCode } from '../utils/answer-error';
 import { describeSecretFileError, ensureSecretFileMode, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
 
@@ -72,7 +72,7 @@ export function readHermesConnection(): HermesConnection {
   } catch (err) {
     // Same reason as the session jar: this file holds `token`, and a parse
     // error would quote its first characters into the log.
-    console.error(`[hermes] cannot read connection config: ${describeSecretFileError(err)}`);
+    console.error(`[hermes] cannot read connection config: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
   return defaultHermesConnection();
 }

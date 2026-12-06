@@ -174,6 +174,7 @@ import { endAcpRunsOnQuit, agentsRunningOverAcp } from './services/acp/delegate'
 import { retentionLog, startTmpRetention } from './services/agent-tmp';
 import { sweepRunTokenFolders } from './services/acp/run-token-file';
 import { describeSecretFileError, ensureSecretFileMode, narrowDataDir, closeSecretsToOtherAccounts } from './utils/secret-file';
+import { codeTag } from './utils/answer-error';
 import { HERMES_CONNECTION_FILE, configuredHermesConnection } from './services/hermes-config';
 import { createHermesSessionWatch, setHermesSessionWatch } from './services/hermes-session-watch';
 import { probeHermes } from './services/hermes-client';
@@ -334,7 +335,7 @@ function loadAppSettings(): AppSettings {
       return { ...defaults, ...sentryTokenOutOf(saved), ...readSecrets(), newInterface: saved.newInterface === true, chatsReadEachOther: saved.chatsReadEachOther === true };
     }
   } catch (err) {
-    console.error(`Failed to load app settings: ${describeSecretFileError(err)}`);
+    console.error(`Failed to load app settings: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
   return { ...defaults, ...sentryTokenOutOf({}), ...readSecrets() };
 }

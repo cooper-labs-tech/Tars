@@ -64,7 +64,7 @@ import {
   fetchHermesMemoryProviders,
   setHermesMemoryProvider,
 } from '../services/hermes-client';
-import { answerError, errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
+import { answerError, codeTag, errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
 import {
   HermesConnection,
   defaultHermesConnection,
@@ -179,7 +179,7 @@ function importDesktopRegistry(): DesktopImport | null {
     raw = JSON.parse(fs.readFileSync(HERMES_DESKTOP_REGISTRY, 'utf-8'));
   } catch (err) {
     // Not the error itself: a parse error quotes the file, which holds tokens.
-    console.error(`[hermes] cannot read Hermes Desktop's connections.json: ${describeSecretFileError(err)}`);
+    console.error(`[hermes] cannot read Hermes Desktop's connections.json: ${describeSecretFileError(err)}${codeTag(err)}`);
     return null;
   }
   const entry = Array.isArray(raw?.connections)
@@ -236,7 +236,7 @@ function importDesktopConfig(): DesktopImport | null {
     return { conn, tokenNotImported };
   } catch (err) {
     // The kind only: a parse error quotes the file, which can hold a plain token.
-    console.error(`[hermes] cannot import Hermes Desktop config: ${describeSecretFileError(err)}`);
+    console.error(`[hermes] cannot import Hermes Desktop config: ${describeSecretFileError(err)}${codeTag(err)}`);
     return null;
   }
 }

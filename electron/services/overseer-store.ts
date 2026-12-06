@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { privatePath, OVERSEER_FILE, OVERSEER_LEGACY_FILE } from '../constants';
 import { writeSecretFileSync, describeSecretFileError } from '../utils/secret-file';
+import { codeTag } from '../utils/answer-error';
 import { isTemplateEcho } from './overseer-envelope';
 import type { FleetSnapshot } from './overseer-fleet';
 
@@ -160,7 +161,7 @@ function migrateOutOfAgentReach(): void {
     fs.unlinkSync(OVERSEER_LEGACY_FILE);
     console.log('[overseer] conversation moved out of the directory the agents are handed');
   } catch (err) {
-    console.error(`[overseer] could not move the conversation out of the data directory: ${describeSecretFileError(err)}`);
+    console.error(`[overseer] could not move the conversation out of the data directory: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
 }
 
@@ -187,7 +188,7 @@ export function loadState(): OverseerState {
   } catch (err) {
     // Never `err` itself: Node quotes the input in a JSON.parse message, and
     // the input here is JeanBrasse's conversation.
-    console.error(`[overseer] could not read the conversation (${describeSecretFileError(err)}), starting fresh`);
+    console.error(`[overseer] could not read the conversation (${describeSecretFileError(err)}${codeTag(err)}), starting fresh`);
     return defaultState();
   }
 }
@@ -201,12 +202,12 @@ export function saveState(state: OverseerState): void {
     // The private directory could not be written. Losing what JeanBrasse just said
     // would be the worse failure, so it goes back to the old place and says
     // so; the next start finds it there and migrates it again.
-    console.error(`[overseer] could not write the private conversation file (${describeSecretFileError(err)}); falling back to the data directory`);
+    console.error(`[overseer] could not write the private conversation file (${describeSecretFileError(err)}${codeTag(err)}); falling back to the data directory`);
     try {
       writeSecretFileSync(OVERSEER_LEGACY_FILE, body);
       migrationAttempted = false;
     } catch (fallbackErr) {
-      console.error(`[overseer] could not persist the conversation at all: ${describeSecretFileError(fallbackErr)}`);
+      console.error(`[overseer] could not persist the conversation at all: ${describeSecretFileError(fallbackErr)}${codeTag(fallbackErr)}`);
     }
   }
 }
@@ -285,7 +286,7 @@ export function keepHermesSession(gateway: string, sessionId: string): void {
   try {
     writeSecretFileSync(KEPT_SESSION_FILE, JSON.stringify(keptInMemory, null, 2));
   } catch (err) {
-    console.error(`[overseer] could not keep its Hermes session (${describeSecretFileError(err)}): the next start opens another`);
+    console.error(`[overseer] could not keep its Hermes session (${describeSecretFileError(err)}${codeTag(err)}): the next start opens another`);
   }
 }
 
@@ -294,7 +295,7 @@ function forgetKeptHermesSessions(): void {
   try {
     fs.rmSync(KEPT_SESSION_FILE, { force: true });
   } catch (err) {
-    console.error(`[overseer] could not forget its Hermes session (${describeSecretFileError(err)})`);
+    console.error(`[overseer] could not forget its Hermes session (${describeSecretFileError(err)}${codeTag(err)})`);
   }
 }
 
@@ -332,7 +333,7 @@ export function rememberHermesSessions(...ids: Array<string | null | undefined>)
   try {
     writeSecretFileSync(HERMES_SESSIONS_FILE, JSON.stringify([...known, ...fresh].slice(-MAX_REMEMBERED_SESSIONS)));
   } catch (err) {
-    console.error(`[overseer] could not record its Hermes session (${describeSecretFileError(err)})`);
+    console.error(`[overseer] could not record its Hermes session (${describeSecretFileError(err)}${codeTag(err)})`);
   }
 }
 
