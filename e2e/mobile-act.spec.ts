@@ -53,9 +53,16 @@ import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
  *      conversation (`--resume` with its session) and in its own mode (`--permission-mode plan`), the message under
  *      the phone's line; a chat with no agent yet is refused one (409, S9); the fleet is the one agent before and after;
  *    - each act's prompt names the act, then the agent or the project, then the words.
+ * Asserted, a project's Main when its orchestrator is named (the orchestrator's call of 2026-12-05):
+ * 4. a project whose only agent is a worker has no chat; named its orchestrator from the window after the launch, it
+ *    has its Main at once, read in the main process before the window lists the chats again: chat 1, its runner the
+ *    new orchestrator, the inbox; a phone's message to the project, by the key its state gives, then starts that
+ *    orchestrator with it, under the phone's line (200, `started`).
  * The artefact: values.json (every status, decision and prompt), the app's trace with E2E_TRACE=on.
  * Red before the code: the door has no act route, so every act is a bare 404 (4a); no route answers a question (4b);
  * no route takes a message (4c). Before the Audit's S1 on 4c, a message to an agent waiting on a permission was a 503.
+ * Before Main was made at the naming, the project had no chat until a window listed them, and the phone's message was
+ * a 503, "not loaded yet".
  */
 
 type Started = { ok: true; code: string; display: string; qr: string } | { ok: false; why: string };
@@ -180,6 +187,7 @@ type Api = { electronAPI: {
     start(p: { id: string; prompt: string }): Promise<unknown>;
     stop(id: string): Promise<unknown>;
     list(): Promise<Array<{ id: string; cliRunning?: boolean }>>;
+    update(p: { id: string; role?: 'orchestrator' | 'worker' }): Promise<{ success: boolean; error?: string }>;
   };
   chat: { create(p: { projectPath: string; title?: string }): Promise<{ id?: string }> };
   appSettings: { save(s: unknown): Promise<unknown> };
@@ -579,6 +587,57 @@ test('a phone sends a message to a chat and to a project: typed under its line, 
       'Send for Release Orchestrator: PHONE-FOUR wake up',
       'Send for Fresh: PHONE-FIVE hello',
     ]);
+    expect(a.unverified).toEqual([]);
+  } finally {
+    await run.app.close();
+    await removeHome(sb.home);
+  }
+});
+
+test("a project whose orchestrator is named after the launch has its Main at once, and a phone's message to the project goes there", async () => {
+  test.setTimeout(240_000);
+  const sb = sandbox('dorothy-e2e-mobile-act-main-', 31631);
+  const project = path.join(sb.home, 'projects', 'atlas');
+  fs.mkdirSync(project, { recursive: true });
+  // The project's only agent, a worker: Tars launches with no orchestrator for it, so with no Main.
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([{
+    id: 'helper', name: 'Atlas Lead', character: 'robot', provider: 'claude', status: 'idle', role: 'worker',
+    projectPath: project, skills: [], cliPath: recorder(sb.home),
+    createdAt: '2026-12-06T08:00:00.000Z', lastActivity: '2026-12-06T08:00:00.000Z',
+  }], null, 2));
+  const run = await launch(sb);
+  try {
+    const { app, page } = run;
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(page, a, ['read', 'write']);
+    const dist = path.resolve('electron', 'dist');
+    // The project's Mains as the main process holds them, read without the window's chat:list.
+    const mainsOf = () => app.evaluate((_e, { dist, project }) => {
+      const { allChats } = process.mainModule!.require(`${dist}/services/chat-runners.js`);
+      return (allChats() as Array<{ projectPath: string; number: number; runnerId: string | null; inbox: boolean }>)
+        .filter((c) => c.projectPath === project && c.number === 1).map((c) => ({ runnerId: c.runnerId, inbox: c.inbox }));
+    }, { dist, project });
+    const before = await mainsOf();
+    // Named from the window, then read at once, before the window lists the chats again (every 4 s).
+    const named = await page.evaluate(() => (window as unknown as Api).electronAPI.agent.update({ id: 'helper', role: 'orchestrator' }));
+    const after = await mainsOf();
+    await pastFirstMinute(a);
+
+    type Row = { kind: string; id: string; project: string; projectKey: string };
+    const rows = (await a.request('GET', '/api/mobile/v1/state')).body?.threads as Row[];
+    const key = rows.find((r) => r.project === 'atlas')?.projectKey ?? '';
+    const sent = await a.perform(actPrompt('Send', 'atlas', 'PHONE-SIX for the new lead'), 'POST', `/api/mobile/v1/projects/${key}/messages`, { text: 'PHONE-SIX for the new lead' });
+    const said = { status: sent.status, body: sent.body, signed: sent.signed };
+    sb.keep({ before, named, after, key, sent: said, prompts: a.prompts });
+    expect(before).toEqual([]);
+    expect(named).toMatchObject({ success: true });
+    expect(after).toEqual([{ runnerId: 'helper', inbox: true }]);
+    expect(said).toEqual({ status: 200, body: { state: 'started' }, signed: true });
+    const got = () => ['argv.txt', 'received.txt'].map((f) => path.join(sb.home, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('');
+    await expect.poll(() => got().includes('PHONE-SIX for the new lead'), { timeout: 30_000 }).toBe(true);
+    sb.keep({ got: got() });
+    expect(got()).toMatch(/Message from the user via phone: [\s\S]*PHONE-SIX for the new lead/);
+    expect(a.prompts).toEqual(['Send for atlas: PHONE-SIX for the new lead']);
     expect(a.unverified).toEqual([]);
   } finally {
     await run.app.close();
