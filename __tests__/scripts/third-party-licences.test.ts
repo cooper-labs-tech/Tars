@@ -19,8 +19,8 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *  2. A package's folder is misread from a module's path: a scoped package (@scope/name), one nested in another's
  *     node_modules, a Windows path, a path the graph prefixes with "[project]/"; or a file of Tars's own is taken for
  *     a package.
- *  3. The renderer's graph is not the export's: a chunk the export ships that the graph does not list (another build,
- *     another config) is let through, or the server's chunks, which an export does not ship, are counted.
+ *  3. The renderer's graph is not the export's (another build, another config). Rewritten as 14 on 06/12: the chunk by
+ *     chunk check this item asked for cannot hold, since Turbopack's graph names the chunks before their final names.
  *  4. A licence is misjudged: an SPDX expression (OR, AND, WITH, parentheses, -or-later, +) or the legacy `licenses`
  *     array is misread; a copyleft licence (GPL, LGPL, AGPL, MPL, EPL, CDDL, EUPL, CC-BY-SA) or an unknown one (none,
  *     "SEE LICENSE IN", "UNLICENSED", anything not on the list) passes. `A OR B` passes on a permissive alternative;
@@ -47,6 +47,21 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *     nothing the app runs loads them: left out of `files` they must be, at the top and nested under another package,
  *     folders included, without dropping a neighbour (@imgix, sharp-x), unpacked by nothing; and left out only while
  *     nothing the app runs loads sharp and the export serves its images unoptimized.
+ * 14. (06/12, two real runs and the orchestrator's decision) The renderer's packages are under-listed, or taken from a
+ *     graph that is not the export's, or refused on what cannot be checked:
+ *     a. under-listed: read from each chunk's module list alone. Turbopack hoists modules into one another, so a chunk
+ *        lists the module the others were merged into: on 06/12's graph, 13 packages that way, against 28 by the
+ *        parts' source paths and 31 on the client layer (zustand, @dnd-kit, @sentry/browser among the missing). A
+ *        licence list's risk is listing too little: every package the graph names is listed, its module records of
+ *        every layer, its parts' source paths and its chunks' modules, a superset of what the export ships;
+ *     b. not the export's graph: build:renderer's stamp (renderer-graph.json) missing, a stamp whose build ran
+ *        without --analyze, a graph of another snapshot than the stamp names, a graph with no module record, or an
+ *        out/ that changed since the graph was taken (its digest differs from the stamp's): each is refused;
+ *     c. refused on names, counts or sizes: the graph names the chunks before their final file names (06/12: 63 of
+ *        the 64 shipped under other names, the same 67 files within about 40 bytes each), so a chunk count or a total
+ *        size that differs from out/'s is a warning, given with the list, never a refusal;
+ *     d. out/'s digest blind to a change: a file's bytes, a file added or removed, a file renamed; or different for
+ *        the same tree, by the order its files were written in.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -115,40 +130,85 @@ describe('1. each part\'s packages come from its own graph', () => {
   });
 });
 
-/** What `next analyze export` writes: its module records, then each route's output records. */
-function graph(modules: Array<[string, string]>, outputs: Array<[string, string[]]>): string {
-  const lines: unknown[] = [{ type: 'meta', schema_version: 1 }];
+/** What `next analyze export` writes: its meta, its module records, each route's output records and their parts. */
+function graph(modules: Array<[string, string]>, outputs: Array<[string, string[]]>, parts: Array<[string, string, number]> = [], snapshot = 'snap-1'): string {
+  const lines: unknown[] = [{ type: 'meta', schema_version: 1, snapshot_name: snapshot }];
   for (const [ident, p] of modules) lines.push({ type: 'module', ident, path: p, dependencies: { sync: [], async: [], traced: [] } });
-  for (const [filename, mods] of outputs) lines.push({ type: 'output', route: '/', filename, modules: mods });
+  for (const [filename, mods] of outputs) lines.push({ type: 'output', route: '/', filename, modules: mods, coverage: 'exact' });
+  for (const [filename, source, size] of parts) lines.push({ type: 'part', route: '/', filename, source_path: source, size, compressed_size: size });
   return lines.map(l => JSON.stringify(l)).join('\n') + '\n';
 }
 
-describe('3. the renderer\'s packages are those of the chunks the export ships', () => {
+const C = (f: string) => `[client-fs]/_next/static/chunks/${f}`;
+const M = (p: string, layer = 'app-client') => [`[project]/${p} [${layer}] (ecmascript)`, `[project]/${p}`] as [string, string];
+
+describe('14. the renderer\'s packages: every one its export\'s own graph names, a superset', () => {
+  // The chunk aaa.js lists one module, react-dom's, the module zustand's and @dnd-kit's were hoisted into: only its
+  // parts name them. clsx is a client module no output lists; server-pkg a server one; src/ is Tars's own.
   const G = graph(
+    [M('node_modules/react-dom/cjs/react-dom-client.production.js'), M('node_modules/clsx/dist/clsx.mjs'), M('src/app/page.tsx'), M('node_modules/server-pkg/index.js', 'app-ssr')],
+    [[C('aaa.js'), [M('node_modules/react-dom/cjs/react-dom-client.production.js')[0]]], [C('bbb.js'), [M('src/app/page.tsx')[0]]]],
     [
-      ['[project]/node_modules/react-dom/cjs/react-dom-client.production.js [app-client] (ecmascript)', '[project]/node_modules/react-dom/cjs/react-dom-client.production.js'],
-      ['[project]/node_modules/xterm/lib/xterm.js [app-client] (ecmascript)', '[project]/node_modules/xterm/lib/xterm.js'],
-      ['[project]/src/app/page.tsx [app-client] (ecmascript)', '[project]/src/app/page.tsx'],
-      ['[project]/node_modules/server-only-pkg/index.js [app-ssr] (ecmascript)', '[project]/node_modules/server-only-pkg/index.js'],
-    ],
-    [
-      ['static/chunks/aaa.js', ['[project]/node_modules/react-dom/cjs/react-dom-client.production.js [app-client] (ecmascript)', '[project]/src/app/page.tsx [app-client] (ecmascript)']],
-      ['static/chunks/bbb.js', ['[project]/node_modules/xterm/lib/xterm.js [app-client] (ecmascript)']],
-      ['server/chunks/ssr/ccc.js', ['[project]/node_modules/server-only-pkg/index.js [app-ssr] (ecmascript)']],
+      [C('aaa.js'), '[project]/node_modules/react-dom/cjs/react-dom-client.production.js', 600],
+      [C('aaa.js'), '[project]/node_modules/zustand/esm/index.mjs', 200],
+      [C('aaa.js'), '[project]/node_modules/@dnd-kit/core/dist/core.esm.js', 200],
+      [C('bbb.js'), '[project]/src/app/page.tsx', 500],
     ],
   );
+  const stamp = { build: ['build', '--analyze'], snapshot: 'snap-1', out: 'digest-1' };
+  const shipped = [{ name: 'f1.js', size: 1000 }, { name: 'f2.js', size: 500 }];
+  const read = (over: Record<string, unknown> = {}) => tp.rendererPackages({ graph: G, stamp, outDigest: 'digest-1', shipped, ...over });
 
-  it('takes the modules of the shipped chunks, not the server\'s', () => {
-    expect(tp.packagesFromGraph(G, ['aaa.js', 'bbb.js'])).toEqual(['node_modules/react-dom', 'node_modules/xterm']);
+  it('a. lists the packages hoisted into another\'s module, the client modules no chunk lists, and the server\'s', () => {
+    expect(read().dirs).toEqual(['node_modules/@dnd-kit/core', 'node_modules/clsx', 'node_modules/react-dom', 'node_modules/server-pkg', 'node_modules/zustand']);
   });
 
-  it('refuses a shipped chunk the graph does not list: the graph is not the export\'s', () => {
-    expect(() => tp.packagesFromGraph(G, ['aaa.js', 'bbb.js', 'zzz.js'])).toThrow(/zzz\.js/);
+  it('c. chunk names that differ from out/\'s are no refusal, and no warning when the counts and sizes agree', () => {
+    expect(read().warnings).toEqual([]);
   });
 
-  it('refuses a graph with no shipped chunk at all, or no module record', () => {
-    expect(() => tp.packagesFromGraph(G, [])).toThrow(/no chunk/);
-    expect(() => tp.packagesFromGraph('{"type":"meta"}\n', ['aaa.js'])).toThrow();
+  it('c. a chunk count or a total size that differs from out/\'s is a warning, given with the list', () => {
+    const more = read({ shipped: [...shipped, { name: 'f3.js', size: 10 }] });
+    expect(more.dirs).toContain('node_modules/zustand');
+    expect(more.warnings.join('\n')).toMatch(/3 .*2|2 .*3/);
+    const bigger = read({ shipped: [{ name: 'f1.js', size: 1000 }, { name: 'f2.js', size: 900 }] });
+    expect(bigger.warnings.join('\n')).toMatch(/1900|1500/);
+    // About 40 bytes a chunk, as measured: within 1 %, no warning.
+    expect(read({ shipped: [{ name: 'f1.js', size: 1004 }, { name: 'f2.js', size: 503 }] }).warnings).toEqual([]);
+  });
+
+  it('b. refuses a graph build:renderer did not stamp, or stamped from a build without --analyze', () => {
+    expect(() => read({ stamp: null })).toThrow(/build:renderer/);
+    expect(() => read({ stamp: { ...stamp, build: ['build'] } })).toThrow(/--analyze/);
+  });
+
+  it('b. refuses an out/ that changed since the graph was taken, and a graph of another snapshot', () => {
+    expect(() => read({ outDigest: 'digest-2' })).toThrow(/out\/ changed/);
+    expect(() => read({ stamp: { ...stamp, snapshot: 'snap-0' } })).toThrow(/snap-1.*snap-0|snap-0.*snap-1/);
+  });
+
+  it('b. refuses a graph with no module record', () => {
+    expect(() => read({ graph: '{"type":"meta","snapshot_name":"snap-1"}\n' })).toThrow(/no module/);
+  });
+});
+
+describe('14 d. out/\'s digest', () => {
+  const write = (dir: string, files: Array<[string, string]>) => {
+    for (const [f, text] of files) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); }
+    return tp.exportDigest(dir);
+  };
+  const base: Array<[string, string]> = [['index.html', 'a'], ['_next/static/chunks/x.js', 'b'], ['agents.html', 'c']];
+
+  it('is the same for the same tree, whatever the order its files were written in', () => {
+    expect(write(fresh('out'), base)).toBe(write(fresh('out'), [...base].reverse()));
+  });
+
+  it('changes with a file\'s bytes, a file added, a file removed, a file renamed', () => {
+    const d = write(fresh('out'), base);
+    expect(write(fresh('out'), [['index.html', 'A'], ...base.slice(1)])).not.toBe(d);
+    expect(write(fresh('out'), [...base, ['new.html', '']])).not.toBe(d);
+    expect(write(fresh('out'), base.slice(1))).not.toBe(d);
+    expect(write(fresh('out'), [['index2.html', 'a'], ...base.slice(1)])).not.toBe(d);
   });
 });
 
