@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { diskUsage } from '../platform/disk-usage';
+import { Refusal } from '../utils/answer-error';
 
 /**
  * The folders no agent owns (JeanBrasse's choice 16 of 05/10; the frames merged in
@@ -333,7 +334,8 @@ export async function removeOrphanFolders(opts: {
   processCwds?: () => Promise<ProcessCwd[] | null>;
   onProgress?: (progress: RemovalProgress) => void;
 }): Promise<RemovalReport> {
-  if (removing) throw new Error('a removal is already under way');
+  // A sentence Settings shows as it is.
+  if (removing) throw new Refusal('a removal is already under way');
   removing = true;
   try {
     // Only what was shown and confirmed, and of that only what is an orphan

@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { safeGit } from '../utils/safe-git';
+// What this file refuses is said in a sentence the Review page shows as it is; git's own failures get the channel's.
+import { Refusal } from '../utils/answer-error';
 
 /**
  * What an agent actually changed.
@@ -101,7 +103,7 @@ function within(root: string, inner: string): boolean {
 const SAFE_REF = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
 
 function assertSafeRef(ref: string): string {
-  if (!SAFE_REF.test(ref)) throw new Error(`invalid base branch: ${ref}`);
+  if (!SAFE_REF.test(ref)) throw new Refusal(`invalid base branch: ${ref}`);
   return ref;
 }
 
@@ -200,7 +202,7 @@ export async function reviewDiff(
   opts: { baseBranch?: string; listOnly?: boolean } = {},
 ): Promise<ReviewDiff> {
   if (!repoPath || !fs.existsSync(repoPath)) {
-    throw new Error(`path does not exist: ${repoPath}`);
+    throw new Refusal(`path does not exist: ${repoPath}`);
   }
   // A caller-supplied base is untrusted: it crosses IPC from the renderer.
   if (opts.baseBranch) assertSafeRef(opts.baseBranch);
@@ -213,7 +215,7 @@ export async function reviewDiff(
     tryGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD']),
     opts.baseBranch === undefined ? baseCandidates(repoPath) : null,
   ]);
-  if (inside.trim() !== 'true') throw new Error('not a git repository');
+  if (inside.trim() !== 'true') throw new Refusal('not a git repository');
 
   const branch = symbolic.trim() || head.trim() || 'HEAD';
   const baseBranch = opts.baseBranch ?? chooseBaseBranch(candidates!, branch);
@@ -385,14 +387,14 @@ function cap(patch: string): string {
 /** The patch for one file, for a focused read. */
 export async function fileDiff(repoPath: string, file: string, baseBranch?: string): Promise<string> {
   // A leading dash would be read as a flag rather than a path.
-  if (file.startsWith('-')) throw new Error('invalid path');
+  if (file.startsWith('-')) throw new Refusal('invalid path');
   // Same reason, for the value that is *not* behind the `--` separator.
   if (baseBranch) assertSafeRef(baseBranch);
   // A path the list gives: relative, and inside the repository. The fallback
   // for untracked files below reads the disk, and '../../x' showed a file
   // outside it (the Audit's gate of #272).
   const full = path.resolve(repoPath, file);
-  if (path.isAbsolute(file) || full === path.resolve(repoPath) || !within(repoPath, full)) throw new Error('invalid path');
+  if (path.isAbsolute(file) || full === path.resolve(repoPath) || !within(repoPath, full)) throw new Refusal('invalid path');
 
   // Same guard reviewDiff and repoSummary already have: every git call below
   // goes through tryGit, which swallows failures and returns '' - so on a
@@ -400,7 +402,7 @@ export async function fileDiff(repoPath: string, file: string, baseBranch?: stri
   // fell through to the "untracked file" fallback, silently reading the file
   // off disk and presenting it as a diff addition instead of erroring.
   const inside = (await tryGit(repoPath, ['rev-parse', '--is-inside-work-tree'])).trim();
-  if (inside !== 'true') throw new Error('not a git repository');
+  if (inside !== 'true') throw new Refusal('not a git repository');
 
   // The same starting point as the list, so a file shows what the list counts.
   // A rename is listed under its new path, and git shows it as a rename only
@@ -419,7 +421,7 @@ export async function fileDiff(repoPath: string, file: string, baseBranch?: stri
   } catch {
     return '';
   }
-  if (!within(fs.realpathSync(repoPath), folder)) throw new Error('invalid path');
+  if (!within(fs.realpathSync(repoPath), folder)) throw new Refusal('invalid path');
   // A generated bundle can be megabytes, and nobody reviews that in a panel.
   try {
     // A link is shown as git shows one, its target path: never what it points to.
@@ -454,13 +456,13 @@ export interface RepoSummary {
  * with an argv array and the parsing happens once, in one place.
  */
 export async function repoSummary(repoPath: string): Promise<RepoSummary> {
-  if (!repoPath || !fs.existsSync(repoPath)) throw new Error('no such directory');
+  if (!repoPath || !fs.existsSync(repoPath)) throw new Refusal('no such directory');
   // Every other check here goes through tryGit, which swallows failures and
   // returns '' - so a plain (non-git) directory used to come back as a
   // "successful" summary with branch "unknown" and nothing else, instead of
   // the error the caller needs to tell a broken project apart from an empty one.
   const inside = (await tryGit(repoPath, ['rev-parse', '--is-inside-work-tree'])).trim();
-  if (inside !== 'true') throw new Error('not a git repository');
+  if (inside !== 'true') throw new Refusal('not a git repository');
 
   const branch = (await tryGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() || 'unknown';
 

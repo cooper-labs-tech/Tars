@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { scanVault, readVaultFile, isWithinVault } from '../services/obsidian-service';
 import type { AppSettings } from '../types';
+import { answerError } from '../utils/answer-error';
 
 interface ObsidianHandlerDeps {
   getAppSettings: () => AppSettings;
@@ -92,7 +93,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
       saveAppSettings(updated);
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('obsidian', err, 'Tars could not add the vault.') };
     }
   });
 
@@ -121,7 +122,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
       fs.writeFileSync(fullPath, content, 'utf-8');
       return { success: true };
     } catch (err) {
-      return { error: err instanceof Error ? err.message : 'Failed to write file' };
+      return answerError('obsidian', err, 'Tars could not save this note.');
     }
   });
 
@@ -136,7 +137,7 @@ export function registerObsidianHandlers(deps: ObsidianHandlerDeps): void {
       saveAppSettings(updated);
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('obsidian', err, 'Tars could not remove the vault.') };
     }
   });
 }

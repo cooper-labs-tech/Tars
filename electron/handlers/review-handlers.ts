@@ -4,6 +4,7 @@ import * as path from 'path';
 import { DATA_DIR } from '../constants';
 import { agents } from '../core/agent-manager';
 import { broadcastToAllWindows } from '../utils/broadcast';
+import { answerError } from '../utils/answer-error';
 import {
   scanProject, repositoryState, searchRepositories, mayReview,
   type ProjectScan, type RepositoryState,
@@ -110,7 +111,9 @@ export function registerReviewHandlers(): void {
     const controller = new AbortController();
     running.set(scanId, controller);
     void scanAndRead(projectPath, scanId, controller.signal)
-      .catch((err) => broadcastToAllWindows('review:repositories:event', { scanId, projectPath, kind: 'done', error: (err as Error).message }))
+      .catch((err) => broadcastToAllWindows('review:repositories:event', {
+        scanId, projectPath, kind: 'done', ...answerError('review', err, 'Tars could not read this project\'s repositories.'),
+      }))
       .finally(() => running.delete(scanId));
     return { scanId, ...(cached ? { cached } : {}) };
   });
@@ -137,7 +140,9 @@ export function registerReviewHandlers(): void {
       }
       const total = await searchRepositories(query, entries, (groups) => send({ kind: 'batch', groups }), controller.signal);
       send({ kind: 'done', total, cancelled: controller.signal.aborted });
-    })().catch((err) => send({ kind: 'done', error: (err as Error).message })).finally(() => running.delete(searchId));
+    })()
+      .catch((err) => send({ kind: 'done', ...answerError('review', err, 'Tars could not finish the search.') }))
+      .finally(() => running.delete(searchId));
     return { searchId };
   });
 

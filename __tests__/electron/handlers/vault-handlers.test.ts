@@ -120,7 +120,7 @@ describe('vault-handlers', () => {
       const result = await invokeHandler('vault:listDocuments') as { documents: unknown[]; error: string };
 
       expect(result.documents).toEqual([]);
-      expect(result.error).toContain('DB error');
+      expect(result.error).toBe('Tars could not read the Vault\'s documents.');
     });
   });
 
@@ -179,7 +179,7 @@ describe('vault-handlers', () => {
       }) as { success: boolean; error: string };
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Insert failed');
+      expect(result.error).toBe('Tars could not save the document.');
     });
   });
 
@@ -246,7 +246,7 @@ describe('vault-handlers', () => {
       const result = await invokeHandler('vault:search', { query: 'bad' }) as { results: unknown[]; error: string };
 
       expect(result.results).toEqual([]);
-      expect(result.error).toContain('FTS error');
+      expect(result.error).toBe('Tars could not search the Vault.');
     });
   });
 

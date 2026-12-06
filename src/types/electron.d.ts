@@ -361,11 +361,11 @@ type ReviewRepositoriesEvent = { scanId: string; projectPath: string } & (
   | { kind: 'progress'; foldersRead: number; repos: number }
   | { kind: 'found'; repo: string }
   | { kind: 'repository'; repository: ReviewRepositoryState }
-  | { kind: 'done'; state?: ReviewProjectState; skipped?: Array<{ path: string; why: string }>; foldersRead?: number; repos?: number; error?: string }
+  | { kind: 'done'; state?: ReviewProjectState; skipped?: Array<{ path: string; why: string }>; foldersRead?: number; repos?: number; error?: string; code?: ErrorCode }
 );
 type ReviewSearchEvent = { searchId: string } & (
   | { kind: 'batch'; groups: Array<{ project: string; repo: string; branch: string; nameMatch: boolean; files: string[] }> }
-  | { kind: 'done'; total?: number; cancelled?: boolean; error?: string }
+  | { kind: 'done'; total?: number; cancelled?: boolean; error?: string; code?: ErrorCode }
 );
 
 export interface VaultDocumentElectron {
@@ -1742,8 +1742,8 @@ export interface ElectronAPI {
   // File system
   fs: {
     listProjects: () => Promise<{ path: string; name: string; lastModified?: string; custom?: boolean }[]>;
-    readTextFile: (filePath: string) => Promise<{ content: string; error?: string }>;
-    writeTextFile: (params: { filePath: string; content: string }) => Promise<{ success: boolean; error?: string }>;
+    readTextFile: (filePath: string) => Promise<{ content: string; error?: string; code?: ErrorCode }>;
+    writeTextFile: (params: { filePath: string; content: string }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
     readProjectFiles: (params: { paths: string[]; relative: string[] }) => Promise<{ files: Record<string, string> }>;
     addCustomProject: (projectPath: string) => Promise<{ success: boolean; projects?: string[]; error?: string }>;
     removeCustomProject: (projectPath: string) => Promise<{ success: boolean; projects?: string[]; error?: string }>;
@@ -1920,10 +1920,10 @@ export interface ElectronAPI {
   review?: {
     /** `listOnly`: the files and counts, with `patch` empty; read each file's patch with `file`. */
     diff: (repoPath: string, baseBranch?: string, opts?: { listOnly?: boolean }) =>
-      Promise<{ success: boolean; diff?: ReviewDiff; error?: string }>;
+      Promise<{ success: boolean; diff?: ReviewDiff; error?: string; code?: ErrorCode }>;
     file: (repoPath: string, file: string, baseBranch?: string) =>
-      Promise<{ success: boolean; patch?: string; error?: string }>;
-    repo: (repoPath: string) => Promise<{ success: boolean; summary?: RepoSummary; error?: string }>;
+      Promise<{ success: boolean; patch?: string; error?: string; code?: ErrorCode }>;
+    repo: (repoPath: string) => Promise<{ success: boolean; summary?: RepoSummary; error?: string; code?: ErrorCode }>;
     /**
      * A project's repositories (electron/services/review-repositories.ts): its
      * last scan at once (`cached`), and with `refresh`, or never scanned, a
@@ -2440,8 +2440,8 @@ export interface ElectronAPI {
     showProjectFile: (params: VaultPlace & { key: string; name?: string }) => Promise<{ success: true } | VaultFailure>;
     /** The folder something changed in (its parent's counts may have moved too); `sub` when it is in reports/ or tools/. */
     onProjectFilesChanged: (callback: (event: { key: string; place: string[]; sub?: VaultSubfolder }) => void) => () => void;
-    listDocuments: (params?: { folder_id?: string; tags?: string[] }) => Promise<{ documents: VaultDocumentElectron[]; error?: string }>;
-    getDocument: (id: string) => Promise<{ document?: VaultDocumentElectron; attachments?: VaultAttachmentElectron[]; error?: string }>;
+    listDocuments: (params?: { folder_id?: string; tags?: string[] }) => Promise<{ documents: VaultDocumentElectron[]; error?: string; code?: ErrorCode }>;
+    getDocument: (id: string) => Promise<{ document?: VaultDocumentElectron; attachments?: VaultAttachmentElectron[]; error?: string; code?: ErrorCode }>;
     createDocument: (params: {
       title: string;
       content: string;
@@ -2449,20 +2449,20 @@ export interface ElectronAPI {
       author: string;
       agent_id?: string;
       tags?: string[];
-    }) => Promise<{ success: boolean; document?: VaultDocumentElectron; error?: string }>;
+    }) => Promise<{ success: boolean; document?: VaultDocumentElectron; error?: string; code?: ErrorCode }>;
     updateDocument: (params: {
       id: string;
       title?: string;
       content?: string;
       tags?: string[];
       folder_id?: string | null;
-    }) => Promise<{ success: boolean; document?: VaultDocumentElectron; error?: string }>;
-    deleteDocument: (id: string) => Promise<{ success: boolean; error?: string }>;
-    search: (params: { query: string; limit?: number }) => Promise<{ results: VaultDocumentElectron[]; error?: string }>;
-    listFolders: () => Promise<{ folders: VaultFolderElectron[]; error?: string }>;
-    createFolder: (params: { name: string; parent_id?: string }) => Promise<{ success: boolean; folder?: VaultFolderElectron; error?: string }>;
-    deleteFolder: (params: { id: string; recursive?: boolean }) => Promise<{ success: boolean; error?: string }>;
-    attachFile: (params: { document_id: string; file_path: string }) => Promise<{ success: boolean; attachment?: VaultAttachmentElectron; error?: string }>;
+    }) => Promise<{ success: boolean; document?: VaultDocumentElectron; error?: string; code?: ErrorCode }>;
+    deleteDocument: (id: string) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    search: (params: { query: string; limit?: number }) => Promise<{ results: VaultDocumentElectron[]; error?: string; code?: ErrorCode }>;
+    listFolders: () => Promise<{ folders: VaultFolderElectron[]; error?: string; code?: ErrorCode }>;
+    createFolder: (params: { name: string; parent_id?: string }) => Promise<{ success: boolean; folder?: VaultFolderElectron; error?: string; code?: ErrorCode }>;
+    deleteFolder: (params: { id: string; recursive?: boolean }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    attachFile: (params: { document_id: string; file_path: string }) => Promise<{ success: boolean; attachment?: VaultAttachmentElectron; error?: string; code?: ErrorCode }>;
     onDocumentCreated: (callback: (doc: VaultDocumentElectron) => void) => () => void;
     onDocumentUpdated: (callback: (doc: VaultDocumentElectron) => void) => () => void;
     onDocumentDeleted: (callback: (event: { id: string }) => void) => () => void;
@@ -2760,7 +2760,7 @@ export interface ElectronAPI {
     disk: () => Promise<DiskSpace | null>;
     orphanFolders: () => Promise<OrphanListing>;
     /** Removes the folders named (the OrphanFolder.path of the rows shown), each only if it is still an orphan, and nothing else; one at a time, asking nothing itself (the window confirms first). A folder a process works in is kept. */
-    removeOrphanFolders: (paths: string[]) => Promise<OrphanRemovalReport | { error: string }>;
+    removeOrphanFolders: (paths: string[]) => Promise<OrphanRemovalReport | { error: string; code?: ErrorCode }>;
     onOrphanRemovalProgress: (callback: (progress: OrphanRemovalProgress) => void) => () => void;
     /** How many chats may work at once, and where that figure came from. */
     chatLimit: () => Promise<ChatLimit>;
@@ -2810,11 +2810,11 @@ export interface ElectronAPI {
       }>;
     }>;
     readFile: (filePath: string, vaultPath: string) => Promise<{ file?: ObsidianFile; error?: string }>;
-    writeFile: (filePath: string, content: string, vaultPath: string) => Promise<{ success?: boolean; error?: string }>;
+    writeFile: (filePath: string, content: string, vaultPath: string) => Promise<{ success?: boolean; error?: string; code?: ErrorCode }>;
     getVaultInfo: () => Promise<{ configured: boolean; vaultPaths: string[] }>;
     detectVault: (projectPath: string) => Promise<{ detected: boolean; vaultPath: string | null }>;
-    addVault: (vaultPath: string) => Promise<{ success: boolean; error?: string }>;
-    removeVault: (vaultPath: string) => Promise<{ success: boolean; error?: string }>;
+    addVault: (vaultPath: string) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    removeVault: (vaultPath: string) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   // Native Claude memory (reads ~/.claude/projects/*/memory/)
