@@ -36,30 +36,44 @@ function rawText(err: unknown): string {
 }
 
 /**
+ * What main's handle() throws for a call that failed (#826), past Electron's prefix: its sentence, with the cause's
+ * clause when main can name one ("Tars could not finish that: the server could not be reached."), or a Refusal, a
+ * sentence Tars wrote for the person, as it is.
+ */
+const HANDLED = /^Error invoking remote method '[^']*': Error: /;
+const HANDLE_SENTENCE = /^Tars could not finish that[.:]/;
+
+/**
  * A Hermes call that failed, thrown or answered `{ success: false, error }`,
  * in words: down, slow, not found, refusing TLS, not set up, or its connection
  * unreadable, each with what to do. `at` is the gateway's address as the user
  * set it, named when it is known; `otherwise` is the sentence for any other
  * refusal (an HTTP status, a gateway's own detail). The raw failure is logged,
  * never shown: main's answer for an unreadable connection holds its file's
- * path.
+ * path. Under main's handle() (#826) the errno is gone and its clause says the
+ * cause; a Refusal it passes, a sentence of Tars's, is shown as it is.
  */
 export function hermesFailureSentence(err: unknown, { at, otherwise }: { at?: string | null; otherwise: string }): string {
   const raw = rawText(err);
   const where = at ? ` at ${at}` : '';
+  const said = HANDLED.test(raw) ? raw.replace(HANDLED, '').trim() : '';
   let sentence = otherwise;
   if (/not configured|Invalid gateway URL|ERR_INVALID_URL/i.test(raw)) {
     sentence = 'No Hermes gateway is set up yet. Add one in Settings.';
   } else if (/save the connection again/i.test(raw)) {
     sentence = 'Tars could not read the Hermes connection. Save it again in Settings, Hermes.';
-  } else if (/ECONNREFUSED/.test(raw)) {
+  } else if (/ECONNREFUSED|: the server could not be reached\.$/.test(raw)) {
     sentence = `Hermes does not answer${where}. Start Hermes, or check its address in Settings.`;
-  } else if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|\btimeout\b|timed out/i.test(raw)) {
+  } else if (/ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|\btimeout\b|timed out|: it took too long to answer\.$/i.test(raw)) {
     sentence = `Hermes did not answer in time${where}. It may be offline, or out of the network's reach.`;
   } else if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(raw)) {
     sentence = `Tars could not find the Hermes host${where}. Check its address in Settings.`;
   } else if (/CERT|SSL|self.signed|DEPTH_ZERO/i.test(raw)) {
+    // CERT, read without case, takes handle()'s clause too: "the server's certificate was refused".
     sentence = `Hermes refused the secure connection${where}. Check its certificate, or use http for a tunnelled port.`;
+  } else if (/^[A-Z][\s\S]*\.$/.test(said) && !HANDLE_SENTENCE.test(said) && !looksRaw(said)) {
+    // A sentence, as Tars writes one: a node error's words seldom start with a capital and end on a full stop.
+    sentence = said;
   }
   return failureSentence(err, sentence);
 }
