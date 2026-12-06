@@ -67,6 +67,7 @@ import {
   resolveHermesBaseUrl,
   HERMES_DEFAULT_PORT,
   NOT_A_GATEWAY_URL,
+  CONNECTION_UNUSABLE,
   gatewayAdvice,
 } from '../types/hermes';
 
@@ -85,8 +86,6 @@ const HERMES_DESKTOP_REGISTRY = path.join(path.dirname(HERMES_DESKTOP_CONFIG), '
 
 const readConnection = readHermesConnection;
 const writeConnection = writeHermesConnection;
-/** What the window reads of a connection file Tars cannot use (viaGateway). */
-const CONNECTION_UNUSABLE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes.';
 
 /**
  * The connection as the Hermes form gets it: its dashboard token as the mask,

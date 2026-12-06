@@ -55,6 +55,7 @@ import { writeAtomicSync } from '../utils/secret-file';
 import { envelopeValue } from '../utils/envelope-value';
 import type { MessageSender } from '../core/pty-manager';
 import { samePath, isUnder } from '../platform/path-compare';
+import { CONNECTION_UNUSABLE } from '../types/hermes';
 
 export const PARKED = 'scheduled';
 
@@ -303,7 +304,11 @@ async function fresh(h: KanbanHermes, id: string): Promise<KanbanResult<{ task: 
 /** Runs `fn` with the connection, turning "none", a broken one and a transport failure into answers. */
 async function withHermes<T>(h: Conn, fn: (h: KanbanHermes) => Promise<KanbanResult<T>>): Promise<KanbanResult<T>> {
   if (!h) return notConfigured();
-  if ('unusable' in h) return fail(503, `The Hermes connection cannot be used: ${h.unusable} Until it can, the kanban has no board. Nothing was written. ${WHAT_TO_DO}`);
+  if ('unusable' in h) {
+    // The reason names the file by its full path, which holds the account's name: the log's, never the agent's.
+    console.warn(`[kanban] ${h.unusable}`);
+    return fail(503, `${CONNECTION_UNUSABLE} Until then, the kanban has no board. Nothing was written. ${WHAT_TO_DO}`);
+  }
   try {
     return await fn(h);
   } catch (err) {

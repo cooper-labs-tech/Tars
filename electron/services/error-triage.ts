@@ -4,6 +4,7 @@ import { app } from 'electron';
 import { DATA_DIR, privatePath } from '../constants';
 import { ERROR_REPORTS_DSN } from './error-reports';
 import { fileParkedTask, type HermesUnusable, type KanbanHermes } from './kanban-board';
+import { CONNECTION_UNUSABLE } from '../types/hermes';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { quotedUpTo } from '../utils/reveal';
 import { envelopeValue } from '../utils/envelope-value';
@@ -504,7 +505,8 @@ async function answerGoAhead(deps: TriageDeps, relay: TriageRelay, reply: RelayR
     const hermes = deps.hermes();
     let refusal = '';
     if (!hermes) refusal = 'Hermes is not configured';
-    else if ('unusable' in hermes) refusal = hermes.unusable;
+    // Told on Telegram: Tars's sentence, never the reason, which names the file by its full path.
+    else if ('unusable' in hermes) refusal = CONNECTION_UNUSABLE.replace(/\.$/, '');
     else {
       try {
         const archived = await hermes.update(g.task, { status: 'archived' });
@@ -570,7 +572,7 @@ export async function triageOnce(deps: TriageDeps): Promise<TriageResult> {
   if (!project) return { ran: false, why: 'no project named for the tasks' };
   const hermes = deps.hermes();
   if (!hermes) return { ran: false, why: 'Hermes is not configured' };
-  if ('unusable' in hermes) return { ran: false, why: `the Hermes connection cannot be used: ${hermes.unusable}` };
+  if ('unusable' in hermes) return { ran: false, why: CONNECTION_UNUSABLE };
   if (!relay?.enabled()) return { ran: false, why: "the relay to the user's Telegram is off: nobody to ask for a go-ahead" };
   const goAheadFile = goAheadFileOf(deps);
   const goAheadRead = readGoAheads(goAheadFile);

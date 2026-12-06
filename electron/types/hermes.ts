@@ -65,6 +65,13 @@ export function sessionToken(conn: HermesConnection): string | undefined {
  */
 export const NOT_A_GATEWAY_URL = 'The Hermes address set in Settings is not a valid URL. Correct it in Settings, Hermes.';
 
+/**
+ * What anyone but the log reads of a connection file Tars cannot use (the pages, the agents' Kanban, the user on
+ * Telegram): the reason configuredHermesConnection gives names the file by its full path, which holds the account's
+ * name, so it goes to the log only.
+ */
+export const CONNECTION_UNUSABLE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes.';
+
 /** The HTTP base URL a given config resolves to. */
 export function resolveHermesBaseUrl(conn: HermesConnection): string {
   switch (conn.mode) {
