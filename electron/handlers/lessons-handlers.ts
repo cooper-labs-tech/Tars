@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { agents } from '../core/agent-manager';
 import { lessonsStore } from '../services/lessons-runtime';
+import { maskForWindow } from '../services/lesson-text';
 
 /**
  * The owner's acts on the lessons, from the window only (SECURITY.md §11): every one an IPC,
@@ -18,9 +19,11 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
     const store = lessonsStore();
     const lessons = store.forOwner();
     const projects = new Set([...lessons.map(l => l.projectPath), ...[...agents.values()].map(a => a.projectPath)]);
+    // Masked again with today's names: one put on the private list since a refusal was kept is masked too.
+    const names = store.names();
     return {
       lessons,
-      refusals: store.refusals(),
+      refusals: store.refusals().map(r => ({ ...r, text: maskForWindow(r.text, names), detail: maskForWindow(r.detail, names) })),
       correctors: Object.fromEntries([...projects].map(p => [p, store.correctorsOf(p)])),
       untrusted: lessons.filter(l => !l.trusted).length,
     };
