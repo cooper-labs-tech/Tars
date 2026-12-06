@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { lastPathPart, pathName } from '@/lib/display-path';
+import { searchedAsText } from '@/lib/log-query';
 import { Search } from 'lucide-react';
 import { PageHeader, Panel, PanelCaption, BrandSpinner, LoadingState } from '@/components/ui';
 import { SquareGrid } from '@/components/Splash';
@@ -32,6 +33,8 @@ export default function LogsPage() {
   const [scanned, setScanned] = useState(0);
   const [truncated, setTruncated] = useState(false);
   const [searching, setSearching] = useState(false);
+  // The results shown are of a regex-shaped query RegExp refused, searched as text.
+  const [asText, setAsText] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const [tail, setTail] = useState<{ lines: string[]; agentName: string } | null>(null);
   const debounce = useRef<NodeJS.Timeout | null>(null);
@@ -79,6 +82,7 @@ export default function LogsPage() {
       const res = await window.electronAPI?.logs?.search(q, { limit: 300 });
       if (seq !== searchSeq.current) return; // a newer search or an agent click superseded this one
       setResults(res?.lines ?? []);
+      setAsText(searchedAsText(q));
       setScanned(res?.scannedAgents ?? 0);
       setTruncated(!!res?.truncated);
     } finally {
@@ -113,24 +117,34 @@ export default function LogsPage() {
 
       {/* The query and what it found share one row: the count is about the
           search, so it reads at the end of the thing it counts. */}
-      <div className="relative mb-3 shrink-0">
-        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          placeholder="error, ECONNREFUSED, /TypeError.*undefined/"
-          className="w-full h-8 pl-8 pr-56 bg-secondary border border-border text-[15px] focus:border-primary/40 focus:outline-none"
-        />
-        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
-          {searching && <BrandSpinner size={14} label="Searching" />}
-          {results !== null && (
-            <span className="text-[11px] text-muted-foreground truncate">
-              {results.length} match{results.length === 1 ? '' : 'es'} across {scanned} agent
-              {scanned === 1 ? '' : 's'}
-              {truncated ? ' (showing the first 300)' : ''}
-            </span>
-          )}
-        </span>
+      <div className="mb-3 shrink-0">
+        <div className="relative">
+          <label htmlFor="logs-search" className="sr-only">Search the logs</label>
+          <Search aria-hidden className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          {/* The fields' own focus mark: the accent border, whole (globals.css
+              keeps outlines off fields; ui/Field draws focus the same way). */}
+          <input
+            id="logs-search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Search every agent's output"
+            className="w-full h-8 pl-8 pr-56 bg-secondary border border-border text-[15px] transition-colors focus:border-primary"
+          />
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-2">
+            {searching && <BrandSpinner size={14} label="Searching" />}
+            {results !== null && (
+              <span className="text-[11px] text-muted-foreground truncate">
+                {results.length} match{results.length === 1 ? '' : 'es'} across {scanned} agent
+                {scanned === 1 ? '' : 's'}
+                {truncated ? ' (showing the first 300)' : ''}
+              </span>
+            )}
+          </span>
+        </div>
+        {/* Always in the page, so a screen reader hears the sentence when it appears. */}
+        <p role="status" className="text-[12.5px] text-text-secondary mt-1.5 empty:mt-0">
+          {results !== null && asText ? 'Not a valid regex, searched as text.' : ''}
+        </p>
       </div>
 
       <div className="flex-1 min-h-0 flex gap-3">
@@ -156,6 +170,7 @@ export default function LogsPage() {
               <button
                 key={a.agentId}
                 onClick={() => openAgent(a.agentId)}
+                aria-pressed={a.agentId === focused}
                 className={`w-full text-left h-[52px] px-2.5 flex flex-col justify-center gap-1 border transition-colors ${
                   a.agentId === focused
                     ? 'bg-secondary border-border-accent'
