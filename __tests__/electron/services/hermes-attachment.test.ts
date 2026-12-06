@@ -176,8 +176,8 @@ describe('what the page reads when the gateway refuses a file', () => {
     [500, { detail: STACK }, 'notes.txt was not attached: the service failed on its side.', false],
     [503, { detail: [{ msg: 'worker at /home/hermes/.hermes busy' }] }, 'notes.txt was not attached: the service failed on its side.', false],
     [504, 'upstream timed out after 120 s', 'notes.txt was not attached: it took too long to answer.', false],
-    [401, { detail: 'Unauthorized: session hm_planted_0042 expired' }, 'notes.txt was not attached: the system did not allow it.', true],
-    [403, { detail: 'Forbidden: /home/hermes/.hermes/uploads is read-only' }, 'notes.txt was not attached: the system did not allow it.', true],
+    [401, { detail: 'Unauthorized: session hm_planted_0042 expired' }, 'notes.txt was not attached: sign in to Hermes in Settings.', true],
+    [403, { detail: 'Forbidden: /home/hermes/.hermes/uploads is read-only' }, 'notes.txt was not attached: sign in to Hermes in Settings.', true],
     [404, {}, 'notes.txt was not attached.', false],
     [413, { detail: 'Request body of 13 MB over /home/hermes limit' }, 'notes.txt was not attached.', false],
   ];
