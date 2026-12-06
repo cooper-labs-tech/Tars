@@ -19,7 +19,9 @@ import * as path from 'node:path';
  *    readHermesConnection() fills in the default and the kanban reaches the default
  *    port all the same (the Backend's gate of #171, its fifth point);
  * 4. that file is refused without saying why, or the reason quotes the file, which
- *    holds the gateway's token.
+ *    holds the gateway's token;
+ * 5. the reason reaches the agent: it names the file by its full path, which holds the
+ *    account's name. The agent reads Tars's sentence, and the reason goes to Tars's log.
  */
 
 /**
@@ -129,13 +131,20 @@ describe('a connection file the kanban cannot use', () => {
     expect(reason).not.toContain('hunter2');
   });
 
-  it('answers a kanban tool with the reason, and sends no request anywhere', async () => {
+  it('answers a kanban tool with Tars\'s sentence, the reason in the log, and sends no request anywhere', async () => {
     writeConnection('{"mode": "local", "localPort": 9119');
-    const r = await listTasks(hermesKanban() as never, { agentId: 'aaaa1111-0000-4000-8000-000000000001', name: 'Dune', projectPath: '/Users/you/tars' }, {});
-    expect(sent, 'requests the kanban sent').toEqual([]);
-    expect(r.ok).toBe(false);
-    expect(r.ok ? 0 : r.status).toBe(503);
-    expect(r.ok ? '' : r.error).toMatch(/hermes-connection\.json/);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const r = await listTasks(hermesKanban() as never, { agentId: 'aaaa1111-0000-4000-8000-000000000001', name: 'Dune', projectPath: '/Users/you/tars' }, {});
+      expect(sent, 'requests the kanban sent').toEqual([]);
+      expect(r.ok).toBe(false);
+      expect(r.ok ? 0 : r.status).toBe(503);
+      expect(r.ok ? '' : r.error).toContain('Tars could not read the Hermes connection; save it again in Settings, Hermes.');
+      expect(r.ok ? '' : r.error).not.toMatch(/hermes-connection\.json/);
+      expect(warned.mock.calls.flat().map(String).join('\n')).toMatch(/hermes-connection\.json/);
+    } finally {
+      warned.mockRestore();
+    }
   });
 
   it('still uses a file Settings wrote, in each mode', () => {
