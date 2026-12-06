@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pathName, tildePath } from '@/lib/display-path';
+import { askedRoom } from '@/lib/project-links';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { BrandSpinner, PageHeader } from '@/components/ui';
@@ -248,6 +249,16 @@ export default function ChatPage() {
    *  composer until you act there again or open another room. */
   const [rowFailure, setRowFailure] = useState<ComposerFailure | null>(null);
   const selectRoom = useCallback((id: string) => { setSelectedId(id); setRowFailure(null); }, []);
+  // A project's page links here with `?room=project:<path>` (lib/project-links):
+  // open that room once the rooms are read, if it is one of them, and only once.
+  const askedRoomRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (askedRoomRef.current === undefined) askedRoomRef.current = askedRoom(window.location.search);
+    const asked = askedRoomRef.current;
+    if (!asked || !rooms.some(room => room.id === asked)) return;
+    askedRoomRef.current = null;
+    selectRoom(asked);
+  }, [rooms, selectRoom]);
   const router = useRouter();
 
   // The open room's hooks live here, not in the room: the left column draws

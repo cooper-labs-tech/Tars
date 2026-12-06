@@ -23,3 +23,4 @@ export { Panel, PanelCaption } from './Panel';
 export { Pager } from './Pager';
 export type { PanelProps } from './Panel';
 export { DialogShell } from './DialogShell';
+export { ButtonLink } from './ButtonLink';
