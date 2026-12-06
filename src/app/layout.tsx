@@ -29,9 +29,11 @@ export const metadata: Metadata = {
 // into every page, and nothing in Tars reads it: measured, `did-change-theme-color`
 // is the one way that value reaches the app, the event fires (a control that
 // changed the tag was reported as #FF0000), and the main process has no listener
-// for it, in any of its 115 compiled files. The window's colour comes from
-// `electron/core/window-manager.ts`, which opens it `backgroundColor: '#121212'`,
-// and `titleBarOverlay`, the only chrome a page could colour, is never used.
+// for it, in any of its 115 compiled files. The window's colour comes from the
+// main process: `LAUNCH_COLOURS` in `electron/platform/desktop-shell.ts`, B's
+// dark `bg` (#0E0E0D, #787), which every window opens with until the page
+// paints. On Windows, the caption buttons (`titleBarOverlay`) take the theme
+// from WindowsCaption, through `desktop:setTitleBarOverlay`, never from a tag.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
