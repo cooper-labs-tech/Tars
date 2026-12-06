@@ -17,7 +17,7 @@
  * Main tells a Refusal by instanceof.
  */
 
-export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed';
+export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error';
 
 export class Refusal extends Error {
   constructor(sentence: string, readonly code?: ErrorCode) {
@@ -88,6 +88,7 @@ const BECAUSE: Record<ErrorCode, string> = {
   offline: 'the server could not be reached',
   timeout: 'it took too long to answer',
   'not-installed': 'the program is not installed',
+  'server-error': 'the service failed on its side',
 };
 
 /** The clause a code adds to a sentence, in words. */
@@ -108,4 +109,29 @@ export function answerError(scope: string, err: unknown, sentence: string): { er
   const code = errorCode(err);
   if (!code) return { error: sentence };
   return { error: `${sentence.replace(/\.$/, '')}: ${because(code)}.`, code };
+}
+
+/** How much of a service's body the log keeps: enough for its error, not a whole error page. */
+const BODY_LOGGED = 2_000;
+
+/** A failure status in words, and its code when one fits. */
+function statusWords(status: number): { words: string; code?: ErrorCode } {
+  if (status === 401 || status === 403) return { words: 'the key was refused', code: 'denied' };
+  if (status === 404) return { words: because('missing'), code: 'missing' };
+  if (status === 429) return { words: 'too many requests were made, so try again later', code: 'busy' };
+  if (status >= 500 && status <= 599) return { words: because('server-error'), code: 'server-error' };
+  return { words: 'the request was refused' };
+}
+
+/**
+ * The answer for a request a service answered with a failure status: `sentence` and the status in words, with its
+ * code when one fits. The body is the service's own text, which can echo a key or name a path: it goes to the log,
+ * bounded, at warn level since a service's refusal is no fault of Tars's (error reports take the error level), and
+ * never into the answer.
+ */
+export function answerStatus(scope: string, status: number, body: string, sentence: string): { error: string; code?: ErrorCode } {
+  console.warn(`[${scope}] ${sentence} HTTP ${status}`, body.slice(0, BODY_LOGGED));
+  const { words, code } = statusWords(status);
+  const error = `${sentence.replace(/\.$/, '')}: ${words}.`;
+  return code ? { error, code } : { error };
 }

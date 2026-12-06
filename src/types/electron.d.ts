@@ -2,7 +2,7 @@
  * Why a failure happened, when main can name it (electron/utils/answer-error.ts). The `error` beside it is already
  * the whole sentence to show; the code is for a window that wants to act on the cause (offer a retry when `busy`).
  */
-export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed';
+export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error';
 
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
@@ -2251,6 +2251,7 @@ export interface ElectronAPI {
       endpoint: string | null;
       startedAt: number | null;
       error?: string;
+      code?: ErrorCode;
     }>;
     getModels: () => Promise<{
       models: Array<{
