@@ -51,6 +51,9 @@ vi.mock('electron', () => ({
     showOpenDialog: vi.fn(),
     showMessageBox: vi.fn(async (...args: unknown[]) => {
       box.shown.push(args[args.length - 1] as { message?: string; detail?: string; buttons?: string[] });
+      // Asked again past ten, it stays open, as one nobody answers: a dialog that comes back after Close would
+      // otherwise loop until the worker runs out of memory, and fail no case.
+      if (box.shown.length > 10) return new Promise<never>(() => undefined);
       return { response: box.answers.shift() ?? 1 };
     }),
   },
