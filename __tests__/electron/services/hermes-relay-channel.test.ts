@@ -255,6 +255,16 @@ describe('the status', () => {
     expect(fake.calls).toEqual([]);
   });
 
+  // Written after the code, for a mutant that survived the case above: a send reads the same state on its own path.
+  it('12. a send with no Hermes connection at all waits, and its caller is told so, not that Hermes is down', async () => {
+    fs.rmSync(path.join(os.homedir(), '.tars-private'), { recursive: true, force: true });
+    const result = await relay.relaySend({ text: 'x', kind: 'report', ref: 'report:r-12', projectPath: PROJECT }, T0);
+
+    expect(result).toMatchObject({ state: 'queued', reason: expect.stringMatching(/^No Hermes connection is saved/) });
+    expect(relay.relayStatus().state).toBe('no-connection');
+    expect(fake.sends).toEqual([]);
+  });
+
   it('7. counts what waits for Hermes', async () => {
     fake.mode = 'down';
     await relay.relaySend({ text: 'x', kind: 'report', ref: 'report:r-1', projectPath: PROJECT, expiresAt: T0 + 3_600_000 }, T0);
