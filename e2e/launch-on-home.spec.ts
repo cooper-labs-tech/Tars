@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeHome, stepShot } from './fixture.mjs';
+import { hideDevIndicator, launchSandboxed, recordValues, removeHome, stepShot } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -89,6 +89,7 @@ test('opened on Home, Home is current, and Cmd+1 and the Workspace icon still re
   const seen: Record<string, unknown> = {};
   try {
     const page = await app.firstWindow();
+    await hideDevIndicator(page);
     page.on('pageerror', e => pageErrors.push(String(e)));
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 60_000 });
