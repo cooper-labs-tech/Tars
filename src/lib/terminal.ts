@@ -251,13 +251,19 @@ export function passWheelToProgram(term: Terminal, send: (data: string) => void)
  *   native copy had nothing to take and Cmd+C left the clipboard untouched.
  *   With no selection it falls through, which keeps Ctrl+C as interrupt.
  * - On Windows, Ctrl+V pastes through xterm's own paste (bracketed when the
- *   program asked for it) instead of sending ^V, and the page and panel
- *   shortcuts pass by xterm to the window's listeners.
+ *   program asked for it) instead of sending ^V, and the page shortcuts pass
+ *   by xterm to the window's listeners.
+ * - In a Workspace panel's terminal, on every platform, the Workspace's own
+ *   shortcuts pass by xterm to its window listener: Ctrl+Tab, Ctrl+Shift+Tab
+ *   and a panel's key. xterm used to send them to the program (Ctrl+3 as
+ *   Escape, which interrupts Claude Code's turn) and stop them.
  *
  * @param term     - The xterm Terminal instance
  * @param sendFn   - Callback that forwards the escape sequence to the PTY/agent
- * @param hasPanel - Whether a Dashboard panel answers this index (Windows'
- *                   Alt+digit); none by default, so the key stays the program's
+ * @param hasPanel - Given by the Workspace's terminals only: whether one of its
+ *                   panels answers a panel key's index. Without it the
+ *                   terminal has no panel behind it, and those keys stay the
+ *                   program's
  */
 export function attachShiftEnterHandler(
   term: Terminal,
