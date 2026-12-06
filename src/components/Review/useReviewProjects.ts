@@ -19,10 +19,12 @@ export type ReviewState = Snapshot['state'];
 type RepositoriesEvent = Parameters<Parameters<ReviewApi['onRepositoriesEvent']>[0]>[0];
 type SearchEvent = Parameters<Parameters<ReviewApi['onSearchEvent']>[0]>[0];
 
-// What a project or the search says when main could not read it: its own words, or Tars's when they are raw
-// (answerSentence), each the whole line the column shows.
+// What a project, a repository or the search says when main could not read it: its own words, or Tars's when they are
+// raw (answerSentence), each the whole line the column shows.
 const SCAN_FAILED = 'Tars could not scan this project.';
 const SEARCH_FAILED = 'Tars could not search the repositories.';
+const said = (repo: ReviewRepository): ReviewRepository =>
+  (repo.error ? { ...repo, error: answerSentence(repo.error, 'Tars could not read this repository.') } : repo);
 
 export interface ProjectView {
   path: string;
@@ -97,7 +99,7 @@ export function useReviewProjects() {
     if (started.scanId) scans.current.set(started.scanId, { project: path, found: [], replace: !!cached });
     patch(path, (p) => ({
       ...p,
-      ...(cached ? { state: cached.state, repositories: cached.repositories, skipped: cached.skipped } : {}),
+      ...(cached ? { state: cached.state, repositories: cached.repositories.map(said), skipped: cached.skipped } : {}),
       scanning: !!started.scanId,
       error: undefined,
     }));
@@ -126,8 +128,9 @@ export function useReviewProjects() {
       if (event.kind === 'progress') {
         patch(at.project, (p) => ({ ...p, progress: { foldersRead: event.foldersRead, repos: event.repos } }));
       } else if (event.kind === 'repository') {
-        at.found = upsert(at.found, event.repository);
-        if (!at.replace) patch(at.project, (p) => ({ ...p, repositories: upsert(p.repositories, event.repository) }));
+        const repository = said(event.repository);
+        at.found = upsert(at.found, repository);
+        if (!at.replace) patch(at.project, (p) => ({ ...p, repositories: upsert(p.repositories, repository) }));
       } else if (event.kind === 'done') {
         scans.current.delete(event.scanId);
         const found = at.found;
