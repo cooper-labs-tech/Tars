@@ -28,7 +28,7 @@ test('claude data store: a skill added since the last read shows when Settings i
   const app = await launchSandboxed(electron, home, { env: { NODE_ENV: 'development', DOROTHY_DEV_URL: `${DEV_URL}/settings`, DOROTHY_API_PORT: apiPort(31484), DOROTHY_E2E: '1' } });
   try {
     const page = await app.firstWindow();
-    await hideDevIndicator(page);
+    const pageErrors = await hideDevIndicator(page);
     const count = () => page.locator('[data-settings-row]', { hasText: 'Installed skills' });
     // Client-side navigation only, as a person moves through the app: a page
     // load would build the store again from nothing and hide what it keeps.
@@ -56,6 +56,7 @@ test('claude data store: a skill added since the last read shows when Settings i
     recordValues({ countRow: text });
     await stepShot(page, 'skills-after');
     expect(text).toContain('2');
+    expect(pageErrors, 'an uncaught error on the page').toEqual([]);
   } finally {
     await app.close();
     await removeHome(home);
