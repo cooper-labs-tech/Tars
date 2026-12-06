@@ -109,7 +109,13 @@ describe('R1, R2, R3. the scan', () => {
 });
 
 describe('R4. a repository\'s state', () => {
-  it.todo('R7. a repository git cannot read: git\'s reason with its paths cut, never the home folder');
+  it('R7. a repository git cannot read: git\'s reason with its paths cut, never the home folder', async () => {
+    const r = path.join(project, 'broken');
+    put(path.join(r, '.git'), 'not a gitdir line\n');
+    const state = await repositoryState(r, []);
+    expect(state.error).toBe('invalid gitfile format: .git');
+    expect(state.error).not.toContain(home());
+  });
 
   it('its branch, changed files with their lines, commits ahead of main, and the agents working there; no program of its own runs', async () => {
     const r = repo(path.join(project, 'sdk'), { 'src/client.ts': 'a\nb\nc\n', 'src/index.ts': 'x\n' });

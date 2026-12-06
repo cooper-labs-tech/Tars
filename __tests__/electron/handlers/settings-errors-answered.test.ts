@@ -49,7 +49,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; versionAnswer?: { stdout: string; stderr: string }; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -96,7 +96,7 @@ vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
   return { ...actual, execCli: (...args: Parameters<typeof actual.execCli>) => (plant.cli ? Promise.reject(plant.cli) : actual.execCli(...args)) };
 });
 vi.mock('../../../electron/core/version-probe', () => ({
-  probeVersion: async () => { if (plant.version) throw plant.version; return { stdout: 'v1.0.0', stderr: '' }; },
+  probeVersion: async () => { if (plant.version) throw plant.version; return plant.versionAnswer ?? { stdout: 'v1.0.0', stderr: '' }; },
 }));
 vi.mock('https', async (importOriginal) => {
   const actual = await importOriginal<typeof import('https')>();
@@ -524,7 +524,13 @@ describe('Settings > CLI paths, Claude Code\'s settings, a program\'s version, a
     clean(answer);
   });
 
-  it.todo("10. a CLI that wrote its error on stderr and nothing on stdout: no version, and nothing of what it wrote");
+  it('10. a CLI that wrote its error on stderr and nothing on stdout: no version, and nothing of what it wrote', async () => {
+    const stack = `Error: EACCES: permission denied, open '${home()}/.tars-private/api-token'\n    at Object.openSync (node:fs:573:18)\n`;
+    plant.versionAnswer = { stdout: '', stderr: stack };
+    expect(await call('shell:version', { binary: 'nocli' })).toEqual({ success: true, output: '' });
+    plant.versionAnswer = { stdout: 'nocli 2.4.1\n', stderr: stack };
+    expect(await call('shell:version', { binary: 'nocli' })).toEqual({ success: true, output: 'nocli 2.4.1' });
+  });
 
   it('1, 2. a skill linked into a folder that cannot be made, a real error with its path', async () => {
     fs.mkdirSync(path.join(skillsHome(), 'planted-skill'), { recursive: true });

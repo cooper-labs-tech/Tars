@@ -69,7 +69,7 @@
  *     words, or that it could not be removed when Tars cannot name one, and
  *     log the error whole.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -459,7 +459,20 @@ describe('what the window showed', () => {
     expect(fs.existsSync(path.join(outside, 'precious.txt'))).toBe(true);
   });
 
-  it.todo('21. says why a folder could not be removed in words, and logs the error whole');
+  it('21. says why a folder could not be removed in words, and logs the error whole', async () => {
+    file(wts('stuck', 'locked', 'f'), 10);
+    const restore = makeUnremovable(wts('stuck', 'locked'), wts('stuck', 'locked', 'f'));
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const report = await removeShown({ projects: [project], owned: [], processCwds: noProcess });
+      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: 'the system did not allow it' }]);
+      const refused = process.platform === 'win32' ? 'EPERM' : 'EACCES';
+      expect(errored.mock.calls.flat().some((v: unknown) => (v as { code?: unknown })?.code === refused)).toBe(true);
+    } finally {
+      errored.mockRestore();
+      restore();
+    }
+  });
 
   it('20. says why a folder could not be removed without its absolute path', async () => {
     file(wts('stuck', 'locked', 'f'), 10);

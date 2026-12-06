@@ -172,7 +172,19 @@ describe('a version probe', () => {
 });
 
 describe('what a probe answers', () => {
-  it.todo('8. stdout alone, never what the CLI wrote on stderr');
+  it('8. stdout alone, never what the CLI wrote on stderr', async () => {
+    const { probe } = await fresh();
+    const warned = `warning: could not read ${path.join(os.homedir(), '.tars-private', 'api-token')}`;
+    const { bin, dir } = standIn(
+      `echo "${warned}" >&2; echo "amp 1.2.3"`,
+      `console.error(${JSON.stringify(warned)}); console.log('amp 1.2.3');`,
+    );
+    try {
+      await expect(probe.probeVersion(bin, process.env)).resolves.toEqual({ stdout: 'amp 1.2.3\n' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('in the app', () => {

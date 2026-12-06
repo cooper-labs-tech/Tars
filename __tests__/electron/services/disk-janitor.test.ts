@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -243,7 +243,28 @@ describe('the approval', () => {
 });
 
 describe('a deletion that failed', () => {
-  it.todo('J22. says the cause in words in the window and in janitor.log, never the error\'s text, and logs the error whole');
+  it('J22. says the cause in words in the window and in janitor.log, never the error\'s text, and logs the error whole', async () => {
+    const npx = path.join(home, '.npm', '_npx', 'oldhash');
+    const refused = Object.assign(new Error(`EACCES: permission denied, rmdir '${npx}'`), { code: 'EACCES', errno: -13, syscall: 'rmdir', path: npx });
+    const plain = new Error(`could not remove ${npx}`);
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [thrown, why] of [[refused, 'the deletion failed (the system did not allow it)'], [plain, 'the deletion failed']] as const) {
+        outcomes.length = 0;
+        logged.length = 0;
+        errored.mockClear();
+        const items = await scanJanitor(world());
+        const id = items.find(i => keyOf(i) === 'npx-cache .npm/_npx/oldhash')!.id;
+        await approveJanitor([id], () => world(), { ...ops(), rm: async () => { throw thrown; } });
+        expect(outcomes).toEqual([[id, { kind: 'failed', why }]]);
+        expect(logged.filter(l => l.startsWith('failed '))).toEqual([`failed npx-cache ~/.npm/_npx/oldhash: ${why}`]);
+        for (const line of [...logged, why]) expect(line).not.toContain(root);
+        expect(errored.mock.calls.flat()).toContain(thrown);
+      }
+    } finally {
+      errored.mockRestore();
+    }
+  });
 });
 
 describe('the Audit\'s gate of #542, and the window\'s details', () => {
