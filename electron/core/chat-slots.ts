@@ -126,7 +126,7 @@ export function looksAgain(c: { isMain: boolean; refusal: string | null; settles
 /** What a send answers when every slot holds a chat that is working (JeanBrasse, 07/10: an error the user sees). */
 export function chatLimitSentence(limit: number, ramGb: number, perChatGb: number, working: string[]): string {
   const one = limit === 1;
-  return `${limit} ${one ? 'chat is' : 'chats are'} already working, the most this Mac runs at once `
+  return `${limit} ${one ? 'chat is' : 'chats are'} already working, the most this computer runs at once `
     + `(${ramGb} GB of RAM, one chat per ${perChatGb} GB). `
     + `Wait for ${one ? 'it' : 'one'} to finish, or stop ${one ? 'it' : 'one'}: ${working.join(', ')}.`;
 }
