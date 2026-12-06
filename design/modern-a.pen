@@ -211190,7 +211190,7 @@
                   "fill": "$b-text-2",
                   "textGrowth": "fixed-width",
                   "width": 220,
-                  "content": "Hover: the fill at 90 %. Pressed: the text colour at 12 % over the fill.",
+                  "content": "Hover: the fill at 90 %. Pressed: at 80 % over the page, one step further, the same way in both themes.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 12.5,
@@ -211410,7 +211410,7 @@
                       "name": "layer",
                       "width": 132,
                       "height": 40,
-                      "fill": "$b-accent"
+                      "fill": "$b-bg"
                     },
                     {
                       "type": "frame",
@@ -211418,10 +211418,10 @@
                       "x": 0,
                       "y": 0,
                       "name": "layer",
-                      "opacity": 0.12,
+                      "opacity": 0.8,
                       "width": 132,
                       "height": 40,
-                      "fill": "$b-text"
+                      "fill": "$b-accent"
                     },
                     {
                       "type": "frame",
@@ -223323,6 +223323,82 @@
                       ]
                     }
                   ]
+                },
+                {
+                  "type": "frame",
+                  "id": "N3ZP2Z",
+                  "name": "pager, next focused",
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "riqZf",
+                      "name": "prev",
+                      "width": 32,
+                      "height": 32,
+                      "stroke": "$b-line-strong",
+                      "strokeWidth": 1,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "ieJ6E",
+                          "name": "chevron-left",
+                          "width": 15,
+                          "height": 15,
+                          "icon": "chevron-left",
+                          "library": "lucide",
+                          "fill": "$b-text-2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "F49nEG",
+                      "name": "t",
+                      "fill": "$b-text-2",
+                      "content": "1 to 5 of 23",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist Mono",
+                      "fontSize": 11.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "vG0pe",
+                      "name": "focus ring",
+                      "stroke": "$b-accent",
+                      "strokeWidth": 2,
+                      "padding": 4,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "pP4I3",
+                          "name": "next",
+                          "width": 32,
+                          "height": 32,
+                          "stroke": "$b-line-strong",
+                          "strokeWidth": 1,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "vLK8e",
+                              "name": "chevron-right",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "chevron-right",
+                              "library": "lucide",
+                              "fill": "$b-text-2"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
                 }
               ]
             },
@@ -225655,11 +225731,10 @@
                               "id": "V63m8",
                               "x": 0,
                               "y": 0,
-                              "name": "edge",
-                              "opacity": 0.71,
+                              "name": "edge, proposed b-field-edge",
                               "width": 204,
                               "height": 40,
-                              "stroke": "$b-text-3",
+                              "stroke": "#736F68",
                               "strokeWidth": 1
                             },
                             {
@@ -225722,11 +225797,10 @@
                               "id": "cE7Zq",
                               "x": 0,
                               "y": 0,
-                              "name": "edge",
-                              "opacity": 0.71,
+                              "name": "edge, proposed b-field-edge",
                               "width": 204,
                               "height": 40,
-                              "stroke": "$b-text-3",
+                              "stroke": "#736F68",
                               "strokeWidth": 1
                             },
                             {
@@ -225799,11 +225873,10 @@
                               "id": "Uu4EF",
                               "x": 0,
                               "y": 0,
-                              "name": "edge",
-                              "opacity": 0.71,
+                              "name": "edge, proposed b-field-edge",
                               "width": 46,
                               "height": 26,
-                              "stroke": "$b-text-3",
+                              "stroke": "#736F68",
                               "strokeWidth": 1
                             }
                           ]
@@ -225817,7 +225890,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 380,
-                      "content": "Edge 3.19 · 3.01. Drawn here as the third text at 71 % over the page; once chosen it becomes a token, b-field-edge, in DESIGN.md and both themes. The toggle's edge could take it too.",
+                      "content": "Opaque, #736F68 in dark and #86827A in light: 3.87 · 3.67 on the page, 3.62 · 3.36 on the surface, 3.33 · 3.07 on the raised surface, so 3:1 on every background a field sits on. Once chosen it becomes a token, b-field-edge, in DESIGN.md and both themes. The toggle's edge could take it too.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13,
@@ -226795,7 +226868,7 @@
                   "fill": "$b-text-2",
                   "textGrowth": "fixed-width",
                   "width": 220,
-                  "content": "Hover: the fill at 90 %. Pressed: the text colour at 12 % over the fill.",
+                  "content": "Hover: the fill at 90 %. Pressed: at 80 % over the page, one step further, the same way in both themes.",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 12.5,
@@ -227015,7 +227088,7 @@
                       "name": "layer",
                       "width": 132,
                       "height": 40,
-                      "fill": "$b-accent"
+                      "fill": "$b-bg"
                     },
                     {
                       "type": "frame",
@@ -227023,10 +227096,10 @@
                       "x": 0,
                       "y": 0,
                       "name": "layer",
-                      "opacity": 0.12,
+                      "opacity": 0.8,
                       "width": 132,
                       "height": 40,
-                      "fill": "$b-text"
+                      "fill": "$b-accent"
                     },
                     {
                       "type": "frame",
@@ -238928,6 +239001,82 @@
                       ]
                     }
                   ]
+                },
+                {
+                  "type": "frame",
+                  "id": "RrFKB",
+                  "name": "pager, next focused",
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Vqjeh",
+                      "name": "prev",
+                      "width": 32,
+                      "height": 32,
+                      "stroke": "$b-line-strong",
+                      "strokeWidth": 1,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "k55HUo",
+                          "name": "chevron-left",
+                          "width": 15,
+                          "height": 15,
+                          "icon": "chevron-left",
+                          "library": "lucide",
+                          "fill": "$b-text-2"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "XyPtD",
+                      "name": "t",
+                      "fill": "$b-text-2",
+                      "content": "1 to 5 of 23",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist Mono",
+                      "fontSize": 11.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "sRFOW",
+                      "name": "focus ring",
+                      "stroke": "$b-accent",
+                      "strokeWidth": 2,
+                      "padding": 4,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "vhCvd",
+                          "name": "next",
+                          "width": 32,
+                          "height": 32,
+                          "stroke": "$b-line-strong",
+                          "strokeWidth": 1,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "U7kHd",
+                              "name": "chevron-right",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "chevron-right",
+                              "library": "lucide",
+                              "fill": "$b-text-2"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
                 }
               ]
             },
@@ -241260,11 +241409,10 @@
                               "id": "F52R8",
                               "x": 0,
                               "y": 0,
-                              "name": "edge",
-                              "opacity": 0.71,
+                              "name": "edge, proposed b-field-edge",
                               "width": 204,
                               "height": 40,
-                              "stroke": "$b-text-3",
+                              "stroke": "#86827A",
                               "strokeWidth": 1
                             },
                             {
@@ -241327,11 +241475,10 @@
                               "id": "lf7uW",
                               "x": 0,
                               "y": 0,
-                              "name": "edge",
-                              "opacity": 0.71,
+                              "name": "edge, proposed b-field-edge",
                               "width": 204,
                               "height": 40,
-                              "stroke": "$b-text-3",
+                              "stroke": "#86827A",
                               "strokeWidth": 1
                             },
                             {
@@ -241404,11 +241551,10 @@
                               "id": "n7pkd",
                               "x": 0,
                               "y": 0,
-                              "name": "edge",
-                              "opacity": 0.71,
+                              "name": "edge, proposed b-field-edge",
                               "width": 46,
                               "height": 26,
-                              "stroke": "$b-text-3",
+                              "stroke": "#86827A",
                               "strokeWidth": 1
                             }
                           ]
@@ -241422,7 +241568,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 380,
-                      "content": "Edge 3.19 · 3.01. Drawn here as the third text at 71 % over the page; once chosen it becomes a token, b-field-edge, in DESIGN.md and both themes. The toggle's edge could take it too.",
+                      "content": "Opaque, #736F68 in dark and #86827A in light: 3.87 · 3.67 on the page, 3.62 · 3.36 on the surface, 3.33 · 3.07 on the raised surface, so 3:1 on every background a field sits on. Once chosen it becomes a token, b-field-edge, in DESIGN.md and both themes. The toggle's edge could take it too.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13,
