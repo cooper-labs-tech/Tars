@@ -1,7 +1,8 @@
 /**
  * electron-builder's afterPack hook (package.json build.afterPack, loaded by a dynamic import): writes the third-party list
  * (scripts/third-party/licences.mjs) into the packed app's resources folder, licenses/third-party.txt, before the app
- * is signed. It runs where what was packed can be read: the main process's packages are the ones app.asar holds.
+ * is signed. It runs where what was packed can be read: the main process's packages are the ones app.asar holds, read
+ * from app.asar itself (electron-builder lays its node_modules out its own way, unlike the checkout's).
  *
  * - The renderer: every package the graph scripts/build-renderer.mjs wrote with the export names
  *   (build/third-party/renderer-graph.jsonl), held to its stamp (renderer-graph.json): an out/ that is not the one the
@@ -17,21 +18,12 @@
  * A refusal throws, and electron-builder stops the pack with its message.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import asar from '@electron/asar';
 import * as tp from './licences.mjs';
 
 const RENDERER_GRAPH = path.join('build', 'third-party', 'renderer-graph.jsonl');
 const RENDERER_STAMP = path.join('build', 'third-party', 'renderer-graph.json');
-
-/** Every file app.asar (or an unpacked app folder) holds, as paths from its root. */
-function packedFiles(resources) {
-  const asarFile = path.join(resources, 'app.asar');
-  if (fs.existsSync(asarFile)) return asar.listPackage(asarFile, { isPack: false });
-  const app = path.join(resources, 'app');
-  const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-  return walk(app).map(f => `/${path.relative(app, f).split(path.sep).join('/')}`);
-}
 
 /** Whether a folder of the repository is an MCP server Tars bundles: an mcp-* folder whose package has a build. */
 export function isBundledMcp(dir) {
@@ -59,18 +51,21 @@ export default async function afterPack(context) {
   const vendored = JSON.parse(fs.readFileSync(new URL('./next-vendored.json', import.meta.url), 'utf8'));
   const rendererPart = tp.rendererPart({ root, renderer, outDir: out, vendored });
   for (const f of rendererPart.found) console.log(`  • third-party list: out/${f.file} holds next's ${f.bundle} (${f.by})`);
-  const parts = [
-    rendererPart,
-    { label: 'the main process', dirs: tp.packagesFromAsar(packedFiles(resources)) },
-  ];
-  for (const mcp of fs.readdirSync(root).filter(d => isBundledMcp(path.join(root, d))).sort()) {
-    const meta = path.join(root, mcp, tp.MCP_METAFILE);
-    if (!fs.existsSync(meta)) throw new tp.ThirdPartyRefused(`${mcp}/${tp.MCP_METAFILE} is not there: ${mcp} was not built by its build script`);
-    parts.push({ label: mcp, dirs: tp.packagesFromMetafile(JSON.parse(fs.readFileSync(meta, 'utf8')), mcp) });
+  // The main process's packages, read from app.asar itself (copied out into a folder removed once the list is written).
+  const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-third-party-'));
+  try {
+    const parts = [rendererPart, tp.packedPart({ resources, into: extracted })];
+    for (const mcp of fs.readdirSync(root).filter(d => isBundledMcp(path.join(root, d))).sort()) {
+      const meta = path.join(root, mcp, tp.MCP_METAFILE);
+      if (!fs.existsSync(meta)) throw new tp.ThirdPartyRefused(`${mcp}/${tp.MCP_METAFILE} is not there: ${mcp} was not built by its build script`);
+      parts.push({ label: mcp, dirs: tp.packagesFromMetafile(JSON.parse(fs.readFileSync(meta, 'utf8')), mcp) });
+    }
+    const reviewed = JSON.parse(fs.readFileSync(new URL('./reviewed.json', import.meta.url), 'utf8')).reviewed;
+    const text = tp.thirdPartyList({ root, parts, fonts: tp.fontsFromExport(path.join(root, 'out')), reviewed, licencesDir: path.join(root, 'licenses'), vendored });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, text);
+    console.log(`  • third-party list written: ${path.relative(context.appOutDir, target)} (${tp.sectionTitles(text).length} sections)`);
+  } finally {
+    fs.rmSync(extracted, { recursive: true, force: true });
   }
-  const reviewed = JSON.parse(fs.readFileSync(new URL('./reviewed.json', import.meta.url), 'utf8')).reviewed;
-  const text = tp.thirdPartyList({ root, parts, fonts: tp.fontsFromExport(path.join(root, 'out')), reviewed, licencesDir: path.join(root, 'licenses'), vendored });
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, text);
-  console.log(`  • third-party list written: ${path.relative(context.appOutDir, target)} (${tp.sectionTitles(text).length} sections)`);
 }

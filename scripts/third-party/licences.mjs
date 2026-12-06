@@ -28,6 +28,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import asar from '@electron/asar';
 
 export class ThirdPartyRefused extends Error {
   constructor(message) { super(message); this.name = 'ThirdPartyRefused'; }
@@ -91,6 +92,36 @@ export function packagesFromAsar(files) {
     if (packageDir(`${dir}/x`) === dir) dirs.push(dir);
   }
   return sortedUnique(dirs);
+}
+
+/**
+ * The main process's part, read from what was packed (`resources`, the packed app's resources folder), never from
+ * the checkout: electron-builder's npm collector lays app.asar's node_modules out its own way (one version hoisted,
+ * another nested under its dependent), so the checkout may hold no folder, or another version, at a path app.asar
+ * holds. Each package root's package.json and its own files are copied out of app.asar (an unpacked one from
+ * app.asar.unpacked) into `into`, the part's root; an app packed without asar is read from resources/app itself.
+ */
+export function packedPart({ resources, into, label = 'the main process' }) {
+  const asarFile = path.join(resources, 'app.asar');
+  if (!fs.existsSync(asarFile)) {
+    const app = path.join(resources, 'app');
+    const files = [];
+    const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else files.push(`/${posix(path.relative(app, p))}`); } };
+    walk(app);
+    return { label, dirs: packagesFromAsar(files), root: app };
+  }
+  const files = asar.listPackage(asarFile, { isPack: false }).map(f => posix(f).replace(/^\/+/, ''));
+  const dirs = packagesFromAsar(files);
+  const wanted = new Set(dirs.map(d => `${d}/`));
+  for (const d of dirs) { const by = vendoredBy(d); if (by) wanted.add(`${by.nextDir}/package.json`); }
+  for (const f of files) {
+    const slash = f.lastIndexOf('/');
+    if (!wanted.has(f.slice(0, slash + 1)) && !wanted.has(f)) continue;
+    if ('files' in asar.statFile(asarFile, f, true)) continue;
+    fs.mkdirSync(path.join(into, f.slice(0, slash)), { recursive: true });
+    fs.writeFileSync(path.join(into, f), asar.extractFile(asarFile, f));
+  }
+  return { label, dirs, root: into };
 }
 
 /**
@@ -398,7 +429,8 @@ export function listPath({ appOutDir, electronPlatformName, productFilename }) {
 }
 
 /**
- * The list: every package each part ships (`parts`: a label and its package folders, relative to `root`), once per
+ * The list: every package each part ships (`parts`: a label and its package folders, relative to the part's own `root`
+ * when it has one, else to `root`), once per
  * name and version, then the fonts. Refused, with every problem listed, when a licence is copyleft or unknown and not
  * reviewed, when a package ships no licence text and licenses/ has no standard text for its licence, or when a carried
  * text could make a section of its own.
@@ -408,18 +440,20 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
   const packages = new Map();
   const staleTable = new Set();
   for (const part of parts) {
+    // A part's folders are relative to its own root when it has one (what was packed: packedPart), else the project's.
+    const base = part.root ?? root;
     for (const dir of part.dirs) {
-      const file = path.join(root, dir, 'package.json');
+      const file = path.join(base, dir, 'package.json');
       const by = vendoredBy(dir);
       if (by) {
         // A package next vendors: its name is its folder's, its version next's, its facts the reviewed table's
         // where it has none of its own. The table holds for the one next it was reviewed for.
-        const next = JSON.parse(fs.readFileSync(path.join(root, by.nextDir, 'package.json'), 'utf8')).version;
+        const next = JSON.parse(fs.readFileSync(path.join(base, by.nextDir, 'package.json'), 'utf8')).version;
         if (vendored?.next !== next) { staleTable.add(`scripts/third-party/next-vendored.json was reviewed for next ${vendored?.next ?? '(none)'}, and next ${next} vendors packages the app ships: review it again for ${next}`); continue; }
         const json = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
         const key = `vendored ${by.name} ${next}`;
         const entry = packages.get(key) ?? { name: by.name, version: next, json, dirs: [], parts: new Set(), vendored: vendored.packages?.[by.name] ?? null, inNext: true };
-        entry.dirs.push(dir);
+        entry.dirs.push({ rel: dir, at: path.join(base, dir) });
         entry.parts.add(part.label);
         packages.set(key, entry);
         continue;
@@ -428,7 +462,7 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
       const key = `${json.name} ${json.version}`;
       const entry = packages.get(key) ?? { name: json.name, version: json.version, json, dirs: [], parts: new Set() };
-      entry.dirs.push(dir);
+      entry.dirs.push({ rel: dir, at: path.join(base, dir) });
       entry.parts.add(part.label);
       packages.set(key, entry);
     }
@@ -452,7 +486,7 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
       if (!bundle) continue;
       for (const b of bundle.packages) {
         const key = `bundled ${b.name} ${b.version} ${next} ${rel}`;
-        const entry = packages.get(key) ?? { name: b.name, version: b.version, json: {}, dirs: [nextDir], parts: new Set(), bundled: { ...b, what: bundle.what, next, rel } };
+        const entry = packages.get(key) ?? { name: b.name, version: b.version, json: {}, dirs: [{ rel: nextDir, at: path.join(root, nextDir) }], parts: new Set(), bundled: { ...b, what: bundle.what, next, rel } };
         entry.parts.add(part.label);
         packages.set(key, entry);
       }
@@ -466,7 +500,8 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
       : p.bundled ? `${p.name} ${p.version} (bundled in next ${p.bundled.next}'s ${p.bundled.what})`
       : `${p.name} ${p.version}`;
     const shippedBy = [...p.parts].sort().join(', ');
-    const dir = path.join(root, p.dirs.sort()[0]);
+    const first = [...p.dirs].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))[0];
+    const dir = first.at;
     // A bundled package has no folder of its own: nothing of next's is read for it.
     const names = p.bundled ? [] : fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
     const declared = declaredLicence(p.json);
@@ -489,9 +524,9 @@ export function thirdPartyList({ root, parts, fonts, reviewed, licencesDir, vend
     const own = names.filter(n => LICENCE_FILE.test(n) || n === namedFile);
     let files = [...own, ...names.filter(n => NOTICE_FILE.test(n) && !own.includes(n))].map(read);
     const source = p.inNext
-      ? `Source: vendored in next ${p.version}, ${posix(path.relative(root, dir))}${p.vendored ? ` (reviewed facts: scripts/third-party/next-vendored.json, ${p.vendored.source})` : ''}`
+      ? `Source: vendored in next ${p.version}, ${posix(first.rel)}${p.vendored ? ` (reviewed facts: scripts/third-party/next-vendored.json, ${p.vendored.source})` : ''}`
       : p.bundled
-      ? `Source: bundled in next ${p.bundled.next}, ${posix(path.relative(root, dir))}/${p.bundled.rel} (reviewed facts: scripts/third-party/next-vendored.json, ${p.bundled.source})`
+      ? `Source: bundled in next ${p.bundled.next}, ${posix(first.rel)}/${p.bundled.rel} (reviewed facts: scripts/third-party/next-vendored.json, ${p.bundled.source})`
       : `Source: https://www.npmjs.com/package/${p.name}/v/${p.version}`;
     const head = [`Shipped by: ${shippedBy}`, `Licence: ${licence || '(none declared)'}`, source];
     const found = copyrights(files);
