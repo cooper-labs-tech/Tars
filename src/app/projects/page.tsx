@@ -785,7 +785,7 @@ export default function ProjectsPage() {
                             <p className="text-xs font-mono text-muted-foreground truncate">
                               {session.id.slice(0, 12)}...
                             </p>
-                            <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${selectedSession === session.id ? 'rotate-180' : ''
+                            <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform motion-reduce:transition-none ${selectedSession === session.id ? 'rotate-180' : ''
                               }`} />
                           </div>
                           <p className="text-xs text-muted-foreground mt-1">

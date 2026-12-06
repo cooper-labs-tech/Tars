@@ -54,8 +54,10 @@ function ProjectTab({ path, name, active, onSelect }: {
       onClick={onSelect}
       {...attributes}
       {...listeners}
+      // The transition dnd-kit writes inline slides the other tabs into place: under reduced motion they jump, so
+      // the class overrides it (!important beats an inline style).
       className={`
-        flex items-center h-full px-3 text-xs whitespace-nowrap transition-colors shrink-0
+        flex items-center h-full px-3 text-xs whitespace-nowrap transition-colors motion-reduce:transition-none! shrink-0
         ${active
           ? 'bg-card border border-border border-b-transparent text-foreground'
           : 'text-muted-foreground hover:text-foreground'
@@ -136,7 +138,7 @@ function ProjectTabBar({
             className="h-[26px] px-2 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
           >
             {hidden.length} hidden
-            <ChevronDown className={`w-3 h-3 transition-transform ${hiddenOpen ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`w-3 h-3 transition-transform motion-reduce:transition-none ${hiddenOpen ? 'rotate-180' : ''}`} />
           </button>
 
           {hiddenOpen && (

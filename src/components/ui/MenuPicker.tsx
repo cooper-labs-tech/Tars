@@ -226,7 +226,7 @@ export function MenuPicker<T extends string = string>({
         )}
         <span className="truncate">{label ?? current?.label ?? ''}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
         />
       </button>
 

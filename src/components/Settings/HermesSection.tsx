@@ -278,13 +278,16 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
 
       {conn.mode === 'ssh' && (
         <>
+          {/* A row's words name every field in it (SettingsRow): in a row of
+              several, the fields after the first name themselves, or the user
+              was "SSH host" and the three ports were all "Ports". */}
           <SettingsRow
             label="SSH host"
             description="Tars reads the gateway through the tunnel on 127.0.0.1."
             control={
               <div className="flex items-center gap-2 w-full">
                 <Input mono className="min-w-0 flex-1" value={conn.ssh?.host || ''} onChange={e => patchSsh({ host: e.target.value })} placeholder="vps.example.com" />
-                <Input mono className="w-24 shrink-0" value={conn.ssh?.user || ''} onChange={e => patchSsh({ user: e.target.value })} placeholder="root" />
+                <Input mono className="w-24 shrink-0" aria-label="SSH user" value={conn.ssh?.user || ''} onChange={e => patchSsh({ user: e.target.value })} placeholder="root" />
               </div>
             }
           />
@@ -293,9 +296,9 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
             description="SSH port, remote gateway port, local end of the tunnel."
             control={
               <div className="flex items-center gap-2 w-full">
-                <Input mono type="number" title="SSH port" className="min-w-0 flex-1" value={conn.ssh?.port ?? 22} onChange={e => patchSsh({ port: Number(e.target.value) || 22 })} />
-                <Input mono type="number" title="Remote port" className="min-w-0 flex-1" value={conn.ssh?.remotePort ?? 9119} onChange={e => patchSsh({ remotePort: Number(e.target.value) || 9119 })} />
-                <Input mono type="number" title="Local port" className="min-w-0 flex-1" value={conn.ssh?.localPort ?? conn.ssh?.remotePort ?? 9119} onChange={e => patchSsh({ localPort: Number(e.target.value) || undefined })} />
+                <Input mono type="number" title="SSH port" aria-label="SSH port" className="min-w-0 flex-1" value={conn.ssh?.port ?? 22} onChange={e => patchSsh({ port: Number(e.target.value) || 22 })} />
+                <Input mono type="number" title="Remote port" aria-label="Remote port" className="min-w-0 flex-1" value={conn.ssh?.remotePort ?? 9119} onChange={e => patchSsh({ remotePort: Number(e.target.value) || 9119 })} />
+                <Input mono type="number" title="Local port" aria-label="Local port" className="min-w-0 flex-1" value={conn.ssh?.localPort ?? conn.ssh?.remotePort ?? 9119} onChange={e => patchSsh({ localPort: Number(e.target.value) || undefined })} />
               </div>
             }
           />
@@ -398,15 +401,18 @@ export const HermesSection = ({ appSettings, onSaveAppSettings, onOpenGateways }
             </Button>
           ) : (
             <div className="flex items-center gap-2 w-full">
+              {/* Two fields in one row: each names itself, where the row's words named both "Sign in". */}
               <Input
                 mono
                 className="min-w-0 flex-1"
+                aria-label="Gateway user"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
                 placeholder="user"
               />
               <PasswordInput
                 className="min-w-0 flex-1"
+                aria-label="Gateway password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') handleSignIn(); }}

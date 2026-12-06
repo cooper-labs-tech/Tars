@@ -602,4 +602,6 @@ button, a, input, textarea, select {
  */
 @media (prefers-reduced-motion: reduce) {
   .square-sweep-cell { animation: none !important; opacity: 0.4 !important; }
+  /* Fades in without rising. */
+  .animate-slide-up { animation-name: fade-in; }
 }

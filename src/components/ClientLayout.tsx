@@ -2,7 +2,7 @@
 
 import { useStore } from '@/store';
 import { BrandMark } from '@/components/Brand';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
@@ -52,12 +52,24 @@ function loadVaultReadDocs(): Set<string> {
   }
 }
 
+/**
+ * Every framer-motion animation of the app follows the system's "reduce
+ * motion": framer-motion's own default is to ignore it, and Settings'
+ * sub-pages slid, Projects' panel sprang and Usage's bars grew whatever it
+ * said (boards 8, 10 and 12 of the design review). Under it, what moves or
+ * grows is set at once and the fades stay. Both of ClientLayout's branches
+ * sit in it: the shell, and the tray panel.
+ */
+function MotionRoot({ children }: { children: React.ReactNode }) {
+  return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
+}
+
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   // Tray panel is a standalone Electron popup - render without sidebar/chrome
   if (pathname?.startsWith('/tray-panel')) {
-    return <>{children}</>;
+    return <MotionRoot>{children}</MotionRoot>;
   }
 
   return <ClientLayoutInner>{children}</ClientLayoutInner>;
@@ -219,7 +231,7 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
     return unsub;
   }, [setVaultUnreadCount]);
 
-  return (
+  const shell = (
     <div className="app-shell min-h-screen bg-bg-primary relative">
       {showSplash && <Splash onDone={dismissSplash} />}
       {/* The shell, the only one since 2.1.0 (JeanBrasse, 26/11): the frames `Shell · <page>` and
@@ -279,7 +291,7 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
                   </div>
                   <div className="w-full h-2 bg-secondary overflow-hidden">
                     <div
-                      className="h-full bg-primary transition-all duration-300"
+                      className="h-full bg-primary transition-all duration-300 motion-reduce:transition-none"
                       style={{ width: `${downloadPercent}%` }}
                     />
                   </div>
@@ -354,4 +366,5 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
       </AnimatePresence>
     </div>
   );
+  return <MotionRoot>{shell}</MotionRoot>;
 }
