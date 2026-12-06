@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { ChatList } from './ChatList';
 import { BrandGrid } from '@/components/Brand';
-import { useMenuKeys } from '@/components/ui';
+import { useMenuKeys, useUnavailable } from '@/components/ui';
 import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
@@ -84,6 +84,13 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
   // A chat is with a project's orchestrator: with none in any project, New chat has nothing to make.
   const { agents } = useElectronAgents();
   const canMakeChat = agents.some(agent => agent.role === 'orchestrator' && !!agent.projectPath);
+  // Without one it stays in the Tab order and says why (ui/unavailable), its tooltip as before.
+  const newChat = useUnavailable<HTMLButtonElement>({
+    disabled: !canMakeChat,
+    reason: 'A chat is with the orchestrator of a project, and no project has one yet.',
+    title: canMakeChat ? 'New chat' : undefined,
+    onClick: () => router.push('/chats?new=1'),
+  });
 
   // A click anywhere else, or Escape, puts the menu away.
   useEffect(() => {
@@ -152,13 +159,12 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         <button
           type="button"
           aria-label="New chat"
-          title={canMakeChat ? 'New chat' : 'A chat is with the orchestrator of a project, and no project has one yet.'}
-          disabled={!canMakeChat}
-          onClick={() => router.push('/chats?new=1')}
-          className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+          {...newChat.props}
+          className="window-no-drag w-8 h-8 flex items-center justify-center text-text-muted hover:text-foreground hover:bg-secondary transition-colors aria-disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent"
         >
           <SquarePen className="w-[18px] h-[18px]" />
         </button>
+        {newChat.reason}
       </div>
 
       {refusal && (

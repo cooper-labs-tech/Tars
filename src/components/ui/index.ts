@@ -5,6 +5,7 @@ export { AgentMark } from './AgentMark';
 export type { Tone, StatusTone, AnyTone } from './StatusBadge';
 export { Field, NamedBy, Label, FieldError, Input, PasswordInput, Select, Textarea } from './Field';
 export { useMenuKeys } from './menu-keys';
+export { useUnavailable } from './unavailable';
 export { Dropdown } from './Dropdown';
 export { MenuPicker, pickerTriggerClass } from './MenuPicker';
 export type { MenuPickerOption } from './MenuPicker';
