@@ -19,6 +19,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  *    runner's screen to Telegram as the orchestrator's answer, and the
  *    orchestrator's own answer then never goes.
  * (Item 3 went with Tars's own Telegram bot in 2.0.5.)
+ *
+ * A worker's notices, in the words of the notification route (gap 12, written
+ * before the code, 2026-12-06; services/waiting-notification.ts):
+ * 4. The agent's raw name reaches the desktop: a line break, a control or a
+ *    bidi mark in it is shown as it is.
+ * 5. A nameless agent is "Agent <id>" here while the route calls it by its
+ *    provider: two names for one agent, and a blank name gives a blank title.
+ * 6. The waiting notice says "The agent is waiting for your input", Claude
+ *    Code's words, where the route names who waits and on what provider.
  */
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -73,5 +82,20 @@ describe("a chat's runner, as the notifications see it", () => {
     await ends(worker(), status);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0][2]).toBe('backend');
+  });
+});
+
+describe("a worker's notices, in the route's words", () => {
+  it('4, 5, 6. name it on one line, by its provider when it has no name, as the route does', async () => {
+    const RLO = String.fromCodePoint(0x202e);
+    await ends(put('rex', { name: `Rex${RLO}\n\tthe second line`, role: 'worker', provider: 'deepseek' }), 'waiting');
+    await ends(put('kimi', { name: '', role: 'worker', provider: 'moonshot' }), 'completed');
+    await ends(put('bare', { name: ' ', role: 'worker' }), 'error');
+
+    expect(notify.mock.calls.map(c => [c[0], c[1], c[2]])).toEqual([
+      ['Rex the second line is waiting', 'Rex the second line, on DeepSeek, is waiting for you', 'rex'],
+      ['MoonshotAI (Kimi) completed', 'Task completed successfully.', 'kimi'],
+      ['An agent encountered an error', 'An error occurred while running.', 'bare'],
+    ]);
   });
 });
