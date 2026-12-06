@@ -154,11 +154,13 @@ export function ComposerCard({
 
   if (variant === 'row') {
     return (
-      // B's row: the raised surface and no border; focus lifts the text, never
-      // the accent, which is send's alone.
+      // B's row: the raised surface. The row of the field takes a field's focus,
+      // the 1px accent border of DESIGN.md (Fields), since the field itself has
+      // none (board 4 of the design review; WCAG 2.4.7). At rest the border is
+      // transparent and the padding a pixel less, so nothing moves.
       <div role="group" aria-label="Message composer" className="shrink-0 flex flex-col bg-card">
         {strip}
-        <div className="flex items-end gap-3 min-h-16 py-2.5 pl-5 pr-2.5">
+        <div className="flex items-end gap-3 min-h-16 py-[9px] pl-[19px] pr-[9px] border border-transparent focus-within:border-primary transition-colors">
           <textarea
             ref={ref}
             rows={1}
