@@ -10,7 +10,7 @@ import { pendingBackgroundWork } from '../services/agent-truth';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { scheduleTick } from '../utils/agents-tick';
 import { hasOrchestratorPowers } from './agent-role';
-import { Refusal, answerError } from '../utils/answer-error';
+import { Refusal, answerError, because } from '../utils/answer-error';
 import type { AgentStatus } from '../types';
 
 /**
@@ -414,9 +414,12 @@ async function restartNow(agent: AgentStatus, cause: 'settings' | 'asked'): Prom
     if (!result.success) throw new Refusal(result.error);
     return { success: true };
   } catch (err) {
-    // A clause, after the colon of the agent's error below: the launcher's own answer, or the cause in words. The
-    // error is in the log (answerError).
-    const why = answerError(`restart ${agent.name || agent.id}`, err, 'its CLI could not be started').error.replace(/\.$/, '');
+    // A clause, after the colon of the agent's error below: the launcher's own answer (a refusal, as is a full
+    // machine), or "its CLI could not be started" with the cause in words in parentheses, not after a second colon.
+    // The error is in the log (answerError).
+    const notStarted = 'its CLI could not be started';
+    const said = answerError(`restart ${agent.name || agent.id}`, err, notStarted);
+    const why = err instanceof Refusal || !said.code ? said.error.replace(/\.$/, '') : `${notStarted} (${because(said.code)})`;
     agent.status = 'error';
     agent.error = cause === 'settings'
       ? `Tars restarted this agent to apply its new settings, and the restart failed: ${why}`
