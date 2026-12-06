@@ -81,9 +81,11 @@ That is `concurrently` over two things:
 `tsc` step. If you edit anything under `electron/` you must restart: there is no watch.
 The renderer hot-reloads normally.
 
-In dev the window loads `process.env.DOROTHY_DEV_URL || 'http://localhost:3000'` and opens
-DevTools automatically (suppressed when `DOROTHY_E2E=1`). In production it loads
-`app://-/index.html` off the custom protocol, served from `<appPath>/out`.
+The window opens on Home (`launchUrl`, `electron/core/window-manager.ts`); `/` is the Workspace.
+In dev it loads `http://localhost:3000/home`, or `DOROTHY_DEV_URL` as given when that is a
+loopback `http://` address, and opens DevTools automatically (suppressed when `DOROTHY_E2E=1`).
+In production it loads `app://-/home/index.html` off the custom protocol, served from
+`<appPath>/out`.
 
 From the second launch on, the main process no longer compiles its JavaScript from source, and
 from the third the renderer does not either. The app:// scheme has Chromium's `codeCache`
