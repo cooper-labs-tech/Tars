@@ -20,7 +20,9 @@ import * as path from 'path';
  *    (bus-files.ts), the path of the staging folder with them;
  * 5. over-correction: a sentence Tars means, thrown by what a channel calls (a Refusal), swallowed into the
  *    channel's own sentence; or the answers a channel returns on purpose (Room not found, the global room is the
- *    super chat) changed.
+ *    super chat) changed;
+ * 6. a staging folder that is not a plain folder (a link) named by its absolute path, under the home, rather than
+ *    in Tars's words, or its path lost from the log.
  *
  * The stores are stood in for: each throws what a test plants, at the call the channel makes, and answers
  * plainly otherwise. The staging of files (4) runs the real bus-files.ts on the test's home.

@@ -13,6 +13,14 @@ import type { HermesConnection } from '../../../electron/types/hermes';
  * the image endpoint answers "Upload payload must be an image" and a relative
  * path answers "Path must be absolute". Both of those 400s were observed
  * against JeanBrasse's gateway, and a mocked `hermesRequest` would assert none of it.
+ *
+ * What the page reads when the gateway refuses a file, written before that code:
+ * - the gateway's own words as the error: its detail can name its paths, quote its stack or a key it read, and
+ *   the page shows the error as it is;
+ * - the cause dropped: the page says the file was not attached and not why, when the status says it (a sign-in
+ *   refused, the gateway failing, the gateway timing out);
+ * - the gateway's words lost: they are not in the log either, and nobody can find why;
+ * - the file not named: the page lists several files, and an error that does not say which one is no answer.
  */
 
 interface Received {

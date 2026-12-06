@@ -20,6 +20,7 @@ import * as path from 'path';
  *    picked, under the home, an errno, the gateway's address.
  * 7. The cause dropped: the page says the file was not attached and not why, when Tars can say it (it was not
  *    found, the system did not allow it, the server could not be reached); or the error not in the log.
+ * 8. A file the gateway refused named twice: its name put before the upload's own sentence, which names it already.
  */
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
