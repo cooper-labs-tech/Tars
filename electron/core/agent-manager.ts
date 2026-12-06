@@ -605,8 +605,6 @@ export interface AgentsLoadFailure {
   copy?: string;
 }
 let loadFailure: AgentsLoadFailure | null = null;
-/** The agents.json a copy was last made of, by stamp: the same file read again is not copied twice. */
-let setAsideFrom: { stamp: string; copy: string } | undefined;
 let onLateLoad: (() => void) | undefined;
 
 export function agentsLoadFailure(): AgentsLoadFailure | null {
@@ -633,16 +631,30 @@ export function retryAgentsLoad(): AgentsLoadFailure | null {
   return loadFailure;
 }
 
-/** The bytes read from agents.json, copied beside it at 0600 under a name of the time alone, never over a file. */
+/**
+ * The bytes read from agents.json, copied beside it at 0600 under a name of the time alone, never over a file. A copy
+ * already there with the same bytes is that copy: the same broken file, read again or at the next launch, is kept once.
+ */
 function setAside(raw: Buffer): string {
-  const stamp = fileStamp(AGENTS_FILE);
-  if (stamp && setAsideFrom?.stamp === stamp && fs.existsSync(setAsideFrom.copy)) return setAsideFrom.copy;
+  const dir = path.dirname(AGENTS_FILE);
+  const prefix = `${path.basename(AGENTS_FILE)}.unreadable-`;
+  for (const name of fs.readdirSync(dir)) {
+    if (name.startsWith(prefix) && sameBytes(path.join(dir, name), raw)) return path.join(dir, name);
+  }
   const time = new Date().toISOString().replace(/[:.]/g, '-');
   let copy = `${AGENTS_FILE}.unreadable-${time}`;
   for (let n = 2; fs.existsSync(copy); n += 1) copy = `${AGENTS_FILE}.unreadable-${time}-${n}`;
   fs.writeFileSync(copy, raw, { flag: 'wx', mode: 0o600 });
-  if (stamp) setAsideFrom = { stamp, copy };
   return copy;
+}
+
+function sameBytes(file: string, raw: Buffer): boolean {
+  try {
+    return fs.statSync(file).size === raw.length && fs.readFileSync(file).equals(raw);
+  } catch {
+    // A copy Tars cannot read is not this one: a new copy is made beside it, and the other is left as it is.
+    return false;
+  }
 }
 
 /** The backup's fleet, when it holds agents. */
