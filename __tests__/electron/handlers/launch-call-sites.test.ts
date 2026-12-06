@@ -58,6 +58,29 @@ import { promisify } from 'node:util';
  *    terminal loses the parent's value.
  * 13. darwin/linux: a terminal gets another environment than the parent's
  *    (a PSModulePath removed on the way).
+ *
+ * Added on 2026-12-06, before the code, for QA's finding B on #766: under the
+ * loaded sweep, home-ask's own start of an agent typed its launch line, as
+ * keys, into the CLI the Workspace's start of it was bringing up.
+ * 14. A start from a window while another launch of the agent is on its way
+ *    (its CLI not up yet: a double click, the Workspace's start and a page's)
+ *    launches again. On darwin and linux a second `cd '<dir>' && <cmd>` is
+ *    typed into the terminal and lands in the CLI coming up there; on win32 a
+ *    second CLI is opened. One start after the other, or both at once.
+ * 15. The second start changes the agent: its status, its task or its saved
+ *    prompt become its own, though the CLI up is the first start's. Or it
+ *    answers without `cliRunning`, so a caller cannot tell nothing launched.
+ * 16. Over-correction: a start waits on a launch that is not coming. A launch
+ *    given up on (no CLI within CLI_BOOT_MS, or the one opened has exited), one
+ *    that failed, or one a stop ended must let the start go ahead: the last at
+ *    once, though a stop leaves its launch marked for CLI_BOOT_MS (cliAtWork,
+ *    core/agent-update.ts).
+ * 17. A stopped agent started twice at once launches twice: its first start's
+ *    launch runs while the record still says `stopped` (clearStop comes with
+ *    its terminal), and the second reads it as a launch a stop ended.
+ * 18. The wait has no end: a CLI that runs but whose session never registers
+ *    is starting for up to CLI_UP_MS, and the start must answer by
+ *    CLI_BOOT_MS that the agent is starting, having typed nothing.
  */
 
 /** PSModulePath as a process started from PowerShell 7 has it: pwsh 7's modules first. */
@@ -250,7 +273,7 @@ import { agentForToken } from '../../../electron/core/agent-tokens';
 import { API_PORT } from '../../../electron/constants';
 import { agents, initAgentPty } from '../../../electron/core/agent-manager';
 import { ptyProcesses, createQuickPty } from '../../../electron/core/pty-manager';
-import { launchAgent, resetLaunches } from '../../../electron/core/agent-launch';
+import { launchAgent, resetLaunches, CLI_BOOT_MS } from '../../../electron/core/agent-launch';
 import { startWithTask, type BotFleet } from '../../../electron/services/bot-core';
 import { performDispatch, registerAgentRoutes } from '../../../electron/services/api-routes/agent-routes';
 import type { RouteApp, RouteContext, RouteRequest } from '../../../electron/services/api-routes/types';
@@ -865,3 +888,179 @@ async function apiCall<T>(fields: Partial<AgentStatus>, before: (agent: AgentSta
   await route.handler(req, (body, status) => { answers.push({ body, status }); });
   return { answers, agent, extra };
 }
+
+/**
+ * 14 to 18, on each platform. No CLI comes up in these terminals by itself (a fake's foreground stays its shell, and
+ * no session registers), so a launch stays on its way until `up` brings its CLI up.
+ */
+describe.each(['darwin', 'linux', 'win32'] as const)('14-18. on %s, a start while another launch is on its way', (platform) => {
+  const envBefore = { ...process.env };
+  beforeEach(() => {
+    pin(platform);
+    if (platform !== 'win32') return;
+    for (const key of Object.keys(process.env)) if (key.toUpperCase() === 'PATH' || key.toUpperCase() === 'SYSTEMROOT') delete process.env[key];
+    process.env.Path = WIN_PATH;
+    process.env.SystemRoot = 'C:\\Windows';
+  });
+  let clock: { mockRestore(): void } | undefined;
+  afterEach(() => {
+    clock?.mockRestore();
+    clock = undefined;
+    for (const key of Object.keys(process.env)) if (!(key in envBefore)) delete process.env[key];
+    Object.assign(process.env, envBefore);
+  });
+
+  type Started = { success: boolean; cliRunning?: boolean; error?: string };
+  const start = (id: string, prompt = '', options?: Record<string, unknown>) =>
+    handlers.get('agent:start')!({}, { id, prompt, options }) as Promise<Started>;
+  /** The launches made: launch lines typed into a shell on darwin and linux, CLIs opened as a terminal on win32. */
+  const launches = () => platform === 'win32'
+    ? spawned.filter(t => t.file === CLAUDE_EXE).length
+    : spawned.flatMap(t => typed(t).split('\r').filter(Boolean))
+      .map(line => launchedLine(`${line}\r`))
+      .filter(line => line.includes("'claude'")).length;
+  /** The CLI comes up in the agent's terminal: it runs there, and its session registers and its turn begins. */
+  const up = (agent: AgentStatus) => {
+    const terminal = ptyProcesses.get(agent.ptyId!) as unknown as FakePty;
+    if (platform !== 'win32') terminal.process = 'claude';
+    agent.sessionRegisteredAt = new Date().toISOString();
+    agent.lastTurnStartedAt = agent.sessionRegisteredAt;
+  };
+  /** Whether a promise settles within `ms`. */
+  const settlesWithin = (p: Promise<unknown>, ms: number) =>
+    Promise.race([p.then(() => true, () => true), pause(ms).then(() => false)]);
+  /** The clock moved on by `ms`, for what reads Date.now() (core/agent-launch.ts); time still runs. */
+  const later = (ms: number) => {
+    const now = Date.now;
+    clock = vi.spyOn(Date, 'now').mockImplementation(() => now.call(Date) + ms);
+  };
+  /**
+   * Long enough for a second launch to show: the first launch's line is typed (500 ms after a terminal it opened),
+   * then 800 ms more, in which a second start not held would have typed its own.
+   */
+  const quiet = async () => {
+    await vi.waitFor(() => expect(launches()).toBeGreaterThan(0), { timeout: 5_000 });
+    await pause(800);
+  };
+  /** What a stop leaves (core/agent-stop.ts): no terminal, the agent stopped at `at`. Its launch stays marked. */
+  const stoppedAt = (agent: AgentStatus, at: number) => {
+    ptyProcesses.delete(agent.ptyId!);
+    Object.assign(agent, { ptyId: undefined, status: 'stopped', stoppedBy: 'you', stoppedAt: new Date(at).toISOString() });
+  };
+  const fields = (agent: AgentStatus) => ({ status: agent.status, currentTask: agent.currentTask, savedPrompt: agent.savedPrompt });
+
+  it('14. the second of two starts, one after the other, launches nothing while the first CLI comes up, then says a CLI runs', async () => {
+    const agent = await createAgent();
+    expect(await start(agent.id)).toMatchObject({ success: true });
+    await pause(50);
+
+    const second = start(agent.id, TASK);
+    await quiet();
+    expect(launches(), 'a second launch while the first CLI was not up').toBe(1);
+    up(agent);
+
+    expect(await second).toMatchObject({ success: false, cliRunning: true });
+    await pause(50);
+    expect(launches()).toBe(1);
+  });
+
+  it('14. two starts at once launch once', async () => {
+    const agent = await createAgent();
+    const both = Promise.all([start(agent.id), start(agent.id)]);
+    await quiet();
+    expect(launches(), 'two launches for two starts at once').toBe(1);
+    up(agent);
+
+    const answers = await both;
+    expect(answers.filter(a => a.success)).toHaveLength(1);
+    expect(answers.find(a => !a.success)).toMatchObject({ cliRunning: true });
+    expect(launches()).toBe(1);
+  });
+
+  it('15. the second start leaves the agent as the first start made it', async () => {
+    const agent = await createAgent();
+    await start(agent.id, TASK);
+    await pause(50);
+    const made = fields(agent);
+
+    const second = start(agent.id, 'another task');
+    await quiet();
+    expect(fields(agent), 'changed while the first CLI was coming up').toEqual(made);
+    up(agent);
+    expect(await second).toMatchObject({ success: false, cliRunning: true });
+    expect(fields(agent)).toEqual(made);
+  });
+
+  it('16. a launch given up on lets the waiting start go ahead', async () => {
+    const agent = await createAgent();
+    await start(agent.id);
+    await pause(50);
+    const second = start(agent.id);
+    await quiet();
+    expect(launches()).toBe(1);
+
+    // Not coming: no CLI ran (darwin, linux), or the one opened has exited (win32), and CLI_BOOT_MS has gone by.
+    if (platform === 'win32') (ptyProcesses.get(agent.ptyId!) as unknown as FakePty).exit(1);
+    later(CLI_BOOT_MS + 1_000);
+
+    expect(await second).toMatchObject({ success: true });
+    await pause(50);
+    expect(launches()).toBe(2);
+  });
+
+  it('16. a launch that failed lets the next start go ahead at once', async () => {
+    const agent = await createAgent();
+    await expect(start(agent.id, '', { model: 'not a model;' })).rejects.toThrow(/Invalid model name/);
+
+    const next = start(agent.id);
+    expect(await settlesWithin(next, 2_000), 'the start waited on a launch that had failed').toBe(true);
+    expect(await next).toMatchObject({ success: true });
+    await pause(50);
+    expect(launches()).toBe(1);
+  });
+
+  it('16. a launch a stop ended lets the next start go ahead at once', async () => {
+    const agent = await createAgent();
+    await start(agent.id);
+    await pause(50);
+    stoppedAt(agent, Date.now());
+
+    const next = start(agent.id);
+    expect(await settlesWithin(next, 2_000), 'the start waited on a launch the stop had ended').toBe(true);
+    expect(await next).toMatchObject({ success: true });
+    await pause(50);
+    expect(launches()).toBe(2);
+  });
+
+  it('17. a stopped agent started twice at once launches once', async () => {
+    const agent = await createAgent();
+    stoppedAt(agent, Date.now() - 60_000);
+
+    const both = Promise.all([start(agent.id), start(agent.id)]);
+    await quiet();
+    expect(launches(), 'two launches for two starts of a stopped agent').toBe(1);
+    up(agent);
+
+    const answers = await both;
+    expect(answers.filter(a => a.success)).toHaveLength(1);
+    expect(answers.find(a => !a.success)).toMatchObject({ cliRunning: true });
+  });
+
+  it('18. a CLI that runs but never registers holds a start CLI_BOOT_MS at most, which then says the agent is starting', async () => {
+    const agent = await createAgent();
+    await start(agent.id);
+    await pause(50);
+    // It runs, and registers nothing.
+    if (platform !== 'win32') (ptyProcesses.get(agent.ptyId!) as unknown as FakePty).process = 'claude';
+
+    const second = start(agent.id, TASK);
+    await quiet();
+    later(CLI_BOOT_MS + 1_000);
+
+    const answer = await second;
+    expect(answer).toMatchObject({ success: false, cliRunning: true });
+    expect(answer.error).toMatch(/already starting/);
+    expect(answer.error).toMatch(/Nothing was typed/);
+    expect(launches()).toBe(1);
+  });
+});
