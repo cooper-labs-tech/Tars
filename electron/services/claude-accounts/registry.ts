@@ -64,11 +64,11 @@ export function defaultAccountsSettings(): ClaudeAccountsSettings {
 
 /** The label trimmed, or an error that says what is wrong with it. */
 export function validateLabel(label: unknown): string {
-  if (typeof label !== 'string') throw new Refusal('An account needs a label.');
+  if (typeof label !== 'string') throw new Error('An account needs a label.');
   const trimmed = label.trim();
   if (!trimmed) throw new Refusal('An account needs a label.');
-  if (trimmed.length > MAX_LABEL) throw new Refusal(`An account label is ${MAX_LABEL} characters at most.`);
-  if (UNREADABLE.test(trimmed)) throw new Refusal('An account label cannot hold control or direction characters.');
+  if (trimmed.length > MAX_LABEL) throw new Error(`An account label is ${MAX_LABEL} characters at most.`);
+  if (UNREADABLE.test(trimmed)) throw new Error('An account label cannot hold control or direction characters.');
   return trimmed;
 }
 
@@ -78,7 +78,7 @@ function isThreshold(value: unknown): value is number {
 
 /** The folder of an account id: under the root, named by the id. */
 export function accountDir(id: string, root: string = accountsRoot()): string {
-  if (!ACCOUNT_ID.test(id)) throw new Refusal('There is no such account.');
+  if (!ACCOUNT_ID.test(id)) throw new Error('There is no such account.');
   return path.join(root, id);
 }
 
@@ -174,7 +174,7 @@ export function writeAccountsSettings(settings: ClaudeAccountsSettings): void {
 
 function find(settings: ClaudeAccountsSettings, id: unknown): ClaudeAccount {
   const account = settings.accounts.find(a => a.id === id);
-  if (!account) throw new Refusal('There is no such account.');
+  if (!account) throw new Error('There is no such account.');
   return account;
 }
 
@@ -197,7 +197,7 @@ function withAccounts(settings: ClaudeAccountsSettings, accounts: ClaudeAccount[
  * item of the account that had it, had its logout failed.
  */
 export function addAccount(settings: ClaudeAccountsSettings, label: unknown, root: string): { settings: ClaudeAccountsSettings; account: ClaudeAccount } {
-  if (!path.isAbsolute(root)) throw new Refusal('The accounts folder must be an absolute path.');
+  if (!path.isAbsolute(root)) throw new Error('The accounts folder must be an absolute path.');
   if (settings.accounts.length >= MAX_ACCOUNTS) throw new Refusal(`Tars manages ${MAX_ACCOUNTS} Claude accounts at most.`);
   const clean = uniqueLabel(settings, label);
   let id: string;

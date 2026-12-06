@@ -387,7 +387,7 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
         if (gone) ensureAccountDir(dir);
         problem = accountDirProblem(dir);
       } catch (err) {
-        problem = answerError('claude-accounts', err, 'Tars could not check this account\'s folder.').error;
+        problem = err instanceof Error ? err.message : String(err);
       }
       if (problem) throw new Refusal(`${problem} Nothing was signed out or moved.`);
 
