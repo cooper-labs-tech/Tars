@@ -35,7 +35,7 @@
  *   "(EACCES)", which means nothing on a screen: the page reads the cause in
  *   words, or none when Tars cannot name it, and the error goes to the log.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -275,6 +275,38 @@ describe('the file', () => {
     const { settings } = addAccount(defaultAccountsSettings(), 'Max two', ROOT);
     expect(() => writeAccountsSettings(settings)).toThrow(/claude-accounts\.json/);
     expect(fs.readFileSync(accountsFile(), 'utf-8')).toBe(content);
+  });
+
+  describe.skipIf(claudeAccountsNotPorted())('that cannot be read', () => {
+    const logged = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.flat().map(String).join('\n');
+
+    it.skipIf(process.getuid?.() === 0)('says why in words, never the errno code, and logs the error', () => {
+      fs.mkdirSync(path.dirname(accountsFile()), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(accountsFile(), JSON.stringify(defaultAccountsSettings()));
+      fs.chmodSync(accountsFile(), 0o000);
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(registryProblem()).toBe('~/.tars-private/claude-accounts.json cannot be read: the system did not allow it. Nothing is changed until it can.');
+        expect(logged(warned)).toMatch(/EACCES/);
+      } finally {
+        fs.chmodSync(accountsFile(), 0o600);
+        warned.mockRestore();
+      }
+    });
+
+    it('says only that it cannot be read when Tars cannot name the cause, and logs the error', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      // An empty folder where the file goes: EISDIR, a code Tars has no words for.
+      fs.mkdirSync(accountsFile(), { recursive: true });
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(registryProblem()).toBe('~/.tars-private/claude-accounts.json cannot be read. Nothing is changed until it can.');
+        expect(logged(warned)).toMatch(/EISDIR/);
+      } finally {
+        fs.rmdirSync(accountsFile());
+        warned.mockRestore();
+      }
+    });
   });
 
   it('has no problem with a file that is absent or reads', () => {
