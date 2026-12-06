@@ -37,8 +37,11 @@ function rawText(err: unknown): string {
 
 /** Electron's words before what main's handle() threw. */
 const HANDLED = /^Error invoking remote method '[^']*': Error: /;
-/** handle()'s sentence for a channel with none of its own and a cause it cannot name: it says less than the page. */
-const HANDLE_FAILED = 'Tars could not finish that.';
+/**
+ * handle()'s sentence for a channel with none of its own, bare or with the cause's clause as main writes it ("Tars
+ * could not finish that: the server could not be reached."): it says less than the page.
+ */
+const HANDLE_FAILED = /^Tars could not finish that(?:\.|: ([a-z][^\n]*\.))$/;
 
 /**
  * A Hermes call that failed, thrown or answered `{ success: false, error }`,
@@ -47,25 +50,33 @@ const HANDLE_FAILED = 'Tars could not finish that.';
  * answer at 127.0.0.1:8642. Start Hermes, or check its address in
  * Settings."), or its sentence with the cause's clause. Those words are shown
  * as they are, past Electron's prefix. `otherwise` is the page's sentence for
- * the rest: anything raw (a path among it), nothing, or main's bare "Tars
- * could not finish that.". The failure is logged, always.
+ * the rest: anything raw (a path among it), nothing, or main's own "Tars
+ * could not finish that.", which says less than the page; the cause main
+ * names after it follows the page's sentence ("Tars could not send it to
+ * Hermes: the server could not be reached."). The failure is logged, always.
  */
 export function hermesFailureSentence(err: unknown, { otherwise }: { otherwise: string }): string {
   const said = rawText(err).replace(HANDLED, '').trim();
+  const failed = HANDLE_FAILED.exec(said);
+  if (failed) {
+    const clause = failed[1];
+    return failureSentence(err, clause && !looksRaw(clause) ? `${otherwise.replace(/\.$/, '')}: ${clause}` : otherwise);
+  }
   // A sentence, as Tars writes one: a node error's words seldom start with a capital and end on a full stop.
-  const main = /^[A-Z][\s\S]*\.$/.test(said) && said !== HANDLE_FAILED && !looksRaw(said);
+  const main = /^[A-Z][\s\S]*\.$/.test(said) && !looksRaw(said);
   return failureSentence(err, main ? said : otherwise);
 }
 
 /**
  * A Hermes answer `{ success: false, error }`: the gateway's own words when
  * they are words (a bad expression's list of the forms it takes, "Task not
- * found"), shown as they are; a bare status, anything raw (a sentence that
+ * found"), shown as they are; a bare status, main's own "Tars could not
+ * finish that." with its clause or without, anything raw (a sentence that
  * names a file among it), or nothing, through hermesFailureSentence.
  */
 export function hermesAnswerSentence(error: string | null | undefined, otherwise: string): string {
   const words = error?.trim() ?? '';
-  const theirs = words && !looksRaw(words) && !/^HTTP \d+$/.test(words);
+  const theirs = words && !looksRaw(words) && !/^HTTP \d+$/.test(words) && !HANDLE_FAILED.test(words);
   return theirs ? words : hermesFailureSentence(error, { otherwise });
 }
 
