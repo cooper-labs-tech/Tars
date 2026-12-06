@@ -19,7 +19,8 @@ import * as path from 'path';
  *    it, and the body (which can echo a key) is read nowhere. The body must reach the log only.
  * 3. A backend that cannot be reached (nothing listens, or no answer in time): fetch's error text (`fetch failed`,
  *    `connect ECONNREFUSED 127.0.0.1:port`, `The operation was aborted due to timeout`) reaches the probe, the search
- *    and the write, where each must say what Tars could not do and the cause in words.
+ *    and the write, where each must say, in Tars's words, which backend Tars could not talk to and the cause. Amended
+ *    after the code, with 7: it had each say what Tars could not do.
  * 4. A note written into an Obsidian vault, or into a project's own memory, that fails on the file system: the fs
  *    error's message (the vault's path, the home's) reaches the agent, where the cause in words must.
  * 5. The super chat handing a message to an agent over the loopback (services/overseer-gate.ts) when nothing answers
@@ -31,6 +32,11 @@ import * as path from 'path';
  *    it must say the cause in words, in a clause that fits the parentheses it is written into. The folder's own path
  *    stays: it is the agent's folder, which the same prompt names whenever it exists (start-without-task-guide.test.ts
  *    and project-files.test.ts 11 pin it). Amended after the code, which had taken the path out too.
+ * 7. A backend that is off, too slow, or whose certificate is refused: that is the user's state, not a fault of
+ *    Tars's, yet every call (the probe, an agent's search and its write) logs fetch's failure at error level, which the
+ *    error reports take: one report per call for one stopped server. It must be a refusal in words, logged at warn
+ *    with the error whole. Or, over-corrected, a failure that is none of these, a fault, is no longer logged at error.
+ *    Written after the code.
  *
  * Planted: an MCP server on the loopback, which answers each case as it is told to; fs failing at one path with an
  * error naming a file under ~/.tars-private; the local API's port with nothing listening on it.
@@ -197,6 +203,9 @@ describe('a memory backend over MCP', () => {
     for (const text of [probe, search, write]) holdsNone(text);
     expect(logged()).toMatch(/ECONNREFUSED/);
   });
+
+  it.todo('7. a backend off, too slow, or refusing its certificate: a refusal in words at warn, no error report');
+  it.todo('7. a failure that is none of these is still a fault, logged at error');
 });
 
 describe('a note written on the file system', () => {
