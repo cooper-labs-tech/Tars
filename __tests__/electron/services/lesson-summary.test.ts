@@ -80,15 +80,25 @@ describe('Y1 to Y3. when it is due', () => {
     expect(lastDueAt(to, monday9)).toBe(to);
     expect(lastDueAt(to + 1, monday9)).toBe(to);
     expect(lastDueAt(to - 1, monday9)).toBe(from);
-    // Every five hours of a year, through both changes of daylight saving time where this machine has them.
-    for (const at of [monday9, { weekday: 5, hour: 17 }]) {
-      for (let t = new Date(2026, 0, 1).getTime(); t < new Date(2027, 0, 1).getTime(); t += 5 * 3_600_000 + 7) {
-        const due = lastDueAt(t, at);
-        const d = new Date(due);
-        expect(due, iso(t)).toBeLessThanOrEqual(t);
-        expect([d.getDay(), d.getHours(), d.getMinutes()], iso(t)).toEqual([at.weekday, at.hour, 0]);
-        expect(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7, at.hour).getTime(), iso(t)).toBeGreaterThan(t);
+  });
+
+  it('Y2: on the hour through both changes of daylight saving time, in a zone that has them', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Europe/Paris';
+    try {
+      // Every five hours of a year, 29 March and 25 October 2026 included.
+      for (const at of [{ weekday: 1, hour: 9 }, { weekday: 5, hour: 17 }, { weekday: 0, hour: 9 }]) {
+        for (let t = new Date(2026, 0, 1).getTime(); t < new Date(2027, 0, 1).getTime(); t += 5 * 3_600_000 + 7) {
+          const due = lastDueAt(t, at);
+          const d = new Date(due);
+          expect(due, iso(t)).toBeLessThanOrEqual(t);
+          expect([d.getDay(), d.getHours(), d.getMinutes()], iso(t)).toEqual([at.weekday, at.hour, 0]);
+          expect(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7, at.hour).getTime(), iso(t)).toBeGreaterThan(t);
+        }
       }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
     }
   });
 
@@ -203,6 +213,11 @@ describe('Y9 to Y11. what may be read where', () => {
     const plain = digestOf(summaryOf(A, week, data({ lessons: [clean] }))!, { privateNames: ['Zorvana'] });
     expect(plain.leftOut).toBe(false);
     expect(plain.text).toContain(clean.text);
+    // A name put on the list after the summary was made is left out of its digest too.
+    const before = summaryOf(A, week, data({ lessons: [namedSince], names: { privateNames: [] } }))!;
+    const since = digestOf(before, { privateNames: ['Zorvana'] });
+    expect(since.text).not.toContain('Zorvana');
+    expect(since.leftOut).toBe(true);
   });
 
   it('Y11: never longer than Telegram takes, and says the rest is in the window', () => {
