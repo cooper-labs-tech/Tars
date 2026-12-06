@@ -25,7 +25,7 @@ interface InstantiateDialogProps {
  */
 export function InstantiateDialog({ template, onClose, onCreated }: InstantiateDialogProps) {
   const { createAgent, startAgent } = useElectronAgents();
-  const { projects, openFolderDialog } = useElectronFS();
+  const { projects, readFailed: projectsReadFailed, openFolderDialog } = useElectronFS();
 
   const [projectPath, setProjectPath] = useState<string | null>(null);
   // Written out like everything else the template says: an agent's name is
@@ -137,7 +137,10 @@ export function InstantiateDialog({ template, onClose, onCreated }: InstantiateD
             value={projectPath ?? ''}
             options={projectOptions}
             onChange={setProjectPath}
-            placeholder={projectOptions.length ? 'Select a project…' : 'No projects yet: pick a folder'}
+            placeholder={projectOptions.length
+              ? 'Select a project…'
+              // A list that could not be read is not an empty one. The folder button still works.
+              : projectsReadFailed ? 'Tars could not read your projects: pick a folder' : 'No projects yet: pick a folder'}
           />
           {projectPath && (
             <p className="mt-1.5 font-mono text-[11px] text-muted-foreground truncate">{projectPath}</p>
