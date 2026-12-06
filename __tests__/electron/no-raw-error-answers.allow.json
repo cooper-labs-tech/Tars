@@ -144,7 +144,6 @@
   "electron/services/error-triage.ts | return { error: `Sentry did not answer: ${messageOf(err)}` };": 1,
   "electron/services/error-triage.ts | return cause ? `${err.message} (${cause.code || cause.message})` : err.message;": 2,
   "electron/services/git-review.ts | if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return { text: stdout ?? '', cut: true };": 1,
-  "electron/services/hermes-client.ts | return { baseUrl, reachable: false, authRequired: false, authFlows: [], authProviders: [], signedIn: false, error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/services/hermes-client.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/services/hermes-config.ts | return unusable(`cannot be read (${describeSecretFileError(err)})`, errorCode(err));": 1,
   "electron/services/hermes-relay.ts | if (!answer) return (err as { relayState?: RelayState } | undefined)?.relayState ?? 'unreachable';": 1,

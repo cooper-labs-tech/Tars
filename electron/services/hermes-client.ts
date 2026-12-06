@@ -2,11 +2,11 @@ import * as http from 'http';
 import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
-import { HermesConnection, resolveHermesBaseUrl, sessionToken, NOT_A_GATEWAY_URL } from '../types/hermes';
+import { HermesConnection, resolveHermesBaseUrl, sessionToken, NOT_A_GATEWAY_URL, gatewayAdvice } from '../types/hermes';
 import { DATA_DIR, privatePath } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
-import { Refusal } from '../utils/answer-error';
+import { answerError, errorCode, Refusal } from '../utils/answer-error';
 
 /**
  * Minimal Hermes gateway client.
@@ -336,7 +336,13 @@ export async function probeHermes(conn: HermesConnection): Promise<HermesStatus 
       signedIn: !authRequired || await verifyHermesSession(baseUrl, sessionToken(conn)),
     };
   } catch (err) {
-    return { baseUrl, reachable: false, authRequired: false, authFlows: [], authProviders: [], signedIn: false, error: err instanceof Error ? err.message : String(err) };
+    // What the probe's callers show (Settings' Test, the gateway check, the Chat's send): the board's advice, chosen by
+    // the cause's code; a Refusal's words; otherwise Tars's sentence. Never the error's own words, which name the
+    // address as it was typed: they go to the log.
+    const advice = err instanceof Refusal ? undefined : gatewayAdvice(errorCode(err), conn);
+    if (advice) console.warn(`[hermes] ${advice}`, err);
+    const error = advice ?? answerError('hermes', err, 'Tars could not reach Hermes.').error;
+    return { baseUrl, reachable: false, authRequired: false, authFlows: [], authProviders: [], signedIn: false, error };
   }
 }
 
