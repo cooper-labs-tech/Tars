@@ -321039,7 +321039,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": "fill_container",
-                      "content": "An agent records 5 lessons a day at most. This one was not steering-like: it waits in Monday's summary.",
+                      "content": "An agent records 5 lessons a day at most, so this one was refused and not kept. It did not look like steering, so you were not told at once; Monday's summary lists it.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13.5,
@@ -323439,7 +323439,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": "fill_container",
-                      "content": "An agent records 5 lessons a day at most. This one was not steering-like: it waits in Monday's summary.",
+                      "content": "An agent records 5 lessons a day at most, so this one was refused and not kept. It did not look like steering, so you were not told at once; Monday's summary lists it.",
                       "lineHeight": 1.45,
                       "fontFamily": "Geist",
                       "fontSize": 13.5,
@@ -326339,8 +326339,8 @@
                           "name": "t",
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
-                          "width": 740,
-                          "content": "Every message Main sends a worker becomes a correction it can learn from: the verdicts it relays from the Audit and QA, and anything else it writes. Name it only if you want those relayed verdicts to teach. The lessons are then Main's, and say so.",
+                          "width": 960,
+                          "content": "Every message Main sends a worker becomes a correction it can learn from: the verdicts it relays from the Audit and QA, and anything else it writes. Name it only if you want those relayed verdicts to teach; the lessons are then Main's, and say so. Once named, Main no longer receives the lessons drawn from the agents' corrections: it stays the check on them.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 13.5,
@@ -329200,8 +329200,8 @@
                           "name": "t",
                           "fill": "$b-text-2",
                           "textGrowth": "fixed-width",
-                          "width": 740,
-                          "content": "Every message Main sends a worker becomes a correction it can learn from: the verdicts it relays from the Audit and QA, and anything else it writes. Name it only if you want those relayed verdicts to teach. The lessons are then Main's, and say so.",
+                          "width": 960,
+                          "content": "Every message Main sends a worker becomes a correction it can learn from: the verdicts it relays from the Audit and QA, and anything else it writes. Name it only if you want those relayed verdicts to teach; the lessons are then Main's, and say so. Once named, Main no longer receives the lessons drawn from the agents' corrections: it stays the check on them.",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist",
                           "fontSize": 13.5,
@@ -347777,6 +347777,193 @@
         },
         {
           "type": "frame",
+          "id": "Tfcje",
+          "name": "row Summary, on the phone",
+          "width": "fill_container",
+          "stroke": "$b-line",
+          "strokeWidth": {
+            "top": 1
+          },
+          "gap": 40,
+          "padding": [
+            24,
+            0
+          ],
+          "children": [
+            {
+              "type": "frame",
+              "id": "tJQpG",
+              "name": "stack",
+              "width": 300,
+              "layout": "vertical",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "w4GsP",
+                  "name": "t",
+                  "fill": "$b-text",
+                  "textGrowth": "fixed-width",
+                  "width": 300,
+                  "content": "Summary, on the phone",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist",
+                  "fontSize": 15,
+                  "fontWeight": "600"
+                },
+                {
+                  "type": "text",
+                  "id": "YjzVj",
+                  "name": "t",
+                  "fill": "$b-text-2",
+                  "textGrowth": "fixed-width",
+                  "width": 300,
+                  "content": "The Telegram digest through Hermes, when the relay is on: the same text, without the actions, and no attempt text (S7).",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Yh8jj",
+              "name": "stack",
+              "width": 760,
+              "layout": "vertical",
+              "gap": 14,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Fyr61",
+                  "name": "phone digest",
+                  "width": "fill_container",
+                  "stroke": "$b-line",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": [
+                    14,
+                    16
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "ypQ9D",
+                      "name": "row",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "H5qXfD",
+                          "name": "smartphone",
+                          "width": 15,
+                          "height": 15,
+                          "icon": "smartphone",
+                          "library": "lucide",
+                          "fill": "$b-text-3"
+                        },
+                        {
+                          "type": "text",
+                          "id": "vugsA",
+                          "name": "t",
+                          "fill": "$b-text-3",
+                          "content": "on the phone, through Hermes · Mon 09:00",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist Mono",
+                          "fontSize": 11.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Iht3E",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "This week in atlas-api, Mon 1 Dec to Sun 7 Dec: 9 of this project, 2 of every project.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "JheG5",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Learned 2. \"Before pushing to a pull request, check that it is still open and that no review is running on it.\" Frontend, from your correction, this project. \"Run the tests of the files you changed before you report a task as done.\" Backend, from QA's correction, this project.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "l4k3jn",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Promoted 1, to every project since 2 Dec. \"Answer the question that was asked before suggesting anything else.\"",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "peQ3s",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Drawn again 1. \"Run the tests of the files you changed...\" 3 times, by Backend and Frontend.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "FzPya",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Refused 2. Frontend, twice: not a corrector. Backend: something shaped like a key, masked.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "voUKU",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "No limit reached. The lessons are in the window, Settings, Lessons.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
           "id": "QL1gu",
           "name": "row An empty week",
           "width": "fill_container",
@@ -349348,6 +349535,193 @@
                           ]
                         }
                       ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "h0bKij",
+          "name": "row Summary, on the phone",
+          "width": "fill_container",
+          "stroke": "$b-line",
+          "strokeWidth": {
+            "top": 1
+          },
+          "gap": 40,
+          "padding": [
+            24,
+            0
+          ],
+          "children": [
+            {
+              "type": "frame",
+              "id": "Y4Kqzt",
+              "name": "stack",
+              "width": 300,
+              "layout": "vertical",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "KrWuy",
+                  "name": "t",
+                  "fill": "$b-text",
+                  "textGrowth": "fixed-width",
+                  "width": 300,
+                  "content": "Summary, on the phone",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist",
+                  "fontSize": 15,
+                  "fontWeight": "600"
+                },
+                {
+                  "type": "text",
+                  "id": "hEiXV",
+                  "name": "t",
+                  "fill": "$b-text-2",
+                  "textGrowth": "fixed-width",
+                  "width": 300,
+                  "content": "The Telegram digest through Hermes, when the relay is on: the same text, without the actions, and no attempt text (S7).",
+                  "lineHeight": 1.45,
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "zgTgJ",
+              "name": "stack",
+              "width": 760,
+              "layout": "vertical",
+              "gap": 14,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "CN2nd",
+                  "name": "phone digest",
+                  "width": "fill_container",
+                  "stroke": "$b-line",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": [
+                    14,
+                    16
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "vWaeF",
+                      "name": "row",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "uPba4",
+                          "name": "smartphone",
+                          "width": 15,
+                          "height": 15,
+                          "icon": "smartphone",
+                          "library": "lucide",
+                          "fill": "$b-text-3"
+                        },
+                        {
+                          "type": "text",
+                          "id": "UU70y",
+                          "name": "t",
+                          "fill": "$b-text-3",
+                          "content": "on the phone, through Hermes · Mon 09:00",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist Mono",
+                          "fontSize": 11.5,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "VAKuJ",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "This week in atlas-api, Mon 1 Dec to Sun 7 Dec: 9 of this project, 2 of every project.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "mkboS",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Learned 2. \"Before pushing to a pull request, check that it is still open and that no review is running on it.\" Frontend, from your correction, this project. \"Run the tests of the files you changed before you report a task as done.\" Backend, from QA's correction, this project.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Usbad",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Promoted 1, to every project since 2 Dec. \"Answer the question that was asked before suggesting anything else.\"",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "PcIpP",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Drawn again 1. \"Run the tests of the files you changed...\" 3 times, by Backend and Frontend.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "C3UGJ",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "Refused 2. Frontend, twice: not a corrector. Backend: something shaped like a key, masked.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "o8Y4I",
+                      "name": "t",
+                      "fill": "$b-text",
+                      "textGrowth": "fixed-width",
+                      "width": 700,
+                      "content": "No limit reached. The lessons are in the window, Settings, Lessons.",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist",
+                      "fontSize": 14.5,
+                      "fontWeight": "normal"
                     }
                   ]
                 }
