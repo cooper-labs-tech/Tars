@@ -39,7 +39,9 @@ import * as path from 'node:path';
  * 13. (the Audit's N1 on #800) An error text longer than 300 characters goes out longer: nothing held the cap itself.
  * 14. (the Audit's N2 on #800) The Arabic letter mark (U+061C, the third directional mark beside U+200E and U+200F)
  *     or a zero-width character (U+200B to U+200D, U+2060, U+FEFF) goes out as it is, and a key split by a
- *     zero-width space passes the mask and reads whole.
+ *     zero-width space passes the mask and reads whole. And (the Audit's should, at 5e858deaa2) so does any other
+ *     default-ignorable code point a hand list leaves out: a soft hyphen (U+00AD) or a tag character (U+E0041) in a
+ *     key lets it out, and U+034F, U+2061 to U+2064, U+180E, U+FE0F, U+115F, U+3164 and U+17B4 go out as they are.
  */
 
 type Reports = typeof import('../../../electron/services/event-reports');
@@ -219,6 +221,19 @@ describe('an event report', () => {
     expect([...sent[0].text].filter((c) => MARKS.includes(c.codePointAt(0) ?? 0))).toEqual([]);
     expect(sent[0].text).not.toContain('AbCdEfGh');
     expect(sent[0].text).not.toContain('IjKlMnOp');
+  });
+
+  it('14. masks a key split by a soft hyphen or a tag character, and leaves no default-ignorable character', async () => {
+    const MORE = [0x00ad, 0x034f, 0x2061, 0x2062, 0x2063, 0x2064, 0x180e, 0xfe0f, 0xe0041, 0x115f, 0x3164, 0x17b4];
+    const c = (n: number) => String.fromCodePoint(n);
+    r.reportEvent(error('a1', `key sk-ant-api03-AbCdEfGh${c(0x00ad)}IjKlMnOpQrStUvWxYz0123456789`));
+    r.reportEvent(error('a2', `key sk-ant-api03-ZyXwVuTs${c(0xe0041)}RqPoNmLk9876543210ZyXw`));
+    r.reportEvent({ ...error('a3', `bad${MORE.slice(1).map(c).join('')} thing`), agentName: `Rex${c(0x034f)}evil${c(0x2063)}` });
+    await minutes(2.01);
+
+    expect(sent[0].text.split('\n')).toContain('- Rexevil stopped on an error: bad thing');
+    expect([...sent[0].text].filter((ch) => MORE.includes(ch.codePointAt(0) ?? 0))).toEqual([]);
+    for (const part of ['AbCdEfGh', 'IjKlMnOp', 'ZyXwVuTs', 'RqPoNmLk']) expect(sent[0].text).not.toContain(part);
   });
 
   it('9. says where an agent stood when it stopped on an error: its last checkpoint, masked, on its own line', async () => {
