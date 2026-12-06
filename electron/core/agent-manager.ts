@@ -15,6 +15,7 @@ import { dropRejectedTails, keysHandedToClaude, maskKeyFragments } from './key-f
 import { ensureDataDir, sendNotification } from '../utils';
 import { isSkillName } from '../utils/skill-name';
 import { quoted } from '../utils/reveal';
+import { setAsideCopy } from '../utils/set-aside';
 import { hasOrchestratorPowers, rolesOnLoad } from './agent-role';
 import { holdsMessages } from './one-task';
 import { deliveryVerdict, sessionTail, taskOnRecord } from './delivery-proof';
@@ -32,6 +33,7 @@ import { extractStatusLine } from '../utils/ansi';
 import { carriedByTrim } from '../utils/terminal-modes';
 import { updateSharedJsonSync } from '../utils/shared-file';
 import { renameReplacingSync } from '../platform/rename-replacing';
+import { describeSecretFileError } from '../utils/secret-file';
 import { scheduleTick } from '../utils/agents-tick';
 import { getTasmaniaStatus } from '../services/tasmania-client';
 import { emitAgentStatus } from '../services/agent-events';
@@ -533,8 +535,10 @@ function parseAgentsFile(raw: string): { agents: AgentStatus[]; version: number 
  */
 export function saveAgents() {
   try {
+    // Not loaded, or a load that failed: never over an agents.json Tars has not read. Every save comes here, the
+    // launch's, the quit's, a status change's and the autosave's (agentsLoadFailure).
     if (!agentsLoaded) {
-      console.log('Skipping save - agents not loaded yet');
+      console.warn(loadFailure ? `[agents] not saved: ${agentsRefusal()}` : 'Skipping save - agents not loaded yet');
       return;
     }
 
@@ -588,39 +592,143 @@ export function stopAgentAutosave(): void {
   flushTimer = null;
 }
 
-export function loadAgents() {
+/**
+ * Why Tars could not read agents.json at its last load, and where the copy of it is: null when it could.
+ *
+ * A load that failed left the fleet empty, or holding the agents read before the one it could not take, and said
+ * it was loaded: the launch's own save then wrote that over the owner's fleet. While this is set nothing is written
+ * over agents.json (saveAgents) and no agent is created (agentsRefusal), the window says so
+ * (core/agents-load-notice.ts) and agent:list rejects with it; Retry reads the file again (retryAgentsLoad).
+ */
+export interface AgentsLoadFailure {
+  reason: string;
+  /** The copy beside agents.json, 0600, named for the time; none when the file could not be read at all. */
+  copy?: string;
+}
+let loadFailure: AgentsLoadFailure | null = null;
+let onLateLoad: (() => void) | undefined;
+/** What waits for the agents to be read (whenAgentsRead), in the order it was handed. */
+const untilRead: Array<() => void> = [];
+
+export function agentsLoadFailure(): AgentsLoadFailure | null {
+  return loadFailure;
+}
+
+/** Why no agent can be created now, or null. */
+export function agentsRefusal(): string | null {
+  return loadFailure
+    ? `Tars could not read your agents (${loadFailure.reason}): no agent can be created until it can, so that nothing is written over them`
+    : null;
+}
+
+/**
+ * Why nothing that tells an agent's folders by the fleet is offered now (the disk janitor, the folders no agent owns),
+ * or null: the fleet of a load that failed is empty, and every agent's folder would look like nobody's.
+ */
+export function agentsFoldersRefusal(): string | null {
+  return loadFailure
+    ? `Tars could not read your agents (${loadFailure.reason}), so it cannot tell an agent's folder from nobody's: nothing is offered until it can.`
+    : null;
+}
+
+/** What the launch does for the agents it reads, run for the agents a Retry reads after it. */
+export function onAgentsLoadedLate(step: () => void): void {
+  onLateLoad = step;
+}
+
+/**
+ * A step that acts on the fleet as read: run now when the agents were read, else once, by the Retry that reads them,
+ * before the launch's late step. On the empty fleet of a load that failed it would act on no agent: the agents' kept
+ * queues, restored then, would each be cancelled as their agent removed and kept without them.
+ */
+export function whenAgentsRead(step: () => void): void {
+  if (loadFailure) untilRead.push(step);
+  else step();
+}
+
+/** agents.json read again after a load that failed: null once it is read, else why not. */
+export function retryAgentsLoad(): AgentsLoadFailure | null {
+  if (!loadFailure) return null;
+  loadAgents();
+  if (!loadFailure) {
+    for (const step of untilRead.splice(0)) step();
+    onLateLoad?.();
+  }
+  return loadFailure;
+}
+
+/** The bytes read from agents.json, set aside beside it (utils/set-aside.ts): the copy's path. */
+function setAside(raw: Buffer): string {
+  return setAsideCopy(AGENTS_FILE, raw);
+}
+
+/** The backup's fleet, when it holds agents. */
+function readBackup(): { agents: AgentStatus[]; version: number } | null {
   try {
-    if (!fs.existsSync(AGENTS_FILE)) {
+    const restored = parseAgentsFile(fs.readFileSync(backupFile(), 'utf-8'));
+    return restored && restored.agents.length > 0 ? restored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadAgents() {
+  loadFailure = null;
+  agentsLoaded = false;
+  const fail = (reason: string, raw?: Buffer): void => {
+    let copy: string | undefined;
+    if (raw) {
+      try {
+        copy = setAside(raw);
+      } catch (err) {
+        reason = `${reason}, and no copy of it could be made (${describeSecretFileError(err)})`;
+      }
+    }
+    loadFailure = { reason, ...(copy ? { copy } : {}) };
+    console.error(`[agents] ${reason}${copy ? `, kept as ${copy}` : ''}: nothing is written over agents.json until it can be read`);
+  };
+
+  let raw: Buffer;
+  try {
+    raw = fs.readFileSync(AGENTS_FILE);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       console.log('No agents file found, starting fresh');
       agentsLoaded = true;
       return;
     }
+    fail(`agents.json could not be read (${describeSecretFileError(err)})`);
+    return;
+  }
 
-    const data = fs.readFileSync(AGENTS_FILE, 'utf-8');
-    let file = parseAgentsFile(data);
-
-    // Unparseable or empty: fall back to the backup rather than carrying on
-    // with an empty map, which the next save would then write over the file.
-    if (!file || file.agents.length === 0) {
-      const backup = backupFile();
-      if (fs.existsSync(backup)) {
-        const restored = parseAgentsFile(fs.readFileSync(backup, 'utf-8'));
-        if (restored && restored.agents.length > 0) {
-          console.warn(`agents.json unusable - restoring ${restored.agents.length} agents from backup`);
-          file = restored;
-        }
-      }
-    }
-
-    if (!file) {
-      // Keep the unreadable file for inspection instead of silently replacing it.
+  let file = parseAgentsFile(raw.toString('utf-8'));
+  // Unparseable or empty: the backup's fleet, when it holds one. An unparseable file is set aside first, since the
+  // next save writes that fleet over it.
+  if (!file || file.agents.length === 0) {
+    const restored = readBackup();
+    if (restored && !file) {
+      let copy: string;
       try {
-        fs.copyFileSync(AGENTS_FILE, `${AGENTS_FILE}.corrupt`);
-      } catch { /* best effort */ }
-      console.error('agents.json could not be parsed; kept a copy at agents.json.corrupt');
-      agentsLoaded = true;
-      return;
+        copy = setAside(raw);
+      } catch (err) {
+        fail(`agents.json is not a list of agents, and could not be set aside before the backup was used (${describeSecretFileError(err)})`);
+        return;
+      }
+      console.warn(`[agents] agents.json is not a list of agents: ${restored.agents.length} restored from the backup, the file as it was kept as ${copy}`);
+    } else if (restored) {
+      console.warn(`[agents] agents.json holds no agent: ${restored.agents.length} restored from the backup`);
     }
+    if (restored) file = restored;
+  }
+  if (!file) {
+    fail('agents.json is not a list of agents', raw);
+    return;
+  }
+
+  // Put in the fleet only whole: an agent the loader cannot take fails the load, and never leaves the agents read
+  // before it to be saved as the whole fleet.
+  const staged: AgentStatus[] = [];
+  try {
     const agentsArray = file.agents;
 
     for (const agent of rolesOnLoad(agentsArray, file.version)) {
@@ -694,16 +802,17 @@ export function loadAgents() {
         agent.createdAt = agent.lastActivity || new Date().toISOString();
       }
 
-      agents.set(agent.id, agent);
+      staged.push(agent);
     }
-
-    console.log(`Loaded ${agents.size} agents from disk`);
-    agentsLoaded = true;
-    if (file.version < KEY_FRAGMENTS_GONE_SINCE) cleanKeyFragments();
   } catch (err) {
-    console.error('Failed to load agents:', err);
-    agentsLoaded = true;
+    fail(`agents.json holds an agent Tars could not read (${err instanceof Error ? err.message : String(err)})`, raw);
+    return;
   }
+  for (const agent of staged) agents.set(agent.id, agent);
+
+  console.log(`Loaded ${agents.size} agents from disk`);
+  agentsLoaded = true;
+  if (file.version < KEY_FRAGMENTS_GONE_SINCE) cleanKeyFragments();
 }
 
 /**

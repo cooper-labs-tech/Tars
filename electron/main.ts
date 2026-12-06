@@ -104,7 +104,8 @@ import {
 } from './services/claude-service';
 import { configureStatusHooks, removeLegacyHookLogs } from './services/hooks-manager';
 import { loadCatalog } from './services/model-catalog';
-import { startAgentAutosave, stopAgentAutosave, wireDialogProbe, stopStatusNotifications } from './core/agent-manager';
+import { startAgentAutosave, stopAgentAutosave, wireDialogProbe, stopStatusNotifications, onAgentsLoadedLate, whenAgentsRead } from './core/agent-manager';
+import { watchAgentsLoad } from './core/agents-load-notice';
 import {
   setupMcpOrchestrator,
   setupMemoryBackends,
@@ -622,6 +623,8 @@ app.whenReady().then(async () => {
   // Create the main window
   createWindow();
   uncaught.windowOpened();
+  // Said on each of its loads while Tars could not read agents.json, with Retry.
+  watchMainWindowAgentsLoad();
   // Two data folders (core/data-dir-move.ts): which one Tars runs on is said
   // where the user sees it, once per start, and the window can ask for it
   // (app:dataDir). Never from an E2E run, which must put nothing on the screen.
@@ -761,11 +764,19 @@ app.whenReady().then(async () => {
   endRequestsAtLaunch(agents.values(), new Set(previousRun && !previousRun.resumedAndCrashedAgain
     ? previousRun.working.map((w) => w.agentId) : []), keptQueueRefs());
   saveAgents();
+  // The same for the agents a Retry reads after a load that failed (core/agents-load-notice.ts): none was resumed.
+  onAgentsLoadedLate(() => {
+    endRequestsAtLaunch(agents.values(), new Set(), keptQueueRefs());
+    saveAgents();
+  });
   // The agents' queues back, paused, each item waiting to be handed over again, and each project's orchestrator
-  // told what waits; kept from now on at each change.
-  const restoredQueues = restoreQueues(oneTaskQueue, replayQueuedItem);
-  keepQueue(oneTaskQueue);
-  tellQueuesKept(restoredQueues);
+  // told what waits; kept from now on at each change. Once the agents are read: while agents.json could not be, the
+  // queues' file is left as it is, and the Retry that reads them brings them back, before the step above.
+  whenAgentsRead(() => {
+    const restoredQueues = restoreQueues(oneTaskQueue, replayQueuedItem);
+    keepQueue(oneTaskQueue);
+    tellQueuesKept(restoredQueues);
+  });
   // And once the resume has run, the work in hand of each worker it did not
   // relaunch (deleted, stopped or whose folder is gone since, a launch that
   // failed) is ended and told: kept until then, it waited on an end that
@@ -1030,7 +1041,14 @@ function remakeMainWindow(): void {
   const win = getMainWindow();
   if (win && !win.isDestroyed()) return;
   createWindow();
+  watchMainWindowAgentsLoad();
   setUtilsMainWindow(getMainWindow());
+}
+
+/** The main window just made, told on each of its loads while Tars could not read agents.json (core/agents-load-notice.ts). */
+function watchMainWindowAgentsLoad(): void {
+  const win = getMainWindow();
+  if (win && !win.isDestroyed()) watchAgentsLoad(win);
 }
 
 /** A second launch's hand-over (claimSingleInstance): the window brought forward, made again first if it was closed. */

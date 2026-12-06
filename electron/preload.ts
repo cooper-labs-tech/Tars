@@ -937,7 +937,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // The disk, and the folders no agent owns (Settings · System). The removal
-  // asks nothing itself: the window confirms before it calls.
+  // asks nothing itself: the window confirms before it calls. While Tars could
+  // not read its agents, the listing resolves empty with its `refusal`.
   system: {
     disk: () => ipcRenderer.invoke('system:disk'),
     orphanFolders: () => ipcRenderer.invoke('system:orphanFolders'),

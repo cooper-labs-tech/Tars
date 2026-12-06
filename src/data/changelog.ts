@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'Tars never writes over agents it could not read. When your agents file is damaged or cannot be opened, Tars leaves it as it is, keeps a copy beside it, and tells you so with Retry; until it can read the file, no agent is created, nothing is saved over it, and the tasks waiting in your agents\' queues wait for it. Until now the next start replaced it with an empty list, and your agents were gone.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
