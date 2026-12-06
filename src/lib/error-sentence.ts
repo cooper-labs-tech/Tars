@@ -57,6 +57,9 @@ export function hermesFailureSentence(err: unknown, { at, otherwise }: { at?: st
   const raw = rawText(err);
   const where = at ? ` at ${at}` : '';
   const said = HANDLED.test(raw) ? raw.replace(HANDLED, '').trim() : '';
+  // A Refusal first: it carries its own cause and advice, which the branches below, reading raw words, would rewrite.
+  // A sentence, as Tars writes one: a node error's words seldom start with a capital and end on a full stop.
+  if (/^[A-Z][\s\S]*\.$/.test(said) && !HANDLE_SENTENCE.test(said) && !looksRaw(said)) return failureSentence(err, said);
   let sentence = otherwise;
   if (/not configured|Invalid gateway URL|ERR_INVALID_URL/i.test(raw)) {
     sentence = 'No Hermes gateway is set up yet. Add one in Settings.';
@@ -71,9 +74,6 @@ export function hermesFailureSentence(err: unknown, { at, otherwise }: { at?: st
   } else if (/CERT|SSL|self.signed|DEPTH_ZERO/i.test(raw)) {
     // CERT, read without case, takes handle()'s clause too: "the server's certificate was refused".
     sentence = `Hermes refused the secure connection${where}. Check its certificate, or use http for a tunnelled port.`;
-  } else if (/^[A-Z][\s\S]*\.$/.test(said) && !HANDLE_SENTENCE.test(said) && !looksRaw(said)) {
-    // A sentence, as Tars writes one: a node error's words seldom start with a capital and end on a full stop.
-    sentence = said;
   }
   return failureSentence(err, sentence);
 }
