@@ -11,6 +11,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  * 3. A file over the 12 MB cap goes up anyway, or sinks the ones beside it.
  * 4. Something that is not bytes (a string, an object) is sent as if it were.
  * 5. With Hermes not configured it says nothing about why.
+ *
+ * And what the page reads when a file fails, overseer:attachFiles as well (written before that code):
+ * 6. A file that cannot be read, or sent, is named with the error's own words after it: the path of the file
+ *    picked, under the home, an errno, the gateway's address.
+ * 7. The cause dropped: the page says the file was not attached and not why, when Tars can say it (it was not
+ *    found, the system did not allow it, the server could not be reached); or the error not in the log.
  */
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
