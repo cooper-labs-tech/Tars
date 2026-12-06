@@ -6,7 +6,16 @@ INPUT=$(cat)
 
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // empty')
 MESSAGE=$(echo "$INPUT" | jq -r '.message // empty')
+NOTIFICATION_TYPE=$(echo "$INPUT" | jq -r '.notification_type // empty')
 CWD=$(echo "$INPUT" | jq -r '.cwd // empty')
+
+# Gemini CLI's one notification, ToolPermission (packages/core/src/hooks/types.ts),
+# is the route's permission_prompt. Another type, or none, posts nothing: the
+# route requires a type it knows, and answered 400 to every post without one.
+if [ "$NOTIFICATION_TYPE" != "ToolPermission" ]; then
+  echo '{"continue":true,"suppressOutput":true}'
+  exit 0
+fi
 
 # The Tars that spawned this agent, not whoever happens to own 31415:
 # CLAUDE_MGR_API_URL is in the pty environment and follows DOROTHY_API_PORT.
@@ -20,7 +29,7 @@ if [ -n "$MESSAGE" ]; then
   SAFE_MSG=$(echo "$MESSAGE" | jq -Rs .)
   curl -s --max-time 3 -X POST "$API_URL/api/hooks/notification" -H @<(tars_auth) \
     -H "Content-Type: application/json" \
-    -d "{\"agent_id\": \"$AGENT_ID\", \"session_id\": \"$SESSION_ID\", \"message\": $SAFE_MSG, \"project_path\": \"$PROJECT_PATH\"}" \
+    -d "{\"agent_id\": \"$AGENT_ID\", \"session_id\": \"$SESSION_ID\", \"type\": \"permission_prompt\", \"message\": $SAFE_MSG, \"project_path\": \"$PROJECT_PATH\"}" \
     > /dev/null 2>&1 &
 fi
 
