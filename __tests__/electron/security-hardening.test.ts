@@ -211,11 +211,17 @@ describe('dev-mode gate', () => {
   });
 
   describe('hardenWindow navigation', () => {
-    function fakeWindow() {
-      const handlers = new Map<string, (event: { preventDefault: () => void }, url: string) => void>();
+    type NavigationEvent = { preventDefault: () => void; url: string };
+    /**
+     * Electron hands will-navigate an event that carries the URL (`event.url`), and still the URL as a second
+     * argument, deprecated since Electron 25 (45.6.1's typings). `positional: false` is an Electron that no longer
+     * passes it.
+     */
+    function fakeWindow({ positional = true }: { positional?: boolean } = {}) {
+      const handlers = new Map<string, (event: NavigationEvent, ...deprecated: string[]) => void>();
       const window = {
         webContents: {
-          on: (event: string, fn: (e: { preventDefault: () => void }, url: string) => void) => {
+          on: (event: string, fn: (e: NavigationEvent, ...deprecated: string[]) => void) => {
             handlers.set(event, fn);
           },
           setWindowOpenHandler: vi.fn(),
@@ -224,10 +230,23 @@ describe('dev-mode gate', () => {
       hardenWindow(window as unknown as BrowserWindow);
       return (url: string) => {
         const preventDefault = vi.fn();
-        handlers.get('will-navigate')!({ preventDefault }, url);
+        const handler = handlers.get('will-navigate')!;
+        if (positional) handler({ preventDefault, url }, url);
+        else handler({ preventDefault, url });
         return preventDefault.mock.calls.length === 0;
       };
     }
+
+    it('decides from the event\'s own URL, with no deprecated positional argument', () => {
+      // An Electron that stops passing the URL as the second argument must still keep the window on its own pages.
+      for (const packaged of [true, false]) {
+        setPackaged(packaged);
+        const navigates = fakeWindow({ positional: false });
+        expect(navigates('app://-/index.html')).toBe(true);
+        expect(navigates('https://attacker.example')).toBe(false);
+        expect(navigates('http://localhost:3100/agents')).toBe(!packaged);
+      }
+    });
 
     it('lets the dev server navigate in an unpackaged build', () => {
       setPackaged(false);

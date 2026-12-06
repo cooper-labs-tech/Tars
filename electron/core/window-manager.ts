@@ -232,7 +232,10 @@ export function hardenWindow(window: BrowserWindow): void {
   const isOurs = (url: string) =>
     url.startsWith('app://') || (isDevBuild() && isLoopbackHttp(url));
 
-  window.webContents.on('will-navigate', (event, url) => {
+  // The URL from the event itself: the second argument is deprecated
+  // (electron-deprecations.test.ts).
+  window.webContents.on('will-navigate', (event) => {
+    const url = event.url;
     if (isOurs(url)) return;
     event.preventDefault();
     void shell.openExternal(url);
