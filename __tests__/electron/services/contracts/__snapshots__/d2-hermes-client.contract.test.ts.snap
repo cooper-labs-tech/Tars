@@ -604,7 +604,7 @@ exports[`hermes-client, as recorded before the D2 refactor > sends and returns t
   },
   "auth uploadHermesAttachment": {
     "result": {
-      "error": "Not signed in",
+      "error": "a b.txt was not attached: the system did not allow it.",
       "needsSignIn": true,
       "success": false,
     },
@@ -1180,7 +1180,7 @@ exports[`hermes-client, as recorded before the D2 refactor > sends and returns t
   },
   "fail uploadHermesAttachment": {
     "result": {
-      "error": "boom; again",
+      "error": "a b.txt was not attached: the service failed on its side.",
       "needsSignIn": false,
       "success": false,
     },
@@ -1758,7 +1758,7 @@ exports[`hermes-client, as recorded before the D2 refactor > sends and returns t
   },
   "forbidden uploadHermesAttachment": {
     "result": {
-      "error": "Forbidden",
+      "error": "a b.txt was not attached: the system did not allow it.",
       "needsSignIn": true,
       "success": false,
     },
@@ -2346,7 +2346,7 @@ exports[`hermes-client, as recorded before the D2 refactor > sends and returns t
   },
   "missing uploadHermesAttachment": {
     "result": {
-      "error": "HTTP 404",
+      "error": "a b.txt was not attached.",
       "needsSignIn": false,
       "success": false,
     },

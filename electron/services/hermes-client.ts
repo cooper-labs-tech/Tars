@@ -6,7 +6,7 @@ import { HermesConnection, resolveHermesBaseUrl, sessionToken, NOT_A_GATEWAY_URL
 import { DATA_DIR, privatePath } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
 import { moveOutOfAgentReach } from './settings-secrets';
-import { answerError, errorCode, Refusal } from '../utils/answer-error';
+import { answerError, because, errorCode, Refusal, type ErrorCode } from '../utils/answer-error';
 
 /**
  * Minimal Hermes gateway client.
@@ -265,6 +265,14 @@ function gatewayCall(
 /** A call the gateway refused, flagged when signing in is what would fix it. */
 function refused(status: number, error: string) {
   return { success: false as const, error, needsSignIn: status === 401 || status === 403 };
+}
+
+/** The cause a gateway's refusal says by its status alone, or nothing. */
+function refusalCause(status: number): ErrorCode | undefined {
+  if (status === 401 || status === 403) return 'denied';
+  if (status === 504) return 'timeout';
+  if (status >= 500) return 'server-error';
+  return undefined;
 }
 
 /** A read the gateway refused: the sign-in prompt when that is the reason,
@@ -682,11 +690,16 @@ export async function uploadHermesAttachment(
       body: { path: `~/.hermes/uploads/${name}`, data_url: dataUrl, overwrite: true },
     });
 
-  if (status >= 300) return refused(status, errorDetail(status, body).slice(0, 200));
+  if (status >= 300) {
+    // The gateway's own words go to the log: they can name its paths, quote its stack or a key it read.
+    console.warn(`[hermes] the gateway refused ${name} with ${status}: ${errorDetail(status, body).slice(0, 200)}`);
+    const code = refusalCause(status);
+    return refused(status, `${name} was not attached${code ? `: ${because(code)}` : ''}.`);
+  }
 
   const payload = (body ?? {}) as { path?: unknown; name?: unknown; bytes?: unknown };
   const remotePath = typeof payload.path === 'string' ? payload.path : '';
-  if (!remotePath) return { success: false, error: 'The gateway accepted the file but returned no path.' };
+  if (!remotePath) return { success: false, error: `${name} was not attached: the gateway returned no path for it.` };
 
   return {
     success: true,

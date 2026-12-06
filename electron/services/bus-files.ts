@@ -77,7 +77,10 @@ export function stageFiles(roomId: string, files: unknown): StagedFiles {
   const attachments: BusAttachment[] = [];
   const errors: string[] = [];
   const root = stagingRoot();
-  if (!root) return { attachments, errors: [`${busFilesDir()} is not a plain folder (a link?): nothing was staged.`] };
+  if (!root) {
+    console.warn(`[bus] ${busFilesDir()} is not a plain folder (a link?): nothing was staged.`);
+    return { attachments, errors: ['The Chat\'s files folder is not a plain folder (a link?): nothing was staged.'] };
+  }
   pruneStaged(root);
   const list = Array.isArray(files) ? files : [];
   for (const extra of list.slice(MAX_FILES_PER_STAGE)) {
