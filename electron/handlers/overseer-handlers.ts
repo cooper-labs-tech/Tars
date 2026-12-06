@@ -29,7 +29,8 @@ import {
   uploadHermesAttachment,
   MAX_ATTACHMENT_BYTES,
 } from '../services/hermes-client';
-import { answerError } from '../utils/answer-error';
+import { answerError, errorCode } from '../utils/answer-error';
+import { gatewayAdvice } from '../types/hermes';
 import {
   getReasoningEffort,
   setReasoningEffort,
@@ -117,7 +118,10 @@ export function registerOverseerHandlers(): void {
         if (uploaded.success) attachments.push(uploaded.attachment);
         else errors.push(uploaded.error);
       } catch (err) {
-        errors.push(answerError('overseer', err, `${name} was not attached.`).error);
+        // As the other Hermes pages say it: the board's advice when the gateway did not answer, else Tars's sentence.
+        const advice = gatewayAdvice(errorCode(err), conn);
+        if (advice) console.error(`[overseer] ${name} was not attached. ${advice}`, err);
+        errors.push(advice ? `${name} was not attached. ${advice}` : answerError('overseer', err, `${name} was not attached.`).error);
       }
     }
 
@@ -162,7 +166,10 @@ export function registerOverseerHandlers(): void {
         if (uploaded.success) attachments.push(uploaded.attachment);
         else errors.push(uploaded.error);
       } catch (err) {
-        errors.push(answerError('overseer', err, `${name} was not attached.`).error);
+        // As the other Hermes pages say it: the board's advice when the gateway did not answer, else Tars's sentence.
+        const advice = gatewayAdvice(errorCode(err), conn);
+        if (advice) console.error(`[overseer] ${name} was not attached. ${advice}`, err);
+        errors.push(advice ? `${name} was not attached. ${advice}` : answerError('overseer', err, `${name} was not attached.`).error);
       }
     }
     return {
