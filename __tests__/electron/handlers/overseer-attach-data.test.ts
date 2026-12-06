@@ -102,7 +102,7 @@ describe('what the page reads when a file fails', () => {
   const logged = () => errored.mock.calls.flat().map(v => (v instanceof Error ? `${v.name}: ${v.message}` : String(v))).join('\n');
   const attachFiles = () => handlers.get('overseer:attachFiles')!(null) as Promise<Result>;
 
-  it('6, 7. names a paste or a drop that did not go up, in Tars\'s words, and sends the rest', async () => {
+  it('6, 7, 9. names a paste or a drop that did not go up, in Tars\'s words or the board\'s advice, and sends the rest', async () => {
     const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED', address: '127.0.0.1', port: 8642 });
     const slow = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
     const odd = new Error(`request to http://hermes.test/api/files/upload failed, reason: ${os.homedir()}/.hermes/uploads`);
@@ -118,10 +118,29 @@ describe('what the page reads when a file fails', () => {
     expect(result).toEqual({
       success: true,
       attachments: [{ name: 'ok.png', path: '~/.hermes/uploads/ok.png', bytes: 2, isImage: true }],
-      error: 'a.png was not attached: the server could not be reached. b.png was not attached: it took too long to answer. c.png was not attached.',
+      error: 'a.png was not attached. Hermes does not answer at hermes.test. Start Hermes, or check its address in Settings.'
+        + ' b.png was not attached. Hermes did not answer in time at hermes.test. It may be offline, or out of the network\'s reach.'
+        + ' c.png was not attached.',
     });
-    for (const word of ['ECONNREFUSED', '8642', 'hermes.test', os.homedir(), 'timeout']) expect(result.error).not.toContain(word);
+    // The advice names the gateway of the settings, by its host: never the address the error carries.
+    for (const word of ['ECONNREFUSED', '127.0.0.1', '8642', '/api/files/upload', os.homedir(), 'timeout']) expect(result.error).not.toContain(word);
     for (const err of [refused, slow, odd]) expect(logged()).toContain(err.message);
+  });
+
+  it('9. gives the board\'s advice for a picked file when the gateway does not answer', async () => {
+    const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
+    const picked = path.join(dir, 'a.png');
+    fs.writeFileSync(picked, 'x');
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED' });
+    upload.mockRejectedValue(refused);
+
+    expect(await attachFiles()).toEqual({
+      success: false,
+      attachments: [],
+      error: 'a.png was not attached. Hermes does not answer at hermes.test. Start Hermes, or check its address in Settings.',
+    });
+    expect(logged()).toContain(refused.message);
   });
 
   it('8. gives the upload\'s own sentence for a file the gateway refused, which names it once', async () => {
