@@ -30,7 +30,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 8. Remove on a folder Tars found by itself is not reachable by the keyboard
  *    (disabled), says why only in a title, or does something when pressed;
  * 9. the folder button says "Finder" where there is none (Windows, Linux);
- * 10. a page error on the way.
+ * 10. a page error on the way;
+ * 11. a Remove confirmed inside the panel takes the panel and its opener away
+ *    with the project, and focus falls on the body instead of the next card's
+ *    Open (or "+ Project" when no card is left).
  * The artefact: values.json (where focus was after each key, projects.json at
  * the end) and a screenshot at each step.
  */
@@ -165,12 +168,21 @@ test('a project\'s panel by keyboard: a dialog that keeps focus and asks before 
     await expect(card('harbor')).toHaveCount(1);
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'projects.json'), 'utf8'))).toEqual([harbor]);
 
-    // 7. Confirmed, harbor goes, from the page and from projects.json.
-    await rowRemove.focus();
+    // 7 and 11. Confirmed inside the panel, by the keyboard: harbor goes, from the page and from
+    // projects.json, the panel with it, and focus lands on the next card's Open, lantern's.
+    await open.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await removeProject.focus();
     await page.keyboard.press('Enter');
     await expect(ask).toBeVisible({ timeout: 10_000 });
-    await ask.getByRole('button', { name: 'Remove harbor', exact: true }).click();
+    await ask.getByRole('button', { name: 'Remove harbor', exact: true }).focus();
+    await page.keyboard.press('Enter');
     await expect(card('harbor')).toHaveCount(0, { timeout: 10_000 });
+    await expect(panel).toHaveCount(0);
+    const lanternOpen = card('lantern').getByRole('button', { name: /^open$/i });
+    await expect.poll(() => lanternOpen.evaluate(el => el === document.activeElement), { timeout: 10_000 }).toBe(true);
+    seen.afterConfirmedRemove = await focusIn(page);
     await expect.poll(() => JSON.parse(fs.readFileSync(path.join(dir, 'projects.json'), 'utf8')), { timeout: 10_000 }).toEqual([]);
     seen.projectsJson = JSON.parse(fs.readFileSync(path.join(dir, 'projects.json'), 'utf8'));
     await stepShot(page, '04-removed');
