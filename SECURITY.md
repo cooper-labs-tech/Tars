@@ -1337,7 +1337,8 @@ first, a lesson promoted from another project marked so), the ones drawn again,
 the refusals, the limits reached, the entries that fail the check, the totals.
 The notices and the summaries are kept in `lessons.json` for the project's inbox
 chat, whose thread the window shows them in (`lessons:thread`): no agent receives
-them, so none is started or steered by one. The refusal keeps when the owner was
+them, so none is started or steered by one. The thread masks each again with the
+private names of the day it shows it, as the listing does its refusals. The refusal keeps when the owner was
 told and what the phone was sent, the relay's answer with it. The summary's
 digest goes to the phone when the relay is on, under the notice's rule for every
 text in it: an attempt, a reason, a quote, a lesson or what a correction was

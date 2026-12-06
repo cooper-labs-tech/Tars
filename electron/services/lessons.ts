@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { writeSecretFileSync } from '../utils/secret-file';
-import { checkLessonText, normaliseLessonText, sameLesson, type NameLists } from './lesson-text';
+import { checkLessonText, maskForWindow, normaliseLessonText, sameLesson, type NameLists } from './lesson-text';
 import type { LessonSummary, LessonSummaryBody, PhoneSend } from './lesson-summary';
 
 /**
@@ -299,9 +299,34 @@ export function createLessons(deps: LessonsDeps) {
     },
     /** What the window shows in a project's inbox chat: the refusals the owner was told of at once, and the weekly summaries, oldest first. */
     thread(projectPath: string): { notices: LessonRefusal[]; summaries: LessonSummary[] } {
+      // Masked again with today's names, as they are shown: one put on the private list since a notice or a summary was
+      // kept (masked then with that day's names) is masked too. What is kept stays as it was.
+      const names = deps.names();
+      const mask = (text: string) => maskForWindow(text, names);
+      const notices = refusals.filter(r => r.projectPath === projectPath && r.notifiedAt).map(r => {
+        const n = structuredClone(r);
+        n.text = mask(n.text);
+        n.detail = mask(n.detail);
+        if (n.phone) n.phone.text = mask(n.phone.text);
+        return n;
+      });
       return {
-        notices: refusals.filter(r => r.projectPath === projectPath && r.notifiedAt).map(r => structuredClone(r)),
-        summaries: summaries.filter(s => s.projectPath === projectPath).map(s => structuredClone(s)),
+        notices,
+        summaries: summaries.filter(s => s.projectPath === projectPath).map(s => {
+          const shown = structuredClone(s);
+          for (const l of shown.learned ?? []) {
+            l.text = mask(l.text);
+            l.quote = mask(l.quote);
+            if (l.about !== undefined) l.about = mask(l.about);
+          }
+          for (const d of shown.drawnAgain ?? []) d.text = mask(d.text);
+          for (const r of shown.refusals ?? []) {
+            r.text = mask(r.text);
+            r.detail = mask(r.detail);
+          }
+          if (shown.phone) shown.phone.text = mask(shown.phone.text);
+          return shown;
+        }),
       };
     },
     /** Active lessons the project's agents are not given for size (a corrector aside: one is given fewer). */
