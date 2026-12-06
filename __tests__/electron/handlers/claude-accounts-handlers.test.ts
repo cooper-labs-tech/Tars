@@ -319,7 +319,8 @@ describe.skipIf(claudeAccountsNotPorted())('adding and signing in', () => {
     useTestPtyMax(0);
     try {
       const r = await call<{ success: boolean; error?: string; code?: string }>('claude-accounts:login-start', { id: a.id });
-      expect(r).toEqual({ success: false, error: expect.stringMatching(/^No terminal can be opened on this machine: 0 of 0 are in use/) });
+      // The count is the fake terminals this file's earlier cases left open.
+      expect(r).toEqual({ success: false, error: expect.stringMatching(/^No terminal can be opened on this machine: \d+ of 0 are in use/) });
       expect(r.error).not.toMatch(/sign-in terminal|NoTerminalLeft/);
       expect(spawned.length).toBe(before);
     } finally {
