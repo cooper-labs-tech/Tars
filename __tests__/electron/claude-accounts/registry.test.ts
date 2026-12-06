@@ -30,7 +30,10 @@
  *   write while it does not parse;
  * - a sentence it refuses with thrown as a plain error: the Settings page then
  *   answers with its own sentence, and the reason (which label, which account)
- *   is lost. Each is a Refusal, word for word.
+ *   is lost. Each is a Refusal, word for word;
+ * - a file the system will not let Tars read said with its errno code,
+ *   "(EACCES)", which means nothing on a screen: the page reads the cause in
+ *   words, or none when Tars cannot name it, and the error goes to the log.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
