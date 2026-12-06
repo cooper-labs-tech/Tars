@@ -287,8 +287,9 @@ function writeCodexMcp(action: 'update' | 'delete', server?: McpServer, deleteNa
     }
     return current === undefined && action === 'delete' ? undefined : content;
   }, { parse: parseToml });
-  if (outcome === 'refused') throw new Error(`${configPath} would not parse with this change (or did not already): left as it was`);
-  if (outcome === 'busy') throw new Error(`${configPath} kept changing while saving: nothing written`);
+  const shown = `${path.basename(path.dirname(configPath))}/${path.basename(configPath)}`;
+  if (outcome === 'refused') throw new Refusal(`${shown} would not read as TOML with this change, or did not already, so Tars left it as it was.`, 'malformed');
+  if (outcome === 'busy') throw new Refusal(`${shown} kept changing while Tars saved it, so nothing was written.`, 'busy');
 }
 
 // ── Dispatch by provider ────────────────────────────────────────────

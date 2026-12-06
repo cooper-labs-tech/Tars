@@ -1757,7 +1757,7 @@ function registerSettingsHandlers(deps: IpcHandlerDependencies): void {
       }, { createMode: 0o644 });
 
       if (outcome === 'unreadable') return { success: false, error: 'Claude Code\'s settings.json is not valid JSON, so Tars left it as it is.', code: 'malformed' as const };
-      if (outcome === 'busy') return { success: false, error: `${SETTINGS_PATH} kept changing while saving: nothing written` };
+      if (outcome === 'busy') return { success: false, error: 'Claude Code\'s settings.json kept changing while Tars saved it, so nothing was written.', code: 'busy' as const };
       return { success: true };
     } catch (err) {
       return { success: false, ...answerError('settings', err, 'Tars could not save Claude Code\'s settings.') };
