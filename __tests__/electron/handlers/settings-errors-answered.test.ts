@@ -33,7 +33,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -64,7 +64,13 @@ vi.mock('../../../electron/utils/shared-file', async (importOriginal) => {
     ...actual,
     updateSharedJsonSync: (...args: Parameters<typeof actual.updateSharedJsonSync>) => {
       if (plant.sharedJson) throw plant.sharedJson;
+      if (plant.sharedBusy) return 'busy';
       return actual.updateSharedJsonSync(...args);
+    },
+    /** A file another program kept rewriting while Tars wrote it. */
+    updateSharedTextSync: (...args: Parameters<typeof actual.updateSharedTextSync>) => {
+      if (plant.sharedBusy) return 'busy';
+      return actual.updateSharedTextSync(...args);
     },
   };
 });
@@ -180,6 +186,37 @@ describe('Settings > MCP', () => {
     const answer = await call('mcp:update', { provider: 'claude', name: 'docs', command: 'node', args: [], env: {} });
     expect(answer).toEqual({ success: false, error: 'Tars could not save the MCP server: the system did not allow it.', code: 'denied' });
     clean(answer);
+  });
+
+  it('3, 6. a removal from an mcp.json that is not JSON says the server is still in it', async () => {
+    fs.mkdirSync(path.join(home(), '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home(), '.claude', 'mcp.json'), '{"mcpServers": {"docs": {"env": {"API_KEY": sk-planted-0123}}}');
+    const answer = await call('mcp:delete', { provider: 'claude', name: 'docs' });
+    expect(answer).toEqual({ success: false, error: '.claude/mcp.json is not valid JSON, so Tars left it as it is, with docs still in it.', code: 'malformed' });
+    clean(answer);
+    fs.rmSync(path.join(home(), '.claude', 'mcp.json'), { force: true });
+  });
+
+  it('3, 6. a codex config.toml that is not TOML says so, naming it without the home folder', async () => {
+    fs.mkdirSync(path.join(home(), '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(home(), '.codex', 'config.toml'), '[mcp_servers.x]\nenv = { API_KEY = sk-planted-0123 }\n');
+    const answer = await call('mcp:update', { provider: 'codex', name: 'docs', command: 'node', args: [], env: {} });
+    expect(answer).toEqual({ success: false, error: '.codex/config.toml would not read as TOML with this change, or did not already, so Tars left it as it was.', code: 'malformed' });
+    clean(answer);
+    fs.rmSync(path.join(home(), '.codex', 'config.toml'), { force: true });
+  });
+
+  it('6. a file another program kept rewriting: each of the three files says which, and what was not done', async () => {
+    plant.sharedBusy = true;
+    const added = await call('mcp:update', { provider: 'claude', name: 'docs', command: 'node', args: [], env: {} });
+    expect(added).toEqual({ success: false, error: '.claude/mcp.json kept changing while Tars wrote it, so docs was not added.', code: 'busy' });
+    const removed = await call('mcp:delete', { provider: 'claude', name: 'docs' });
+    expect(removed).toEqual({ success: false, error: '.claude/mcp.json kept changing while Tars wrote it, so docs is still in it.', code: 'busy' });
+    const toml = await call('mcp:update', { provider: 'grok', name: 'docs', command: 'node', args: [], env: {} });
+    expect(toml).toEqual({ success: false, error: '.grok/config.toml kept changing while Tars saved it, so nothing was written.', code: 'busy' });
+    const claudeSettings = await call('settings:save', { env: {} });
+    expect(claudeSettings).toEqual({ success: false, error: 'Claude Code\'s settings.json kept changing while Tars saved it, so nothing was written.', code: 'busy' });
+    for (const answer of [added, removed, toml, claudeSettings]) clean(answer);
   });
 
   it('3. Qwen Code refused in Tars\'s words, with no "Error:" before them', async () => {
