@@ -245,7 +245,8 @@ export function hermesRequest(
       });
     });
     req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+    // ETIMEDOUT, as a socket's own: the window's call then says the gateway took too long to answer.
+    req.on('timeout', () => { req.destroy(); reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); });
     if (payload) req.write(payload);
     req.end();
   });
