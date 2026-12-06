@@ -107,7 +107,12 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *        and another next stops the pack;
  *     e. the table in the repo out of step with the bundle installed: a bundle file next does not hold, or a package
  *        whose evidence (a string of its own code, its version where the bundle records one) the bundle does not
- *        hold, or one with no copyright line or no source, or not permissive.
+ *        hold, or one with no copyright line or no source, or not permissive;
+ *     f. (the Audit's M2) the bundle shipped and not listed because the graph does not name it: out/'s noModule chunk
+ *        is next's file byte for byte, which a module graph may leave out as a raw asset. The renderer's part takes a
+ *        bundle when a file of out/ (at any depth) has its exact bytes or holds one of its packages' evidence
+ *        strings, besides the graph naming it; not when no file of out/ does and the graph does not name it; and says
+ *        which file of out/ it found, and how.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -658,6 +663,65 @@ describe('17. the packages a file of next bundles: its nomodule polyfill', () =>
         expect(tp.classify(e.licence).verdict, e.name).toBe('permissive');
       }
     }
+  });
+});
+
+describe('17 f. a bundle of next found in out/ by its content, whatever the graph names', () => {
+  const POLY = 'dist/build/polyfills/polyfill-nomodule.js';
+  const CODE = 'var core={version:"3.38.1"};function Body(){this._bodyInit=null}\n';
+  const TABLE = {
+    next: '16.4.2',
+    packages: {},
+    bundles: {
+      [POLY]: {
+        what: 'nomodule polyfill',
+        packages: [
+          { name: 'core-js', version: '3.38.1', licence: 'MIT', copyright: ['Copyright (c) 2014-2024 Denis Pushkarev'], author: null, evidence: 'version:"3.38.1"', source: 's' },
+          { name: 'whatwg-fetch', version: '3.0.0', licence: 'MIT', copyright: ['Copyright (c) 2014-2016 GitHub, Inc.'], author: null, evidence: '_bodyInit', source: 's' },
+        ],
+      },
+    },
+  };
+  /** next 16.4.2 with its polyfill, and an out/ holding `outFiles`. */
+  const setup = (outFiles: Record<string, string>) => {
+    const root = tree({ 'node_modules/next': pkg('next', '16.4.2', 'MIT', { 'license.md': 'The MIT License (MIT)\n\nCopyright (c) 2025 Vercel, Inc.\n' }) });
+    fs.mkdirSync(path.join(root, 'node_modules/next/dist/build/polyfills'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'node_modules/next', POLY), CODE);
+    for (const [f, text] of Object.entries(outFiles)) { fs.mkdirSync(path.dirname(path.join(root, 'out', f)), { recursive: true }); fs.writeFileSync(path.join(root, 'out', f), text); }
+    return root;
+  };
+  // A graph that names next's client code and not the polyfill.
+  const renderer = { dirs: ['node_modules/next'], files: ['node_modules/next/dist/client/index.js'], warnings: [] };
+  const titles = (root: string) => {
+    const part = tp.rendererPart({ root, renderer, outDir: path.join(root, 'out'), vendored: TABLE });
+    return { part, titles: tp.sectionTitles(tp.thirdPartyList({ root, parts: [part], fonts: [], reviewed: [], licencesDir: LICENCES, vendored: TABLE })) };
+  };
+  const BUNDLED = ['core-js 3.38.1 (bundled in next 16.4.2\'s nomodule polyfill)', 'next 16.4.2', 'whatwg-fetch 3.0.0 (bundled in next 16.4.2\'s nomodule polyfill)'];
+
+  it('lists the bundle\'s packages when a chunk of out/ is its exact bytes, though the graph does not name it', () => {
+    const r = titles(setup({ '_next/static/chunks/0cz1d0mv5g_q7.js': CODE, 'index.html': '<script src="/_next/static/chunks/0cz1d0mv5g_q7.js" noModule=""></script>' }));
+    expect(r.titles).toEqual(BUNDLED);
+    expect(r.part.label).toBe('the renderer');
+    expect(r.part.found).toEqual([{ bundle: POLY, file: '_next/static/chunks/0cz1d0mv5g_q7.js', by: 'bytes' }]);
+  });
+
+  it('lists them when a file of out/ holds one of their evidence strings, its bytes rebuilt', () => {
+    const r = titles(setup({ '_next/static/chunks/a/b.js': '!function(){var c={version:"3.38.1"}}();' }));
+    expect(r.titles).toEqual(BUNDLED);
+    expect(r.part.found).toEqual([{ bundle: POLY, file: '_next/static/chunks/a/b.js', by: 'evidence' }]);
+  });
+
+  it('lists none of them when no file of out/ holds the bundle and the graph does not name it', () => {
+    const r = titles(setup({ '_next/static/chunks/c.js': 'console.log(1)', 'index.html': '<html></html>' }));
+    expect(r.titles).toEqual(['next 16.4.2']);
+    expect(r.part.found).toEqual([]);
+  });
+
+  it('keeps the graph as a way in: a graph that names the polyfill lists them with no copy in out/', () => {
+    const root = setup({ 'index.html': '<html></html>' });
+    const part = tp.rendererPart({ root, renderer: { ...renderer, files: [...renderer.files, `node_modules/next/${POLY}`] }, outDir: path.join(root, 'out'), vendored: TABLE });
+    expect(tp.sectionTitles(tp.thirdPartyList({ root, parts: [part], fonts: [], reviewed: [], licencesDir: LICENCES, vendored: TABLE }))).toEqual(BUNDLED);
+    expect(part.dirs).toEqual(['node_modules/next']);
   });
 });
 
