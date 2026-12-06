@@ -8,6 +8,8 @@
  *   graph was taken with, or an export built without them, is refused. Chunk counts and sizes that differ from out/'s
  *   are printed as a warning.
  * - The MCP servers: each mcp-* bundle's esbuild metafile (dist/meta.json).
+ * - The files of next that bundle packages of others (next-vendored.json's bundles, its nomodule polyfill): when the
+ *   graph names one, or a file of out/ has its bytes or holds one of its packages' evidence strings.
  * - The fonts: out/'s stylesheets and woff2 files.
  * - scripts/third-party/reviewed.json: the decisions taken on copyleft or unknown licences.
  * - scripts/third-party/next-vendored.json: the reviewed facts of the packages next vendors that say too little on
@@ -54,8 +56,11 @@ export default async function afterPack(context) {
   const renderer = tp.rendererPackages({ graph: fs.readFileSync(graphFile, 'utf8'), stamp, outDigest: fs.existsSync(out) ? tp.exportDigest(out) : null, shipped });
   for (const w of renderer.warnings) console.log(`  • third-party list, warning: ${w}`);
 
+  const vendored = JSON.parse(fs.readFileSync(new URL('./next-vendored.json', import.meta.url), 'utf8'));
+  const rendererPart = tp.rendererPart({ root, renderer, outDir: out, vendored });
+  for (const f of rendererPart.found) console.log(`  • third-party list: out/${f.file} holds next's ${f.bundle} (${f.by})`);
   const parts = [
-    { label: 'the renderer', dirs: renderer.dirs, files: renderer.files },
+    rendererPart,
     { label: 'the main process', dirs: tp.packagesFromAsar(packedFiles(resources)) },
   ];
   for (const mcp of fs.readdirSync(root).filter(d => isBundledMcp(path.join(root, d))).sort()) {
@@ -64,7 +69,6 @@ export default async function afterPack(context) {
     parts.push({ label: mcp, dirs: tp.packagesFromMetafile(JSON.parse(fs.readFileSync(meta, 'utf8')), mcp) });
   }
   const reviewed = JSON.parse(fs.readFileSync(new URL('./reviewed.json', import.meta.url), 'utf8')).reviewed;
-  const vendored = JSON.parse(fs.readFileSync(new URL('./next-vendored.json', import.meta.url), 'utf8'));
   const text = tp.thirdPartyList({ root, parts, fonts: tp.fontsFromExport(path.join(root, 'out')), reviewed, licencesDir: path.join(root, 'licenses'), vendored });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, text);

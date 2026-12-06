@@ -689,10 +689,13 @@ electron-builder config lives inline in `package.json` under `"build"`:
   (`dist/build/polyfills/polyfill-nomodule.js`, the export's `noModule` script), which holds
   core-js 3.38.1, whatwg-fetch 3.0.0 and object-assign 4.1.1. The table's `bundles` name them,
   each with its version, licence, copyright, a string of its own code the file holds, and where
-  each fact came from; whenever the renderer's graph names the file, each is listed as
+  each fact came from; whenever the renderer ships the file, each is listed as
   `<name> <version> (bundled in next <version>'s nomodule polyfill)`. On a next bump, check the
   bundle's packages against `@next/polyfill-nomodule`'s devDependencies at that version; the test
-  checks each one's string is still in the file
+  checks each one's string is still in the file. The renderer ships the file when its graph names
+  it, or when a file of `out/` has its exact bytes (the `noModule` chunk is next's file, byte for
+  byte, a raw asset a module graph may leave out) or holds one of its packages' strings; the pack
+  prints which file of `out/` held it, and how
 
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the

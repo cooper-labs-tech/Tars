@@ -357,6 +357,38 @@ export function fontsFromExport(outDir) {
   });
 }
 
+/**
+ * The renderer's part of the list: the packages its graph names (`renderer`, from rendererPackages), and the files of
+ * next that bundle packages of others (the reviewed table's `bundles`) which out/ ships, found by their content as
+ * well as by the graph: a file of out/, at any depth, with a bundle's exact bytes, or holding one of its packages'
+ * evidence strings (a rebuilt copy). A module graph may leave such a raw asset out. `found` says which file of out/
+ * holds which bundle, and how.
+ */
+export function rendererPart({ root, renderer, outDir, vendored }) {
+  const found = [];
+  const bundles = Object.entries(vendored?.bundles ?? {}).map(([rel, b]) => {
+    const file = path.join(root, 'node_modules', 'next', rel);
+    return { rel, b, bytes: fs.existsSync(file) ? fs.readFileSync(file) : null };
+  });
+  const files = [];
+  const walkAll = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walkAll(p); else if (e.isFile()) files.push(p); } };
+  if (bundles.length && fs.existsSync(outDir)) walkAll(outDir);
+  for (const f of files.sort()) {
+    const bytes = fs.readFileSync(f);
+    for (const { rel, b, bytes: own } of bundles) {
+      if (found.some(x => x.bundle === rel)) continue;
+      const by = own && own.equals(bytes) ? 'bytes' : b.packages.some(pkg => pkg.evidence && bytes.includes(pkg.evidence)) ? 'evidence' : null;
+      if (by) found.push({ bundle: rel, file: posix(path.relative(outDir, f)), by });
+    }
+  }
+  return {
+    label: 'the renderer',
+    dirs: renderer.dirs,
+    files: sortedUnique([...(renderer.files ?? []), ...found.map(x => `node_modules/next/${x.bundle}`)]),
+    found,
+  };
+}
+
 /** The folder of the resources where the list goes, for electron-builder's afterPack context. */
 export function listPath({ appOutDir, electronPlatformName, productFilename }) {
   const resources = electronPlatformName === 'darwin' || electronPlatformName === 'mas'
