@@ -22,6 +22,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 7. The chart itself has no name, so its bars are heard without saying of what.
  * 8. The bars change at rest: their colour, the latest bar's accent (board 12,
  *    decision 1, is the owner's).
+ * 9. The pointer leaving a chart hides every card, though a bar of it has the
+ *    focus: the keyboard user loses the value they were reading.
+ * 10. A chart's tab stop is a position, not a bar: left on the sixth of 14 days,
+ *    it lands on the sixth of 24 hours after the switch, not on the latest.
  *
  * Seed: a Claude transcript with turns today, 2, 5 and 9 days ago.
  * The artefact: a screenshot per step, and values.json with every bar's name.
@@ -188,6 +192,26 @@ test('each Usage chart is one tab stop, its bars move by arrow, show their card 
     await page.keyboard.press('Tab');
     expect((await focused(page))?.chart ?? null).not.toBe(CHARTS[2].name);
     expect(await cardOf(messages.nth(13))).toEqual([]);
+
+    // 9. The pointer over another bar shows that bar's card; leaving, the focused bar's comes back.
+    await cost.nth(12).focus();
+    expect(sameValue(costNames[12], await cardOf(cost.nth(12)))).toBe(true);
+    await cost.nth(5).hover();
+    expect(sameValue(costNames[5], await cardOf(cost.nth(5)))).toBe(true);
+    await page.mouse.move(5, 5);
+    expect(sameValue(costNames[12], await cardOf(cost.nth(12))), 'the focused bar\'s card after the pointer left').toBe(true);
+    expect(await cardOf(cost.nth(5))).toEqual([]);
+
+    // 10. Left on the sixth day, the switch to 24 hours puts the stop on the latest hour.
+    await cost.nth(5).focus();
+    await page.getByRole('radio', { name: '24 hours' }).click();
+    const hourly = page.getByRole('group', { name: 'Hourly cost, 24 hours', exact: true }).getByRole('img');
+    await expect(hourly).toHaveCount(24, { timeout: 30_000 });
+    const hourStops = await hourly.evaluateAll(els => els.map(el => (el as HTMLElement).tabIndex));
+    values.hourStops = hourStops;
+    expect(hourStops.filter(t => t === 0)).toHaveLength(1);
+    expect(hourStops.indexOf(0), 'the hourly cost chart\'s tab stop').toBe(23);
+    await stepShot(page, 'hourly-after-switch');
 
     // The seed shows: today holds two replies.
     expect(messageNames[13]).toMatch(/: 2 messages$/);
