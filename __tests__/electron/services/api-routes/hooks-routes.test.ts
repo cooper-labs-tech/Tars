@@ -327,7 +327,7 @@ describe('hooks-routes', () => {
     // waiting-notification.test.ts, case 11: the CLI's sentence and the name "Claude" never reach the desktop.
     it('names the agent and its provider, not the CLI\'s "Claude"', async () => {
       agents.set('a1', makeAgent({ id: 'a1', name: 'Rex', provider: 'deepseek' }));
-      agents.set('a2', makeAgent({ id: 'a2b3c4d5-0000', name: '', provider: 'moonshot' }));
+      agents.set('a2b3c4d5-0000', makeAgent({ id: 'a2b3c4d5-0000', name: '', provider: 'moonshot' }));
       const app = makeRouteApp();
       registerHooksRoutes(app, ctx);
       const handler = getHandler(app, '/api/hooks/notification');
