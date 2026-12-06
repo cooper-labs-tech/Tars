@@ -41,6 +41,12 @@ import * as ts from 'typescript';
  * 6. The scan flags the replacements, or a comment that names an old call. Or it misses an old call in a form a line
  *    does not show: destructured, aliased, a renamed import, `?.`, brackets, over several lines, a destructured or
  *    rest event, a named handler, a template literal event, code after a comment or a string holding `/*`.
+ * 7. The listener rule's edges (the Audit's N3 and N4 on #791). It flags an emitter that is not Electron's: 'reply'
+ *    and 'action' are common event names, and a socket's or an EventEmitter's `.on('reply', (a, b) => ...)` is no
+ *    deprecated call (P6). Or, fixed, it lets through a receiver the compiler cannot type, which may be Electron's. Or
+ *    it misses a listener in two shapes written on purpose: a callee in brackets, `webContents['on'](...)` (P7), and a
+ *    function of one parameter that reads the rest through `arguments`, its own or from an arrow inside it (P8).
+ *    Or it takes a nested function's own `arguments`, or a property named arguments, for the listener's.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -164,8 +170,9 @@ describe('Electron calls that 45 deprecates or 46 removes', () => {
   it('6. the scan flags each old call in every form it can take, and none of its replacements, nor a comment', { timeout: 300_000 }, () => {
     const hits = scan(planted(PLANTED_OLD));
     const missed = PLANTED_OLD.filter(([name]) => !hitIn(hits, name)).map(([name, why]) => `${name}: ${why}`);
-    expect(missed, 'old calls the scan does not flag').toEqual([]);
-    expect(scan(planted(PLANTED_CURRENT)), 'replacements or comments the scan flags').toEqual([]);
+    // Both said in one run: what it misses and what it flags wrongly.
+    expect.soft(missed, 'old calls the scan does not flag').toEqual([]);
+    expect.soft(scan(planted(PLANTED_CURRENT)), 'replacements or comments the scan flags').toEqual([]);
   });
 });
 
@@ -211,6 +218,11 @@ const PLANTED_OLD: Array<[string, string, string]> = [
   ['electron/planted/m2-line-comment.ts', 'M2 a line comment holding /*', '// posts to /api/hooks/*\nsafeStorage.encryptString(plain);\n/** the next doc comment */\nexport const after = 1;'],
   ['electron/planted/n1-reply.ts', 'N1 Notification reply', "notification.on('reply', (event, reply) => { void event; void reply; });"],
   ['scripts/planted-sync.cjs', 'sync safeStorage in a script', "const { safeStorage } = require('electron');\nsafeStorage.encryptString('x');"],
+  // The listener rule's edges (7, the Audit's N3 and N4 on #791).
+  ['electron/planted/n3-untyped.ts', 'N3 a receiver the compiler cannot type', "(win as any).webContents.on('will-navigate', (event: unknown, url: unknown) => { void event; void url; });"],
+  ['electron/planted/n4-brackets.ts', 'N4 a callee in brackets (P7)', "win.webContents['on']('will-navigate', (e, u) => { void e; void u; });"],
+  ['electron/planted/n4-arguments.ts', 'N4 arguments read (P8)', "win.webContents.on('will-navigate', function (e) { void e; void arguments[1]; });"],
+  ['electron/planted/n4-arguments-arrow.ts', 'N4 arguments read from an arrow inside', "win.webContents.on('will-navigate', function (e) { const url = () => arguments[1]; void e; void url; });"],
 ];
 
 /** Each replacement, and comments that name an old call: none flagged. */
@@ -243,6 +255,17 @@ const PLANTED_CURRENT: Array<[string, string, string]> = [
     "export const text = 'safeStorage.encryptString(plain)';",
   ].join('\n')],
   ['scripts/planted-async.cjs', 'async safeStorage in a script', "const { safeStorage } = require('electron');\nvoid safeStorage.encryptStringAsync('x');"],
+  // The listener rule's edges (7): emitters that are not Electron's, P6 as the Audit planted it.
+  ['electron/planted/n3-not-electron.ts', 'N3 emitters that are not Electron\'s', [
+    "import { EventEmitter } from 'node:events';",
+    "new (require('events') as typeof import('events')).EventEmitter().on('reply', (a: unknown, b: unknown) => { void a; void b; });",
+    'class Courier extends EventEmitter {}',
+    "new Courier().on('action', (kind: string, detail: unknown) => { void kind; void detail; });",
+  ].join('\n')],
+  ['electron/planted/n4-not-its-arguments.ts', 'N4 arguments that are not the listener\'s', [
+    "win.webContents.on('will-navigate', function (event) { const count = function () { return arguments.length; }; void count; void event.url; });",
+    "win.webContents.on('will-redirect', function (event) { const call = { arguments: [event.url] }; void call.arguments; });",
+  ].join('\n')],
 ];
 
 /** The planted files, the prelude in front of each TypeScript one. */
