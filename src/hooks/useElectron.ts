@@ -431,6 +431,12 @@ export function useElectronSkills() {
 export function useElectronFS() {
   const [projects, setProjects] = useState<{ path: string; name: string; lastModified?: string; custom?: boolean }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Whether the last read of the list failed, false once one succeeds. A read
+  // that fails leaves `projects` as the last read left it, empty if none ever
+  // came back: a page tells "no project" from "could not read" by this, never
+  // by the length alone. Only a flag: what main rejected with (Electron's
+  // wrapping, a path) goes to the console, never on screen.
+  const [readFailed, setReadFailed] = useState(false);
 
   const fetchProjects = useCallback(async () => {
     if (!isElectron()) {
@@ -442,8 +448,10 @@ export function useElectronFS() {
       const list = await window.electronAPI!.fs.listProjects();
       // Filter out worktree paths to avoid duplicate React keys
       setProjects(list.filter((p: { path: string }) => !p.path.includes('/.worktrees/')));
+      setReadFailed(false);
     } catch (error) {
       console.error('Failed to fetch projects:', error);
+      setReadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -463,6 +471,7 @@ export function useElectronFS() {
   return {
     projects,
     isLoading,
+    readFailed,
     isElectron: isElectron(),
     openFolderDialog,
     refresh: fetchProjects,

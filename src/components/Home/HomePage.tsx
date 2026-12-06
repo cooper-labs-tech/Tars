@@ -89,13 +89,13 @@ function Focus({ agent }: { agent: AgentStatus }) {
  * states in design/modern-a.pen. Its date line names the project; its title counts the agents at work; the
  * question waiting longest is on top, answered here; the orchestrator's terminal is in front while it works, the
  * others listed beside it. With none at work, they are listed alone; with no agent, Add a project and Talk to
- * Tars; with none read because the read failed, that it could not read them, and Retry. What it says is
- * src/lib/home.ts's.
+ * Tars; with none read because the read failed, that it could not read them, and Retry, and the same when it has no
+ * agent and the projects could not be read. What it says is src/lib/home.ts's.
  */
 export default function HomePage() {
   const router = useRouter();
   const { agents, isLoading, readFailed, refresh } = useElectronAgents();
-  const { projects, isLoading: projectsLoading } = useElectronFS();
+  const { projects, isLoading: projectsLoading, readFailed: projectsReadFailed, refresh: refreshProjects } = useElectronFS();
   // The project on screen stays while it has an agent: nothing elsewhere moves the page.
   const [kept, setKept] = useState<string | null>(null);
   const project = homeProject(agents, kept);
@@ -112,6 +112,13 @@ export default function HomePage() {
   // someone to make again the projects they have. Agents read earlier stay.
   if (readFailed && agents.length === 0) {
     return <ErrorState title="Tars could not read your agents" onRetry={refresh} />;
+  }
+  // The same for the projects, which only the page with no agent counts: "no project yet" and Add a project would
+  // ask for them again. With agents, or projects an earlier read brought, the page shows them: an error only when
+  // there is nothing to show (as for the agents above). Tars's sentence alone:
+  // what main rejected with is in the console.
+  if (projectsReadFailed && agents.length === 0 && projects.length === 0) {
+    return <ErrorState title="Tars could not read your projects" onRetry={refreshProjects} />;
   }
 
   const list = homeAgents(agents, project);
