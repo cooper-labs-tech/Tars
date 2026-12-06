@@ -67,6 +67,13 @@ import * as path from 'node:path';
  *     AfterAgent posted `waiting` with no reason, which Tars reads as a turn
  *     still asking, so every later task waited behind it for ever. Its answer
  *     (`prompt_response`, gemini 0.64.0) was never posted. Both runners.
+ * 18. (06/12, gap 12, written before the code) A Gemini agent that asks
+ *     permission never notifies: its Notification posted no `type`, and the
+ *     route answers 400 to a post without one. Gemini CLI's one notification
+ *     type is ToolPermission (packages/core/src/hooks/types.ts, its message
+ *     "Tool <title> requires execution"), which is the route's
+ *     permission_prompt. A type it does not know, or none, posts nothing, as
+ *     notification.sh does for Claude Code. Both runners.
  *
  * Where bash, curl and jq exist (CI on Linux and macOS) the .sh runs too,
  * against the same server, on every case but the two Windows fixes: the same
@@ -701,22 +708,38 @@ const CASES: Case[] = [
     stdout: CONTINUE,
   },
   {
-    name: 'Gemini Notification forwards the message with its echo newline and the project path',
+    name: 'Gemini Notification of a tool permission posts the route\'s permission_prompt, its message with the echo newline, and the project path',
+    event: 'gemini/notification',
+    payload: { session_id: S, cwd: PROJECT, notification_type: 'ToolPermission', message: 'Tool Shell requires execution', details: { type: 'exec', title: 'Shell', command: 'ls' } },
+    env: GEMINI_AGENT,
+    requests: [
+      { method: 'POST', path: '/api/hooks/notification', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, type: 'permission_prompt', message: 'Tool Shell requires execution\n', project_path: PROJECT } },
+    ],
+    stdout: CONTINUE,
+  },
+  {
+    name: 'Gemini Notification of a type the route does not know posts nothing',
+    event: 'gemini/notification',
+    payload: { session_id: S, cwd: PROJECT, notification_type: 'SomethingNew', message: 'Tool "x" needs approval' },
+    env: GEMINI_AGENT,
+    requests: [],
+    stdout: CONTINUE,
+  },
+  {
+    name: 'Gemini Notification with no type posts nothing',
     event: 'gemini/notification',
     payload: { session_id: S, cwd: PROJECT, message: 'Tool "x" needs approval' },
     env: GEMINI_AGENT,
-    requests: [
-      { method: 'POST', path: '/api/hooks/notification', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, message: 'Tool "x" needs approval\n', project_path: PROJECT } },
-    ],
+    requests: [],
     stdout: CONTINUE,
   },
   {
     name: 'Gemini Notification keeps a Windows project path valid JSON',
     event: 'gemini/notification',
-    payload: { session_id: S, message: 'm' },
+    payload: { session_id: S, notification_type: 'ToolPermission', message: 'm' },
     env: { ...GEMINI_AGENT, DOROTHY_PROJECT_PATH: 'C:\\Users\\owner\\new "proj"' },
     requests: [
-      { method: 'POST', path: '/api/hooks/notification', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, message: 'm\n', project_path: 'C:\\Users\\owner\\new "proj"' } },
+      { method: 'POST', path: '/api/hooks/notification', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, type: 'permission_prompt', message: 'm\n', project_path: 'C:\\Users\\owner\\new "proj"' } },
     ],
     stdout: CONTINUE,
     nodeOnly: 'the .sh pastes the path raw into the JSON body, which then does not parse (400)',
