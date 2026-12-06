@@ -83,8 +83,9 @@ const today = () => new Date().toISOString().slice(0, 10);
  * holds reports/ and tools/): its files move, whole and as they are, into
  * reports/notes, or reports/notes-<date> when that is taken. Nothing in it is
  * deleted. An empty notes/ is removed; a notes/ that is a link is left alone.
- * Returns where they went, the folder left where it was when they could not be
- * moved (the log says why), or null when there was nothing to move.
+ * Returns where they went; or what stayed: the folder, when its files could not
+ * be moved (the log says why), or a sentence when notes is not a folder; or
+ * null when there was nothing to move. Its one caller reads `to` alone.
  */
 export function moveNotesOut(dir: string): { to: string } | { left: string } | null {
   const notes = path.join(dir, 'notes');
