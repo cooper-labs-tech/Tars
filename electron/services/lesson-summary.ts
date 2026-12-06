@@ -33,9 +33,13 @@ export function summaryAtOf(value: unknown): SummaryAt {
 
 const TEST_WEEK_MIN = 2000;
 
-/** A test build's week (DOROTHY_LESSON_WEEK_MS, under DOROTHY_E2E only, 2 s at least), so a spec can see a summary come. */
-export function testWeekOf(env: NodeJS.ProcessEnv): number | undefined {
-  if (env.DOROTHY_E2E !== '1') return undefined;
+/**
+ * A test build's week (DOROTHY_LESSON_WEEK_MS, 2 s at least), so a spec can see a summary come: under DOROTHY_E2E only,
+ * and never in a packaged build, which runs with DOROTHY_E2E=1 too when it is a test build. Packaged, the week is
+ * always the owner's setting.
+ */
+export function testWeekOf(env: NodeJS.ProcessEnv, packaged: boolean): number | undefined {
+  if (env.DOROTHY_E2E !== '1' || packaged) return undefined;
   const ms = Number(env.DOROTHY_LESSON_WEEK_MS);
   return Number.isFinite(ms) && ms >= TEST_WEEK_MIN ? ms : undefined;
 }

@@ -174,6 +174,9 @@ export async function deliverLessonNotice(n: LessonNotice, deps: LessonDeliveryD
   deps.broadcast('lessons:changed', { projectPath: n.projectPath });
 }
 
+/** The test week this run may take (services/lesson-summary.ts testWeekOf): never a packaged build's. */
+const testWeek = (deps: LessonDeliveryDeps): number | undefined => testWeekOf(deps.env ?? process.env, app.isPackaged);
+
 let summarising: Promise<LessonSummary[]> | undefined;
 
 /**
@@ -190,15 +193,15 @@ async function summarise(deps: LessonDeliveryDeps): Promise<LessonSummary[]> {
   const s = lessonsStore();
   const now = (deps.now ?? Date.now)();
   const at = summaryAtOf(deps.settings().lessonSummaryAt);
-  const testWeek = testWeekOf(deps.env ?? process.env);
-  const due = lastDueAt(now, at, testWeek);
+  const week = testWeek(deps);
+  const due = lastDueAt(now, at, week);
   const last = s.summarisedTo();
   if (last !== undefined && last >= due) return [];
   const lessons = s.forOwner();
   const refusals = s.refusals();
   if (!lessons.length && !refusals.length) return [];
   if (!s.keyed() && lessons.length) return [];
-  const period = { from: last ?? lastDueAt(due - 1, at, testWeek), to: due };
+  const period = { from: last ?? lastDueAt(due - 1, at, week), to: due };
   const names = s.names();
   const projects = new Set([...lessons.map(l => l.projectPath), ...refusals.map(r => r.projectPath), ...(deps.projects?.() ?? [])]);
   const made: LessonSummary[] = [];
@@ -232,12 +235,12 @@ const FIRST_LOOK_MS = 30_000;
 
 /** The weekly summary's clock, from the launch to the quit. Stops it when called. */
 export function startLessonSummaries(deps: LessonDeliveryDeps): () => void {
-  const testWeek = testWeekOf(deps.env ?? process.env);
+  const week = testWeek(deps);
   const look = (): void => {
     runLessonSummaries(deps).catch((err: unknown) => console.warn(`[lessons] the weekly summary failed: ${err instanceof Error ? err.message : String(err)}`));
   };
-  const first = setTimeout(look, testWeek ? 0 : FIRST_LOOK_MS);
-  const every = setInterval(look, testWeek ? Math.max(200, Math.floor(testWeek / 4)) : LOOK_EVERY_MS);
+  const first = setTimeout(look, week ? 0 : FIRST_LOOK_MS);
+  const every = setInterval(look, week ? Math.max(200, Math.floor(week / 4)) : LOOK_EVERY_MS);
   first.unref?.();
   every.unref?.();
   return () => { clearTimeout(first); clearInterval(every); };
