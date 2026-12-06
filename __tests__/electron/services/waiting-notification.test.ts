@@ -16,21 +16,24 @@
  *  2. The agent is not named, in the title or the body.
  *  3. The provider is not named, or the wrong one is: a DeepSeek agent's
  *     notification must say DeepSeek, a Qwen Code agent's Qwen Code, a claude
- *     agent's Claude Code, and an agent with no provider recorded the
- *     registry's fallback (Claude Code), never nothing.
+ *     agent's Claude Code. An agent whose record names no provider, or one
+ *     the registry does not know, is given none: the sentence stays neutral
+ *     rather than say a CLI the record does not.
  *  4. The tool the prompt names is lost: "permission to use Bash" must still
  *     say Bash, and an MCP tool its whole name.
  *  5. A prompt that names no tool, an empty one, or none at all (undefined, a
  *     number) gives a broken sentence: "use undefined", "use ", a trailing
- *     space.
+ *     space. It says the Design Reviewer's neutral words (06/12): "needs your
+ *     permission to go on", and for an idle prompt "is waiting for you".
  *  6. What follows "to use" is echoed when it is more than a tool's name:
  *     words, quotes, a newline, a direction override, 500 characters. The
  *     message comes from whatever posted with the agent's token.
  *  7. The name breaks the line: a newline, a CR, a tab, U+2028, or a U+202E
  *     that turns the sentence around on screen.
  *  8. A name that is empty, or empty once cleaned, gives an empty title or
- *     "Claude": it must fall back to the agent's id, as the waiting notice
- *     does (`Agent <first 6 of the id>`).
+ *     "Claude": it falls back to the provider's display name, else "An agent"
+ *     (the Design Reviewer's neutral fallback, 06/12), and the provider is
+ *     then not said twice ("DeepSeek, on DeepSeek").
  *  9. The titles lose the words the sound is chosen by (utils/index.ts
  *     inferSoundKey): "permission" for a permission prompt, "waiting" for an
  *     idle one.
@@ -80,7 +83,10 @@ describe('the waiting notification says who asks, from Tars\'s record', () => {
     expect(waitingNotification(agent({ provider: 'qwen-code' }), IDLE, CLI_WAITS).body).toContain('Qwen Code');
     expect(waitingNotification(agent({ provider: 'moonshot' }), PERMISSION, CLI_ASKS).body).toContain('MoonshotAI (Kimi)');
     expect(waitingNotification(agent({ provider: 'claude' }), IDLE, CLI_WAITS).body).toContain('Claude Code');
-    expect(waitingNotification(agent({ provider: undefined }), IDLE, CLI_WAITS).body).toContain('Claude Code');
+    for (const provider of [undefined, 'nonsense']) {
+      expect(waitingNotification(agent({ provider: provider as AgentStatus['provider'] }), IDLE, CLI_WAITS).body, String(provider)).toBe('Rex is waiting for you');
+      expect(waitingNotification(agent({ provider: provider as AgentStatus['provider'] }), PERMISSION, CLI_ASKS).body, String(provider)).toBe('Rex asks permission to use Bash');
+    }
   });
 
   it('keeps the tool the prompt names (4)', () => {
@@ -92,9 +98,9 @@ describe('the waiting notification says who asks, from Tars\'s record', () => {
   it('says a whole sentence when the prompt names no tool (5)', () => {
     for (const msg of ['', 'Claude needs your permission to proceed', 'help', undefined, 42, null]) {
       const n = waitingNotification(agent(), PERMISSION, msg);
-      expect(n.body).toBe('Rex, on DeepSeek, asks your permission to continue');
+      expect(n.body).toBe('Rex, on DeepSeek, needs your permission to go on');
     }
-    expect(waitingNotification(agent(), IDLE, undefined).body).toBe('Rex, on DeepSeek, is waiting for your answer');
+    expect(waitingNotification(agent(), IDLE, undefined).body).toBe('Rex, on DeepSeek, is waiting for you');
   });
 
   it('echoes nothing after "to use" but a tool\'s name (6)', () => {
@@ -105,7 +111,7 @@ describe('the waiting notification says who asks, from Tars\'s record', () => {
       `Claude needs your permission to use ${RLO}Bash`,
       `Claude needs your permission to use ${'B'.repeat(500)}`,
     ]) {
-      expect(waitingNotification(agent(), PERMISSION, msg).body, JSON.stringify(msg)).toBe('Rex, on DeepSeek, asks your permission to continue');
+      expect(waitingNotification(agent(), PERMISSION, msg).body, JSON.stringify(msg)).toBe('Rex, on DeepSeek, needs your permission to go on');
     }
   });
 
@@ -119,12 +125,16 @@ describe('the waiting notification says who asks, from Tars\'s record', () => {
     }
   });
 
-  it('falls back to the agent\'s id, never "Claude", for a name that is empty once cleaned (8)', () => {
+  it('falls back to the provider, else "An agent", never "Claude", for a name that is empty once cleaned (8)', () => {
     for (const name of ['', '   ', '\n\t', RLO, undefined]) {
       const n = waitingNotification(agent({ name: name as string }), PERMISSION, CLI_ASKS);
-      expect(n.title, JSON.stringify(name)).toBe('Agent f3a9c1 needs permission');
-      expect(n.body).toBe('Agent f3a9c1, on DeepSeek, asks permission to use Bash');
+      expect(n.title, JSON.stringify(name)).toBe('DeepSeek needs permission');
+      expect(n.body).toBe('DeepSeek asks permission to use Bash');
+      const bare = waitingNotification(agent({ name: name as string, provider: undefined }), IDLE, CLI_WAITS);
+      expect(bare.title, JSON.stringify(name)).toBe('An agent is waiting');
+      expect(bare.body).toBe('An agent is waiting for you');
     }
+    expect(waitingNotification(agent({ name: '', provider: undefined }), PERMISSION, '').body).toBe('An agent needs your permission to go on');
   });
 
   it('keeps the words the notification\'s sound is chosen by (9)', () => {
@@ -134,7 +144,7 @@ describe('the waiting notification says who asks, from Tars\'s record', () => {
 
   it('says a permission prompt asks, and an idle prompt waits (10)', () => {
     const idle = waitingNotification(agent(), IDLE, CLI_ASKS);
-    expect(idle.body).toBe('Rex, on DeepSeek, is waiting for your answer');
+    expect(idle.body).toBe('Rex, on DeepSeek, is waiting for you');
     expect(both(idle)).not.toMatch(/permission/);
     const asks = waitingNotification(agent(), PERMISSION, CLI_WAITS);
     expect(both(asks)).not.toMatch(/waiting/);

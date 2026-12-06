@@ -320,7 +320,7 @@ describe('hooks-routes', () => {
       const sendJson = vi.fn();
       await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'permission_prompt', title: 'Test', message: 'help' }), sendJson, ctx);
 
-      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'MyAgent, on Claude Code, asks your permission to continue', 'a1', expect.objectContaining({ notifyOnWaiting: true }));
+      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'MyAgent needs your permission to go on', 'a1', expect.objectContaining({ notifyOnWaiting: true }));
       expect(sendJson).toHaveBeenCalledWith({ success: true });
     });
 
@@ -340,8 +340,8 @@ describe('hooks-routes', () => {
 
       expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => [c[0], c[1]])).toEqual([
         ['Rex needs permission', 'Rex, on DeepSeek, asks permission to use Bash'],
-        ['Rex is waiting', 'Rex, on DeepSeek, is waiting for your answer'],
-        ['Agent a2b3c4 is waiting', 'Agent a2b3c4, on MoonshotAI (Kimi), is waiting for your answer'],
+        ['Rex is waiting', 'Rex, on DeepSeek, is waiting for you'],
+        ['MoonshotAI (Kimi) is waiting', 'MoonshotAI (Kimi) is waiting for you'],
       ]);
     });
 

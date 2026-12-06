@@ -1,5 +1,5 @@
 import type { AgentStatus } from '../types';
-import { getProvider } from '../providers';
+import { getProvider, isValidProvider } from '../providers';
 import { oneLine } from '../utils/waiting-on';
 
 /**
@@ -12,24 +12,23 @@ import { oneLine } from '../utils/waiting-on';
  * announced as Claude. Of that sentence only the tool's name is kept, and only
  * when it is nothing but a name.
  *
- * The titles keep "permission" and "waiting": utils/index.ts chooses the
- * notification's sound by them.
+ * A nameless agent is called by its provider, else "An agent"; an agent whose
+ * record names no provider the registry knows is given none. The titles keep
+ * "permission" and "waiting": utils/index.ts chooses the notification's sound
+ * by them.
  */
 export function waitingNotification(
-  agent: Pick<AgentStatus, 'id' | 'name' | 'provider'>,
+  agent: Pick<AgentStatus, 'name' | 'provider'>,
   type: 'permission_prompt' | 'idle_prompt',
   cliMessage: unknown,
 ): { title: string; body: string } {
-  const name = notifiedName(agent);
-  const who = `${name}, on ${getProvider(agent.provider).displayName},`;
-  if (type === 'idle_prompt') return { title: `${name} is waiting`, body: `${who} is waiting for your answer` };
+  const name = oneLine(typeof agent.name === 'string' ? agent.name : '');
+  const provider = agent.provider && isValidProvider(agent.provider) ? getProvider(agent.provider).displayName : '';
+  const called = name || provider || 'An agent';
+  const who = name && provider ? `${name}, on ${provider},` : called;
+  if (type === 'idle_prompt') return { title: `${called} is waiting`, body: `${who} is waiting for you` };
   const tool = toolOf(cliMessage);
-  return { title: `${name} needs permission`, body: tool ? `${who} asks permission to use ${tool}` : `${who} asks your permission to continue` };
-}
-
-/** The agent's name made one line, as the permission log writes it; its id's head when nothing is left of it. */
-function notifiedName(agent: Pick<AgentStatus, 'id' | 'name'>): string {
-  return oneLine(typeof agent.name === 'string' ? agent.name : '') || `Agent ${agent.id.slice(0, 6)}`;
+  return { title: `${called} needs permission`, body: tool ? `${who} asks permission to use ${tool}` : `${who} needs your permission to go on` };
 }
 
 /** The tool a permission prompt ends on ("... permission to use Bash"), when it is a tool's name and nothing more. */
