@@ -31,6 +31,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  * 7. (The Audit's N1 on #790) A notice's sound is read off its title, so a
  *    name holding "error" or "waiting" picks it: each notice says its kind
  *    (utils/index.ts, notification-sound.test.ts).
+ * 8. (The Audit's N2 on #790) The completed and error notices pass on the
+ *    task and the error as they come, a line break or a bidi mark included,
+ *    where their titles are put on one line.
  */
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -100,6 +103,14 @@ describe("a worker's notices, in the route's words", () => {
       ['MoonshotAI (Kimi) completed', 'Task completed successfully.', 'kimi'],
       ['An agent encountered an error', 'An error occurred while running.', 'bare'],
     ]);
+  });
+
+  it('8. puts the task and the error on one line in the bodies', async () => {
+    const RLO = String.fromCodePoint(0x202e);
+    await ends(put('c', { name: 'Rex', role: 'worker', currentTask: `ship\n\tthe fix${RLO}` }), 'completed');
+    await ends(put('e', { name: 'Rex', role: 'worker', error: `boom${RLO}\n    at line 2` }), 'error');
+
+    expect(notify.mock.calls.map(c => c[1])).toEqual(['Finished: ship the fix...', 'boom at line 2']);
   });
 
   it('7. says each notice\'s kind, whatever the name holds', async () => {

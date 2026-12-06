@@ -22,6 +22,11 @@ import { EventEmitter } from 'events';
  *     before words an agent wrote, which the owner mark's line also opens with.
  * R2. The sender kept with the task, in agents.json where any agent writes, is read back as written: a forged
  *     `owner-relay` or `user` sender would be typed before the task.
+ *
+ * And from the Audit's S1 on #790 (written before the fix):
+ * U3. The notice that a start could not be confirmed names the agent as it was written: a line break or a bidi
+ *     mark in its name reaches the title, and a nameless agent is "An agent" where the other notices name its
+ *     provider (services/waiting-notification.ts, notifiedName).
  */
 
 const mockPtys: { write: ReturnType<typeof vi.fn> }[] = [];
@@ -56,6 +61,10 @@ vi.mock('../../../electron/core/pty-manager', () => ({
 }));
 vi.mock('../../../electron/services/agent-watch', () => ({ tellStartUnconfirmed: vi.fn() }));
 vi.mock('../../../electron/utils/path-builder', () => ({ buildFullPath: vi.fn(() => '/usr/bin') }));
+vi.mock('../../../electron/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../electron/utils')>()),
+  sendNotification: vi.fn(),
+}));
 
 import { agents, armTaskStartWatch } from '../../../electron/core/agent-manager';
 import { ptyProcesses, writeProgrammaticInput } from '../../../electron/core/pty-manager';
@@ -64,6 +73,7 @@ import { registerHooksRoutes } from '../../../electron/services/api-routes/hooks
 import { RouteApp, RouteContext, RouteRequest } from '../../../electron/services/api-routes/types';
 import { AgentStatus, AppSettings } from '../../../electron/types';
 import { sid } from '../../fixtures/session-id';
+import { sendNotification } from '../../../electron/utils';
 
 /** Past the fifteen second turn bound, well short of the ten minute one. */
 const PAST_THE_TURN_BOUND = 20_000;
@@ -403,6 +413,18 @@ describe('the 2 h bound and a stale idle prompt (the Audit\'s Low and Info 1 on 
     expect(agent.status).not.toBe('error');
     expect(agent.pendingDelivery).toBeUndefined();
     expect(retyped()).toHaveLength(0);
+  });
+
+  it.each([
+    [{ name: `Front${String.fromCodePoint(0x202e)}\n\tend`, provider: 'deepseek' }, 'Front end: its start could not be confirmed'],
+    [{ name: '', provider: 'moonshot' }, 'MoonshotAI (Kimi): its start could not be confirmed'],
+  ] as const)('U3: the notice names the agent on one line, else by its provider (%o)', async (fields, title) => {
+    vi.mocked(sendNotification).mockClear();
+    Object.assign(liveAgent(), fields);
+    await afterRegistration(2 * 60 * 60_000 + 60_000);
+    const said = () => vi.mocked(sendNotification).mock.calls.map((c) => String(c[0])).filter((t) => t.includes('its start could not be confirmed'));
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
+    expect(said()).toEqual([title]);
   });
 
   it('U2: a stale idle prompt is no proof the task was dropped', async () => {

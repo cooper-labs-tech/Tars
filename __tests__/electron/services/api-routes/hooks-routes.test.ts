@@ -360,6 +360,31 @@ describe('hooks-routes', () => {
       expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => c[4])).toEqual(['complete', 'stop', 'waiting']);
     });
 
+    // The Audit's S1 and N2 on #790, written before the fix: TaskCompleted's and Stop's notices named the agent
+    // as written (a line break and a bidi mark in the title; a nameless agent "Agent kimi-1"), and their bodies
+    // passed on the task and the CLI's last output as they came.
+    it('names TaskCompleted\'s and Stop\'s agent as the other notices do, and puts their bodies on one line', async () => {
+      const RLO = String.fromCodePoint(0x202e);
+      const settings = { notificationsEnabled: true, notifyOnComplete: true, notifyOnStop: true } as AppSettings;
+      ctx.getAppSettings = () => settings;
+      agents.set('rex-1', makeAgent({ id: 'rex-1', name: `Rex${RLO}\n\tthe second line`, provider: 'deepseek', currentTask: `fix the\nbug${RLO}`, lastCleanOutput: 'Done.\r\nAll green' }));
+      agents.set('kimi-1', makeAgent({ id: 'kimi-1', name: '', provider: 'moonshot' }));
+      const app = makeRouteApp();
+      registerHooksRoutes(app, ctx);
+
+      for (const id of ['rex-1', 'kimi-1']) {
+        await getHandler(app, '/api/hooks/task-completed')(makeReq({ agent_id: id, session_id: sid('sess') }), vi.fn(), ctx);
+        await getHandler(app, '/api/hooks/agent-stopped')(makeReq({ agent_id: id, session_id: sid('sess') }), vi.fn(), ctx);
+      }
+
+      expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => [c[0], c[1]])).toEqual([
+        ['Rex the second line finished', 'Done: fix the bug'],
+        ['Rex the second line', 'Done. All green'],
+        ['MoonshotAI (Kimi) finished', 'Task completed successfully.'],
+        ['MoonshotAI (Kimi)', 'Agent has finished and is ready for the next prompt.'],
+      ]);
+    });
+
     it('returns 400 when agent_id or type missing', async () => {
       const app = makeRouteApp();
       registerHooksRoutes(app, ctx);
