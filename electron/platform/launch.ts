@@ -1,8 +1,9 @@
 import { realFs, type Env, type FsProbe } from './fs-probe';
 import { getPath, withPath } from './path-env';
-import { posixWords, PosixWordsError } from './posix-words';
+import { readPosixWords, PosixWordsError } from './posix-words';
 import { resolveCliBinary, type CliBinaryFailure } from './cli-binary';
-import { buildWindowsCommandLine, quoteWindowsArg, WindowsCommandLineError } from './windows-command-line';
+import { quoteWindowsArg, windowsCommandLineRefusal } from './windows-command-line';
+import { Refusal } from '../utils/answer-error';
 
 /**
  * A provider's command as the thing an agent's PTY runs.
@@ -53,15 +54,20 @@ export type Launch = PosixLaunch | DirectLaunch;
 
 export type LaunchErrorCode = 'command-grammar' | 'binary' | 'command-line';
 
-export class LaunchError extends Error {
+/**
+ * A CLI command Windows cannot start as it is configured, said in Tars's words: a refusal, which answerError passes
+ * to the window and the agent as it is. `reason` says which: its kind, not an ErrorCode, so not Refusal's `code`.
+ */
+export class LaunchError extends Refusal {
   constructor(
-    readonly code: LaunchErrorCode,
+    readonly reason: LaunchErrorCode,
     message: string,
     cause?: unknown,
-    /** The resolver's answer, for code 'binary'. */
+    /** The resolver's answer, for reason 'binary'. */
     readonly binary?: CliBinaryFailure,
   ) {
-    super(message, cause === undefined ? undefined : { cause });
+    super(message);
+    if (cause !== undefined) this.cause = cause;
     this.name = 'LaunchError';
   }
 }
@@ -85,12 +91,9 @@ export function toLaunch(
     };
   }
 
-  let words: string[];
-  try {
-    words = posixWords(cliCommand);
-  } catch (err) {
-    if (!(err instanceof PosixWordsError)) throw err;
-    throw new LaunchError('command-grammar', `The CLI command cannot be launched without a shell: ${err.message}`, err);
+  const words = readPosixWords(cliCommand);
+  if (words instanceof PosixWordsError) {
+    throw new LaunchError('command-grammar', `The CLI command cannot be launched without a shell: ${words.message}`, words);
   }
 
   const childPath = getPath(env, 'win32');
@@ -99,12 +102,8 @@ export function toLaunch(
   if (!binary.ok) throw new LaunchError('binary', `Cannot start ${words[0]}: ${binary.detail}`, undefined, binary);
 
   const args = [...binary.prefixArgs, ...words.slice(1)];
-  try {
-    buildWindowsCommandLine([binary.file, ...args]);
-  } catch (err) {
-    if (!(err instanceof WindowsCommandLineError)) throw err;
-    throw new LaunchError('command-line', err.message, err);
-  }
+  const refused = windowsCommandLineRefusal([binary.file, ...args]);
+  if (refused) throw new LaunchError('command-line', refused.message, refused);
 
   return {
     platform: 'win32',

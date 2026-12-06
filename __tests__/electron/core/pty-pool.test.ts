@@ -83,22 +83,20 @@ describe('the machine\'s PTY pool', () => {
   });
 
   it('Q4b. a full pool Tars holds no more of than it has open says to stop agents, never to restart Tars', async () => {
-    const { explainSpawnFailure } = await import('../../../electron/core/pty-pool');
-    const failed = new Error('posix_spawnp failed.');
-    const own = explainSpawnFailure(failed, { inUse: 510, max: 511, tars: 18, open: 18 }, 'darwin') as Error;
+    const { noTerminalLeftIn } = await import('../../../electron/core/pty-pool');
+    const own = noTerminalLeftIn({ inUse: 510, max: 511, tars: 18, open: 18 }, 'darwin') as Error;
     expect(own.message).toBe('No terminal can be opened on this machine: 510 of 511 are in use, 18 of them held by Tars for its 18 open terminals. A start on macOS needs two free: stop two agents that do not need their terminal, or close terminals in other apps.');
-    const unknown = explainSpawnFailure(failed, { inUse: 4096, max: 4096, tars: null }, 'linux') as Error;
+    const unknown = noTerminalLeftIn({ inUse: 4096, max: 4096, tars: null }, 'linux') as Error;
     expect(unknown.message).toBe('No terminal can be opened on this machine: 4096 of 4096 are in use. Stop an agent that does not need its terminal, or close terminals in other apps, to free one.');
     expect(own.message + unknown.message).not.toMatch(/restart/i);
   });
 
   it('Q4c. a pool is full at one free on macOS (a start opens two) and at none on Linux (forkpty opens one)', async () => {
-    const { explainSpawnFailure, NoTerminalLeft } = await import('../../../electron/core/pty-pool');
-    const failed = new Error('posix_spawnp failed.');
-    expect(explainSpawnFailure(failed, { inUse: 510, max: 511, tars: 1, open: 1 }, 'darwin')).toBeInstanceOf(NoTerminalLeft);
-    expect(explainSpawnFailure(failed, { inUse: 509, max: 511, tars: 1, open: 1 }, 'darwin')).toBe(failed);
-    expect(explainSpawnFailure(failed, { inUse: 4095, max: 4096, tars: 1, open: 1 }, 'linux')).toBe(failed);
-    expect(explainSpawnFailure(failed, { inUse: 4096, max: 4096, tars: 1, open: 1 }, 'linux')).toBeInstanceOf(NoTerminalLeft);
+    const { noTerminalLeftIn, NoTerminalLeft } = await import('../../../electron/core/pty-pool');
+    expect(noTerminalLeftIn({ inUse: 510, max: 511, tars: 1, open: 1 }, 'darwin')).toBeInstanceOf(NoTerminalLeft);
+    expect(noTerminalLeftIn({ inUse: 509, max: 511, tars: 1, open: 1 }, 'darwin')).toBeNull();
+    expect(noTerminalLeftIn({ inUse: 4095, max: 4096, tars: 1, open: 1 }, 'linux')).toBeNull();
+    expect(noTerminalLeftIn({ inUse: 4096, max: 4096, tars: 1, open: 1 }, 'linux')).toBeInstanceOf(NoTerminalLeft);
   });
 
   it('Q4b. the terminals Tars has open are counted at spawn and given back at exit', async () => {

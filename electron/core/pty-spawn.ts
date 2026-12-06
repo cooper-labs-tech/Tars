@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as pty from 'node-pty';
-import { explainSpawnFailure, readPtyPool, NoTerminalLeft, PtyPool } from './pty-pool';
+import { noTerminalLeftIn, readPtyPool, NoTerminalLeft, PtyPool } from './pty-pool';
 
 /**
  * The one way Tars opens a terminal (2.0.6, item 1; its failures: __tests__/electron/core/pty-spawn.test.ts).
@@ -32,7 +32,9 @@ export function spawnPty(file: string, args: string[] | string, options: pty.IPt
     // by its spare master): 3 left for good per failed start, measured (the Audit's M1 on #553).
     if (before) closeFailedSpawn(before);
     // A full pool reads as node-pty's bare "posix_spawnp failed." (posix_openpt fails first): say what it is.
-    throw explainSpawnFailure(err, readTerminals());
+    const full = noTerminalLeftIn(readTerminals());
+    if (full) throw full;
+    throw err;
   }
   if (before) closeLeftovers(term as pty.IPty & { _fd?: unknown; _pty?: unknown }, before);
   open++;

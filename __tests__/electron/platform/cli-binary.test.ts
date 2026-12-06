@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -33,6 +33,9 @@ import { realFs, type FsProbe } from '../../../electron/platform/fs-probe';
  * 10. A shim it does not understand (arbitrary batch, a cmd-shim running
  *    bash or python, extra arguments) is guessed at instead of a typed
  *    failure naming the reason.
+ * 10b. A shim that cannot be read: the reason, which a LaunchError carries to the agent and the window, holds the
+ *    file system's error text (its code, the path again), where the cause in words must be. Written in a later PR
+ *    than the others.
  * 11. A shim whose target is missing, or a node shim with no node anywhere,
  *    reports success.
  * 12. An empty name, a name with a quote inside, or a relative path is
@@ -313,6 +316,19 @@ describe('win32: typed failures, never a guess', () => {
       'C:\\ads\\node.exe': 'MZ',
     });
     expect(resolveCliBinary('C:\\ads\\evil.cmd', env(''), 'win32', probing)).toMatchObject({ ok: false, reason: 'unrecognised-shim' });
+  });
+
+  it('10b. a shim that cannot be read: the cause in words, not the error\'s text', () => {
+    const shim = 'C:\\locked\\tool.cmd';
+    const probing = fakeWinFs({ [shim]: CMD_SHIM_NODE('x.js') });
+    probing.readFile = (p) => { throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: 'EACCES', errno: -13 }); };
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const out = resolveCliBinary(shim, env(''), 'win32', probing) as { detail: string };
+    expect(out).toMatchObject({ ok: false, reason: 'unrecognised-shim', path: shim });
+    expect(out.detail).toBe(`${shim} is not an npm shim Tars can read through: it could not be read (the system did not allow it).`);
+    // Written after the code, its witness a mutant that drops the error from the log: the error is there, whole.
+    expect(warned.mock.calls.flat().map(String).join('\n')).toContain('permission denied');
+    warned.mockRestore();
   });
 });
 

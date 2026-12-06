@@ -149,9 +149,9 @@ function withRemedy(head: string, { tars, open }: PtyPool, stop: string): string
   return `${head}, ${tars} of them held by Tars${open === undefined ? '' : ` for its ${open} open terminals`}.${stop}`;
 }
 
-/** Whether a refused spawn was refused by a full pool: then the pool says so, else the error stays what it was. */
-export function explainSpawnFailure(err: unknown, pool: PtyPool | null, platform: NodeJS.Platform = process.platform): unknown {
-  return pool && isFull(pool, platform) ? new NoTerminalLeft(pool, platform) : err;
+/** Whether a refused spawn was refused by a full pool: then what the pool says, else null and the error stays what it was. */
+export function noTerminalLeftIn(pool: PtyPool | null, platform: NodeJS.Platform = process.platform): NoTerminalLeft | null {
+  return pool && isFull(pool, platform) ? new NoTerminalLeft(pool, platform) : null;
 }
 
 /** What the local API answers for an error its routes threw. */

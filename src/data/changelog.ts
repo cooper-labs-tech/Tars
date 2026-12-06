@@ -11,7 +11,7 @@ export const CHANGELOG: Release[] = [
     version: '2.0.7',
     date: '2026-12-06',
     updates: [
-      'When a test or a save fails in Settings (MCP, X, SocialData, Slack, Discord, Jira, Tasmania, Google Workspace, the orchestrator, the CLI paths, a key), Tars says so in its own words, with the cause when it knows it (the server could not be reached, the system did not allow it), instead of the error\'s own text.',
+      'When something fails, Tars says so in its own words, with the cause when it knows it (the server could not be reached, the system did not allow it), instead of the error\'s own text, which could show a file\'s path, a system code or a key. This holds in Settings (MCP, X, SocialData, Slack, Discord, Jira, Tasmania, Google Workspace, the orchestrator, the CLI paths, a key), the Claude accounts, the Hermes and Brain pages, the Chat with its attachments and templates, the code panel, Review, the Vault and Obsidian vaults, the Slack and Discord bots, an agent\'s start, wake or restart, and what an agent reads from Tars when its memory, the Vault or a save of its work fails. A chat in a project whose git cannot be read now says so, instead of blaming its default branch.',
     ],
   },
   {

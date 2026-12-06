@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { realFs, type Env, type FsProbe } from './fs-probe';
 import { envValue, getPath, pathEntries, unquoteEntry } from './path-env';
+import { because, errorCode } from '../utils/answer-error';
 
 /**
  * Which file to start for a CLI, and what goes before its arguments.
@@ -201,7 +202,10 @@ function readShim(shim: string, name: string, env: Env, fs: FsProbe): CliBinary 
   try {
     text = fs.readFile(shim);
   } catch (err) {
-    return unrecognised(`it could not be read (${err instanceof Error ? err.message : String(err)})`);
+    // The reason goes to the window and the agent: the cause in words, the error in the log.
+    console.warn(`[cli-binary] ${shim} could not be read:`, err);
+    const code = errorCode(err);
+    return unrecognised(code ? `it could not be read (${because(code)})` : 'it could not be read');
   }
   if (text.length > MAX_SHIM_CHARS) return unrecognised(`it is ${text.length} characters, larger than any npm shim`);
   const lines = text.split(/\r?\n/);

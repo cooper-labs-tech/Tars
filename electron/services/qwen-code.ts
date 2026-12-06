@@ -6,6 +6,7 @@ import { nodeHookCommand, usesNodeHooks } from '../utils/hook-command';
 import { safeEffort } from '../providers/cli-provider';
 import type { AgentPermissionMode } from '../types';
 import { writeSharedJsonSync } from '../utils/shared-file';
+import { Refusal, because, errorCode } from '../utils/answer-error';
 
 /**
  * Qwen Code, as Tars runs it (2.0.4). Measured with qwen 0.25.2 (a Gemini CLI
@@ -197,14 +198,19 @@ export function underAdministrator(tars: unknown, admin: unknown, where: string[
   return admin;
 }
 
-/** The administrator's settings, null when there are none; throws, saying why, when they cannot be read. */
+/**
+ * The administrator's settings, null when there are none; a refusal, saying which file and why in words, when they
+ * cannot be read: the window's start and an agent asking read it as it is, and the error is in the log.
+ */
 function administratorSettings(file: string): Record<string, unknown> | null {
   let raw: string;
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
-    throw new Error(`Qwen Code's system settings file ${file} cannot be read (${(err as NodeJS.ErrnoException)?.code ?? 'error'}): its administrator's controls would be lost, so Tars does not start a Qwen Code agent`);
+    console.warn(`[qwen-code] ${file} could not be read:`, err);
+    const code = errorCode(err);
+    throw new Refusal(`Qwen Code's system settings file ${file} cannot be read${code ? ` (${because(code)})` : ''}: its administrator's controls would be lost, so Tars does not start a Qwen Code agent.`);
   }
   let parsed: unknown;
   try {
@@ -213,7 +219,7 @@ function administratorSettings(file: string): Record<string, unknown> | null {
     parsed = undefined;
   }
   if (!isPlain(parsed)) {
-    throw new Error(`Qwen Code's system settings file ${file} is not a JSON object: its administrator's controls would be lost, so Tars does not start a Qwen Code agent`);
+    throw new Refusal(`Qwen Code's system settings file ${file} is not a JSON object: its administrator's controls would be lost, so Tars does not start a Qwen Code agent.`);
   }
   return parsed;
 }

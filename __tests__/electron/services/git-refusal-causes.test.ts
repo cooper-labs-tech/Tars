@@ -26,6 +26,10 @@ import * as path from 'node:path';
  *    file's full path, a spawn error's text. It must say git's reason through gitRefusal, or the cause in words, and
  *    keep the worktree's path, which is the user's own folder. Or, over-corrected, Tars's own reason is lost: no free
  *    wip name left reads as git refusing without saying why.
+ * 6. A chat's first send in a project whose git cannot be read at all (git not installed, or the folder no
+ *    repository): every call fails, the refs read as none, and the answer blames the default branch ("This project
+ *    has no default branch to start a chat from"), where git's own reason, or the cause in words, must be. Or,
+ *    over-corrected, a repository with no remote at all is refused.
  *
  * git is planted at safe-git (electron/utils/safe-git.ts), the one way Tars runs it: a case answers the calls it
  * names, and every other call reaches the real git.
@@ -104,8 +108,8 @@ afterEach(() => {
 describe("a chat's first send, whose worktree git cannot make", () => {
   // One store for the file: the chats' runners keep the first one they are given.
   let project = '';
-  /** A chat with no runner yet, of a project with an orchestrator; git answers as `add` says for the worktree. */
-  async function send(add: Planted): Promise<unknown> {
+  /** A chat with no runner yet, of a project with an orchestrator; git answers each call as `answer` says. */
+  async function sendWith(answer: (args: string[]) => Planted): Promise<unknown> {
     if (!project) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-refusal-causes-'));
       project = path.join(dir, 'project');
@@ -113,15 +117,19 @@ describe("a chat's first send, whose worktree git cannot make", () => {
       registerChatHandlers({ agents, file: path.join(dir, 'chats.json') });
     }
     put('lead', project, { role: 'orchestrator' });
-    h.git = (args) => {
+    h.git = answer;
+    const chat = (await h.handlers.get('chat:create')!({}, { projectPath: project, title: 'Release' })) as { id: string };
+    return sendToChat(chat.id, 'rebase onto main');
+  }
+  /** The same, in a repository with origin, its fetch failing; git answers as `add` says for the worktree. */
+  function send(add: Planted): Promise<unknown> {
+    return sendWith((args) => {
       if (args[0] === 'remote') return { stdout: 'origin\n' };
       if (args[0] === 'fetch') return { err: refused(128, `fatal: unable to access 'https://someone:${TOKEN}@github.com/o/r.git/': Could not resolve host: github.com\n`) };
       if (args[0] === 'rev-parse' && args.includes('main^{commit}')) return { stdout: 'abc\n' };
       if (args[0] === 'worktree') return add;
       return { err: refused(1, '') };
-    };
-    const chat = (await h.handlers.get('chat:create')!({}, { projectPath: project, title: 'Release' })) as { id: string };
-    return sendToChat(chat.id, 'rebase onto main');
+    });
   }
 
   it.each([
@@ -143,6 +151,30 @@ describe("a chat's first send, whose worktree git cannot make", () => {
   it("3. git's own refusal, cut, as before", async () => {
     const answer = await send({ err: refused(128, `Preparing worktree (new branch 'chat/x')\nfatal: '${os.homedir()}/p/.worktrees/chat-x' already exists\n`) });
     expect(answer).toEqual({ error: 'runner_failed', reason: "Its worktree could not be made: 'chat-x' already exists." });
+  });
+
+  it.each([
+    ['git that is not installed', () => notStarted('ENOENT'), 'the program is not installed'],
+    ['a folder that is no repository', () => refused(128, 'fatal: not a git repository (or any of the parent directories): .git\n'), 'not a git repository (or any of the parent directories): .git'],
+  ])("6. %s: git's reason or the cause in words, not the default branch", async (_label, err, why) => {
+    const answer = await sendWith(() => ({ err: err() }));
+    expect(answer).toEqual({ error: 'runner_failed', reason: `This project's git could not be read: ${why}.` });
+    expect(JSON.stringify(answer)).not.toMatch(new RegExp(`ENOENT|spawn|${os.homedir()}`));
+  });
+
+  it('6. a repository with no remote still starts its chat from its own main', async () => {
+    let added: string[] = [];
+    const answer = await sendWith((args) => {
+      if (args[0] === 'remote') return { stdout: '' };
+      if (args[0] === 'rev-parse' && args.includes('main^{commit}')) return { stdout: 'abc\n' };
+      if (args[0] === 'worktree') {
+        added = args;
+        return { err: refused(128, 'fatal: stopped here by the test\n') };
+      }
+      return { err: refused(1, '') };
+    });
+    expect(added.at(-1)).toBe('main');
+    expect(answer).toEqual({ error: 'runner_failed', reason: 'Its worktree could not be made: stopped here by the test.' });
   });
 });
 

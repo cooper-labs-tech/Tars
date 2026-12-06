@@ -142,7 +142,7 @@ describe('win32: the CLI itself, no shell', () => {
   it('8. a command outside the grammar: LaunchError, cause the tokenizer\'s', () => {
     try { toLaunch("'claude' && calc", cwd, { Path: NODEJS }, 'win32', { fs: disk }); expect.unreachable(); } catch (e) {
       expect(e).toBeInstanceOf(LaunchError);
-      expect((e as LaunchError).code).toBe('command-grammar');
+      expect((e as LaunchError).reason).toBe('command-grammar');
       expect((e as LaunchError).cause).toBeInstanceOf(PosixWordsError);
     }
   });
@@ -150,7 +150,7 @@ describe('win32: the CLI itself, no shell', () => {
   it('8. a binary that does not resolve: LaunchError with the resolver\'s reason', () => {
     try { toLaunch("'gemini' -m 'x'", cwd, { Path: `${NPM};${NODEJS}` }, 'win32', { fs: disk }); expect.unreachable(); } catch (e) {
       expect(e).toBeInstanceOf(LaunchError);
-      expect((e as LaunchError).code).toBe('binary');
+      expect((e as LaunchError).reason).toBe('binary');
       expect((e as LaunchError).binary).toMatchObject({ ok: false, reason: 'not-found', name: 'gemini' });
     }
   });
@@ -159,7 +159,7 @@ describe('win32: the CLI itself, no shell', () => {
     const huge = 'x'.repeat(40_000);
     try { toLaunch(`'claude' -- ${q(huge)}`, cwd, { Path: 'C:\\Users\\Sam Lee\\.local\\bin' }, 'win32', { fs: disk }); expect.unreachable(); } catch (e) {
       expect(e).toBeInstanceOf(LaunchError);
-      expect((e as LaunchError).code).toBe('command-line');
+      expect((e as LaunchError).reason).toBe('command-line');
     }
   });
 });

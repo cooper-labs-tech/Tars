@@ -129,7 +129,7 @@ export interface OneTaskQueue {
     | { state: 'failed'; task: QueuedTask; error: string }
     | undefined;
   /** The run of a task taken from the queue ended before it started: no ledger task will follow. */
-  notStarted(ref: string, error: string): void;
+  notStarted(ref: string, why: string): void;
   /**
    * A task taken from the queue went into the agent's terminal: no ledger task
    * will follow, and nothing more is waited for. `note`: what is not read of
@@ -269,9 +269,9 @@ export function createOneTaskQueue(since: number = Date.now()): OneTaskQueue {
       if (was.error !== undefined) return { state: 'failed', task: was.task, error: was.error };
       return { state: 'starting', task: was.task };
     },
-    notStarted(ref, error) {
+    notStarted(ref, why) {
       const was = taken.get(ref);
-      if (was && !was.taskId && !was.delivered) was.error = error;
+      if (was && !was.taskId && !was.delivered) was.error = why;
     },
     delivered(ref, how, note, now = Date.now()) {
       const was = taken.get(ref);
