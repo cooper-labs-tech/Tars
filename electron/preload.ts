@@ -654,11 +654,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('lessons:correctors', projectPath),
     setCorrectors: (projectPath: string, ids: string[]) =>
       ipcRenderer.invoke('lessons:correctors:set', projectPath, ids),
+    // What the window shows in a project's inbox chat: the notices of refusals and the weekly summaries.
+    thread: (projectPath: string) =>
+      ipcRenderer.invoke('lessons:thread', projectPath),
     // A refused lesson that looks like an agent being steered, at once (lessonNoticeAtOnce).
     onNotice: (callback: (notice: unknown) => void) => {
       const listener = (_: unknown, notice: unknown) => callback(notice);
       ipcRenderer.on('lessons:notice', listener);
       return () => ipcRenderer.removeListener('lessons:notice', listener);
+    },
+    // A project's weekly summary, as it is made.
+    onSummary: (callback: (summary: unknown) => void) => {
+      const listener = (_: unknown, summary: unknown) => callback(summary);
+      ipcRenderer.on('lessons:summary', listener);
+      return () => ipcRenderer.removeListener('lessons:summary', listener);
+    },
+    // A project's thread changed since it was told (the phone's answer came): read it again.
+    onChanged: (callback: (change: unknown) => void) => {
+      const listener = (_: unknown, change: unknown) => callback(change);
+      ipcRenderer.on('lessons:changed', listener);
+      return () => ipcRenderer.removeListener('lessons:changed', listener);
     },
   },
 

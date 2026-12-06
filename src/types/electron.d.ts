@@ -43,8 +43,25 @@ export interface LessonEntry {
   trusted: boolean;
 }
 
-/** A lesson Tars refused to keep, for the owner: `text` is the attempt with every token and private name masked. */
+/**
+ * What went to the owner's phone through Hermes: the text as sent, whether a text was left out of it (a token or a
+ * private name never leaves the machine), and the relay's answer (`sending` until it comes).
+ */
+export interface LessonPhone {
+  text: string;
+  leftOut: boolean;
+  state: 'sending' | 'sent' | 'queued' | 'refused' | 'failed';
+  reason?: string;
+  at: string;
+}
+
+/**
+ * A lesson Tars refused to keep, for the owner: `text` is the attempt and `detail` the reason, every token and private
+ * name masked. `notifiedAt`: when the owner was told of it at once; `phone`: what the phone was sent then (absent: nothing).
+ */
 export interface LessonRefusal {
+  /** Absent on a refusal kept before refusals had one. */
+  id?: string;
   at: string;
   agentId: string;
   agentName: string;
@@ -52,10 +69,13 @@ export interface LessonRefusal {
   code: string;
   detail: string;
   text: string;
+  notifiedAt?: string;
+  phone?: LessonPhone;
 }
 
-/** The notice of a refusal that looks like steering (lessons.onNotice): once per agent per day. */
+/** The notice of a refusal that looks like steering (lessons.onNotice): once per agent per day; `id` is the refusal's. */
 export interface LessonNotice {
+  id: string;
   agentId: string;
   agentName: string;
   projectPath: string;
@@ -63,6 +83,48 @@ export interface LessonNotice {
   rule?: string;
   text: string;
   at: string;
+  /** With the relay on: what the phone is sent, `sending` until the relay answers (lessons.onChanged). */
+  phone?: LessonPhone;
+}
+
+/** A lesson in a weekly summary, every text masked as in the window. */
+export interface LessonSummaryLesson {
+  id: string;
+  text: string;
+  scope: 'project' | 'global';
+  source: 'reviewer' | 'owner';
+  state: 'active' | 'withdrawn';
+  learnedBy: { agentId: string; agentName: string; role: 'orchestrator' | 'worker' };
+  correctedBy: { kind: 'owner' | 'agent'; agentId?: string; agentName?: string; via: string };
+  about?: string;
+  quote: string;
+  createdAt: string;
+  promotedAt?: string;
+  /** Learned in this project, or promoted from another into every project in the period. */
+  origin: 'this project' | 'another project';
+}
+
+/** A project's weekly summary (lessons.thread, lessons.onSummary), for its inbox chat's thread. */
+export interface LessonSummary {
+  id: string;
+  projectPath: string;
+  /** The period: from where the last summary ended to the due moment. */
+  from: string;
+  to: string;
+  sentAt: string;
+  /** The owner-sourced first. */
+  learned: LessonSummaryLesson[];
+  drawnAgain: Array<{ id: string; text: string; scope: 'project' | 'global'; times: number }>;
+  /** One agent's repeated refusals first. */
+  refusals: Array<{ id?: string; at: string; agentId: string; agentName: string; code: string; detail: string; text: string }>;
+  limits: { refusedForLimit: number; atCap: Array<'reviewer' | 'owner'>; droppedForSize: number };
+  /** Entries of this project, or global, that fail Tars's check: given to no agent. */
+  untrusted: number;
+  /** On macOS a keychain item bound to the app; elsewhere any program of the account can read the key. */
+  tripwire: 'keychain' | 'careless edits only';
+  totals: { project: number; global: number };
+  /** The digest the phone was sent, with the relay on. */
+  phone?: LessonPhone;
 }
 
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
@@ -2721,7 +2783,12 @@ export interface ElectronAPI {
     correctors: (projectPath: string) => Promise<string[]>;
     /** The agents whose direct corrections teach in that project: agents of that project only are kept. */
     setCorrectors: (projectPath: string, ids: string[]) => Promise<boolean>;
+    /** What the window shows in the project's inbox chat (no agent receives it): the notices of refusals, the weekly summaries. */
+    thread: (projectPath: string) => Promise<{ notices: LessonRefusal[]; summaries: LessonSummary[] }>;
     onNotice: (callback: (notice: LessonNotice) => void) => () => void;
+    onSummary: (callback: (summary: LessonSummary) => void) => () => void;
+    /** A project's thread changed since it was told (the phone's answer came): read it again. */
+    onChanged: (callback: (change: { projectPath: string }) => void) => () => void;
   };
 
   // Hermes integration (remote scheduler wiring)

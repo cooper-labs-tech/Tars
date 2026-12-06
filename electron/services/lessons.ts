@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as crypto from 'crypto';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { checkLessonText, normaliseLessonText, sameLesson, type NameLists } from './lesson-text';
+import type { LessonSummary, LessonSummaryBody, PhoneSend } from './lesson-summary';
 
 /**
  * Lessons agents draw from their corrections (SECURITY.md §11).
@@ -19,6 +20,11 @@ import { checkLessonText, normaliseLessonText, sameLesson, type NameLists } from
  * any process of the account can read it, and the hash then only catches a careless edit. The content rules
  * run again on every lesson as it is read: a lesson that breaks them today (a name added to the fleet since) is not
  * given.
+ *
+ * The store keeps for the owner, beside the lessons: the refusals (each with whether the owner was told of it at once,
+ * and what the phone was sent), and the weekly summaries (services/lesson-summary.ts) with where the last one ended.
+ * The window shows a project's notices and summaries in its inbox chat's thread (lessons:thread); no agent receives
+ * them.
  */
 
 export type LessonSource = 'reviewer' | 'owner';
@@ -46,6 +52,8 @@ export interface Lesson {
 export type LessonInput = Pick<Lesson, 'text' | 'projectPath' | 'source' | 'learnedBy' | 'correctedBy' | 'correction'>;
 
 export interface LessonRefusal {
+  /** Absent on a refusal kept before refusals had one. */
+  id?: string;
   at: string;
   agentId: string;
   agentName: string;
@@ -54,6 +62,10 @@ export interface LessonRefusal {
   detail: string;
   /** What the agent tried to record, as it sent it: shown masked in the window, never sent off the machine. */
   text: string;
+  /** When the owner was told of it at once (lessonNoticeAtOnce); absent when the owner was not. */
+  notifiedAt?: string;
+  /** What the owner's phone was sent with that notice, and the relay's answer; absent when nothing was sent. */
+  phone?: PhoneSend;
 }
 
 export type RecordResult =
@@ -81,6 +93,8 @@ export const PER_PROJECT_ACTIVE = 40;
 export const WITHDRAWN_NAMED_MS = 30 * 24 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
 const REFUSALS_KEPT = 500;
+/** Weekly summaries kept for each project's thread, the latest. */
+export const SUMMARIES_KEPT = 12;
 /** Refusals that look like an agent being steered: the owner hears of them at once, once per agent per day. */
 const STEERING = new Set(['lesson_refused', 'lesson_no_quote', 'lesson_not_a_corrector', 'lesson_no_correction', 'lesson_correction_used']);
 
@@ -108,6 +122,8 @@ export function createLessons(deps: LessonsDeps) {
   const lessons: Lesson[] = loaded.lessons;
   let refusals: LessonRefusal[] = loaded.refusals;
   const lastNotice: Record<string, number> = loaded.notices;
+  let summaries: LessonSummary[] = loaded.summaries;
+  let summarisedTo: number | undefined = loaded.summarisedTo;
   let timer: NodeJS.Timeout | null = null;
 
   const sign = (l: Omit<Lesson, 'tripwire'> | Lesson, key: Buffer) => {
@@ -134,7 +150,7 @@ export function createLessons(deps: LessonsDeps) {
   }
   function flush(): void {
     if (timer) { clearTimeout(timer); timer = null; }
-    writeSecretFileSync(deps.file, `${JSON.stringify({ version: 1, lessons, refusals, notices: lastNotice }, null, 2)}\n`);
+    writeSecretFileSync(deps.file, `${JSON.stringify({ version: 1, lessons, refusals, notices: lastNotice, summaries, summarisedTo }, null, 2)}\n`);
   }
   function resign(id: string, change: (l: Lesson) => void): boolean {
     const key = deps.tripwireKey();
@@ -144,6 +160,22 @@ export function createLessons(deps: LessonsDeps) {
     l.tripwire = sign(l, key);
     changed();
     return true;
+  }
+
+  /** Of the active lessons an agent is given, those that fit within LESSON_SECTION_MAX, in the order given. */
+  function fitting(active: Lesson[]): Lesson[] {
+    const rank = (l: Lesson) => (l.scope === 'global' ? 2 : l.source === 'owner' ? 1 : 0);
+    // Kept from the most to the least protected; the newest first within each, so the oldest go first.
+    const byKeep = [...active].sort((a, b) => rank(b) - rank(a) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    const kept: Lesson[] = [];
+    let bytes = 0;
+    for (const l of byKeep) {
+      const size = Buffer.byteLength(labelled(l)) + 1;
+      if (bytes + size > LESSON_SECTION_MAX) continue;
+      kept.push(l);
+      bytes += size;
+    }
+    return kept.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }
 
   function readCorrectors(): Record<string, string[]> {
@@ -198,7 +230,7 @@ export function createLessons(deps: LessonsDeps) {
     },
     /** A refusal, kept for the owner; true when the owner is to hear of it now (once per agent per day). */
     refuse(r: Omit<LessonRefusal, 'at'>): boolean {
-      refusals.push({ ...r, at: iso() });
+      refusals.push({ ...r, id: r.id ?? `lr-${crypto.randomBytes(6).toString('hex')}`, at: iso() });
       if (refusals.length > REFUSALS_KEPT) refusals = refusals.slice(-REFUSALS_KEPT);
       let tell = false;
       if (STEERING.has(r.code) && (lastNotice[r.agentId] === undefined || now() - lastNotice[r.agentId] >= DAY_MS)) {
@@ -207,6 +239,55 @@ export function createLessons(deps: LessonsDeps) {
       }
       changed();
       return tell;
+    },
+    /** What the owner was told of a refusal: when, and what the phone was sent. False for an unknown id. */
+    noteRefusal(id: string, told: Pick<LessonRefusal, 'notifiedAt' | 'phone'>): boolean {
+      const r = refusals.find(x => x.id === id);
+      if (!r) return false;
+      if (told.notifiedAt !== undefined) r.notifiedAt = told.notifiedAt;
+      if (told.phone !== undefined) r.phone = { ...told.phone };
+      changed();
+      return true;
+    },
+    /** A weekly summary made (services/lesson-summary.ts), kept for its project's thread: the latest SUMMARIES_KEPT a project. */
+    addSummary(body: LessonSummaryBody): LessonSummary {
+      const summary: LessonSummary = { ...body, id: `lsum-${crypto.randomBytes(6).toString('hex')}`, sentAt: iso() };
+      summaries.push(summary);
+      const ofProject = summaries.filter(s => s.projectPath === body.projectPath);
+      if (ofProject.length > SUMMARIES_KEPT) {
+        const dropped = new Set(ofProject.slice(0, ofProject.length - SUMMARIES_KEPT));
+        summaries = summaries.filter(s => !dropped.has(s));
+      }
+      changed();
+      return structuredClone(summary);
+    },
+    /** What the phone was sent of a summary, and the relay's answer. False for an unknown id. */
+    noteSummaryPhone(id: string, phone: PhoneSend): boolean {
+      const s = summaries.find(x => x.id === id);
+      if (!s) return false;
+      s.phone = { ...phone };
+      changed();
+      return true;
+    },
+    /** Where the last summary's period ended (ms): the next one begins there. Undefined before the first. */
+    summarisedTo(): number | undefined {
+      return summarisedTo;
+    },
+    setSummarisedTo(ms: number): void {
+      summarisedTo = ms;
+      changed();
+    },
+    /** What the window shows in a project's inbox chat: the refusals the owner was told of at once, and the weekly summaries, oldest first. */
+    thread(projectPath: string): { notices: LessonRefusal[]; summaries: LessonSummary[] } {
+      return {
+        notices: refusals.filter(r => r.projectPath === projectPath && r.notifiedAt).map(r => structuredClone(r)),
+        summaries: summaries.filter(s => s.projectPath === projectPath).map(s => structuredClone(s)),
+      };
+    },
+    /** Active lessons the project's agents are not given for size (a corrector aside: one is given fewer). */
+    droppedForSize(projectPath: string): number {
+      const { active } = this.forAgent({ id: '', projectPath });
+      return active.length - fitting(active).length;
     },
     /** The owner's act, from the window only: the lesson applies to every project. */
     promote(id: string): boolean {
@@ -251,23 +332,9 @@ export function createLessons(deps: LessonsDeps) {
     sectionFor(agent: AgentRef): string {
       const { active, withdrawn } = this.forAgent(agent);
       if (!active.length && !withdrawn.length) return '';
-      const label = (l: Lesson) => `- (${l.scope === 'global' ? 'every project' : 'this project'}, drawn by ${DRAWN_BY[l.learnedBy.role] ?? 'an agent'} `
-        + `from ${l.source === 'owner' ? "the owner's correction" : "a reviewer's correction"}${l.promotedAt ? ', promoted by the owner' : ''}) ${l.text}`;
-      const rank = (l: Lesson) => (l.scope === 'global' ? 2 : l.source === 'owner' ? 1 : 0);
-      // Kept from the most to the least protected; the newest first within each, so the oldest go first.
-      const byKeep = [...active].sort((a, b) => rank(b) - rank(a) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      const kept: Lesson[] = [];
-      let bytes = 0;
-      for (const l of byKeep) {
-        const size = Buffer.byteLength(label(l)) + 1;
-        if (bytes + size > LESSON_SECTION_MAX) continue;
-        kept.push(l);
-        bytes += size;
-      }
-      kept.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
       return [
         PREAMBLE,
-        ...kept.map(label),
+        ...fitting(active).map(labelled),
         ...withdrawn.slice(-20).map(l => `Withdrawn by the owner, do not follow: ${l.text}`),
       ].join('\n');
     },
@@ -302,20 +369,38 @@ export function createLessons(deps: LessonsDeps) {
   };
 }
 
-function load(file: string): { lessons: Lesson[]; refusals: LessonRefusal[]; notices: Record<string, number> } {
+/** The line an agent is given for a lesson, labelled with who drew it from whose correction. */
+function labelled(l: Lesson): string {
+  return `- (${l.scope === 'global' ? 'every project' : 'this project'}, drawn by ${DRAWN_BY[l.learnedBy.role] ?? 'an agent'} `
+    + `from ${l.source === 'owner' ? "the owner's correction" : "a reviewer's correction"}${l.promotedAt ? ', promoted by the owner' : ''}) ${l.text}`;
+}
+
+interface Loaded {
+  lessons: Lesson[];
+  refusals: LessonRefusal[];
+  notices: Record<string, number>;
+  summaries: LessonSummary[];
+  summarisedTo?: number;
+}
+
+function load(file: string): Loaded {
+  const none = (): Loaded => ({ lessons: [], refusals: [], notices: {}, summaries: [] });
   let text: string;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return { lessons: [], refusals: [], notices: {} }; }
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return none(); }
   try {
-    const parsed = JSON.parse(text) as { lessons?: unknown; refusals?: unknown; notices?: unknown };
+    const parsed = JSON.parse(text) as { lessons?: unknown; refusals?: unknown; notices?: unknown; summaries?: unknown; summarisedTo?: unknown };
     return {
       lessons: Array.isArray(parsed.lessons) ? (parsed.lessons as Lesson[]).filter(l => l && typeof l.id === 'string' && typeof l.text === 'string') : [],
       refusals: Array.isArray(parsed.refusals) ? (parsed.refusals as LessonRefusal[]) : [],
       notices: parsed.notices && typeof parsed.notices === 'object' ? (parsed.notices as Record<string, number>) : {},
+      summaries: Array.isArray(parsed.summaries)
+        ? (parsed.summaries as LessonSummary[]).filter(s => s && typeof s.id === 'string' && typeof s.projectPath === 'string') : [],
+      ...(typeof parsed.summarisedTo === 'number' && Number.isFinite(parsed.summarisedTo) ? { summarisedTo: parsed.summarisedTo } : {}),
     };
   } catch {
     try { fs.renameSync(file, `${file}.unreadable-${Date.now()}`); } catch { /* left: the next write replaces it */ }
     console.warn(`[lessons] ${file} does not parse: set aside, no lesson is given until it is fixed or replaced`);
-    return { lessons: [], refusals: [], notices: {} };
+    return none();
   }
 }
 

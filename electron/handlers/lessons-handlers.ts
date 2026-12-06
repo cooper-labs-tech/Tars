@@ -12,6 +12,8 @@ import { lessonsStore } from '../services/lessons-runtime';
  * - lessons:withdraw: no longer given; named as withdrawn in every session start for 30 days, and to every running
  *   agent that was given it, at once, by a note from Tars.
  * - lessons:correctors, lessons:correctors:set: the agents whose direct corrections teach in a project.
+ * - lessons:thread: what the window shows in a project's inbox chat: the refusals the owner was told of at once, and the
+ *   weekly summaries (services/lessons-runtime.ts). No agent receives them.
  */
 export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text: string) => boolean | Promise<boolean> }): void {
   ipcMain.handle('lessons:list', () => {
@@ -42,6 +44,10 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
   });
 
   ipcMain.handle('lessons:correctors', (_e, projectPath: unknown) => (typeof projectPath === 'string' ? lessonsStore().correctorsOf(projectPath) : []));
+
+  ipcMain.handle('lessons:thread', (_e, projectPath: unknown) => (
+    typeof projectPath === 'string' ? lessonsStore().thread(projectPath) : { notices: [], summaries: [] }
+  ));
 
   ipcMain.handle('lessons:correctors:set', (_e, projectPath: unknown, ids: unknown) => {
     if (typeof projectPath !== 'string' || !Array.isArray(ids)) return false;
