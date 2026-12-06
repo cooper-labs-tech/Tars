@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useId, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { AriaAttributes, InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes, ReactNode } from 'react';
+import type { AriaAttributes, InputHTMLAttributes, Ref, SelectHTMLAttributes, TextareaHTMLAttributes, ReactNode } from 'react';
 
 /**
  * What names a field, and what describes it, by id: the words above it (a
@@ -115,9 +115,13 @@ const border = (error?: boolean) =>
   error ? 'border-danger focus:border-danger' : 'border-border-accent focus:border-primary';
 
 /** The words above a field. In a Field they name it; outside one they are a caption and point at nothing. */
-export function Label({ children }: { children: ReactNode }) {
+export function Label({ children, visuallyHidden }: {
+  children: ReactNode;
+  /** Names the field for a screen reader and is drawn nowhere: for a frame that draws no words above its field. */
+  visuallyHidden?: boolean;
+}) {
   const names = useContext(FieldNames);
-  return <label id={names?.label} htmlFor={names?.control} className="block text-[13.5px] font-medium text-text-secondary mb-2">{children}</label>;
+  return <label id={names?.label} htmlFor={names?.control} className={visuallyHidden ? 'sr-only' : 'block text-[13.5px] font-medium text-text-secondary mb-2'}>{children}</label>;
 }
 
 /** The caption under a field in its error state. Pair with `error` on the field itself; in a Field, it describes it. */
@@ -177,4 +181,26 @@ export function Select({ className = '', children, width = 'full', error, ...res
 export function Textarea({ className = '', width = 'full', error, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldProps) {
   const named = useFieldName(rest, error);
   return <textarea className={`${BASE} ${READ_ONLY} ${WIDTHS[width]} ${border(error)} py-2.5 resize-y ${className}`} {...rest} {...named} />;
+}
+
+/*
+ * Fields drawn by their call site and named like the three above, by the
+ * Field around them: for a surface whose frames draw their own fields (the
+ * Vault's folder tree and editor), where Input's box would redraw them. They
+ * add nothing to the look; what they bring is the name (board 14 of the
+ * design review, item 4: those fields had only their placeholder).
+ */
+export function PlainInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const named = useFieldName(props);
+  return <input {...props} {...named} />;
+}
+
+export function PlainSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
+  const named = useFieldName(props);
+  return <select {...props} {...named} />;
+}
+
+export function PlainTextarea(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
+  const named = useFieldName(props);
+  return <textarea {...props} {...named} />;
 }

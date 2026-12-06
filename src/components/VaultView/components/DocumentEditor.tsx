@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { VaultDocumentElectron, VaultFolderElectron } from '@/types/electron';
 import { SimpleMarkdown } from './MarkdownRenderer';
+import { Field, Label, PlainInput, PlainSelect, PlainTextarea } from '@/components/ui';
 
 interface DocumentEditorProps {
   document?: VaultDocumentElectron | null;
@@ -268,21 +269,27 @@ export default function DocumentEditor({ document, folders, defaultFolderId, onS
       {/* Editor form */}
       <div className="flex-1 overflow-y-auto">
         <div className="px-4 lg:px-6 py-5 space-y-4">
-          {/* Title */}
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Document title..."
-            className="w-full text-sm bg-secondary border border-border rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
-            autoFocus
-          />
+          {/* Title. Each field of the form is named by a label no frame draws:
+              they had only their placeholder, which goes as soon as one types,
+              and the folder nothing (board 14 of the design review, item 4). */}
+          <Field>
+            <Label visuallyHidden>Title</Label>
+            <PlainInput
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Document title..."
+              className="w-full text-sm bg-secondary border border-border rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
+              autoFocus
+            />
+          </Field>
 
           {/* Meta row: folder + tags */}
           <div className="flex items-center gap-4 pb-4 border-b border-border">
-            <div className="flex items-center gap-2 min-w-0">
+            <Field className="flex items-center gap-2 min-w-0">
               <FolderOpen className="w-4 h-4 text-muted-foreground shrink-0" />
-              <select
+              <Label visuallyHidden>Folder</Label>
+              <PlainSelect
                 value={folderId || ''}
                 onChange={(e) => setFolderId(e.target.value || null)}
                 className="text-sm bg-secondary border border-border rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
@@ -291,19 +298,20 @@ export default function DocumentEditor({ document, folders, defaultFolderId, onS
                 {folders.map(f => (
                   <option key={f.id} value={f.id}>{f.name}</option>
                 ))}
-              </select>
-            </div>
+              </PlainSelect>
+            </Field>
 
-            <div className="flex items-center gap-2 flex-1 min-w-0">
+            <Field className="flex items-center gap-2 flex-1 min-w-0">
               <Tag className="w-4 h-4 text-muted-foreground shrink-0" />
-              <input
+              <Label visuallyHidden>Tags</Label>
+              <PlainInput
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder="Tags (comma-separated)..."
                 className="flex-1 text-sm bg-secondary border border-border rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
               />
-            </div>
+            </Field>
           </div>
 
           {/* Markdown editor */}
@@ -389,15 +397,18 @@ export default function DocumentEditor({ document, folders, defaultFolderId, onS
 
             {/* Content area */}
             {activeTab === 'write' ? (
-              <textarea
-                ref={textareaRef}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                placeholder="Write your document content here..."
-                className="w-full min-h-[400px] text-sm bg-transparent outline-none !border-none text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none leading-relaxed font-mono p-4"
-                style={{ height: 'calc(100vh - 380px)' }}
-              />
+              <Field>
+                <Label visuallyHidden>Content</Label>
+                <PlainTextarea
+                  ref={textareaRef}
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  onKeyDown={handleTextareaKeyDown}
+                  placeholder="Write your document content here..."
+                  className="w-full min-h-[400px] text-sm bg-transparent outline-none !border-none text-foreground placeholder:text-muted-foreground/40 focus:outline-none resize-none leading-relaxed font-mono p-4"
+                  style={{ height: 'calc(100vh - 380px)' }}
+                />
+              </Field>
             ) : (
               <div
                 className="p-4 min-h-[400px]"

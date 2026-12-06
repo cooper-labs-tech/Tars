@@ -11,6 +11,7 @@ import {
   FileText,
   Plus,
 } from 'lucide-react';
+import { Field, Label, PlainInput } from '@/components/ui';
 import type { VaultFolderElectron, VaultDocumentElectron } from '@/types/electron';
 
 function parseTags(tagsStr: string): string[] {
@@ -86,6 +87,9 @@ function FolderNode({ folder, childFolders, allFolders, documents, selectedFolde
   const [expanded, setExpanded] = useState(false);
   const [showNewSubfolder, setShowNewSubfolder] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Delete folder comes back with the focus once a delete is cancelled: it
+  // unmounts while confirm and cancel ask, and the focus went with it.
+  const [deleteCancelled, setDeleteCancelled] = useState(false);
   const [newSubfolderName, setNewSubfolderName] = useState('');
   const isSelected = selectedFolderId === folder.id;
   const folderDocs = documents.filter(d => d.folder_id === folder.id);
@@ -106,35 +110,45 @@ function FolderNode({ folder, childFolders, allFolders, documents, selectedFolde
 
   return (
     <div>
+      {/* The folder and its actions side by side, in one row: the folder is a
+          button that selects and opens it, the actions sit beside it. The row
+          was one div role="button" holding the actions, controls in a control
+          that a screen reader reads as one (board 14 of the design review,
+          item 3), and Enter only selected the folder. The actions show on
+          hover as before, and while the keyboard's focus is in the row, where
+          Tab reached them invisible (item 1). */}
       <div
-        onClick={() => { onSelectFolder(folder.id); setExpanded(prev => !prev); }}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelectFolder(folder.id); }}
-        className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-left text-sm transition-colors group cursor-pointer select-none ${
+        className={`group/row flex items-center rounded text-sm transition-colors ${
           isSelected
-            ? 'bg-primary/10 text-foreground font-medium rounded'
-            : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50 rounded'
+            ? 'bg-primary/10 text-foreground font-medium'
+            : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
         }`}
-        style={{ paddingLeft: `${8 + depth * 16}px` }}
       >
-        <span
-          onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
-          className="shrink-0 hover:text-foreground p-0.5"
+        <button
+          type="button"
+          onClick={() => { onSelectFolder(folder.id); setExpanded(prev => !prev); }}
+          aria-expanded={hasContent ? expanded : undefined}
+          className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 pr-1.5 text-left cursor-pointer select-none"
+          style={{ paddingLeft: `${8 + depth * 16}px` }}
         >
-          {expanded && hasContent
-            ? <ChevronDown className="w-3 h-3" />
-            : <ChevronRight className="w-3 h-3" />
-          }
-        </span>
-        <Folder className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-primary' : ''}`} />
-        <span className="truncate flex-1">{folder.name}</span>
-        {unreadCount > 0 && (
-          <span className="shrink-0 min-w-[18px] h-[18px] flex items-center justify-center text-[10px] font-medium bg-primary text-primary-foreground px-1">
-            {unreadCount}
+          <span
+            onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
+            className="shrink-0 hover:text-foreground p-0.5"
+          >
+            {expanded && hasContent
+              ? <ChevronDown className="w-3 h-3" />
+              : <ChevronRight className="w-3 h-3" />
+            }
           </span>
-        )}
-        <span className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0">
+          <Folder className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-primary' : ''}`} />
+          <span className="truncate flex-1">{folder.name}</span>
+          {unreadCount > 0 && (
+            <span className="shrink-0 min-w-[18px] h-[18px] flex items-center justify-center text-[10px] font-medium bg-primary text-primary-foreground px-1">
+              {unreadCount}
+            </span>
+          )}
+        </button>
+        <span className="opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100 flex items-center gap-0.5 shrink-0 pr-2">
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -149,7 +163,9 @@ function FolderNode({ folder, childFolders, allFolders, documents, selectedFolde
           {/* Two clicks, like deleting a single document one panel over. This
               one fired on the first click and cascades: the folder's subfolders
               go with it and the documents inside are orphaned. The heavier of
-              the two actions had the lighter gate. */}
+              the two actions had the lighter gate. While it asks, the focus
+              waits on cancel: Delete folder is gone from under it, and on
+              confirm a second Enter would delete everything unasked. */}
           {confirmDelete ? (
             <>
               <button
@@ -160,7 +176,8 @@ function FolderNode({ folder, childFolders, allFolders, documents, selectedFolde
                 confirm
               </button>
               <button
-                onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); }}
+                autoFocus
+                onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); setDeleteCancelled(true); }}
                 className="px-1 font-mono text-[10px] text-muted-foreground hover:text-foreground"
               >
                 cancel
@@ -168,6 +185,7 @@ function FolderNode({ folder, childFolders, allFolders, documents, selectedFolde
             </>
           ) : (
             <button
+              autoFocus={deleteCancelled}
               onClick={(e) => { e.stopPropagation(); setConfirmDelete(true); }}
               className="p-0.5 hover:text-danger transition-opacity"
               title="Delete folder"
@@ -238,26 +256,29 @@ function FolderNode({ folder, childFolders, allFolders, documents, selectedFolde
 
             {/* Inline subfolder creation */}
             {showNewSubfolder && (
-              <div style={{ paddingLeft: `${8 + (depth + 1) * 16}px` }} className="pr-2 py-1">
-                <input
-                  type="text"
-                  value={newSubfolderName}
-                  onChange={(e) => setNewSubfolderName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCreateSubfolder();
-                    if (e.key === 'Escape') { setShowNewSubfolder(false); setNewSubfolderName(''); }
-                  }}
-                  onBlur={() => {
-                    if (!newSubfolderName.trim()) {
-                      setShowNewSubfolder(false);
-                      setNewSubfolderName('');
-                    }
-                  }}
-                  placeholder="Subfolder name..."
-                  className="w-full px-2 py-1 text-xs bg-secondary border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary"
-                  autoFocus
-                />
-              </div>
+              <Field className="pr-2 py-1">
+                <div style={{ paddingLeft: `${8 + (depth + 1) * 16}px` }}>
+                  <Label visuallyHidden>Subfolder name</Label>
+                  <PlainInput
+                    type="text"
+                    value={newSubfolderName}
+                    onChange={(e) => setNewSubfolderName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleCreateSubfolder();
+                      if (e.key === 'Escape') { setShowNewSubfolder(false); setNewSubfolderName(''); }
+                    }}
+                    onBlur={() => {
+                      if (!newSubfolderName.trim()) {
+                        setShowNewSubfolder(false);
+                        setNewSubfolderName('');
+                      }
+                    }}
+                    placeholder="Subfolder name..."
+                    className="w-full px-2 py-1 text-xs bg-secondary border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary"
+                    autoFocus
+                  />
+                </div>
+              </Field>
             )}
           </motion.div>
         )}
@@ -359,8 +380,9 @@ export default function FolderTree({ folders, documents, selectedFolderId, selec
 
       {/* New root folder */}
       {showNewFolder ? (
-        <div className="px-2 pt-1">
-          <input
+        <Field className="px-2 pt-1">
+          <Label visuallyHidden>Folder name</Label>
+          <PlainInput
             type="text"
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
@@ -378,7 +400,7 @@ export default function FolderTree({ folders, documents, selectedFolderId, selec
             className="w-full px-2 py-1 text-xs bg-secondary border border-border rounded focus:outline-none focus:ring-1 focus:ring-primary"
             autoFocus
           />
-        </div>
+        </Field>
       ) : (
         <button
           onClick={() => setShowNewFolder(true)}
