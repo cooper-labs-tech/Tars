@@ -7,6 +7,7 @@ import { EventEmitter } from 'events';
 import { BrowserWindow } from 'electron';
 import { App as SlackApp } from '@slack/bolt';
 import { AgentStatus, AppSettings } from '../types';
+import type { NotificationSoundKey } from '../utils';
 import { API_PORT, API_TOKEN_FILE, DATA_DIR, privatePath } from '../constants';
 import { moveOutOfAgentReach } from './settings-secrets';
 import { RouteApp, RouteContext, RouteRequest } from './api-routes';
@@ -278,6 +279,7 @@ export function startApiServer(
     body: string,
     agentId?: string,
     notificationSettings?: { notificationsEnabled: boolean; notificationSounds?: Record<string, string> },
+    kind?: NotificationSoundKey,
   ) => void,
   initAgentPtyCallback: (agent: AgentStatus) => Promise<string>,
   getAppSettings?: () => AppSettings
@@ -530,6 +532,7 @@ export function startApiServer(
         `Port ${API_PORT} is held by another process, so delegation, hooks and MCP servers are offline. Quit the other instance and restart Tars.`,
         undefined,
         settings,
+        'error',
       );
     }
   };

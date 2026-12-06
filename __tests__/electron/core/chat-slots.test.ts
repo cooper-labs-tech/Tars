@@ -87,6 +87,9 @@
  * 29. A refusal that does not pass by itself (in a turn, work owed, a draft
  *     that does not settle) is looked at again, or one that does (a Stop
  *     hook's tail, no process table, a message settling) no longer is.
+ * One sentence on every platform (gap 12, written before the code, 2026-12-06)
+ * 30. The sentence of a full limit says "this Mac" on Windows and Linux, where
+ *     the same limit refuses the same send.
  */
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
@@ -179,13 +182,13 @@ describe('after a crash', () => {
 });
 
 describe('the sentence of a full limit', () => {
-  it('9. says how many, the RAM and the rule, and who works', () => {
+  it('9, 30. says how many, the RAM and the rule, and who works, naming no platform', () => {
     expect(chatLimitSentence(3, 16, 5, ['Release 1.9.4', 'Bug #12', 'Design'])).toBe(
-      '3 chats are already working, the most this Mac runs at once (16 GB of RAM, one chat per 5 GB). '
+      '3 chats are already working, the most this computer runs at once (16 GB of RAM, one chat per 5 GB). '
       + 'Wait for one to finish, or stop one: Release 1.9.4, Bug #12, Design.',
     );
     expect(chatLimitSentence(1, 8, 5, ['Main'])).toBe(
-      '1 chat is already working, the most this Mac runs at once (8 GB of RAM, one chat per 5 GB). '
+      '1 chat is already working, the most this computer runs at once (8 GB of RAM, one chat per 5 GB). '
       + 'Wait for it to finish, or stop it: Main.',
     );
   });

@@ -320,8 +320,69 @@ describe('hooks-routes', () => {
       const sendJson = vi.fn();
       await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'permission_prompt', title: 'Test', message: 'help' }), sendJson, ctx);
 
-      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'help', 'a1', expect.objectContaining({ notifyOnWaiting: true }));
+      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'MyAgent needs your permission to go on', 'a1', expect.objectContaining({ notifyOnWaiting: true }), 'waiting');
       expect(sendJson).toHaveBeenCalledWith({ success: true });
+    });
+
+    // waiting-notification.test.ts, case 11: the CLI's sentence and the name "Claude" never reach the desktop.
+    it('names the agent and its provider, not the CLI\'s "Claude"', async () => {
+      agents.set('a1', makeAgent({ id: 'a1', name: 'Rex', provider: 'deepseek' }));
+      agents.set('a2b3c4d5-0000', makeAgent({ id: 'a2b3c4d5-0000', name: '', provider: 'moonshot' }));
+      const app = makeRouteApp();
+      registerHooksRoutes(app, ctx);
+      const handler = getHandler(app, '/api/hooks/notification');
+
+      await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'permission_prompt', title: 'Claude Code', message: 'Claude needs your permission to use Bash' }), vi.fn(), ctx);
+      await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'idle_prompt', title: 'Claude Code', message: 'Claude is waiting for your input\n' }), vi.fn(), ctx);
+      const nameless = vi.fn();
+      await handler(makeReq({ agent_id: 'a2b3c4d5-0000', session_id: sid('sess'), type: 'idle_prompt', message: '' }), nameless, ctx);
+      expect(nameless).toHaveBeenCalledWith({ success: true });
+
+      expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => [c[0], c[1]])).toEqual([
+        ['Rex needs permission', 'Rex, on DeepSeek, asks permission to use Bash'],
+        ['Rex is waiting', 'Rex, on DeepSeek, is waiting for you'],
+        ['MoonshotAI (Kimi) is waiting', 'MoonshotAI (Kimi) is waiting for you'],
+      ]);
+    });
+
+    // notification-sound.test.ts: each notice says its kind, and the sound is the kind's, whatever the name holds.
+    it('names each notice\'s kind: task-completed "complete", agent-stopped "stop", a prompt "waiting"', async () => {
+      const settings = { notificationsEnabled: true, notifyOnWaiting: true, notifyOnComplete: true, notifyOnStop: true } as AppSettings;
+      ctx.getAppSettings = () => settings;
+      agents.set('w1', makeAgent({ id: 'w1', name: 'Waiting Room, error permission' }));
+      const app = makeRouteApp();
+      registerHooksRoutes(app, ctx);
+
+      await getHandler(app, '/api/hooks/task-completed')(makeReq({ agent_id: 'w1', session_id: sid('sess') }), vi.fn(), ctx);
+      await getHandler(app, '/api/hooks/agent-stopped')(makeReq({ agent_id: 'w1', session_id: sid('sess') }), vi.fn(), ctx);
+      await getHandler(app, '/api/hooks/notification')(makeReq({ agent_id: 'w1', session_id: sid('sess'), type: 'permission_prompt', message: '' }), vi.fn(), ctx);
+
+      expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => c[4])).toEqual(['complete', 'stop', 'waiting']);
+    });
+
+    // The Audit's S1 and N2 on #790, written before the fix: TaskCompleted's and Stop's notices named the agent
+    // as written (a line break and a bidi mark in the title; a nameless agent "Agent kimi-1"), and their bodies
+    // passed on the task and the CLI's last output as they came.
+    it('names TaskCompleted\'s and Stop\'s agent as the other notices do, and puts their bodies on one line', async () => {
+      const RLO = String.fromCodePoint(0x202e);
+      const settings = { notificationsEnabled: true, notifyOnComplete: true, notifyOnStop: true } as AppSettings;
+      ctx.getAppSettings = () => settings;
+      agents.set('rex-1', makeAgent({ id: 'rex-1', name: `Rex${RLO}\n\tthe second line`, provider: 'deepseek', currentTask: `fix the\nbug${RLO}`, lastCleanOutput: 'Done.\r\nAll green' }));
+      agents.set('kimi-1', makeAgent({ id: 'kimi-1', name: '', provider: 'moonshot' }));
+      const app = makeRouteApp();
+      registerHooksRoutes(app, ctx);
+
+      for (const id of ['rex-1', 'kimi-1']) {
+        await getHandler(app, '/api/hooks/task-completed')(makeReq({ agent_id: id, session_id: sid('sess') }), vi.fn(), ctx);
+        await getHandler(app, '/api/hooks/agent-stopped')(makeReq({ agent_id: id, session_id: sid('sess') }), vi.fn(), ctx);
+      }
+
+      expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => [c[0], c[1]])).toEqual([
+        ['Rex the second line finished', 'Done: fix the bug'],
+        ['Rex the second line', 'Done. All green'],
+        ['MoonshotAI (Kimi) finished', 'Task completed successfully.'],
+        ['MoonshotAI (Kimi)', 'Agent has finished and is ready for the next prompt.'],
+      ]);
     });
 
     it('returns 400 when agent_id or type missing', async () => {

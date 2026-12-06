@@ -39,7 +39,7 @@ function human(bytes: number): string {
 /** Why a launch is refused with `free` bytes free, or null when it is not. */
 export function diskRefusal(free: number | null): string | null {
   if (free === null || free >= LAUNCH_MIN_FREE_BYTES) return null;
-  return `Only ${human(free)} free on this disk: Tars starts no agent under ${human(LAUNCH_MIN_FREE_BYTES)}, since a full disk stops the Mac. Free some space (old worktrees, node_modules, release/) and start it again.`;
+  return `Only ${human(free)} free on this disk: Tars starts no agent under ${human(LAUNCH_MIN_FREE_BYTES)}, since a full disk stops the computer. Free some space (old worktrees, node_modules, release/) and start it again.`;
 }
 
 /** Throws the refusal when the disk is nearly full. */

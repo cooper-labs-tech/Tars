@@ -226,7 +226,7 @@ export function reorderAccounts(settings: ClaudeAccountsSettings, ids: unknown):
 
 export function removeAccount(settings: ClaudeAccountsSettings, id: unknown): ClaudeAccountsSettings {
   const target = find(settings, id);
-  if (target.id === DEFAULT_ACCOUNT_ID) throw new Error('Account 1 is the Claude Code account this Mac already uses, and stays.');
+  if (target.id === DEFAULT_ACCOUNT_ID) throw new Error('Account 1 is the Claude Code account this computer already uses, and stays.');
   return withAccounts(settings, settings.accounts.filter(a => a.id !== target.id).map(a => ({ ...a })));
 }
 

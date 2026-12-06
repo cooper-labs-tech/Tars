@@ -143,27 +143,29 @@ export function migrateFromClaudeManager() {
   }
 }
 
-type NotificationSoundKey = 'waiting' | 'complete' | 'stop' | 'error';
+/**
+ * The kind of notice a sound is chosen for, as Settings names them: a
+ * permission or idle prompt, a response finished (Stop hook), a task complete
+ * (TaskCompleted), an error.
+ */
+export type NotificationSoundKey = 'waiting' | 'complete' | 'stop' | 'error';
 
-// Resolve which sound key to use based on notification title heuristics
-function inferSoundKey(title: string): NotificationSoundKey | undefined {
-  const t = title.toLowerCase();
-  if (t.includes('permission') || t.includes('waiting') || t.includes('attention')) return 'waiting';
-  if (t.includes('finished') || t.includes('response')) return 'stop';
-  if (t.includes('completed') || t.includes('done')) return 'complete';
-  if (t.includes('error')) return 'error';
-  return undefined;
-}
-
+/**
+ * A desktop notification, with the custom sound of its `kind` when the user
+ * chose one. The kind is said by the caller, never read off the title, which
+ * holds the agent's name: "Waiting Room" completing played the waiting sound.
+ * A notice of no kind keeps the system's sound.
+ */
 export function sendNotification(
   title: string,
   body: string,
   agentId?: string,
   appSettings?: { notificationsEnabled: boolean; notificationSounds?: Record<string, string> },
+  kind?: NotificationSoundKey,
 ) {
   if (!appSettings?.notificationsEnabled) return;
 
-  const soundKey = inferSoundKey(title);
+  const soundKey = kind;
   const soundFilePath = soundKey ? appSettings.notificationSounds?.[soundKey] : undefined;
   const fileExists = soundFilePath ? fs.existsSync(soundFilePath) : false;
   const hasCustomSound = !!(soundFilePath && fileExists);

@@ -8,6 +8,7 @@ import { AgentStatus } from '../../types';
 import { broadcastToAllWindows } from '../../utils/broadcast';
 import { scheduleTick } from '../../utils/agents-tick';
 import { oneLine, waitingOnFrom } from '../../utils/waiting-on';
+import { notifiedName, waitingNotification } from '../waiting-notification';
 import { emitAgentStatus, agentStatusEmitter } from '../agent-events';
 import { onTurnEnded, onUsageLimit } from '../claude-accounts/switching';
 import { restPendingOf } from '../../core/agent-asleep';
@@ -367,7 +368,7 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
         console.log(`[hooks] Refused session ${session_id} for ${agent.id}: its CLI (pid ${String(cli_pid)}) is not its terminal's (pid ${terminalPid})`);
         // Where a person can find it (Logs reads the kept output): a refusal
         // that should not have been reads as an agent stuck in its last status.
-        appendAgentOutput(agent, `\r\n[Tars] Refused a session (${session_id}): its CLI (pid ${String(cli_pid)}) is not this terminal's (pid ${terminalPid}). A Claude Code run from inside this agent does not take its session.\r\n`);
+        appendAgentOutput(agent, `\r\n[Tars] Refused a session (${session_id}): its CLI (pid ${String(cli_pid)}) is not this terminal's (pid ${terminalPid}). A CLI run from inside this agent does not take its session.\r\n`);
         sendJson({ success: false, stale: true, foreign: true, agent: { id: agent.id, status: agent.status } });
       };
       const atOnce = ownCliAtOnce(terminalPid, cli_pid, process.platform, execLaunch);
@@ -606,15 +607,16 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     agent.waitingReason = undefined;
     agent.lastActivity = new Date().toISOString();
 
-    const agentName = agent.name || `Agent ${agent.id.slice(0, 6)}`;
-
     // Send native notification if user has completion notifications enabled
     if (ctx.getAppSettings().notificationsEnabled && ctx.getAppSettings().notifyOnComplete) {
+      // Named and said on one line, as every notice is (services/waiting-notification.ts).
+      const task = oneLine(agent.currentTask ?? '');
       ctx.sendNotificationCallback(
-        `${agentName} finished`,
-        agent.currentTask ? `Done: ${agent.currentTask.slice(0, 80)}` : 'Task completed successfully.',
+        `${notifiedName(agent).called} finished`,
+        task ? `Done: ${task.slice(0, 80)}` : 'Task completed successfully.',
         agent.id,
-        ctx.getAppSettings()
+        ctx.getAppSettings(),
+        'complete',
       );
     }
 
@@ -795,12 +797,13 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     }
 
     if (ctx.getAppSettings().notificationsEnabled && ctx.getAppSettings().notifyOnStop) {
-      const agentName = agent.name || `Agent ${agent.id.slice(0, 6)}`;
+      const said = oneLine(agent.lastCleanOutput ?? '');
       ctx.sendNotificationCallback(
-        `${agentName}`,
-        agent.lastCleanOutput ? agent.lastCleanOutput.slice(0, 80) : 'Agent has finished and is ready for the next prompt.',
+        notifiedName(agent).called,
+        said ? said.slice(0, 80) : 'Agent has finished and is ready for the next prompt.',
         agent.id,
-        ctx.getAppSettings()
+        ctx.getAppSettings(),
+        'stop',
       );
     }
 
@@ -842,16 +845,12 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
       sendJson({ success: false, stale: true });
       return;
     }
-    const agentName = agent.name || 'Claude';
-
+    // Said from Tars's record, never in the CLI's words: Claude Code calls
+    // itself "Claude" whatever provider runs it (services/waiting-notification.ts).
     if (type === 'permission_prompt') {
       if (ctx.getAppSettings().notifyOnWaiting) {
-        ctx.sendNotificationCallback(
-          `${agentName} needs permission`,
-          message || 'Claude needs your permission to proceed',
-          agent.id,
-          ctx.getAppSettings()
-        );
+        const { title: said, body } = waitingNotification(agent, type, message);
+        ctx.sendNotificationCallback(said, body, agent.id, ctx.getAppSettings(), 'waiting');
       }
     } else if (type === 'idle_prompt') {
       // The second channel the idle prompt reached. The error notification,
@@ -873,12 +872,8 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
         return;
       }
       if (ctx.getAppSettings().notifyOnWaiting) {
-        ctx.sendNotificationCallback(
-          `${agentName} is waiting`,
-          message || 'Claude is waiting for your input',
-          agent.id,
-          ctx.getAppSettings()
-        );
+        const { title: said, body } = waitingNotification(agent, type, message);
+        ctx.sendNotificationCallback(said, body, agent.id, ctx.getAppSettings(), 'waiting');
       }
     }
 

@@ -13,6 +13,7 @@ import { broadcastToAllWindows } from '../utils/broadcast';
 import { AGENTS_FILE, API_TOKEN_FILE, DATA_DIR, dataPath } from '../constants';
 import { dropRejectedTails, keysHandedToClaude, maskKeyFragments } from './key-fragments';
 import { ensureDataDir, sendNotification } from '../utils';
+import type { NotificationSoundKey } from '../utils';
 import { isSkillName } from '../utils/skill-name';
 import { quoted } from '../utils/reveal';
 import { hasOrchestratorPowers, rolesOnLoad } from './agent-role';
@@ -28,6 +29,8 @@ import { withPath, type DirectLaunch, type Launch } from '../platform';
 import { buildFullPath } from '../utils/path-builder';
 import { cliPathDirs } from '../utils/cli-path-dirs';
 import { getProvider } from '../providers';
+import { notifiedName, waitingNotification } from '../services/waiting-notification';
+import { oneLine } from '../utils/waiting-on';
 import { extractStatusLine } from '../utils/ansi';
 import { carriedByTrim } from '../utils/terminal-modes';
 import { updateSharedJsonSync } from '../utils/shared-file';
@@ -265,7 +268,7 @@ export function handleStatusChangeNotification(
   agent: AgentStatus,
   newStatus: string,
   appSettings: AppSettings,
-  sendNotification: (title: string, body: string, agentId?: string, settings?: { notificationsEnabled: boolean }) => void,
+  sendNotification: (title: string, body: string, agentId?: string, settings?: { notificationsEnabled: boolean }, kind?: NotificationSoundKey) => void,
 ) {
   if (statusNotificationsStopped) return;
   const prevStatus = previousAgentStatus.get(agent.id);
@@ -317,26 +320,26 @@ export function handleStatusChangeNotification(
     previousAgentStatus.set(agent.id, newStatus);
 
     const agentName = currentAgent.name || `Agent ${currentAgent.id.slice(0, 6)}`;
+    // On the desktop, named as the notification route names it (services/waiting-notification.ts).
+    const { called } = notifiedName(currentAgent);
     // Its project's orchestrator and a chat's runner converse with the user,
     // who reads their turns where they happen: no desktop notification for them.
     const conversing = hasOrchestratorPowers(currentAgent);
 
     if (newStatus === 'waiting') {
       if (!conversing && appSettings.notifyOnWaiting) {
-        sendNotification(
-          `${agentName} needs your attention`,
-          'The agent is waiting for your input.',
-          currentAgent.id,
-          appSettings
-        );
+        const { title, body } = waitingNotification(currentAgent, 'idle_prompt', undefined);
+        sendNotification(title, body, currentAgent.id, appSettings, 'waiting');
       }
     } else if (newStatus === 'completed' && appSettings.notifyOnComplete) {
       if (!conversing) {
+        const task = oneLine(currentAgent.currentTask ?? '');
         sendNotification(
-          `${agentName} completed`,
-          currentAgent.currentTask ? `Finished: ${currentAgent.currentTask.slice(0, 50)}...` : 'Task completed successfully.',
+          `${called} completed`,
+          task ? `Finished: ${task.slice(0, 50)}...` : 'Task completed successfully.',
           currentAgent.id,
-          appSettings
+          appSettings,
+          'complete',
         );
       }
     }
@@ -355,10 +358,11 @@ export function handleStatusChangeNotification(
     if (newStatus === 'error' && appSettings.notifyOnError) {
       if (!conversing) {
         sendNotification(
-          `${agentName} encountered an error`,
-          currentAgent.error || 'An error occurred while running.',
+          `${called} encountered an error`,
+          oneLine(currentAgent.error ?? '') || 'An error occurred while running.',
           currentAgent.id,
-          appSettings
+          appSettings,
+          'error',
         );
       }
     }
@@ -1026,7 +1030,7 @@ function scheduleDeliveryCheck(agentId: string, ptyId: string): void {
         saveAgents();
         const settings = readAppSettingsFromDisk();
         sendNotification(
-          `${live.name || 'An agent'}: its start could not be confirmed`,
+          `${notifiedName(live).called}: its start could not be confirmed`,
           `Tars could not confirm in ${DELIVERY_ASK_FOR_MS / 3_600_000} hours that it began its task. It may have run: look at its terminal before sending it again.`,
           live.id, { ...settings, notificationsEnabled: settings.notificationsEnabled === true },
         );

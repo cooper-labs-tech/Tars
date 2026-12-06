@@ -3,6 +3,7 @@ import { BrowserWindow } from 'electron';
 import { App as SlackApp } from '@slack/bolt';
 import { EventEmitter } from 'events';
 import { AgentStatus, AppSettings } from '../../types';
+import type { NotificationSoundKey } from '../../utils';
 
 export interface RouteContext {
   mainWindow: BrowserWindow | null;
@@ -12,7 +13,7 @@ export interface RouteContext {
   slackResponseChannel: string | null;
   slackResponseThreadTs: string | null;
   handleStatusChangeNotificationCallback: (agent: AgentStatus, newStatus: string) => void;
-  sendNotificationCallback: (title: string, body: string, agentId?: string, appSettings?: { notificationsEnabled: boolean; notificationSounds?: Record<string, string> }) => void;
+  sendNotificationCallback: (title: string, body: string, agentId?: string, appSettings?: { notificationsEnabled: boolean; notificationSounds?: Record<string, string> }, kind?: NotificationSoundKey) => void;
   initAgentPtyCallback: (agent: AgentStatus) => Promise<string>;
   agentStatusEmitter: EventEmitter;
 }
