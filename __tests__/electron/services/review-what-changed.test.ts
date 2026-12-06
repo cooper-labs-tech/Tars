@@ -166,10 +166,8 @@ describe('the patch of one file', () => {
   });
 
   it('3. an untracked binary is said to be binary, not shown as text', async () => {
-    const patch = await fileDiff(branch, 'image.bin', 'main');
-
-    expect(patch).toMatch(/binary/i);
-    expect(patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++'))).toEqual([]);
+    // Said in a field of its own (review-binary.test.ts), no longer in git's words as the patch.
+    expect(await fileDiff(branch, 'image.bin', 'main')).toEqual({ patch: '', binary: { bytes: { before: 0, after: 1024 } } });
   });
 
   it('4. a file changed in a commit and again since shows each line once', async () => {
