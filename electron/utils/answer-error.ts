@@ -114,13 +114,25 @@ export function because(code: ErrorCode): string {
 }
 
 /**
- * The answer for a failure: a Refusal's own sentence, or `sentence` with the cause's clause when one fits. Logs the
- * error whole: a machine's at error level (error reports take it, without its words), a Refusal at warn level.
+ * A start that found no terminal left (core/pty-pool.ts NoTerminalLeft): its sentence says how many terminals are in
+ * use and what frees one, and passes as a Refusal's does, as core/ipc-handle.ts passes it. Told by its name, so this
+ * file imports nothing of core/.
+ */
+const isNoTerminalLeft = (err: unknown): err is Error => err instanceof Error && err.name === 'NoTerminalLeft';
+
+/**
+ * The answer for a failure: a Refusal's own sentence (or a full machine's), or `sentence` with the cause's clause when
+ * one fits. Logs the error whole: a machine's at error level (error reports take it, without its words), a Refusal
+ * and a full machine at warn level.
  */
 export function answerError(scope: string, err: unknown, sentence: string): { error: string; code?: ErrorCode } {
   if (err instanceof Refusal) {
     console.warn(`[${scope}] ${err.message}`);
     return err.code ? { error: err.message, code: err.code } : { error: err.message };
+  }
+  if (isNoTerminalLeft(err)) {
+    console.warn(`[${scope}] ${err.message}`);
+    return { error: err.message };
   }
   console.error(`[${scope}] ${sentence}`, err);
   const code = errorCode(err);
