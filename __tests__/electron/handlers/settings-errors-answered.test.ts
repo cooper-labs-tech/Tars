@@ -39,7 +39,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -80,6 +80,11 @@ vi.mock('../../../electron/utils/shared-file', async (importOriginal) => {
     },
   };
 });
+/** A CLI run that fails, as `claude mcp add` can; every other run is the real one. */
+vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../electron/providers/cli-exec')>();
+  return { ...actual, execCli: (...args: Parameters<typeof actual.execCli>) => (plant.cli ? Promise.reject(plant.cli) : actual.execCli(...args)) };
+});
 vi.mock('../../../electron/core/version-probe', () => ({
   probeVersion: async () => { if (plant.version) throw plant.version; return { stdout: 'v1.0.0', stderr: '' }; },
 }));
@@ -110,6 +115,7 @@ import { registerIpcHandlers, type IpcHandlerDependencies } from '../../../elect
 import { registerMcpConfigHandlers } from '../../../electron/handlers/mcp-config-handlers';
 import { registerGwsHandlers } from '../../../electron/handlers/gws-handlers';
 import { registerCLIPathsHandlers } from '../../../electron/handlers/cli-paths-handlers';
+import { setupOrchestratorRemoveHandler, setupOrchestratorSetupHandler, setupOrchestratorStatusHandler } from '../../../electron/services/mcp-orchestrator';
 import type { AppSettings } from '../../../electron/types';
 
 const home = () => os.homedir();
@@ -123,7 +129,7 @@ const notInstalled = () => errno('ENOENT', `spawn ${home()}/bin/nocli ENOENT`, {
 const slackRefused = (said: string) => Object.assign(new Error(`An API error occurred: ${said}`), { code: 'slack_webapi_platform_error', data: { ok: false, error: said } });
 
 /** What no answer may hold. */
-const leaks = () => [home(), 'EACCES', 'ENOTFOUND', 'ECONNREFUSED', 'ENOENT', 'ENOTDIR', 'getaddrinfo', 'planted-host', '127.0.0.1', '31337', 'tk-planted', 'sk-planted', 'Command failed', 'fetch failed', 'invalid_auth', 'channel_not_found', 'Error:', 'boom'];
+const leaks = () => [home(), 'EACCES', 'ENOTFOUND', 'ECONNREFUSED', 'ENOENT', 'ENOTDIR', 'getaddrinfo', 'planted-host', '127.0.0.1', '31337', 'tk-planted', 'sk-planted', 'Command failed', 'fetch failed', 'TypeError', 'ERR_INVALID_ARG_TYPE', 'invalid_auth', 'channel_not_found', 'Error:', 'boom'];
 function clean(answer: Answer) {
   for (const leak of leaks()) expect(answer.error ?? '', leak).not.toContain(leak);
 }
@@ -157,6 +163,9 @@ beforeAll(() => {
   const small = { getAppSettings: () => settings as AppSettings, setAppSettings: (s: AppSettings) => { settings = s; }, saveAppSettings: () => { if (plant.saveApp) throw plant.saveApp; } };
   registerGwsHandlers(small as never);
   registerCLIPathsHandlers(small as never);
+  setupOrchestratorStatusHandler();
+  setupOrchestratorSetupHandler();
+  setupOrchestratorRemoveHandler();
 });
 beforeEach(() => {
   for (const key of Object.keys(plant)) delete plant[key as keyof typeof plant];
@@ -326,6 +335,53 @@ describe('Settings > Tasmania', () => {
     const status = await call('tasmania:getMcpStatus');
     expect(status).toEqual({ configured: false, error: 'Tars could not tell whether Tasmania is set up in the CLIs.' });
     clean(status);
+  });
+});
+
+describe('Settings > the orchestrator', () => {
+  const withResources = process as NodeJS.Process & { resourcesPath?: string };
+  const resources = path.join(os.tmpdir(), `tars-resources-${process.pid}`);
+  const mcpJson = () => path.join(home(), '.claude', 'mcp.json');
+  let before: string | undefined;
+  beforeAll(() => {
+    fs.mkdirSync(path.join(resources, 'mcp-orchestrator', 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(resources, 'mcp-orchestrator', 'dist', 'bundle.js'), '');
+  });
+  beforeEach(() => {
+    before = withResources.resourcesPath;
+    withResources.resourcesPath = resources;
+    plant.cli = commandFailed();
+  });
+  afterEach(() => {
+    withResources.resourcesPath = before;
+    fs.rmSync(mcpJson(), { force: true });
+  });
+
+  it('1, 7. the status, when the path of its server cannot be made', async () => {
+    withResources.resourcesPath = undefined;
+    const status = await call('orchestrator:getStatus');
+    expect(status).toEqual({ configured: false, error: 'Tars could not tell whether the orchestrator is set up.' });
+    clean(status);
+  });
+
+  it('3, 7. the setup, when `claude mcp add` failed and the mcp.json it falls back on is not JSON', async () => {
+    fs.mkdirSync(path.dirname(mcpJson()), { recursive: true });
+    fs.writeFileSync(mcpJson(), '{"mcpServers": {"docs": {"env": {"API_KEY": sk-planted-0123}}}');
+    const answer = await call('orchestrator:setup');
+    expect(answer).toEqual({ success: false, error: '.claude/mcp.json is not valid JSON, so Tars left it as it is and did not add claude-mgr-orchestrator.', code: 'malformed' });
+    clean(answer);
+  });
+
+  it('1, 2, 7. the setup, when `claude mcp add` failed and the system refuses the mcp.json', async () => {
+    plant.sharedJson = refusedByTheSystem();
+    const answer = await call('orchestrator:setup');
+    expect(answer).toEqual({ success: false, error: 'Tars could not set the orchestrator up: the system did not allow it.', code: 'denied' });
+    clean(answer);
+  });
+
+  it('4, 7. a Tars run from its disk image is told so, as before', async () => {
+    withResources.resourcesPath = '/Volumes/Tars/Tars.app/Contents/Resources';
+    expect(await call('orchestrator:setup')).toEqual({ success: false, error: 'Tars is running from its disk image or a temporary copy. Move it to Applications, open it from there, then set up the orchestrator.' });
   });
 });
 
