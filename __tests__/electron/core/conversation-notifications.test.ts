@@ -28,6 +28,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  *    provider: two names for one agent, and a blank name gives a blank title.
  * 6. The waiting notice says "The agent is waiting for your input", Claude
  *    Code's words, where the route names who waits and on what provider.
+ * 7. (The Audit's N1 on #790) A notice's sound is read off its title, so a
+ *    name holding "error" or "waiting" picks it: each notice says its kind
+ *    (utils/index.ts, notification-sound.test.ts).
  */
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -96,6 +99,18 @@ describe("a worker's notices, in the route's words", () => {
       ['Rex the second line is waiting', 'Rex the second line, on DeepSeek, is waiting for you', 'rex'],
       ['MoonshotAI (Kimi) completed', 'Task completed successfully.', 'kimi'],
       ['An agent encountered an error', 'An error occurred while running.', 'bare'],
+    ]);
+  });
+
+  it('7. says each notice\'s kind, whatever the name holds', async () => {
+    await ends(put('w', { name: 'Error Hunter', role: 'worker' }), 'waiting');
+    await ends(put('c', { name: 'Waiting Room', role: 'worker' }), 'completed');
+    await ends(put('e', { name: 'Permission Fixer', role: 'worker' }), 'error');
+
+    expect(notify.mock.calls.map(c => [c[0], c[4]])).toEqual([
+      ['Error Hunter is waiting', 'waiting'],
+      ['Waiting Room completed', 'complete'],
+      ['Permission Fixer encountered an error', 'error'],
     ]);
   });
 });

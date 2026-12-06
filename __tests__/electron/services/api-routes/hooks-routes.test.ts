@@ -320,7 +320,7 @@ describe('hooks-routes', () => {
       const sendJson = vi.fn();
       await handler(makeReq({ agent_id: 'a1', session_id: sid('sess'), type: 'permission_prompt', title: 'Test', message: 'help' }), sendJson, ctx);
 
-      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'MyAgent needs your permission to go on', 'a1', expect.objectContaining({ notifyOnWaiting: true }));
+      expect(ctx.sendNotificationCallback).toHaveBeenCalledWith('MyAgent needs permission', 'MyAgent needs your permission to go on', 'a1', expect.objectContaining({ notifyOnWaiting: true }), 'waiting');
       expect(sendJson).toHaveBeenCalledWith({ success: true });
     });
 
@@ -343,6 +343,21 @@ describe('hooks-routes', () => {
         ['Rex is waiting', 'Rex, on DeepSeek, is waiting for you'],
         ['MoonshotAI (Kimi) is waiting', 'MoonshotAI (Kimi) is waiting for you'],
       ]);
+    });
+
+    // notification-sound.test.ts: each notice says its kind, and the sound is the kind's, whatever the name holds.
+    it('names each notice\'s kind: task-completed "complete", agent-stopped "stop", a prompt "waiting"', async () => {
+      const settings = { notificationsEnabled: true, notifyOnWaiting: true, notifyOnComplete: true, notifyOnStop: true } as AppSettings;
+      ctx.getAppSettings = () => settings;
+      agents.set('w1', makeAgent({ id: 'w1', name: 'Waiting Room, error permission' }));
+      const app = makeRouteApp();
+      registerHooksRoutes(app, ctx);
+
+      await getHandler(app, '/api/hooks/task-completed')(makeReq({ agent_id: 'w1', session_id: sid('sess') }), vi.fn(), ctx);
+      await getHandler(app, '/api/hooks/agent-stopped')(makeReq({ agent_id: 'w1', session_id: sid('sess') }), vi.fn(), ctx);
+      await getHandler(app, '/api/hooks/notification')(makeReq({ agent_id: 'w1', session_id: sid('sess'), type: 'permission_prompt', message: '' }), vi.fn(), ctx);
+
+      expect(vi.mocked(ctx.sendNotificationCallback).mock.calls.map(c => c[4])).toEqual(['complete', 'stop', 'waiting']);
     });
 
     it('returns 400 when agent_id or type missing', async () => {
