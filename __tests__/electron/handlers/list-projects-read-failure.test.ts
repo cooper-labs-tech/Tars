@@ -16,6 +16,9 @@ import * as path from 'node:path';
  *    cannot read it, instead of answering its error.
  * 4. Adding or removing a project writes over a projects.json it could not read: the list read as none, and the
  *    file was written back with the one project added, every other one lost. It must refuse and say why.
+ * 5. Over-correction: the Brain's file reader (fs:read-project-files), which takes the same folders as the roots it
+ *    may read under, stops reading an agent's own project when ~/.claude/projects cannot be read. Fewer roots is its
+ *    safe side: it reads what its other roots allow.
  */
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
@@ -47,9 +50,10 @@ const listProjects = () => call('fs:list-projects') as Promise<Array<{ path: str
 const projectsJson = () => path.join(os.homedir(), '.tars', 'projects.json');
 const claudeProjects = () => path.join(os.homedir(), '.claude', 'projects');
 let tmp: string;
+const agents = new Map<string, { id: string; projectPath: string }>();
 
 beforeAll(async () => {
-  const deps = new Proxy({ agents: new Map(), getClaudeSkills: async () => [] } as Record<string, unknown>, {
+  const deps = new Proxy({ agents, getClaudeSkills: async () => [] } as Record<string, unknown>, {
     get(target, key: string) {
       if (key in target) return target[key];
       target[key] = key.endsWith('ptyProcesses') ? new Map() : vi.fn();
@@ -67,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  agents.clear();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -124,6 +129,21 @@ describe('fs:list-projects', () => {
       await expect(listProjects()).rejects.toMatchObject({ code: 'EACCES' });
       const brain = await call('memory:list-projects', []) as { projects: unknown[]; error: string | null };
       expect(brain.error).toEqual(expect.stringContaining('EACCES'));
+    } finally {
+      fs.chmodSync(claudeProjects(), 0o755);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('5. the Brain still reads an agent\'s own project when ~/.claude/projects cannot be read', async () => {
+    const project = path.join(tmp, 'atlas');
+    fs.mkdirSync(project);
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), '# atlas');
+    agents.set('a1', { id: 'a1', projectPath: project });
+    fs.mkdirSync(claudeProjects(), { recursive: true });
+    fs.chmodSync(claudeProjects(), 0o000);
+    try {
+      const read = await call('fs:read-project-files', { paths: [project], relative: ['CLAUDE.md'] }) as { files: Record<string, string> };
+      expect(read.files).toEqual({ [path.join(project, 'CLAUDE.md')]: '# atlas' });
     } finally {
       fs.chmodSync(claudeProjects(), 0o755);
     }
