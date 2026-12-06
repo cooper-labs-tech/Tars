@@ -26,8 +26,17 @@ export const TRAY_PANEL_MARGIN = 8;
  */
 export const TRAY_CLICK_AFTER_BLUR_MS = 300;
 
-/** The dark theme's --bg-primary and --text-primary: the window opens dark. */
-const LAUNCH_OVERLAY = { color: '#121212', symbolColor: '#F5F4F2' } as const;
+/**
+ * What a window paints before its page: the dark theme's background and text
+ * (src/app/globals.css `.dark`, --background and --foreground, the same as its
+ * --bg-primary and --text-primary). The page opens dark unless the user chose
+ * light, which it applies before its first paint; until then a light-theme
+ * user sees this dark.
+ */
+export const LAUNCH_COLOURS = { background: '#0E0E0D', text: '#F4F2EE' } as const;
+
+/** Windows: the caption buttons' colours until WindowsCaption sends the theme's. */
+const LAUNCH_OVERLAY = { color: LAUNCH_COLOURS.background, symbolColor: LAUNCH_COLOURS.text } as const;
 
 /** Whether the Windows desktop shell applies: menu, single instance, close to tray, tray menu. */
 export function isWindowsShell(platform: NodeJS.Platform): boolean {

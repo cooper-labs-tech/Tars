@@ -26,7 +26,7 @@ import {
  *    on there.
  * 2. win32: no overlay, an overlay taller or shorter than 32 px (40 px
  *    overlaps "+ Agent"), or an initial colour that is not the dark launch
- *    theme's background (#121212) and text (#F5F4F2).
+ *    theme's background (#0E0E0D) and text (#F4F2EE), globals.css's `.dark`.
  * 3. The renderer's overlay colours are passed through unchecked: anything
  *    but two `#rrggbb` strings (a CSS name, rgb(), an object, a string
  *    carrying more than a colour) reaches setTitleBarOverlay.
@@ -74,7 +74,7 @@ describe('title bar', () => {
     expect(TITLE_BAR_OVERLAY_HEIGHT).toBe(32);
     expect(titleBarOptions(WIN)).toEqual({
       titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#121212', symbolColor: '#F5F4F2', height: 32 },
+      titleBarOverlay: { color: '#0E0E0D', symbolColor: '#F4F2EE', height: 32 },
     });
   });
 

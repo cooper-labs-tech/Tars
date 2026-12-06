@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import { getAppBasePath } from '../utils';
 import { MIME_TYPES } from '../constants';
 import { localFileServes } from '../utils/window-file-access';
-import { titleBarOptions } from '../platform/desktop-shell';
+import { LAUNCH_COLOURS, titleBarOptions } from '../platform/desktop-shell';
 import { installEditContextMenu } from './edit-context-menu';
 
 // Global reference to the main window
@@ -138,7 +138,8 @@ export function createWindow() {
     // hiddenInset on macOS and Linux. Windows: no frame, the
     // native caption buttons drawn over the window in the theme's background.
     ...titleBarOptions(process.platform),
-    backgroundColor: '#121212',
+    // Until the page paints: the dark theme's background (LAUNCH_COLOURS).
+    backgroundColor: LAUNCH_COLOURS.background,
     // A test run stays out of the way: shown without ever being activated, so
     // the window the author is actually typing in keeps the keyboard. Note the
     // window is still shown, and deliberately so. Nothing about how it renders
