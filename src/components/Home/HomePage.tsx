@@ -114,9 +114,10 @@ export default function HomePage() {
     return <ErrorState title="Tars could not read your agents" onRetry={refresh} />;
   }
   // The same for the projects, which only the page with no agent counts: "no project yet" and Add a project would
-  // ask for them again. With agents, the page shows them and says nothing of the projects. Tars's sentence alone:
+  // ask for them again. With agents, or projects an earlier read brought, the page shows them: an error only when
+  // there is nothing to show (as for the agents above). Tars's sentence alone:
   // what main rejected with is in the console.
-  if (projectsReadFailed && agents.length === 0) {
+  if (projectsReadFailed && agents.length === 0 && projects.length === 0) {
     return <ErrorState title="Tars could not read your projects" onRetry={refreshProjects} />;
   }
 
