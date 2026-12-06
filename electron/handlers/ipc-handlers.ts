@@ -49,7 +49,7 @@ import { withoutRetiredSettings } from '../services/telegram-retired';
 import { messagesWaiting, oweToFirstMessage, writeHumanInput } from '../core/pty-manager';
 import { killPty } from '../core/pty-kill';
 import { agentStatusOnExit, refuseWhileQuitting } from '../core/quit-state';
-import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal } from '../core/agent-manager';
+import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal, agentsRefusal, retryAgentsLoad } from '../core/agent-manager';
 import { extractStatusLine } from '../utils/ansi';
 import { scheduleTick } from '../utils/agents-tick';
 import { emitAgentStatus } from '../services/agent-events';
@@ -346,6 +346,10 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     orchestratorMode?: boolean;
     cliPath?: string;
   }) => {
+    // Before anything is made: no save may write it while Tars could not read agents.json, so it would be gone at
+    // the next launch.
+    const unread = agentsRefusal();
+    if (unread) throw new Error(`${unread}.`);
     const id = uuidv4();
     const { shell, args: shellArgv } = agentShell({ setting: getAppSettings().terminalShell });
 
@@ -1024,6 +1028,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
 
   // Get all agents
   ipcMain.handle('agent:list', async () => {
+    // Never "no agent" for agents Tars could not read: agents.json read again first (a page's Retry), else why not.
+    if (retryAgentsLoad()) throw new Error(`${agentsRefusal()}.`);
     // Without the scrollback. This runs on mount, after every create, start,
     // stop, remove and update, on every agent:complete and on every tick where
     // the count changed - serialising each agent's whole terminal history over

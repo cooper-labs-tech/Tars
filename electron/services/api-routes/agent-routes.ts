@@ -8,7 +8,7 @@ import { redactSecrets } from '../../utils/redact-secrets';
 import { publishedWaitingOn } from '../../utils/waiting-on';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { agents, saveAgents, killStalePty, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch } from '../../core/agent-manager';
+import { agents, saveAgents, killStalePty, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, agentsRefusal } from '../../core/agent-manager';
 import { markNoTerminal } from '../../core/no-terminal';
 import { launchPrompt, noteTurnCut, ptyProcesses, writeProgrammaticInput, type MessageSender } from '../../core/pty-manager';
 import { spawnAgentPty, cliRunningIn } from '../../core/agent-pty';
@@ -2387,6 +2387,12 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     // tasks and billed. Only the MCP calls this route, always as an agent.
     const driver = resolveDriver(req, sendJson);
     if (!driver) return;
+    // No save may write it while Tars could not read agents.json: it would be gone at the next launch.
+    const unread = agentsRefusal();
+    if (unread) {
+      sendJson({ error: `${unread}.` }, 409);
+      return;
+    }
 
     const { projectPath, name, skills = [], character, permissionMode, secondaryProjectPath, provider, model, effort, cliPath } = req.body as {
       projectPath: string;
