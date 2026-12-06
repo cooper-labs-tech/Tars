@@ -469,6 +469,18 @@ describe('Settings > Discord: test token and send test', () => {
     expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'The Discord test did not finish.' });
   });
 
+  it('12. says another failure status in words, with its code, and nothing of what Discord\'s body said', async () => {
+    registerDiscordHandlers({ getAppSettings: () => settings });
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const body = '{"message":"upstream sk-planted-0123 at /Users/someone/discord"}';
+    globalThis.fetch = (async () => new Response(body, { status: 503 })) as typeof fetch;
+    expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'The Discord test failed: the service failed on its side.', code: 'server-error' });
+    globalThis.fetch = (async () => new Response(body, { status: 429 })) as typeof fetch;
+    expect(await ipc.get('discord:test')!({})).toEqual({ success: false, error: 'The Discord test failed: too many requests were made, so try again later.', code: 'busy' });
+    expect(logged.mock.calls.flat().map(String).join(' ')).toContain('sk-planted-0123');
+    logged.mockRestore();
+  });
+
   it('sends a test message to the detected channel, and waits for one', async () => {
     registerDiscordHandlers({ getAppSettings: () => settings });
     expect(await ipc.get('discord:sendTest')!({})).toEqual({ success: false, error: 'No channel yet: mention the bot or send it a direct message first.' });
