@@ -78,6 +78,20 @@ export default function ProjectsPage() {
   const [pendingDefaultPath, setPendingDefaultPath] = useState<string | null>(null);
   // The folder Remove asks about, before it goes.
   const [pendingRemove, setPendingRemove] = useState<{ path: string; name: string } | null>(null);
+  // Where focus goes once a removed project's card, and the panel or question
+  // that had it, are gone: the card still there if Tars found the folder too,
+  // else the next card's Open, the one before, or "+ Project". Never the body.
+  const [refocus, setRefocus] = useState<{ paths: string[] } | null>(null);
+  const addProject = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!refocus) return;
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-project-card]')];
+    const target = refocus.paths
+      .map(p => cards.find(c => c.dataset.projectCard === p)?.querySelector<HTMLElement>('[data-project-open]'))
+      .find(Boolean) ?? addProject.current;
+    target?.focus({ preventScroll: false });
+    setRefocus(null);
+  }, [refocus]);
 
   // A project's panel slides over the page on a scrim, so it is a dialog and a
   // layer (lib/layer-stack), as every dialog is: Escape closes the top layer (a
@@ -247,6 +261,8 @@ export default function ProjectsPage() {
 
   // Remove a custom project, once asked (confirmRemove)
   const handleRemoveProject = (projectPath: string) => {
+    const at = projects.findIndex(p => p.path === projectPath);
+    setRefocus({ paths: [projectPath, ...(at >= 0 ? [projects[at + 1], projects[at - 1]] : [])].flatMap(p => (typeof p === 'string' ? [p] : p ? [p.path] : [])) });
     window.electronAPI?.fs?.removeCustomProject(projectPath);
     setCustomProjects(customProjects.filter(p => p.path !== projectPath));
     if (selectedProject?.path === projectPath) {
@@ -487,7 +503,7 @@ export default function ProjectsPage() {
         title="Projects"
         subtitle="Every folder Tars knows about, and what is running in it."
         actions={hasElectron ? (
-          <Button variant="primary" size="md" onClick={handleAddProject}>
+          <Button ref={addProject} variant="primary" size="md" onClick={handleAddProject}>
             + Project
           </Button>
         ) : undefined}
@@ -507,6 +523,7 @@ export default function ProjectsPage() {
           return (
             <div
               key={project.id}
+              data-project-card={project.path}
               className={`flex flex-col gap-2 border bg-card p-3 transition-colors ${
                 isSelected ? 'border-border-accent' : 'border-border'
               } ${hidden ? 'opacity-50' : ''}`}
@@ -536,6 +553,7 @@ export default function ProjectsPage() {
                 <Button
                   size="sm"
                   className={ROW_ACTION}
+                  data-project-open
                   onClick={() => setSelectedProject(isSelected ? null : project)}
                 >
                   open
