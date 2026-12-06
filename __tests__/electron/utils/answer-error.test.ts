@@ -27,6 +27,15 @@ import { Refusal, errorCode, because, answerError, type ErrorCode } from '../../
  * 9. A Refusal thrown across IPC reads "Refusal: <sentence>": Electron rejects with the error's
  *    toString(), and the window strips only "Error: ". Its name stays Error; main tells it by instanceof.
  * 10. Or, fixed, an Error whose message happens to read like a sentence is shown: only a Refusal passes as it is.
+ *
+ * A service that answers a request with a failure status (answerStatus) is no error, and the flow guard cannot see its
+ * body. Written before answerStatus:
+ * 11. The service's own answer reaches the person: its body (its words, a key it echoes, a path it names), or
+ *    "HTTP <status>". The answer must be the handler's sentence and the status in words, with its code: 401 and 403
+ *    the key was refused (`denied`), 404 not found (`missing`), 429 too many requests (`busy`), 5xx the service failed
+ *    on its side (`server-error`); any other status, the request was refused, and no code.
+ * 12. The body is lost to the developer, or logged at error level, where error reports would take a service's words, or
+ *    logged whole however long it is (a service's error page).
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';

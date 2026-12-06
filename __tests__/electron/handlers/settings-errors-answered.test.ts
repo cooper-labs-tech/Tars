@@ -32,6 +32,11 @@ import * as path from 'node:path';
  *    them, and its code; or a Tars run from its disk image is no longer told so. The removal tries each of its two
  *    steps on its own, so its last catch is reached by nothing it calls: the guard (no-raw-error-answers.test.ts)
  *    reads that answer, and nothing here plants it.
+ * 8. A service that answered a request with a failure is shown its own answer: X's, SocialData's and Jira's tests, and
+ *    Tasmania starting or stopping a model, listing its models or giving its status, answered "HTTP <status>" and the
+ *    start of the body, a third party's text, which can echo a key or name a model's path under the home folder. No
+ *    error carries it, so the flow guard does not see it. Each must answer its sentence and the status in words, with
+ *    its code.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
