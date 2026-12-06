@@ -21,6 +21,11 @@ import * as path from 'node:path';
  *    spawn), which reads as git not installed. A chat's worktree, or an agent's removal, in a project folder deleted
  *    under it says "the program is not installed" and sends the person to install git. safe-git refuses the folder
  *    first, as not found, through safeGit and safeGitSync alike, and git is not started.
+ * 5. An agent's removal whose save of its uncommitted work fails (services/save-worktree-work.ts): the reason it kept
+ *    the worktree carries git's stderr, cut at 300 characters, or the error's message: a remote's credentials, a
+ *    file's full path, a spawn error's text. It must say git's reason through gitRefusal, or the cause in words, and
+ *    keep the worktree's path, which is the user's own folder. Or, over-corrected, Tars's own reason is lost: no free
+ *    wip name left reads as git refusing without saying why.
  *
  * git is planted at safe-git (electron/utils/safe-git.ts), the one way Tars runs it: a case answers the calls it
  * names, and every other call reaches the real git.
@@ -164,6 +169,48 @@ describe("an agent's removal, whose worktree git cannot remove", () => {
     expect(removed.success).toBe(true);
     expect(removed.worktreeKept).toBe(`git could not remove it (${words}), so its worktree was kept at ${wt}`);
     expect(fs.existsSync(wt)).toBe(true);
+  });
+});
+
+describe("an agent's removal whose save fails", () => {
+  /** A repository, and an agent's worktree in it holding work it has not committed. */
+  function dirtyWorktree(): string {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'git-refusal-save-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: { ...process.env, LC_ALL: 'C' } }).toString().trim();
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 't@t.example');
+    git('config', 'user.name', 'T');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one');
+    git('add', '-A');
+    git('commit', '-qm', 'init');
+    const wt = path.join(repo, '.worktrees', 'feat-x');
+    git('worktree', 'add', '-q', wt, '-b', 'feat/x');
+    fs.writeFileSync(path.join(wt, 'a.txt'), 'not committed');
+    put('w1', repo, { worktreePath: wt, branchName: 'feat/x' });
+    return wt;
+  }
+  const kept = async () => (await removeAgent('w1') as { success: boolean; worktreeKept?: string }).worktreeKept;
+
+  it("5. git's reason, cut, or the cause in words, and the worktree's path", async () => {
+    const wt = dirtyWorktree();
+    const stderr = `error: could not lock '${os.homedir()}/private/index.lock' for https://bot:${TOKEN}@git.example.com/r.git\nfatal: index file corrupt`;
+    h.git = (args) => (args[0] === 'read-tree' ? { err: refused(128, stderr) } : undefined);
+    const said = await kept();
+    expect(said).toBe("its uncommitted work could not be saved (could not lock 'index.lock' for https://git.example.com/r.git; index file corrupt), so its worktree was kept at " + wt);
+    expect(said).not.toContain(TOKEN);
+    expect(said).not.toContain('read-tree');
+    expect(fs.readFileSync(path.join(wt, 'a.txt'), 'utf8')).toBe('not committed');
+
+    put('w1', path.dirname(path.dirname(wt)), { worktreePath: wt, branchName: 'feat/x' });
+    h.git = (args) => (args[0] === 'read-tree' ? { err: notStarted('EACCES') } : undefined);
+    expect(await kept()).toBe(`its uncommitted work could not be saved (the system did not allow it), so its worktree was kept at ${wt}`);
+    expect(logged()).toContain(TOKEN);
+  });
+
+  it("5. no free wip name: Tars's own reason", async () => {
+    const wt = dirtyWorktree();
+    h.git = (args) => (args[0] === 'rev-parse' && args.includes('--verify') ? { stdout: 'taken' } : undefined);
+    expect(await kept()).toBe(`its uncommitted work could not be saved (no free name for wip/w1), so its worktree was kept at ${wt}`);
   });
 });
 

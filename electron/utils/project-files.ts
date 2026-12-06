@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';
 import { pathKey } from '../platform/path-compare';
+import { describeSecretFileError } from './secret-file';
 
 /**
  * The folder Tars keeps for each project: ~/.tars/project-files/<key>, with
@@ -60,7 +61,9 @@ export type ProjectFolder = { dir: string; why?: undefined } | { dir: null; why:
  * A project's folder, made if it is not there: what is in it is left as it is.
  * None when the path is not absolute or the folder cannot be made (a full disk,
  * a folder Tars may not write), and why, which an agent's identity then says
- * rather than naming a folder that is not there or blaming the project's path.
+ * rather than naming a folder that is not there or blaming the project's path:
+ * the folder, which is the agent's own, and the cause in Tars's words, written
+ * into the prompt's parentheses; the error itself goes to the log.
  */
 export function ensureProjectFiles(projectPath: string): ProjectFolder {
   const dir = projectFilesDir(projectPath);
@@ -70,8 +73,8 @@ export function ensureProjectFiles(projectPath: string): ProjectFolder {
     moveNotesOut(dir);
     return { dir };
   } catch (err) {
-    console.warn(`[project-files] ${dir} could not be made:`, (err as Error).message);
-    return { dir: null, why: `${dir} could not be made: ${(err as Error).message}` };
+    console.warn(`[project-files] ${dir} could not be made:`, err);
+    return { dir: null, why: `${dir} could not be made: ${describeSecretFileError(err)}` };
   }
 }
 
@@ -83,9 +86,9 @@ const today = () => new Date().toISOString().slice(0, 10);
  * holds reports/ and tools/): its files move, whole and as they are, into
  * reports/notes, or reports/notes-<date> when that is taken. Nothing in it is
  * deleted. An empty notes/ is removed; a notes/ that is a link is left alone.
- * Returns where they went; or what stayed: the folder, when its files could not
- * be moved (the log says why), or a sentence when notes is not a folder; or
- * null when there was nothing to move. Its one caller reads `to` alone.
+ * Returns where they went; or the notes that stayed, when their files could
+ * not be moved or notes is not a folder (the log says why); or null when there
+ * was nothing to move. Its one caller reads `to` alone.
  */
 export function moveNotesOut(dir: string): { to: string } | { left: string } | null {
   const notes = path.join(dir, 'notes');
@@ -95,7 +98,10 @@ export function moveNotesOut(dir: string): { to: string } | { left: string } | n
   } catch {
     return null;
   }
-  if (!stat.isDirectory()) return { left: `${notes} is not a folder: left as it is` };
+  if (!stat.isDirectory()) {
+    console.warn(`[project-files] ${notes} is not a folder: left as it is`);
+    return { left: notes };
+  }
   try {
     if (fs.readdirSync(notes).length === 0) {
       fs.rmdirSync(notes);

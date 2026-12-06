@@ -93,8 +93,10 @@ export async function removeAgent(id: string): Promise<RemovedAgent> {
         console.warn(`[agent:remove] ${worktreeKept}`);
       }
     } catch (err) {
-      worktreeKept = `its uncommitted work could not be saved (${err instanceof Error ? err.message : String(err)}), so its worktree was kept at ${agent.worktreePath}`;
-      console.warn(`[agent:remove] ${worktreeKept}`);
+      // git's reason, its paths cut and a remote's credentials out, or the cause in words; the worktree's path is the
+      // user's own folder.
+      worktreeKept = `its uncommitted work could not be saved (${gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''), err)}), so its worktree was kept at ${agent.worktreePath}`;
+      console.warn(`[agent:remove] ${worktreeKept}`, err);
     }
   }
 

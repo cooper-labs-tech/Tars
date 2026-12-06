@@ -21,6 +21,9 @@
  * (core/pty-pool.ts): a full machine's sentence, Tars's own count, and nothing of any other error.
  * An allowed helper's own body, in the file named beside it in ALLOWED, is not read: it is where an error becomes
  * Tars's words, and its own tests say what it lets through. The same name in another file is read as any function.
+ * One reviewed exception goes through the same way: codexTurnError (services/codex-sessions.ts), a codex turn's
+ * error in the model API's own words, read from codex's session log. A rate limit or a model the account cannot use
+ * is why the turn ended, and what the person must read; codex-sessions.test.ts pins it.
  *
  * Not followed (planted as known limits in the guard's test): an allSettled result's `.reason`, and a child's stdout
  * read on a failure path (`if (r.status !== 0) throw ... r.stdout`).
@@ -53,6 +56,8 @@ const ALLOWED = new Map([
   ['markNoTerminal', 'electron/core/no-terminal.ts'],
   ['noTerminalAnswer', 'electron/core/no-terminal.ts'],
   ['apiAnswerForError', 'electron/core/pty-pool.ts'],
+  // The reviewed exception: see the header.
+  ['codexTurnError', 'electron/services/codex-sessions.ts'],
 ]);
 /** What registers a handler whose throw rejects the window's call (ipcMain.on's listeners answer nothing). */
 const INVOKES = new Set(['handle', 'handleOnce']);

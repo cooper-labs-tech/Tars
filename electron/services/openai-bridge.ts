@@ -563,10 +563,10 @@ export function startOpenAIBridgeServer(): void {
     try {
       await handleMessages(body, res, baseUrl, upstream.resolveApiKey(settings), controller.signal);
     } catch (err) {
-      console.error(`OpenAI bridge error (${upstreamId}):`, err);
       if (!res.headersSent) {
-        sendError(res, 500, 'api_error', String(err));
+        sendError(res, 500, 'api_error', answerError(`openai-bridge ${upstreamId}`, err, 'The bridge could not reach the provider.').error);
       } else {
+        console.error(`OpenAI bridge error (${upstreamId}):`, err);
         res.end();
       }
     }

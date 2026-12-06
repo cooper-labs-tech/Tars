@@ -53,6 +53,12 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    and in their bodies. Each answers any other error with nothing of it (false, undefined, 'Internal server
  *    error'), as no-terminal.test.ts and pty-pool.test.ts show. Or, over-read, a function of one of their names in
  *    another file is let through.
+ * 11. Written before the code: the one reviewed exception, a codex turn's error in the model API's own words (a rate
+ *    limit, a model the account cannot use), which is why the turn ended and what the person must read
+ *    (services/codex-sessions.ts). It comes from codex's session log, not from an error of Tars's, and is counted
+ *    there: its two lines stay listed, and the list never empties. It goes through as a named helper with its home
+ *    file, and the guard's header says why. Or, over-read, the same body under that name in another file is let
+ *    through, or a name as common as `errorText` is let through at every call in every file.
  *
  * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
  * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
@@ -226,5 +232,15 @@ describe('no error\'s own text leaves main', () => {
     expect(NO_TERMINAL_HELPERS.flatMap(([, text]) => rawErrorUses(text, 'electron/services/elsewhere.ts').map(use => use.where)))
       .toEqual(['fn:markNoTerminal', 'fn:noTerminalAnswer', 'fn:apiAnswerForError']);
     expect(rawErrorUses(CATCH('markNoTerminal(agent, err, saveAgents); return { error: (err as Error).message };'), 'planted.ts')).toHaveLength(1);
+  });
+
+  /** codex's turn error, as services/codex-sessions.ts reads it from codex's session log. */
+  const CODEX_TURN_ERROR = "function codexTurnError(error: unknown): string | null { const raw = typeof error === 'string' ? error : null; if (raw === null) return error ? 'the turn failed' : null; try { const inner = JSON.parse(raw) as { error?: { message?: unknown } }; if (typeof inner?.error?.message === 'string') return inner.error.message; } catch { /* codex's own sentence */ } return raw.trim() || 'the turn failed'; }";
+
+  it("11. it counts nothing in codex's turn error, in its own file, and still counts it in another", () => {
+    expect(rawErrorUses(CODEX_TURN_ERROR, 'electron/services/codex-sessions.ts')).toEqual([]);
+    expect(rawErrorUses(CODEX_TURN_ERROR, 'electron/services/elsewhere.ts').map(use => use.where)).toEqual(['fn:codexTurnError', 'fn:codexTurnError']);
+    // A name as common as errorText is no exception anywhere.
+    expect(rawErrorUses(CATCH('return { error: errorText(err) };'), 'planted.ts')).toHaveLength(1);
   });
 });

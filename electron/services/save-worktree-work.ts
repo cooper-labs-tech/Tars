@@ -1,4 +1,5 @@
 import { safeGit } from '../utils/safe-git';
+import { Refusal } from '../utils/answer-error';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -14,12 +15,12 @@ import * as path from 'path';
  * the repository runs. The commit's parent is the worktree's HEAD.
  */
 
-/** git, through safe-git (no hook, filter or fsmonitor of the repository's); `env`: what this call adds, a throwaway index. */
+/**
+ * git, through safe-git (no hook, filter or fsmonitor of the repository's); `env`: what this call adds, a throwaway index.
+ * A failure is safe-git's error, git's stderr on it, which the caller reads through gitRefusal.
+ */
 function git(cwd: string, args: string[], env: Record<string, string | undefined> = {}): Promise<string> {
-  return safeGit(cwd, args, { env, maxBuffer: 16 * 1024 * 1024 }).then(
-    ({ stdout }) => stdout.trim(),
-    (err: { stderr?: string; message?: string }) => { throw new Error(`git ${args[0]} failed: ${String(err.stderr || err.message).trim().slice(0, 300)}`); },
-  );
+  return safeGit(cwd, args, { env, maxBuffer: 16 * 1024 * 1024 }).then(({ stdout }) => stdout.trim());
 }
 
 /** wip/<name>, a ref git takes whatever the agent is called. */
@@ -69,7 +70,7 @@ export async function saveUncommittedWork(worktreePath: string, name: string): P
         return { branch, nestedRepos };
       }
     }
-    throw new Error(`no free name for ${base}`);
+    throw new Refusal(`no free name for ${base}`);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
