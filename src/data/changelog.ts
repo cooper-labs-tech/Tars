@@ -12,6 +12,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-06',
     updates: [
       'Review no longer shows git\'s own line, "Binary files ... differ", as the patch of a binary file.',
+      'Review shows a clean patch in a repository set to always colour git\'s output, rather than lines full of escape codes.',
     ],
   },
   {
