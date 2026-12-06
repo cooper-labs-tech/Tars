@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { comparablePath, lastPathPart, pathsNest, rendererPlatform, splitPath } from '@/lib/display-path';
+import { lastPathPart, pathsNest, rendererPlatform, splitPath } from '@/lib/display-path';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
@@ -16,7 +16,7 @@ import { wakingLine } from '@/lib/asleep-line';
 import { lastActiveLabel } from '@/lib/last-active';
 import { openPtyHeard, type PtyBacklog } from '@/lib/pty-backlog';
 import { ipcReason } from '@/lib/ipc-error';
-import { PROJECTS_CHANGED } from '@/lib/add-project';
+import { ADD_PROJECT_REQUEST, PROJECTS_CHANGED, moveLegacyProjects, refusalWords } from '@/lib/add-project';
 import { currentOpener, openLayer } from '@/lib/layer-stack';
 import type { AgentPermissionMode } from '@/types/agent';
 
@@ -78,6 +78,13 @@ export default function ProjectsPage() {
   const [pendingDefaultPath, setPendingDefaultPath] = useState<string | null>(null);
   // The folder Remove asks about, before it goes.
   const [pendingRemove, setPendingRemove] = useState<{ path: string; name: string } | null>(null);
+  // Main's words when it refused the remove pendingRemove asks about ('' for none), and while it is asked.
+  const [removeRefusal, setRemoveRefusal] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const closeRemove = () => {
+    setPendingRemove(null);
+    setRemoveRefusal(null);
+  };
   // Where focus goes once a removed project's card, and the panel or question
   // that had it, are gone: the card still there if Tars found the folder too,
   // else the next card's Open, the one before, or "+ Project". Never the body.
@@ -212,10 +219,10 @@ export default function ProjectsPage() {
         const legacyRaw = localStorage.getItem(CUSTOM_PROJECTS_KEY);
         if (legacyRaw) {
           const legacy = JSON.parse(legacyRaw) as CustomProject[];
-          for (const p of legacy) {
-            if (p?.path) await window.electronAPI?.fs?.addCustomProject(p.path);
-          }
-          localStorage.removeItem(CUSTOM_PROJECTS_KEY);
+          // What main refused stays here for the next visit, rather than being lost with the old list.
+          const kept = await moveLegacyProjects(legacy, window.electronAPI?.fs?.addCustomProject);
+          if (kept.length) localStorage.setItem(CUSTOM_PROJECTS_KEY, JSON.stringify(kept));
+          else localStorage.removeItem(CUSTOM_PROJECTS_KEY);
         }
       } catch (err) {
         console.error('Failed to migrate custom projects:', err);
@@ -240,30 +247,32 @@ export default function ProjectsPage() {
     };
   }, [readCustomProjects, refreshFolders]);
 
-  // Add a new project
-  const handleAddProject = async () => {
-    if (!openFolderDialog) return;
+  // Add a new project: the sidebar's own add, as Home's, so a folder main refuses is said where B draws it (frame
+  // `B · Home, a folder refused`) and one it adds reaches this page through PROJECTS_CHANGED. The card used to be
+  // added here whatever main answered.
+  const handleAddProject = () => {
+    window.dispatchEvent(new Event(ADD_PROJECT_REQUEST));
+  };
+
+  // Asks main to remove a custom project, once asked (pendingRemove): main's words when it refuses, which the
+  // question then says, keeping the card; null when it is done, and the card goes (dropProject).
+  const askRemove = async (projectPath: string, name: string): Promise<string | null> => {
     try {
-      const selectedPath = await openFolderDialog();
-      if (selectedPath) {
-        const normalizedPath = selectedPath.replace(/\/+$/, '');
-        const existsInCustom = customProjects.some(p => comparablePath(p.path) === comparablePath(normalizedPath));
-        if (!existsInCustom) {
-          const name = lastPathPart(selectedPath) || 'Unknown Project';
-          await window.electronAPI?.fs?.addCustomProject(normalizedPath);
-          setCustomProjects([...customProjects, { path: normalizedPath, name, addedAt: new Date().toISOString() }]);
-        }
-      }
+      const answer = await window.electronAPI?.fs?.removeCustomProject(projectPath);
+      const refused = refusalWords(answer, '');
+      if (refused !== null) console.error(`Main did not remove ${name}:`, answer);
+      return refused;
     } catch (err) {
-      console.error('Failed to add project:', err);
+      // What Electron wraps a throw in stays here: the question says only that it was not removed.
+      console.error(`Tars could not ask main to remove ${name}:`, err);
+      return '';
     }
   };
 
-  // Remove a custom project, once asked (confirmRemove)
-  const handleRemoveProject = (projectPath: string) => {
+  // The card of a project main removed goes, and focus moves to the next card (refocus, above).
+  const dropProject = (projectPath: string) => {
     const at = projects.findIndex(p => p.path === projectPath);
     setRefocus({ paths: [projectPath, ...(at >= 0 ? [projects[at + 1], projects[at - 1]] : [])].flatMap(p => (typeof p === 'string' ? [p] : p ? [p.path] : [])) });
-    window.electronAPI?.fs?.removeCustomProject(projectPath);
     setCustomProjects(customProjects.filter(p => p.path !== projectPath));
     if (selectedProject?.path === projectPath) {
       setSelectedProject(null);
@@ -939,19 +948,31 @@ export default function ProjectsPage() {
       {/* Remove a folder you added: asked first, as the other removals are (board 10, gap 3). */}
       {pendingRemove && (
         <DialogShell
-          onClose={() => setPendingRemove(null)}
+          onClose={closeRemove}
           width={460}
           title={`Remove ${pendingRemove.name}?`}
           subtitle="Tars stops listing this folder. Nothing in it is deleted, and you can add it again."
+          // A remove main refused: the question stays, with main's words, and the card with it, as a create the New
+          // agent dialog could not make (frame `Overlay · New agent · not created`).
+          footerLeft={removeRefusal !== null && (
+            <p role="alert" className="text-xs text-status-error">
+              Not removed{removeRefusal ? `: ${removeRefusal}` : ''}. {pendingRemove.name} is still listed.
+            </p>
+          )}
           footerRight={
             <>
-              <Button variant="secondary" onClick={() => setPendingRemove(null)}>Cancel</Button>
+              <Button variant="secondary" onClick={closeRemove}>Cancel</Button>
               <Button
                 variant="danger"
-                onClick={() => {
-                  const { path } = pendingRemove;
-                  setPendingRemove(null);
-                  handleRemoveProject(path);
+                disabled={removing}
+                onClick={async () => {
+                  const { path, name } = pendingRemove;
+                  setRemoving(true);
+                  const refused = await askRemove(path, name);
+                  setRemoving(false);
+                  if (refused !== null) { setRemoveRefusal(refused); return; }
+                  closeRemove();
+                  dropProject(path);
                 }}
               >
                 {`Remove ${pendingRemove.name}`}

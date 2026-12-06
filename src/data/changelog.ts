@@ -23,6 +23,7 @@ export const CHANGELOG: Release[] = [
       'With the keyboard and a screen reader: a form\'s fields and every switch in Settings are named by their label, a picker\'s list takes the focus when it opens and says which row the arrows are on, the sidebar\'s More, a chat\'s actions, Snooze until and a chat\'s "…" take the focus, move with the arrows and give it back on Escape, a button that cannot act now stays in the Tab order and, where Tars knows why, says why, the search of the chats and the message field of a chat show the focus, More says when What\'s New has something new, and a chats file Tars could not read is read out.',
       'On Projects, a project\'s panel works like a dialog: focus moves into it, Tab stays inside, and Escape closes it and puts focus back on Open. Remove asks first, naming the folder, and says nothing in it is deleted; once it is removed, focus goes to the next project. The folder button says Show in Finder on macOS, Show in Explorer on Windows and Show in folder on Linux.',
       'On Brain, deleting a memory file asks first, naming the file, since it cannot be undone. The file editor has a name a screen reader reads and shows the focus like every other field.',
+      'When Tars cannot remove a project or add a folder, it says so instead of looking done: Remove keeps its question open with the reason and the project stays listed, + Project says it in the sidebar, and a folder chosen for a new agent says it under the row.',
     ],
   },
   {
