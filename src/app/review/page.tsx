@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderX } from 'lucide-react';
 import { Button, LoadingState, PageHeader, Panel } from '@/components/ui';
-import type { ChangedFile, ReviewDiff } from '@/types/electron';
-import { PATCH_LINES, cutNote, patchLines } from '@/lib/review';
+import type { BinaryChange, ChangedFile, ReviewDiff } from '@/types/electron';
+import { PATCH_LINES, binaryWords, cutNote, patchLines } from '@/lib/review';
 import { insidePath } from '@/lib/review-repositories';
 import { pathName, tildePath } from '@/lib/display-path';
 import { RepositoryColumn, type ReviewPick } from '@/components/Review/RepositoryColumn';
@@ -52,6 +52,8 @@ export default function ReviewPage() {
   const [diff, setDiff] = useState<ReviewDiff | null>(null);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [filePatch, setFilePatch] = useState<string>('');
+  // What main knows of the picked file when git reads it as bytes: it has no text, and its pane says so.
+  const [fileBinary, setFileBinary] = useState<BinaryChange | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +75,7 @@ export default function ReviewPage() {
     setError(null);
     setActiveFile(null);
     setFilePatch('');
+    setFileBinary(null);
     setFileError(null);
     try {
       // The files alone (#247): each file's patch is read once it is picked,
@@ -101,13 +104,17 @@ export default function ReviewPage() {
     fileAsked.current = file;
     setActiveFile(file);
     setFilePatch('');
+    setFileBinary(null);
     setFileError(null);
-    const res: { success: boolean; patch?: string; error?: string } | undefined = await window.electronAPI?.review
+    const res: { success: boolean; patch?: string; binary?: BinaryChange; error?: string } | undefined = await window.electronAPI?.review
       ?.file(diff.repo, file, diff.baseBranch ?? undefined)
       .catch((err: unknown) => ({ success: false, error: err instanceof Error ? err.message : String(err) }));
     if (fileAsked.current !== file) return;
     if (res && !res.success) setFileError(res.error || 'unknown error');
-    else setFilePatch(res?.patch || '');
+    else {
+      setFilePatch(res?.patch || '');
+      setFileBinary(res?.binary ?? null);
+    }
   }, [diff]);
 
   // A search result names a file: once its repository's files are read, open it.
@@ -195,26 +202,33 @@ export default function ReviewPage() {
                       {/* The open file is a box the width of the panel's inside, with
                           its path, counts and status in it - not a bare wash. */}
                       <div className="flex-1 min-h-0 overflow-y-auto mt-3 space-y-1">
-                        {diff.files.map(f => (
-                          <button
-                            key={f.path}
-                            onClick={() => openFile(f.path)}
-                            className={`w-full text-left px-2 py-1.5 border text-[11px] font-mono transition-colors ${
-                              f.path === activeFile
-                                ? 'bg-secondary border-border-accent text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            <span className="flex items-center justify-between gap-2">
-                              <span className="truncate">{f.path}</span>
-                              <span className="shrink-0 text-[10px]">
-                                <span className="text-success">+{f.additions}</span>{' '}
-                                <span className="text-danger">-{f.deletions}</span>
+                        {diff.files.map(f => {
+                          const binary = binaryWords(f);
+                          return (
+                            <button
+                              key={f.path}
+                              onClick={() => openFile(f.path)}
+                              className={`w-full text-left px-2 py-1.5 border text-[11px] font-mono transition-colors ${
+                                f.path === activeFile
+                                  ? 'bg-secondary border-border-accent text-foreground'
+                                  : 'border-transparent text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              <span className="flex items-center justify-between gap-2">
+                                <span className="truncate">{f.path}</span>
+                                <span className="shrink-0 text-[10px]">
+                                  {binary ? <span className="text-muted-foreground">{binary}</span> : (
+                                    <>
+                                      <span className="text-success">+{f.additions}</span>{' '}
+                                      <span className="text-danger">-{f.deletions}</span>
+                                    </>
+                                  )}
+                                </span>
                               </span>
-                            </span>
-                            <span className={`block text-[10px] ${statusTone(f.status)}`}>{f.status}</span>
-                          </button>
-                        ))}
+                              <span className={`block text-[10px] ${statusTone(f.status)}`}>{f.status}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </>
                   )}
@@ -229,7 +243,9 @@ export default function ReviewPage() {
                       <p className="text-xs font-mono text-foreground mb-2 sticky top-0 bg-card py-1">{activeFile}</p>
                       {fileError ? (
                         <p className="text-xs text-danger">Could not read this file&apos;s patch: {fileError}</p>
-                      ) : filePatch ? <PatchView patch={filePatch} /> : (
+                      ) : filePatch ? <PatchView patch={filePatch} /> : fileBinary ? (
+                        <p className="text-xs text-muted-foreground">Binary file, no text to show.</p>
+                      ) : (
                         <p className="text-xs text-muted-foreground">No textual change to show for this file.</p>
                       )}
                     </>
