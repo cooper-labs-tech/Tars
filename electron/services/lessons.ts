@@ -27,9 +27,12 @@ import type { LessonSummary, LessonSummaryBody, PhoneSend } from './lesson-summa
  * The window shows a project's notices and summaries in its inbox chat's thread (lessons:thread); no agent receives
  * them.
  *
- * A file Tars cannot read, or that is not the store it writes, is left as it is, with a byte for byte copy beside it
- * (0600, once per content); the window is told by the copy's name (lessons:list), and nothing is written until the
- * file reads again (retryLoad): no empty store ever replaces it without a word. The same rule as agents.json's.
+ * A file Tars cannot read, or that is not the store it writes, whole, is left as it is, with a byte for byte copy beside
+ * it (`<file>.unreadable-<ISO time>`, 0600, once per content); the window is told by the copy's name (lessons:list),
+ * and nothing is written until the file reads again (retryLoad): no empty store ever replaces it without a word. Whole:
+ * an entry or a section this Tars cannot take, or one it does not know (a newer Tars's file), fails the load, since
+ * the next write would put back only what was taken. The correctors file follows the same rule: while it cannot be
+ * read, no corrector is named (every project's are in it) and no agent's correction teaches. agents.json's rule (#813).
  */
 
 export type LessonSource = 'reviewer' | 'owner';
@@ -81,7 +84,10 @@ export interface AgentRef { id: string; projectPath: string }
 
 /** Why the lessons file was not loaded: the window says so (lessons:list), and nothing is written while it holds. */
 export interface LessonsLoadFailure {
-  /** 'unreadable': Tars may not read it (`error`, the system's code); 'unparsable': it is not the store Tars writes. */
+  /**
+   * 'unreadable': Tars may not read it (`error`, the system's code); 'unparsable': it is not the file this Tars writes,
+   * whole (it does not parse, or holds an entry or a section this Tars cannot take or does not know, a newer Tars's).
+   */
   reason: 'unreadable' | 'unparsable';
   /** The name of the byte for byte copy kept beside it, in the same folder; absent when none could be kept. */
   setAside?: string;
@@ -196,15 +202,10 @@ export function createLessons(deps: LessonsDeps) {
     return kept.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }
 
+  /** Every project's correctors; none while the file cannot be read (correctorsLoadFailure says why). */
   function readCorrectors(): Record<string, string[]> {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(deps.correctorsFile, 'utf8')) as { projects?: Record<string, unknown> };
-      const out: Record<string, string[]> = {};
-      for (const [p, ids] of Object.entries(parsed.projects ?? {})) if (Array.isArray(ids)) out[p] = ids.filter((x): x is string => typeof x === 'string');
-      return out;
-    } catch {
-      return {};
-    }
+    const r = loadCorrectors(deps.correctorsFile, now());
+    return r.ok ? r.projects : {};
   }
 
   return {
@@ -417,11 +418,21 @@ export function createLessons(deps: LessonsDeps) {
     correctorsOf(projectPath: string): string[] {
       return readCorrectors()[projectPath] ?? [];
     },
-    /** The window's act only: the agents whose direct corrections teach in this project. */
-    setCorrectors(projectPath: string, ids: string[]): void {
-      const all = readCorrectors();
-      all[projectPath] = [...new Set(ids.filter(x => typeof x === 'string' && x))];
+    /** Why the correctors file cannot be read, read again at each call; undefined when it can, or there is none yet. */
+    correctorsLoadFailure(): LessonsLoadFailure | undefined {
+      const r = loadCorrectors(deps.correctorsFile, now());
+      return r.ok ? undefined : { ...r.failure };
+    },
+    /**
+     * The window's act only: the agents whose direct corrections teach in this project. False, and nothing written,
+     * while the file cannot be read: it holds every project's correctors.
+     */
+    setCorrectors(projectPath: string, ids: string[]): boolean {
+      const r = loadCorrectors(deps.correctorsFile, now());
+      if (!r.ok) return false;
+      const all = { ...r.projects, [projectPath]: [...new Set(ids.filter(x => typeof x === 'string' && x))] };
       writeSecretFileSync(deps.correctorsFile, `${JSON.stringify({ version: 1, projects: all }, null, 2)}\n`);
+      return true;
     },
     flush,
   };
@@ -461,24 +472,64 @@ function load(file: string, now: number): { ok: true; data: Loaded } | { ok: fal
   return { ok: false, failure: { reason: 'unparsable', ...(setAside ? { setAside } : {}) } };
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** The sections this Tars writes in lessons.json. */
+const SECTIONS = new Set(['version', 'lessons', 'refusals', 'notices', 'summaries', 'summarisedTo']);
+
+/**
+ * The store, taken whole or not at all: the next write puts back only what was taken, so anything left out here (an
+ * entry this Tars cannot take, a section in another shape or one it does not know, a newer Tars's file) would be lost.
+ */
 function parse(text: string): Loaded | undefined {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return undefined; }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const parsed = value as { lessons?: unknown; refusals?: unknown; notices?: unknown; summaries?: unknown; summarisedTo?: unknown };
+  if (!isRecord(value)) return undefined;
+  if (value.version !== undefined && value.version !== 1) return undefined;
+  if (Object.keys(value).some(k => !SECTIONS.has(k))) return undefined;
+  const { lessons, refusals = [], notices = {}, summaries = [], summarisedTo } = value;
   // Tars always writes its lessons: a file without the list is not one it wrote.
-  if (!Array.isArray(parsed.lessons)) return undefined;
+  if (!Array.isArray(lessons) || !lessons.every(l => isRecord(l) && typeof l.id === 'string' && typeof l.text === 'string')) return undefined;
+  if (!Array.isArray(refusals) || !isRecord(notices)) return undefined;
+  if (!Array.isArray(summaries) || !summaries.every(s => isRecord(s) && typeof s.id === 'string' && typeof s.projectPath === 'string')) return undefined;
+  if (summarisedTo !== undefined && !(typeof summarisedTo === 'number' && Number.isFinite(summarisedTo))) return undefined;
   return {
-    lessons: (parsed.lessons as Lesson[]).filter(l => l && typeof l.id === 'string' && typeof l.text === 'string'),
-    refusals: Array.isArray(parsed.refusals) ? (parsed.refusals as LessonRefusal[]) : [],
-    notices: parsed.notices && typeof parsed.notices === 'object' ? (parsed.notices as Record<string, number>) : {},
-    summaries: Array.isArray(parsed.summaries)
-      ? (parsed.summaries as LessonSummary[]).filter(s => s && typeof s.id === 'string' && typeof s.projectPath === 'string') : [],
-    ...(typeof parsed.summarisedTo === 'number' && Number.isFinite(parsed.summarisedTo) ? { summarisedTo: parsed.summarisedTo } : {}),
+    lessons: lessons as Lesson[], refusals: refusals as LessonRefusal[], notices: notices as Record<string, number>,
+    summaries: summaries as LessonSummary[], ...(summarisedTo !== undefined ? { summarisedTo: summarisedTo as number } : {}),
   };
 }
 
-/** A byte for byte copy of a file that is not the store, beside it at 0600, once per content: its name, or undefined. */
+/** The correctors file: none at all is no corrector yet; one Tars may not read, or not the list whole, a failure. */
+function loadCorrectors(file: string, now: number): { ok: true; projects: Record<string, string[]> } | { ok: false; failure: LessonsLoadFailure } {
+  let raw: Buffer;
+  try {
+    raw = fs.readFileSync(file);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { ok: true, projects: {} };
+    return { ok: false, failure: { reason: 'unreadable', error: code ?? 'EUNKNOWN' } };
+  }
+  const projects = parseCorrectors(raw.toString('utf8'));
+  if (projects) return { ok: true, projects };
+  const setAside = keepCopy(file, raw, now);
+  return { ok: false, failure: { reason: 'unparsable', ...(setAside ? { setAside } : {}) } };
+}
+
+/** `{ version: 1, projects: { <project path>: [agent ids] } }`, whole, or undefined. */
+function parseCorrectors(text: string): Record<string, string[]> | undefined {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return undefined; }
+  if (!isRecord(value) || (value.version !== undefined && value.version !== 1)) return undefined;
+  if (Object.keys(value).some(k => k !== 'version' && k !== 'projects')) return undefined;
+  const { projects } = value;
+  if (!isRecord(projects)) return undefined;
+  if (!Object.values(projects).every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string'))) return undefined;
+  return projects as Record<string, string[]>;
+}
+
+/**
+ * A byte for byte copy of a file that is not the one Tars writes, beside it at 0600, once per content: its name, or
+ * undefined. Named as agents.json's copies are (#813): the ISO time, its ':' and '.' as '-', then -2, -3 on a clash.
+ */
 function keepCopy(file: string, raw: Buffer, now: number): string | undefined {
   const dir = path.dirname(file);
   const prefix = `${path.basename(file)}.unreadable-`;
@@ -489,8 +540,9 @@ function keepCopy(file: string, raw: Buffer, now: number): string | undefined {
         if (fs.statSync(copy).size === raw.length && fs.readFileSync(copy).equals(raw)) return name;
       } catch { /* another copy */ }
     }
-    let name = `${prefix}${now}`;
-    for (let n = 2; fs.existsSync(path.join(dir, name)); n += 1) name = `${prefix}${now}-${n}`;
+    const time = new Date(now).toISOString().replace(/[:.]/g, '-');
+    let name = `${prefix}${time}`;
+    for (let n = 2; fs.existsSync(path.join(dir, name)); n += 1) name = `${prefix}${time}-${n}`;
     fs.writeFileSync(path.join(dir, name), raw, { flag: 'wx', mode: 0o600 });
     return name;
   } catch (err) {

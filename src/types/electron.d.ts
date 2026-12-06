@@ -2792,16 +2792,23 @@ export interface ElectronAPI {
     /**
      * `loadFailure`: the lessons file could not be loaded, and is left as it is: nothing is listed from it, and nothing
      * is recorded or written until it reads. Each call reads it again first (the window's Retry).
+     * `correctorsLoadFailure`: the correctors file could not be read, and is left as it is: no corrector is listed or
+     * named, and no agent's correction teaches, until it reads.
      */
-    list: () => Promise<{ lessons: LessonEntry[]; refusals: LessonRefusal[]; correctors: Record<string, string[]>; untrusted: number; loadFailure?: LessonsLoadFailure }>;
+    list: () => Promise<{
+      lessons: LessonEntry[]; refusals: LessonRefusal[]; correctors: Record<string, string[]>; untrusted: number;
+      loadFailure?: LessonsLoadFailure; correctorsLoadFailure?: LessonsLoadFailure;
+    }>;
     /** A project lesson applies to every project: false for an unknown or withdrawn one. */
     promote: (id: string) => Promise<boolean>;
     /** No longer given; named as withdrawn for 30 days, and to every running agent given it, at once. */
     withdraw: (id: string) => Promise<boolean>;
-    correctors: (projectPath: string) => Promise<string[]>;
+    /** `loadFailure`: the correctors file could not be read (none listed, none can be named), read again at each call. */
+    correctors: (projectPath: string) => Promise<{ correctors: string[]; loadFailure?: LessonsLoadFailure }>;
     /**
      * The agents whose direct corrections teach in that project. False, and nothing changed, when an id is no agent of
-     * that project (one named before its agent left may stay or go): the list is to be read again.
+     * that project (one named before its agent left may stay or go), or while the correctors file cannot be read: the
+     * list is to be read again.
      */
     setCorrectors: (projectPath: string, ids: string[]) => Promise<boolean>;
     /** What the window shows in the project's inbox chat (no agent receives it): the notices of refusals, the weekly summaries. */

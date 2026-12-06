@@ -1310,10 +1310,14 @@ unseal it without a prompt; on Windows (DPAPI) any process of the account
 unseals it, and on Linux without a secret service safeStorage keeps a fixed
 key: there it catches a careless or partial edit, not a deliberate one
 (section 1: a process of the account is not a boundary). A file Tars may not
-read, or that is not the store, is left as it is, with a byte for byte copy
-beside it (`lessons.json.unreadable-<time>`, 0600, once per content). Nothing
-is given, recorded or written until it reads again, so an empty store never
-replaces it, and the window names the copy, none of its content.
+read, or that is not the store whole (an entry or a section this Tars cannot
+take or does not know, a newer Tars's file), is left as it is, with a byte for
+byte copy beside it (`lessons.json.unreadable-<ISO time>`, 0600, once per
+content), as agents.json is. Nothing is given, recorded or written until it
+reads again, so an empty or partial store never replaces it, and the window
+names the copy, none of its content. The correctors list follows the same
+rule: while it cannot be read, no corrector can be named, since the file holds
+every project's, and no agent's correction teaches.
 
 **What the owner hears.** Every refusal is kept, its text masked (tokens and
 private names). A refusal that looks like an agent being steered (refused text,

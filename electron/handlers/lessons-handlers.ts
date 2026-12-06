@@ -15,6 +15,8 @@ import { maskForWindow } from '../services/lesson-text';
  *   agent that was given it, at once, by a note from Tars.
  * - lessons:correctors, lessons:correctors:set: the agents whose direct corrections teach in a project. A list naming
  *   an agent that is not one of the project is refused whole, and nothing changes (the window says "Not named").
+ *   While the correctors file cannot be read, none is named and naming answers false: lessons:correctors and
+ *   lessons:list say why (`loadFailure`, `correctorsLoadFailure`), by the copy's name, and read it again at each call.
  * - lessons:thread: what the window shows in a project's inbox chat: the refusals the owner was told of at once, and the
  *   weekly summaries (services/lessons-runtime.ts). No agent receives them.
  */
@@ -27,12 +29,14 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
     const projects = new Set([...lessons.map(l => l.projectPath), ...[...agents.values()].map(a => a.projectPath)]);
     // Masked again with today's names: one put on the private list since a refusal was kept is masked too.
     const names = store.names();
+    const correctorsFailure = store.correctorsLoadFailure();
     return {
       lessons,
       refusals: store.refusals().map(r => ({ ...r, text: maskForWindow(r.text, names), detail: maskForWindow(r.detail, names) })),
       correctors: Object.fromEntries([...projects].map(p => [p, store.correctorsOf(p)])),
       untrusted: lessons.filter(l => !l.trusted).length,
       ...(failure ? { loadFailure: failure } : {}),
+      ...(correctorsFailure ? { correctorsLoadFailure: correctorsFailure } : {}),
     };
   });
 
@@ -51,7 +55,12 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
     return true;
   });
 
-  ipcMain.handle('lessons:correctors', (_e, projectPath: unknown) => (typeof projectPath === 'string' ? lessonsStore().correctorsOf(projectPath) : []));
+  ipcMain.handle('lessons:correctors', (_e, projectPath: unknown) => {
+    if (typeof projectPath !== 'string') return { correctors: [] };
+    const store = lessonsStore();
+    const failure = store.correctorsLoadFailure();
+    return { correctors: store.correctorsOf(projectPath), ...(failure ? { loadFailure: failure } : {}) };
+  });
 
   ipcMain.handle('lessons:thread', (_e, projectPath: unknown) => (
     typeof projectPath === 'string' ? lessonsStore().thread(projectPath) : { notices: [], summaries: [] }
@@ -64,7 +73,7 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
     // go; any other id refuses the whole list, and nothing changes.
     const named = new Set(store.correctorsOf(projectPath));
     if (!ids.every(id => named.has(id) || agents.get(id)?.projectPath === projectPath)) return false;
-    store.setCorrectors(projectPath, ids);
-    return true;
+    // False, and nothing written, while the correctors file cannot be read.
+    return store.setCorrectors(projectPath, ids);
   });
 }
