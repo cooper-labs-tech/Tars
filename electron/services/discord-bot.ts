@@ -256,8 +256,8 @@ async function startCommand(text: string, say: Say, appSettings: AppSettings): P
       },
     });
   } catch (err) {
-    console.error('Failed to start agent from Discord:', err);
-    await say(`❌ Failed to start agent: ${err}`);
+    // A start refused on purpose (no room for a chat's runner) is a Refusal, said as it is.
+    await say(`❌ ${answerError('discord', err, 'Tars could not start the agent.').error}`);
   }
 }
 
@@ -301,8 +301,7 @@ const COMMANDS: Array<[(lowerText: string) => boolean, (text: string, say: Say, 
       }
       await say(usageReport(stats as ClaudeUsageStats));
     } catch (err) {
-      console.error('Failed to get usage stats:', err);
-      await say(`❌ Error fetching usage data: ${err}`);
+      await say(`❌ ${answerError('discord', err, 'Tars could not read the usage.').error}`);
     }
   }],
   [lowerText => lowerText.startsWith('start '), startCommand],
@@ -358,8 +357,7 @@ export async function sendToSuperAgentFromDiscord(channelId: string, message: st
       },
     });
   } catch (err) {
-    console.error('Failed to send to Super Agent:', err);
-    await say(`❌ Error: ${err}`);
+    await say(`❌ ${answerError('discord', err, 'Tars could not give the message to the orchestrator.').error}`);
   }
 }
 
@@ -386,7 +384,7 @@ export async function sendDiscordMessage(text: string, settings: AppSettings, ch
     await (channel as unknown as Sendable).send(post(text));
     return { ok: true };
   } catch (err) {
-    return { ok: false, status: 502, error: `Discord refused: ${err instanceof Error ? err.message : String(err)}` };
+    return { ok: false, status: 502, error: answerError('discord', err, 'Tars could not post to Discord.').error };
   }
 }
 

@@ -5,6 +5,7 @@ import { oneLine } from '../../utils/waiting-on';
 import { SLOT_PRIORITIES, type SlotPriority } from '../heavy-slot';
 import { askSlot, giveSlotBack, slotStatus, slotTicketOf } from '../heavy-slot-runtime';
 import type { RouteApp, RouteRequest, SendJson } from './types';
+import { answerError } from '../../utils/answer-error';
 
 /**
  * The heavy-run slot over the local API (services/heavy-slot.ts): what the orchestrator MCP server's heavy_slot_*
@@ -65,7 +66,8 @@ export function registerHeavySlotRoutes(app: RouteApp): void {
       });
       sendJson({ success: true, ticket });
     } catch (err) {
-      sendJson({ error: err instanceof Error ? err.message : String(err) }, 403);
+      // The slot's refusals are Refusals, said as they are; anything else is the machine's (utils/answer-error.ts).
+      sendJson(answerError('heavy-slot', err, 'Tars could not ask for the heavy-run slot.'), 403);
     }
   });
 

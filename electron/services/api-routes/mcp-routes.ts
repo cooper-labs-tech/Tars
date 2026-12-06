@@ -4,6 +4,7 @@ import { chatsReadEnv } from '../../core/chat-inbox';
 import { hasOrchestratorPowers } from '../../core/agent-role';
 import { ORCHESTRATOR_ONLY_MCP, SHARED_MCP_SERVERS, sharedMcpTarget } from '../mcp-shared';
 import type { RouteApp, RouteRequest, SendJson } from './types';
+import { answerError } from '../../utils/answer-error';
 
 /**
  * /api/mcp/<server>: an agent's CLI reaching one of Tars's shared MCP servers (services/mcp-shared.ts). Under /api/,
@@ -65,7 +66,7 @@ function proxy(req: RouteRequest, sendJson: SendJson): void {
     answer.pipe(req.res);
   });
   upstream.on('error', err => {
-    if (!req.res.headersSent) sendJson({ error: `${name} did not answer: ${err.message}` }, 502);
+    if (!req.res.headersSent) sendJson(answerError('mcp', err, `${name} did not answer.`), 502);
     else req.res.destroy();
   });
   // The CLI gone, its call goes too.

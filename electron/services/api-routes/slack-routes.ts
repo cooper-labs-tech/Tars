@@ -1,5 +1,6 @@
 import { RouteApp, RouteContext } from './types';
 import { chatHeadOf } from '../chat-senders';
+import { answerError } from '../../utils/answer-error';
 
 export function registerSlackRoutes(app: RouteApp, ctx: RouteContext): void {
   // POST /api/slack/send
@@ -31,7 +32,7 @@ export function registerSlackRoutes(app: RouteApp, ctx: RouteContext): void {
       await slackApp.client.chat.postMessage(postParams);
       sendJson({ success: true });
     } catch (err) {
-      sendJson({ error: `Failed to send: ${err}` }, 500);
+      sendJson(answerError('slack', err, 'Tars could not send the message to Slack.'), 500);
     }
   });
 }

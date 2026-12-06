@@ -5,6 +5,7 @@ import { hasClaudeHooks } from '../../core/end-of-turn';
 import * as path from 'path';
 import { maskedAsk } from '../permission-asks';
 import { redactSecrets } from '../../utils/redact-secrets';
+import { answerError } from '../../utils/answer-error';
 import { publishedWaitingOn } from '../../utils/waiting-on';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
@@ -270,7 +271,7 @@ async function spawnAgentSessionInSlot(
         return false;
       }
     } catch (err) {
-      sendJson({ error: `Local provider (Tasmania) unavailable: ${err instanceof Error ? err.message : String(err)}` }, 409);
+      sendJson(answerError('tasmania', err, 'Local provider (Tasmania) unavailable.'), 409);
       return false;
     }
   }
@@ -371,7 +372,8 @@ async function spawnAgentSessionInSlot(
       chrome: appSettings.chromeEnabled,
     });
   } catch (err) {
-    sendJson({ error: err instanceof Error ? err.message : 'Invalid agent configuration' }, 400);
+    // A model name the provider refuses is a Refusal (providers/cli-provider.ts modelRefused), said as it is.
+    sendJson(answerError('agent', err, 'Invalid agent configuration.'), 400);
     return false;
   }
 
@@ -2464,7 +2466,8 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     try {
       role = requestedRole(req.body as { role?: unknown; orchestratorMode?: unknown }) ?? 'worker';
     } catch (err) {
-      sendJson({ error: err instanceof Error ? err.message : 'Invalid role' }, 400);
+      // A role that is neither is a Refusal (core/agent-role.ts), said as it is.
+      sendJson(answerError('agent', err, 'Tars could not read the role.'), 400);
       return;
     }
     // An orchestrator is made in the Agents page and nowhere else. Made here,
