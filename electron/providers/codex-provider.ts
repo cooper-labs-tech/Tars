@@ -15,7 +15,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
-import { readAppSettingsFromDisk, shellQuote } from './cli-provider';
+import { readAppSettingsFromDisk, shellQuote, modelRefused } from './cli-provider';
 import { codexRoleArgs } from '../services/mcp-roles';
 import { CODEX_SESSION_ID, codexAccepts, codexEffortArgs, codexHome, codexPermissionArgs, readCodexFlags, readCodexModels } from './codex-cli';
 
@@ -50,7 +50,7 @@ export class CodexProvider implements CLIProvider {
   private modelAndEffort(model: string | undefined, effort: string | undefined): string {
     let args = '';
     if (model) {
-      if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw new Error('Invalid model name');
+      if (!/^[a-zA-Z0-9._:/-]+$/.test(model)) throw modelRefused(model);
       args += ` --model '${model}'`;
     }
     const efforts = codexEffortArgs(effort, model, effort ? readCodexModels(this.configDir) : []);

@@ -12,6 +12,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
+import { modelRefused } from './cli-provider';
 import { updateSharedJsonSync } from '../utils/shared-file';
 
 /**
@@ -67,7 +68,7 @@ export class PiProvider implements CLIProvider {
     // For interactive PTY sessions, launch the TUI (no subcommand).
     if (params.model && params.model !== 'default') {
       if (!/^[a-zA-Z0-9._:\/-]+$/.test(params.model)) {
-        throw new Error('Invalid model name');
+        throw modelRefused(params.model);
       }
       command += ` --model '${params.model}'`;
     }

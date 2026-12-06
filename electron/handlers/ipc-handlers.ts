@@ -548,7 +548,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
   // core/agent-launch.ts.
   const launchInTerminal: AgentLauncher = async (id, prompt, options) => {
     const agent = agents.get(id);
-    if (!agent) throw new Error('Agent not found');
+    if (!agent) throw new Refusal('Agent not found');
 
     // The directory has to exist before anything else happens. Without this we
     // spawned a PTY, built the whole CLI command and wrote
@@ -567,8 +567,9 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
         type: 'status', agentId: id, status: 'error', timestamp: agent.lastActivity,
       });
       scheduleTick();
-      throw new Error(
-        `${agent.name || id} cannot start: its folder ${startDir} no longer exists. ` +
+      // Named by its last segment: the person chose the folder, and its full path holds the account's name.
+      throw new Refusal(
+        `${agent.name || id} cannot start: its folder ${path.basename(startDir)} no longer exists. ` +
         `Point the agent at another folder in its settings, or delete it.`,
       );
     }
@@ -576,7 +577,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
 
     // Validate model name from options to prevent shell injection
     if (options?.model && !/^[a-zA-Z0-9._\-\/:@]+$/.test(options.model)) {
-      throw new Error(`Invalid model name: ${options.model}`);
+      throw new Refusal(`Invalid model name: ${options.model}`);
     }
 
     // win32: a CLI typed by hand into the agent's shell, whose session
@@ -624,7 +625,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
 
       const tasmaniaStatus = await getTasmaniaStatus();
       if (tasmaniaStatus.status !== 'running' || !tasmaniaStatus.endpoint) {
-        throw new Error('Tasmania is not running or no model is loaded. Start a model in Tasmania settings first.');
+        throw new Refusal('Tasmania is not running or no model is loaded. Start a model in Tasmania settings first.');
       }
 
       // Strip /v1 suffix from endpoint. Tasmania's TerminalPanel uses
@@ -639,7 +640,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       // process the export before the claude command runs. Baking vars into pty.spawn()
       // guarantees they're in the process environment from the start.
       // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-      if (!(await apiListening())) throw new Error(NOT_LISTENING);
+      if (!(await apiListening())) throw new Refusal(NOT_LISTENING);
       refuseWhileQuitting('agent terminal');
       const oldPty = ptyProcesses.get(agent.ptyId!);
       if (oldPty) {

@@ -15,7 +15,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
-import { servedPathMatches, shellQuote } from './cli-provider';
+import { servedPathMatches, shellQuote, modelRefused } from './cli-provider';
 import { geminiRoleArgs } from '../services/mcp-roles';
 import { writeSharedJsonSync } from '../utils/shared-file';
 
@@ -44,7 +44,7 @@ export class GeminiProvider implements CLIProvider {
     // Model (Gemini uses -m flag)
     if (params.model) {
       if (!/^[a-zA-Z0-9._:/-]+$/.test(params.model)) {
-        throw new Error('Invalid model name');
+        throw modelRefused(params.model);
       }
       command += ` -m '${params.model}'`;
     }

@@ -9,7 +9,7 @@ import type {
   ProviderModel,
   HookConfig,
 } from './cli-provider';
-import { servedPathMatches, readAppSettingsFromDisk, orchestratorToolFlags, promptOperand, effortFlag, resumeFlags, shellQuote, keyProviderEnv } from './cli-provider';
+import { servedPathMatches, readAppSettingsFromDisk, orchestratorToolFlags, promptOperand, effortFlag, resumeFlags, shellQuote, keyProviderEnv, modelRefused } from './cli-provider';
 import { DATA_DIR } from '../constants';
 import { addMcpServerToJson, removeMcpServerFromJson } from '../utils/mcp-json';
 
@@ -53,7 +53,7 @@ export class ZhipuProvider implements CLIProvider {
     if (params.systemPromptFile && fs.existsSync(params.systemPromptFile)) command += ` --append-system-prompt-file '${params.systemPromptFile.replace(/'/g, "'\\''")}'`;
     command += resumeFlags(params.resumeSessionId, params.forkSession);
     if (params.model && params.model !== 'default') {
-      if (!/^[a-zA-Z0-9._:\/\-]+$/.test(params.model)) throw new Error('Invalid model name');
+      if (!/^[a-zA-Z0-9._:\/\-]+$/.test(params.model)) throw modelRefused(params.model);
       command += ` --model '${this.mapModelForEndpoint(params.model)}'`;
     }
     if (params.verbose) command += ' --verbose';
