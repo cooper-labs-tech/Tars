@@ -27,7 +27,7 @@ export const Toggle = ({ enabled, onChange, disabled, label }: ToggleProps) => (
     } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
   >
     <span
-      className={`block w-[18px] h-[18px] transition-all absolute top-[3px] ${
+      className={`block w-[18px] h-[18px] transition-all motion-reduce:transition-none absolute top-[3px] ${
         enabled ? 'bg-knob left-[23px]' : 'bg-text-muted left-[3px]'
       }`}
     />

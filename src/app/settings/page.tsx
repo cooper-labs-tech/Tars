@@ -2,13 +2,12 @@
 
 import { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useSettings } from '@/hooks/useSettings';
 import { Button, ErrorState, LoadingState, PageHeader } from '@/components/ui';
 import {
   SettingsSidebar,
   SettingsCard,
-  SettingsSubPage,
   InstallTerminalModal,
   GeneralSection,
   TerminalSection,
@@ -317,9 +316,16 @@ function SettingsPageInner() {
         />
 
         {/* Content Area: one bordered card per sub-page, filling the height */}
-        <SettingsSubPage key={activeSection} section={activeSection}>
+        <motion.div
+          key={activeSection}
+          initial={{ opacity: 0, x: 10 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.15 }}
+          className="flex-1 min-w-0 min-h-0 flex flex-col"
+          data-settings-section={activeSection}
+        >
           <SettingsCard>{renderContent()}</SettingsCard>
-        </SettingsSubPage>
+        </motion.div>
       </div>
 
       {/* Installation Terminal Modal */}

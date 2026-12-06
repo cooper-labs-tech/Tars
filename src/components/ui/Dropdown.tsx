@@ -273,7 +273,7 @@ export function Dropdown<T extends string = string>({
           {triggerLabel ?? current?.label ?? placeholder}
         </span>
         <ChevronDown
-          className={`${size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-muted-foreground shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`${size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-muted-foreground shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
         />
       </button>
 

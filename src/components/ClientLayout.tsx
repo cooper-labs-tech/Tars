@@ -2,7 +2,7 @@
 
 import { useStore } from '@/store';
 import { BrandMark } from '@/components/Brand';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
@@ -55,12 +55,17 @@ function loadVaultReadDocs(): Set<string> {
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  // Tray panel is a standalone Electron popup - render without sidebar/chrome
-  if (pathname?.startsWith('/tray-panel')) {
-    return <>{children}</>;
-  }
-
-  return <ClientLayoutInner>{children}</ClientLayoutInner>;
+  // Every framer-motion animation of the app, the tray panel's included,
+  // follows the system's "reduce motion": framer-motion's own default is to
+  // ignore it, and Settings' sub-pages slid, Projects' panel sprang and
+  // Usage's bars grew whatever it said (boards 8, 10 and 12 of the design
+  // review). With it, what moves or grows is set at once and the fades stay.
+  return (
+    <MotionConfig reducedMotion="user">
+      {/* Tray panel is a standalone Electron popup - render without sidebar/chrome */}
+      {pathname?.startsWith('/tray-panel') ? children : <ClientLayoutInner>{children}</ClientLayoutInner>}
+    </MotionConfig>
+  );
 }
 
 function ClientLayoutInner({ children }: { children: React.ReactNode }) {
@@ -279,7 +284,7 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
                   </div>
                   <div className="w-full h-2 bg-secondary overflow-hidden">
                     <div
-                      className="h-full bg-primary transition-all duration-300"
+                      className="h-full bg-primary transition-all duration-300 motion-reduce:transition-none"
                       style={{ width: `${downloadPercent}%` }}
                     />
                   </div>
