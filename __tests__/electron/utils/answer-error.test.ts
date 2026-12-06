@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Refusal, errorCode, because, answerError, answerStatus, type ErrorCode } from '../../../electron/utils/answer-error';
+import { NoTerminalLeft } from '../../../electron/core/pty-pool';
 
 /**
  * What a handler answers when something fails (electron/utils/answer-error.ts): Tars's sentence, never the error's
@@ -41,6 +42,11 @@ import { Refusal, errorCode, because, answerError, answerStatus, type ErrorCode 
  *    on its own or as a fetch's cause, gets no clause, so the person cannot tell it from any other failure. It must
  *    read "the server's certificate was refused", code `tls`. Or, over-read, a handshake that failed for another
  *    reason (a protocol the server does not speak) is called a refused certificate.
+ * Written before a full machine's sentence passed through:
+ * 14. A start that finds no terminal left (core/pty-pool.ts NoTerminalLeft) says how many terminals are in use and what
+ *    frees one. Answered by a handler that calls the helper itself, it becomes the handler's sentence, gets a clause or
+ *    a code, or crosses as "NoTerminalLeft: ...". It must pass as a Refusal does, with no code, logged at warn level;
+ *    and only an error of that name, never another that reads like it.
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';
@@ -144,6 +150,24 @@ describe('a Refusal, a sentence Tars throws on purpose', () => {
     answerError('accounts', new Refusal('That name is already taken.'), SENTENCE);
     expect(error).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a full machine\'s sentence (NoTerminalLeft)', () => {
+  it('14. passes as it is, with no code, logged at warn level; another error that reads like it does not', () => {
+    const { error, warn } = quiet();
+    const full = new NoTerminalLeft({ inUse: 255, max: 256, tars: 250, open: 250 }, 'darwin');
+    const answer = answerError('accounts', full, SENTENCE);
+    expect(answer).toEqual({ error: full.message });
+    expect(answer.error).toMatch(/^No terminal can be opened on this machine: 255 of 256 are in use/);
+    expect(answer.error).not.toMatch(/^NoTerminalLeft/);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain(full.message);
+
+    // Its words, not its name, on another error: a machine's error all the same.
+    const alike = new Error(full.message);
+    expect(answerError('accounts', alike, SENTENCE)).toEqual({ error: SENTENCE });
   });
 });
 
