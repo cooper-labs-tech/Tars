@@ -28,6 +28,14 @@ import * as path from 'node:path';
  * 9. (the checkpoint line, 2.0.5) An agent stopped on an error is reported without the last line it wrote about
  *    itself, so the user cannot tell where it stood; or that line, the agent's own words, goes out with a secret in
  *    it, or on a line of its own that passes for another event.
+ * 10. (the Audit, beside #790, 2026-12-06) A bidi mark (U+202E and the others) or another control character (a tab,
+ *     a NUL, U+0085) in an agent's name, an error text, a checkpoint, a PR title or the project's folder goes out as
+ *     it is: the report reads backwards around it, or carries a character Telegram shows as nothing. Line breaks
+ *     were the only ones taken out.
+ * 11. A key that a bidi mark splits passes the mask: taken out after the mask, the mark joins the key back together,
+ *     in clear.
+ * 12. Put on one line by the shared rule, the text is cut by its 200 characters too: an error text loses what it had
+ *     up to its own 300, or a long PR link is cut and no longer opens.
  */
 
 type Reports = typeof import('../../../electron/services/event-reports');
@@ -156,6 +164,36 @@ describe('an event report', () => {
     expect(sent[0].text).not.toContain('AbCdEfGh');
     expect(lines.some(l => l.startsWith('- PR #999'))).toBe(false);
     expect(lines.some(l => l.startsWith('- Agent root'))).toBe(false);
+  });
+
+  it('10. leaves no bidi mark and no control character in a name, a text, a title or the project\'s folder', async () => {
+    const [RLO, LRI, PDI, NUL, NEL] = [0x202e, 0x2066, 0x2069, 0x0, 0x85].map((c) => String.fromCodePoint(c));
+    const project = `/Users/someone/projects/ta${RLO}rs`;
+    r.reportEvent({ ...error('a1', `bad\tthing${NUL}`, project), agentName: `Rex${RLO}evil`, checkpoint: `step ${LRI}2${PDI}` });
+    r.reportEvent(merged(8, `Fix${RLO} the${NEL}bug`, project));
+    await minutes(2.01);
+
+    const lines = sent[0].text.split('\n');
+    expect(lines[0]).toBe('Report, project tars:');
+    expect(lines).toContain('- Rexevil stopped on an error: bad thing (its last checkpoint: step 2)');
+    expect(lines).toContain('- PR #8 merged in cooper-labs-tech/Tars: Fix the bug https://github.com/cooper-labs-tech/Tars/pull/8');
+    expect(sent[0].text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  });
+
+  it('11. masks a key that a bidi mark splits', async () => {
+    r.reportEvent({ ...error('a1'), reason: `key sk-ant-api03-AbCdEfGh${String.fromCodePoint(0x202e)}IjKlMnOpQrStUvWxYz0123456789` });
+    await minutes(2.01);
+    expect(sent[0].text).not.toContain('AbCdEfGh');
+    expect(sent[0].text).not.toContain('IjKlMnOp');
+  });
+
+  it('12. keeps an error text to its own 300 characters, and a PR link whole', async () => {
+    const url = `https://github.com/cooper-labs-tech/Tars/pull/9#${'q'.repeat(240)}`;
+    r.reportEvent(error('a1', 'y'.repeat(299)));
+    r.reportEvent({ ...merged(9), url });
+    await minutes(2.01);
+    expect(sent[0].text).toContain(`: ${'y'.repeat(299)}\n`);
+    expect(sent[0].text).toContain(url);
   });
 
   it('9. says where an agent stood when it stopped on an error: its last checkpoint, masked, on its own line', async () => {
