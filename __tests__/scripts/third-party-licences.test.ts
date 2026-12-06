@@ -163,6 +163,17 @@ describe('14. the renderer\'s packages: every one its export\'s own graph names,
     expect(read().dirs).toEqual(['node_modules/@dnd-kit/core', 'node_modules/clsx', 'node_modules/react-dom', 'node_modules/server-pkg', 'node_modules/zustand']);
   });
 
+  it('a. reads a module\'s folder from its record, or from its ident up to the first space, a transform\'s ident included', () => {
+    // As 06/12's graph lists Next's client proxies: no module record, a transform after the file.
+    const proxy = '[project]/node_modules/next/dist/esm/client/components/layout-router.js/__nextjs-internal-proxy.cjs { server => "[project]/node_modules/next/dist/esm/client/components/layout-router.js [app-rsc] (ecmascript)" } [app-client] (ecmascript)';
+    const g = graph([M('node_modules/clsx/dist/clsx.mjs')], [[C('aaa.js'), [proxy]]]);
+    expect(read({ graph: g }).dirs).toEqual(['node_modules/clsx', 'node_modules/next']);
+    // And as its parts name them: the same transform after the source path.
+    const partProxy = '[project]/node_modules/next/dist/esm/client/components/layout-router.js/__nextjs-internal-proxy.cjs { server => "[project]/node_modules/next/dist/esm/client/components/layout-router.js" }';
+    const h = graph([M('node_modules/clsx/dist/clsx.mjs')], [], [['[output]/.next/server/chunks/ssr/x.js', partProxy, 141]]);
+    expect(read({ graph: h, shipped: [] }).dirs).toEqual(['node_modules/clsx', 'node_modules/next']);
+  });
+
   it('c. chunk names that differ from out/\'s are no refusal, and no warning when the counts and sizes agree', () => {
     expect(read().warnings).toEqual([]);
   });
@@ -175,6 +186,11 @@ describe('14. the renderer\'s packages: every one its export\'s own graph names,
     expect(bigger.warnings.join('\n')).toMatch(/1900|1500/);
     // About 40 bytes a chunk, as measured: within 1 %, no warning.
     expect(read({ shipped: [{ name: 'f1.js', size: 1004 }, { name: 'f2.js', size: 503 }] }).warnings).toEqual([]);
+  });
+
+  it('c. a chunk every route loads is counted once, and its size once', () => {
+    const again = G.trimEnd().split('\n').map(l => JSON.parse(l)).filter(r => r.type === 'part').map(r => JSON.stringify({ ...r, route: '/agents' }));
+    expect(read({ graph: `${G}${again.join('\n')}\n` }).warnings).toEqual([]);
   });
 
   it('b. refuses a graph build:renderer did not stamp, or stamped from a build without --analyze', () => {
