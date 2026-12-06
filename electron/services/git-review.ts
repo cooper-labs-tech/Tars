@@ -16,11 +16,25 @@ import { safeGit } from '../utils/safe-git';
 
 const MAX_PATCH_BYTES = 2_000_000;
 
+/** A file git reads as bytes rather than lines: no line to count, no text to show. */
+export interface BinaryChange {
+  /** Its size before and after, in bytes, as git's --stat gives it ("Bin 1024 -> 1027 bytes"); 0 for the side an added or a deleted file does not have. Absent when git gives none: a binary renamed unchanged. */
+  bytes?: { before: number; after: number };
+}
+
 export interface ChangedFile {
   path: string;
   status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked';
+  /** 0 and 0 for a binary, which has no lines: `binary` says so. */
   additions: number;
   deletions: number;
+  binary?: BinaryChange;
+}
+
+/** One file as the Review page shows it: its patch, or for a binary none, and what is known of it. */
+export interface FileDiff {
+  patch: string;
+  binary?: BinaryChange;
 }
 
 export interface ReviewDiff {
@@ -278,10 +292,30 @@ function namesFrom(out: string): Map<string, { status: ChangedFile['status']; fr
   return names;
 }
 
-/** `--numstat -z`: "add\tdel\tpath", or for a rename "add\tdel\t" then the old and the new path. */
-function countsFrom(out: string): Array<{ path: string; additions: number; deletions: number }> {
-  const rows: Array<{ path: string; additions: number; deletions: number }> = [];
-  const fields = out.split('\0');
+/**
+ * What the counts below are read from: numstat and --stat asked together, so
+ * both describe the same diff. Colour off: a repository that asks for it
+ * (color.ui=always) wraps the sizes in escape codes, and safe-git leaves its
+ * colour setting alone. The stat names are cut to 10 characters, never read.
+ */
+const COUNTS = ['--no-color', '--numstat', '--stat=1000,10', '-z'];
+
+type Counted = { path: string; additions: number; deletions: number; binary?: BinaryChange };
+
+/**
+ * `--numstat --stat -z`: the numstat records first, "add\tdel\tpath\0", or for
+ * a rename "add\tdel\t\0old\0new\0", then one --stat line per file in the same
+ * order, then a summary. A binary is "-\t-" in numstat, and its --stat line
+ * ends "Bin 1024 -> 1027 bytes" when git gives its sizes, "Bin" when it does
+ * not. With -z git quotes an odd name in --stat, a line break included, so
+ * each file is one line; should the two lists still differ in length, no file
+ * is given a size rather than another's. Exported for its test.
+ */
+export function countsFrom(out: string): Counted[] {
+  const end = out.lastIndexOf('\0');
+  const fields = out.slice(0, end + 1).split('\0');
+  const statLines = out.slice(end + 1).split('\n').filter(Boolean).slice(0, -1);
+  const records: Array<Counted | null> = [];
   for (let i = 0; i < fields.length; i++) {
     const m = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(fields[i]);
     if (!m) continue;
@@ -290,15 +324,33 @@ function countsFrom(out: string): Array<{ path: string; additions: number; delet
       i++; // the old path
       file = fields[++i] ?? '';
     }
-    if (!file) continue;
-    rows.push({ path: file, additions: m[1] === '-' ? 0 : Number(m[1]), deletions: m[2] === '-' ? 0 : Number(m[2]) });
+    // Kept in place, so that the records and the stat lines stay in step.
+    records.push(file ? { path: file, additions: m[1] === '-' ? 0 : Number(m[1]), deletions: m[2] === '-' ? 0 : Number(m[2]) } : null);
+    if (file && m[1] === '-' && m[2] === '-') records[records.length - 1]!.binary = {};
   }
-  return rows;
+  if (statLines.length === records.length) {
+    records.forEach((row, n) => {
+      const size = row?.binary && / Bin (\d+) -> (\d+) bytes$/.exec(statLines[n]);
+      if (size) row.binary = { bytes: { before: Number(size[1]), after: Number(size[2]) } };
+    });
+  }
+  return records.filter((row): row is Counted => row !== null);
 }
 
 /** git's own test: a NUL in the first 8000 bytes. */
 function isBinary(content: Buffer): boolean {
   return content.subarray(0, 8000).includes(0);
+}
+
+/** The first 8000 bytes of a file, all git's test reads, whatever its size. */
+function head(file: string): Buffer {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(8000);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** Lines as a reader counts them: the last line ends with a newline, which is not one more. */
@@ -312,7 +364,7 @@ async function computeDiff(repoPath: string, branch: string, baseBranch: string 
   const from = await startingPoint(repoPath, baseBranch);
   const [counts, numstat, names, untracked, diffPatch] = await Promise.all([
     baseBranch ? tryGit(repoPath, ['rev-list', '--left-right', '--count', `${baseBranch}...HEAD`]) : Promise.resolve(''),
-    tryGit(repoPath, ['diff', '-M', '--numstat', '-z', from]),
+    tryGit(repoPath, ['diff', '-M', ...COUNTS, from]),
     tryGit(repoPath, ['diff', '-M', '--name-status', '-z', from]),
     tryGit(repoPath, ['ls-files', '--others', '--exclude-standard', '-z']),
     // A list-only call runs no git for the patch: the page reads each file's on its own.
@@ -329,27 +381,27 @@ async function computeDiff(repoPath: string, branch: string, baseBranch: string 
 
   const statusByPath = namesFrom(names);
   const files = new Map<string, ChangedFile>();
-  for (const { path: file, additions, deletions } of countsFrom(numstat)) {
-    files.set(file, { path: file, status: statusByPath.get(file)?.status ?? 'modified', additions, deletions });
+  for (const { path: file, ...counted } of countsFrom(numstat)) {
+    files.set(file, { path: file, status: statusByPath.get(file)?.status ?? 'modified', ...counted });
   }
 
   // Untracked files never appear in a diff, and they are usually the point.
   for (const file of untracked.split('\0').filter(Boolean)) {
     if (files.has(file)) continue;
     let additions = 0;
+    let binary: BinaryChange | undefined;
     try {
       const full = path.join(repoPath, file);
       const stat = fs.lstatSync(full);
       // A link is one line, its target path, as git counts it: what it points
       // to can be outside the repository, and is not what the link adds.
       if (stat.isSymbolicLink()) additions = 1;
-      else if (stat.size < 512_000) {
-        const content = fs.readFileSync(full);
-        // A binary has no lines: its bytes split on newlines are not a count.
-        if (!isBinary(content)) additions = lineCount(content.toString('utf-8'));
-      }
+      // A binary has no lines: its bytes split on newlines are not a count.
+      // Its head is read whatever its size: a large file is the likeliest to be one.
+      else if (stat.isFile() && isBinary(head(full))) binary = { bytes: { before: 0, after: stat.size } };
+      else if (stat.isFile() && stat.size < 512_000) additions = lineCount(fs.readFileSync(full).toString('utf-8'));
     } catch { /* unreadable: count as 0 */ }
-    files.set(file, { path: file, status: 'untracked', additions, deletions: 0 });
+    files.set(file, { path: file, status: 'untracked', additions, deletions: 0, ...(binary ? { binary } : {}) });
   }
 
   let patch = diffPatch.text;
@@ -382,8 +434,8 @@ function cap(patch: string): string {
     : patch;
 }
 
-/** The patch for one file, for a focused read. */
-export async function fileDiff(repoPath: string, file: string, baseBranch?: string): Promise<string> {
+/** The patch for one file, for a focused read; for a binary, none, and what git says of it. */
+export async function fileDiff(repoPath: string, file: string, baseBranch?: string): Promise<FileDiff> {
   // A leading dash would be read as a flag rather than a path.
   if (file.startsWith('-')) throw new Error('invalid path');
   // Same reason, for the value that is *not* behind the `--` separator.
@@ -407,8 +459,15 @@ export async function fileDiff(repoPath: string, file: string, baseBranch?: stri
   // when it is given both: the old one comes from the same name-status.
   const from = await startingPoint(repoPath, baseBranch ?? null);
   const origin = namesFrom(await tryGit(repoPath, ['diff', '-M', '--name-status', '-z', from])).get(file)?.from;
-  const tracked = await gitPatch(repoPath, ['diff', '-M', from, '--', ...(origin ? [origin, file] : [file])], MAX_FILE_PATCH_BYTES);
-  if (tracked.text) return tracked.cut ? `${tracked.text}\n… patch truncated` : tracked.text;
+  const paths = ['--', ...(origin ? [origin, file] : [file])];
+  const [counted, tracked] = await Promise.all([
+    tryGit(repoPath, ['diff', '-M', ...COUNTS, from, ...paths]),
+    gitPatch(repoPath, ['diff', '-M', from, ...paths], MAX_FILE_PATCH_BYTES),
+  ]);
+  // git's own line for it, "Binary files a/x and b/x differ", is not a patch.
+  const binary = countsFrom(counted).find((c) => c.path === file)?.binary;
+  if (binary) return { patch: '', binary };
+  if (tracked.text) return { patch: tracked.cut ? `${tracked.text}\n… patch truncated` : tracked.text };
 
   // Untracked: show it as an addition rather than nothing. The folder it is
   // in must be the repository's once links are resolved: a linked folder
@@ -417,24 +476,26 @@ export async function fileDiff(repoPath: string, file: string, baseBranch?: stri
   try {
     folder = fs.realpathSync(path.dirname(full));
   } catch {
-    return '';
+    return { patch: '' };
   }
   if (!within(fs.realpathSync(repoPath), folder)) throw new Error('invalid path');
-  // A generated bundle can be megabytes, and nobody reviews that in a panel.
   try {
     // A link is shown as git shows one, its target path: never what it points to.
-    if (fs.lstatSync(full).isSymbolicLink()) return `--- /dev/null\n+++ b/${file}\n+${fs.readlinkSync(full)}`;
-    if (fs.statSync(full).size > MAX_FILE_PATCH_BYTES) {
-      return `+++ b/${file}\n… file is too large to show (${Math.round(fs.statSync(full).size / 1024)} KB)`;
+    if (fs.lstatSync(full).isSymbolicLink()) return { patch: `--- /dev/null\n+++ b/${file}\n+${fs.readlinkSync(full)}` };
+    const stat = fs.statSync(full);
+    if (!stat.isFile()) return { patch: '' };
+    // Said to be binary whatever its size, rather than its bytes printed as
+    // added lines, or "too large to show": its size is not why it has no text.
+    if (isBinary(head(full))) return { patch: '', binary: { bytes: { before: 0, after: stat.size } } };
+    // A generated bundle can be megabytes, and nobody reviews that in a panel.
+    if (stat.size > MAX_FILE_PATCH_BYTES) {
+      return { patch: `+++ b/${file}\n… file is too large to show (${Math.round(stat.size / 1024)} KB)` };
     }
-    const content = fs.readFileSync(full);
-    // As git words it, rather than the bytes printed as added lines.
-    if (isBinary(content)) return `Binary files /dev/null and b/${file} differ`;
-    const text = content.toString('utf-8');
+    const text = fs.readFileSync(full).toString('utf-8');
     const lines = text.endsWith('\n') ? text.slice(0, -1) : text;
-    return cap(`--- /dev/null\n+++ b/${file}${lines ? `\n${lines.split('\n').map(l => `+${l}`).join('\n')}` : ''}`);
+    return { patch: cap(`--- /dev/null\n+++ b/${file}${lines ? `\n${lines.split('\n').map(l => `+${l}`).join('\n')}` : ''}`) };
   } catch {
-    return '';
+    return { patch: '' };
   }
 }
 

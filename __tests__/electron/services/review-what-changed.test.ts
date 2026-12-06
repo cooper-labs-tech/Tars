@@ -152,14 +152,14 @@ describe('the list of what changed', () => {
 
 describe('the patch of one file', () => {
   it('1. a renamed file shows the rename', async () => {
-    const patch = await fileDiff(branch, 'new-name.txt', 'main');
+    const { patch } = await fileDiff(branch, 'new-name.txt', 'main');
 
     expect(patch).toContain('rename from old-name.txt');
     expect(patch).toContain('rename to new-name.txt');
   });
 
   it('2. a name with accents shows its content, under its name as it is', async () => {
-    const patch = await fileDiff(branch, 'café é.txt', 'main');
+    const { patch } = await fileDiff(branch, 'café é.txt', 'main');
 
     expect(patch).toContain('+é');
     expect(patch).toContain('+++ b/café é.txt');
@@ -171,19 +171,19 @@ describe('the patch of one file', () => {
   });
 
   it('4. a file changed in a commit and again since shows each line once', async () => {
-    const patch = await fileDiff(branch, 'keep.txt', 'main');
+    const { patch } = await fileDiff(branch, 'keep.txt', 'main');
     const added = patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++'));
 
     expect(added).toEqual(['+TWO', '+4']);
   });
 
   it('5. a one-line untracked file ends on its line, not on an empty one', async () => {
-    const lines = (await fileDiff(branch, 'one.txt', 'main')).split('\n');
+    const lines = (await fileDiff(branch, 'one.txt', 'main')).patch.split('\n');
 
     expect(lines.at(-1)).toBe('+only line');
   });
 
   it('6. a staged file in a repository with no commit shows its content', async () => {
-    expect(await fileDiff(fresh, 'staged.txt')).toContain('+s');
+    expect((await fileDiff(fresh, 'staged.txt')).patch).toContain('+s');
   });
 });

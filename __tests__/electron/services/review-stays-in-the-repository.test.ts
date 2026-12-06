@@ -78,7 +78,7 @@ describe('review:file reads the repository and nothing else', () => {
   it('1. a path with ../.. is refused, and the file outside is never shown', async () => {
     // Refused before git or the disk is asked: a folder outside that does not exist is refused too, not read as empty.
     for (const file of ['../secret-outside.txt', 'sub/../../secret-outside.txt', '../outside-dir/secret.txt', '../no-such-folder/x.txt']) {
-      const shown = await fileDiff(repo, file).catch((e: Error) => `refused: ${e.message}`);
+      const shown = await fileDiff(repo, file).then((d) => d.patch, (e: Error) => `refused: ${e.message}`);
       expect(shown, file).toMatch(/^refused: /);
       expect(shown, file).not.toContain('SECRET OUTSIDE');
     }
@@ -86,14 +86,14 @@ describe('review:file reads the repository and nothing else', () => {
 
   it('2. an absolute path is refused, even one that names a file inside', async () => {
     for (const file of [path.join(tmp, 'secret-outside.txt'), path.join(repo, 'inside.txt')]) {
-      const shown = await fileDiff(repo, file).catch((e: Error) => `refused: ${e.message}`);
+      const shown = await fileDiff(repo, file).then((d) => d.patch, (e: Error) => `refused: ${e.message}`);
       expect(shown, file).toMatch(/^refused: /);
       expect(shown, file).not.toContain('SECRET OUTSIDE');
     }
   });
 
   it.skipIf(cannotSymlink())('3. a link that points out is shown as the link it is: its target path, never what it points to', async () => {
-    const shown = await fileDiff(repo, 'link-out');
+    const { patch: shown } = await fileDiff(repo, 'link-out');
 
     // The target as the link holds it: Node writes a Windows link's target
     // with backslashes (Windows links take no forward slash), and git shows it so.
@@ -104,14 +104,14 @@ describe('review:file reads the repository and nothing else', () => {
   });
 
   it.skipIf(cannotSymlink())('4. a file reached through a linked folder that points out is refused', async () => {
-    const shown = await fileDiff(repo, 'dir-out/secret.txt').catch((e: Error) => `refused: ${e.message}`);
+    const shown = await fileDiff(repo, 'dir-out/secret.txt').then((d) => d.patch, (e: Error) => `refused: ${e.message}`);
 
     expect(shown).toMatch(/^refused: /);
     expect(shown).not.toContain('SECRET OUTSIDE');
   });
 
   it('what must not change: an untracked file inside the repository is shown', async () => {
-    expect(await fileDiff(repo, 'inside.txt')).toContain('+inside');
+    expect((await fileDiff(repo, 'inside.txt')).patch).toContain('+inside');
   });
 });
 
@@ -126,7 +126,7 @@ describe('a patch larger than git\'s buffer', () => {
   }, 30_000);
 
   it('5. a file\'s own patch is cut and says so, rather than read as an untracked file too large to show', async () => {
-    const shown = await fileDiff(big, 'big.txt');
+    const { patch: shown } = await fileDiff(big, 'big.txt');
 
     expect(shown.startsWith('diff --git a/big.txt b/big.txt')).toBe(true);
     expect(shown).toContain('+line 000000000000000000000000');

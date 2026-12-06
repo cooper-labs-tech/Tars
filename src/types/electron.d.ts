@@ -110,11 +110,19 @@ export interface FleetEntry {
   lines: number;
 }
 
+/** A file git reads as bytes rather than lines (electron/services/git-review.ts): no line to count, no text to show. */
+export interface BinaryChange {
+  /** Its size before and after, in bytes, as git gives it; 0 for the side an added or a deleted file does not have. Absent when git gives none: a binary renamed unchanged. */
+  bytes?: { before: number; after: number };
+}
+
 export interface ChangedFile {
   path: string;
   status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked';
+  /** 0 and 0 for a binary, which has no lines: `binary` says so. */
   additions: number;
   deletions: number;
+  binary?: BinaryChange;
 }
 
 export interface ReviewDiff {
@@ -1915,8 +1923,9 @@ export interface ElectronAPI {
     /** `listOnly`: the files and counts, with `patch` empty; read each file's patch with `file`. */
     diff: (repoPath: string, baseBranch?: string, opts?: { listOnly?: boolean }) =>
       Promise<{ success: boolean; diff?: ReviewDiff; error?: string }>;
+    /** `patch` is empty for a binary, and `binary` says what is known of it. */
     file: (repoPath: string, file: string, baseBranch?: string) =>
-      Promise<{ success: boolean; patch?: string; error?: string }>;
+      Promise<{ success: boolean; patch?: string; binary?: BinaryChange; error?: string }>;
     repo: (repoPath: string) => Promise<{ success: boolean; summary?: RepoSummary; error?: string }>;
     /**
      * A project's repositories (electron/services/review-repositories.ts): its
