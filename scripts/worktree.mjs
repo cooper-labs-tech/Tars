@@ -673,7 +673,7 @@ export function tarsDataDir() {
 }
 
 /** The worktrees of Tars's own agents, from ~/.tars/agents.json (a list, or { agents }). */
-function tarsAgentWorktrees() {
+export function tarsAgentWorktrees() {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(tarsDataDir(), 'agents.json'), 'utf8'));
     const list = Array.isArray(raw) ? raw : raw.agents ?? [];

@@ -33,6 +33,11 @@ import { makeUnreadable } from '../../setup/file-access';
  *     agent stays possible); a good file loads and sets nothing aside.
  * F9. Retry: once agents.json is put right, the fleet loads, what the launch does for the agents it reads runs once,
  *     and saves work again; still broken, the failure stays.
+ * F13. The agents' kept queues (the Audit's S1 on #813): the launch restores them on the empty fleet of a load that
+ *     failed, so each item is cancelled as its agent removed, and the keeper writes the file without them; after a
+ *     Retry the fleet is back and its queues are gone. A step that needs the agents runs at once when they were read,
+ *     and while the load has failed only at the Retry that reads them, once, before the launch's late step; a Retry
+ *     still unread runs none.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-agents-unreadable-'));
@@ -276,5 +281,70 @@ describe('Retry', () => {
     expect(JSON.parse(fs.readFileSync(AGENTS_FILE, 'utf-8')).agents[0].name).toBe('Renamed');
     expect(manager.retryAgentsLoad(), 'nothing to retry').toBeNull();
     expect(late).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what needs the agents read (the Audit\'s S1 on #813)', () => {
+  it('F13. a step runs at once when the agents were read', () => {
+    fs.writeFileSync(AGENTS_FILE, fleetOf('a'));
+    manager.loadAgents();
+    const step = vi.fn();
+    manager.whenAgentsRead(step);
+    expect(step).toHaveBeenCalledTimes(1);
+    expect(manager.retryAgentsLoad()).toBeNull();
+    expect(step).toHaveBeenCalledTimes(1);
+  });
+
+  it('F13. while the load has failed, it waits for the Retry that reads them, runs once, before the launch\'s late step', () => {
+    fs.writeFileSync(AGENTS_FILE, 'not json at all');
+    manager.loadAgents();
+    const order: string[] = [];
+    manager.onAgentsLoadedLate(() => order.push('late'));
+    manager.whenAgentsRead(() => order.push('step'));
+    expect(order).toEqual([]);
+
+    expect(manager.retryAgentsLoad(), 'still broken').not.toBeNull();
+    expect(order).toEqual([]);
+
+    fs.writeFileSync(AGENTS_FILE, fleetOf('a'));
+    expect(manager.retryAgentsLoad()).toBeNull();
+    expect(manager.retryAgentsLoad()).toBeNull();
+    expect(order).toEqual(['step', 'late']);
+  });
+
+  it('F13. a kept queue item survives a launch that could not read the agents, and is back in its agent\'s line after Retry', async () => {
+    const queues = await import('../../../electron/services/agent-queues');
+    const { createOneTaskQueue } = await import('../../../electron/core/one-task');
+    const queue = createOneTaskQueue();
+    // replayQueuedItem's first step (api-routes/agent-routes.ts): an item whose agent is not in the fleet is cancelled.
+    const replay = (item: { ref: string; agentId: string }) => {
+      if (!manager.agents.has(item.agentId)) queue.cancel(item.ref, 'its agent was removed');
+    };
+    const kept = `${JSON.stringify({
+      version: 1,
+      items: [{ ref: 't-kept0001', agentId: 'a', title: 'Ship it', queuedAt: 1_765_000_000_000, how: 'task', replay: { kind: 'run-task', task: 'Ship it' } }],
+      paused: {},
+    }, null, 2)}\n`;
+    fs.mkdirSync(path.dirname(queues.QUEUES_FILE()), { recursive: true });
+    fs.writeFileSync(queues.QUEUES_FILE(), kept);
+    try {
+      fs.writeFileSync(AGENTS_FILE, 'not json at all');
+      manager.loadAgents();
+      // What main.ts does at launch for the agents' queues.
+      manager.whenAgentsRead(() => {
+        queues.restoreQueues(queue, replay);
+        queues.keepQueue(queue);
+      });
+      expect(fs.readFileSync(queues.QUEUES_FILE(), 'utf-8'), 'the kept file after the failed launch').toBe(kept);
+      expect(queue.snapshot().items).toEqual([]);
+
+      fs.writeFileSync(AGENTS_FILE, fleetOf('a'));
+      expect(manager.retryAgentsLoad()).toBeNull();
+      expect(queue.snapshot().items.map((item) => [item.ref, item.agentId])).toEqual([['t-kept0001', 'a']]);
+      expect(JSON.parse(fs.readFileSync(queues.QUEUES_FILE(), 'utf-8')).items.map((item: { ref: string }) => item.ref)).toEqual(['t-kept0001']);
+    } finally {
+      queues.stopQueueKeeping();
+      fs.rmSync(queues.QUEUES_FILE(), { force: true });
+    }
   });
 });

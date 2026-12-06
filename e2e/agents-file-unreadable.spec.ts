@@ -17,10 +17,13 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    status change and the autosave make), and after the quit's save;
  * 4. the copy beside it holds the same bytes, at 0600 (POSIX), and the second launch on the same file makes no second;
  * 5. once the file is put right, Retry reads the fleet: the window reloads, agent:list answers both agents, Tars saves
- *    them again, and no dialog comes back.
+ *    them again, and no dialog comes back;
+ * 6. the agents' kept queues (~/.tars-private/agent-queues.json) are left as they are while the agents are unread,
+ *    and the item kept for the first agent is back in its line after Retry.
  *
  * Red on 2.0.6 (58f2863b44): the launch's save writes an empty list over the file, nothing is said, agent:list answers
- * [] and agent:create makes an agent the next launch has lost.
+ * [] and agent:create makes an agent the next launch has lost; the launch cancels the kept item as its agent removed
+ * and writes the queues' file without it.
  *
  * The dialog is stood in for from the main process (it would otherwise wait on the screen for a click). Playwright
  * holds the app's ready until the launch returns, and the window's first load takes the dev server's chunks: the
@@ -59,7 +62,16 @@ function seed() {
   const agentsFile = path.join(dir, 'agents.json');
   fs.writeFileSync(agentsFile, broken);
   const copies = () => fs.readdirSync(dir).filter((name) => name.startsWith('agents.json.unreadable-')).sort().map((name) => path.join(dir, name));
-  return { home, dir, project, good, broken, agentsFile, copies };
+  // A run-task the first agent had waiting in its queue when Tars last quit (services/agent-queues.ts).
+  const queuesFile = path.join(home, '.tars-private', 'agent-queues.json');
+  const queues = Buffer.from(`${JSON.stringify({
+    version: 1,
+    items: [{ ref: 't-e2ekept', agentId: 'e2e-unread-a', title: 'Ship the release notes', queuedAt: Date.parse('2026-08-20T11:00:00.000Z'), how: 'task', replay: { kind: 'run-task', task: 'Ship the release notes' } }],
+    paused: {},
+  }, null, 2)}\n`);
+  fs.mkdirSync(path.dirname(queuesFile), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(queuesFile, queues, { mode: 0o600 });
+  return { home, dir, project, good, broken, agentsFile, copies, queuesFile, queues };
 }
 
 const env = (base: number) => ({
@@ -95,6 +107,13 @@ const listed = (page: Page) => page.evaluate(() => window.electronAPI!.agent.lis
   (error: Error) => error.message,
 ));
 
+/** The agents' queues in the live main process: each item's ref and agent. */
+const inLine = (app: ElectronApplication) => app.evaluate((_e, dist) => {
+  const { oneTaskQueue } = process.mainModule!.require(`${dist}/core/one-task.js`) as
+    { oneTaskQueue: { snapshot(): { items: Array<{ ref: string; agentId: string }> } } };
+  return oneTaskQueue.snapshot().items.map((item) => [item.ref, item.agentId]);
+}, DIST);
+
 async function launch(sandbox: ReturnType<typeof seed>, base: number) {
   const app = await launchSandboxed(electron, sandbox.home, { env: env(base) });
   const stood = await standInForTheDialog(app);
@@ -112,6 +131,7 @@ test('tars writes nothing over an agents.json it could not read, says so with re
   const values: Record<string, unknown> = { brokenBytes: s.broken.length, goodBytes: s.good.length };
   const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
   const unchanged = () => fs.readFileSync(s.agentsFile).equals(s.broken);
+  const queuesKept = () => fs.readFileSync(s.queuesFile).equals(s.queues);
   let app: ElectronApplication | undefined;
   try {
     // First launch: the launch's save has run by the time the window loads.
@@ -132,6 +152,11 @@ test('tars writes nothing over an agents.json it could not read, says so with re
     expect(fs.readFileSync(copies[0]).equals(s.broken), 'the copy holds the bytes Tars could not read').toBe(true);
     if (process.platform !== 'win32') expect(fs.statSync(copies[0]).mode & 0o777).toBe(0o600);
     expect(unchanged(), 'after the launch\'s save').toBe(true);
+    // The kept queue: nothing restored on the empty fleet, the file left as it is.
+    const firstLine = await inLine(first.app);
+    keep({ firstLaunchQueue: { inLine: firstLine, fileKept: queuesKept() } });
+    expect(firstLine).toEqual([]);
+    expect(queuesKept(), 'the kept queues after the launch').toBe(true);
 
     // The window is told why there is no agent, and may not make one.
     const list = await listed(first.page);
@@ -156,6 +181,7 @@ test('tars writes nothing over an agents.json it could not read, says so with re
     await first.app.close();
     app = undefined;
     expect(unchanged(), 'after the quit\'s save').toBe(true);
+    expect(queuesKept(), 'the kept queues after the quit').toBe(true);
 
     // Second launch on the same file: the same copy, the dialog again.
     const second = await launch(s, 31594);
@@ -165,6 +191,7 @@ test('tars writes nothing over an agents.json it could not read, says so with re
     await expect.poll(() => asked(second.app), { timeout: 60_000 }).toHaveLength(1);
     expect(s.copies(), 'no second copy of the same bytes').toEqual(copies);
     expect(unchanged(), 'after the second launch\'s save').toBe(true);
+    expect(queuesKept(), 'the kept queues after the second launch').toBe(true);
 
     // Put right, then Retry: the fleet read, the window reloaded once, saved again, no dialog after.
     fs.writeFileSync(s.agentsFile, s.good);
@@ -178,8 +205,15 @@ test('tars writes nothing over an agents.json it could not read, says so with re
     await second.page.waitForLoadState('load');
     await stepShot(second.page, '02-retry-read-the-fleet');
     const dialogs = await asked(second.app);
-    keep({ afterRetry: { saved: saved.agents.map((a) => [a.id, a.name]), dialogs: dialogs.length }, secondLaunchErrors: second.errors });
+    const lineAfterRetry = await inLine(second.app);
+    const keptAfterRetry = (JSON.parse(fs.readFileSync(s.queuesFile, 'utf8')) as { items: { ref: string }[] }).items.map((item) => item.ref);
+    keep({
+      afterRetry: { saved: saved.agents.map((a) => [a.id, a.name]), dialogs: dialogs.length, inLine: lineAfterRetry, kept: keptAfterRetry },
+      secondLaunchErrors: second.errors,
+    });
     expect(saved.agents.map((a) => a.id).sort()).toEqual(['e2e-unread-a', 'e2e-unread-b']);
+    expect(lineAfterRetry, 'the kept item back in its agent\'s line').toEqual([['t-e2ekept', 'e2e-unread-a']]);
+    expect(keptAfterRetry, 'and kept from then on').toEqual(['t-e2ekept']);
     expect(dialogs, 'no dialog once the fleet is read').toHaveLength(2);
     expect(fs.readFileSync(copies[0]).equals(s.broken), 'the copy left as it was').toBe(true);
   } finally {

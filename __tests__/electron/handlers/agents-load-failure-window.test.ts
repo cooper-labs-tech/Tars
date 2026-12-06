@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -15,6 +15,12 @@ import * as path from 'node:path';
  * F12. Nothing tells the owner. On each load of the main window while the load has failed: one dialog with the
  *      reason and where the copy is, Retry and Close. Retry reads agents.json again and, read, reloads the window;
  *      still broken, it asks again. Close does nothing more. No dialog when the load did not fail.
+ * F14. The disk janitor and the folders no agent owns read the fleet to tell what is an agent's (the Audit's S2 on
+ *      #813): with the empty fleet of a load that failed, the janitor offers each agent's temporary folder as one no
+ *      agent has, its worktree guard protects no agent's worktree, and the orphan folders own nothing. While the load
+ *      has failed, the scan, the listing and the removal answer the reason instead, and nothing is offered or removed.
+ * F15. A load of the window while its dialog is open (a reload after a crash, a dev reload) queues a second dialog
+ *      behind it (the Audit's N3): one at a time, and a load after it is answered asks again.
  */
 
 // Hoisted: the mocks below read them, and run before this file's own lines.
@@ -26,7 +32,12 @@ const { tmp, AGENTS_FILE } = await vi.hoisted(async () => {
   return { tmp: dir, AGENTS_FILE: pathH.join(dir, 'agents.json') };
 });
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
-const box = vi.hoisted(() => ({ answers: [] as number[], shown: [] as Array<{ message?: string; detail?: string; buttons?: string[] }> }));
+const box = vi.hoisted(() => ({
+  answers: [] as number[],
+  shown: [] as Array<{ message?: string; detail?: string; buttons?: string[] }>,
+  /** Set: the next dialog stays open until it settles, with its answer. */
+  held: null as Promise<number> | null,
+}));
 
 vi.mock('../../../electron/constants', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -53,6 +64,11 @@ vi.mock('electron', () => ({
       // Asked again past ten, it stays open, as one nobody answers: a dialog that comes back after Close would
       // otherwise loop until the worker runs out of memory, and fail no case.
       if (box.shown.length > 10) return new Promise<never>(() => undefined);
+      if (box.held) {
+        const held = box.held;
+        box.held = null;
+        return { response: await held };
+      }
       return { response: box.answers.shift() ?? 1 };
     }),
   },
@@ -96,6 +112,7 @@ beforeEach(() => {
   manager.agents.clear();
   box.answers.length = 0;
   box.shown.length = 0;
+  box.held = null;
   fs.writeFileSync(AGENTS_FILE, BROKEN);
   manager.loadAgents();
 });
@@ -160,5 +177,55 @@ describe('the dialog on the main window', () => {
     webContents.emit('did-finish-load');
     await settled();
     expect(box.shown).toEqual([]);
+  });
+
+  it('F15. a load while its dialog is open asks nothing more; a load after it is answered asks again', async () => {
+    const { win, webContents } = window();
+    await watchAgentsLoad(win);
+    let close!: (response: number) => void;
+    box.held = new Promise<number>((resolve) => { close = resolve; });
+    webContents.emit('did-finish-load');
+    await settled();
+    webContents.emit('did-finish-load');
+    await settled();
+    expect(box.shown, 'one dialog open, none behind it').toHaveLength(1);
+
+    close(1);
+    await settled();
+    expect(box.shown, 'nothing asked once it is closed').toHaveLength(1);
+
+    webContents.emit('did-finish-load');
+    await settled();
+    expect(box.shown, 'the next load asks again').toHaveLength(2);
+  });
+});
+
+describe('what reads the fleet to tell what is an agent\'s (the Audit\'s S2 on #813)', () => {
+  const REFUSAL = /^Tars could not read your agents/;
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('F14. the folders no agent owns: the listing rejects with the reason, and a removal answers it and removes nothing', async () => {
+    const folder = path.join(tmp, 'project', '.worktrees', 'left');
+    fs.mkdirSync(folder, { recursive: true });
+    await expect(call('system:orphanFolders')).rejects.toThrow(REFUSAL);
+    const removal = await call('system:removeOrphanFolders', [folder]) as { error?: string };
+    expect(removal.error).toMatch(REFUSAL);
+    expect(fs.existsSync(folder)).toBe(true);
+  });
+
+  it('F14. the disk janitor\'s scan says the reason and offers nothing', async () => {
+    // Never the machine's own Docker or colima (services/disk-janitor.ts bin): a stand-in that is not there.
+    vi.stubEnv('DOROTHY_E2E', '1');
+    vi.stubEnv('DOROTHY_DOCKER_BIN', path.join(tmp, 'no-docker'));
+    vi.stubEnv('DOROTHY_COLIMA_BIN', path.join(tmp, 'no-colima'));
+    fs.mkdirSync(path.join(tmp, 'tmp', 'agent-a'), { recursive: true });
+    await call('diskJanitor:scan');
+    const state = await vi.waitFor(async () => {
+      const s = await call('diskJanitor:state') as { scan: { running: boolean; items: unknown[] } | null; error: string | null };
+      if (!s.scan || s.scan.running) throw new Error('the scan is running');
+      return s;
+    }, { timeout: 30_000, interval: 50 });
+    expect(state.error).toEqual(expect.stringContaining('Tars could not read your agents'));
+    expect(state.scan!.items).toEqual([]);
   });
 });

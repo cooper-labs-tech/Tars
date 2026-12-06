@@ -16,6 +16,7 @@ import {
   prune,
   status,
   installedMatches,
+  tarsAgentWorktrees,
   WorktreeRefusal,
 } from '../../scripts/worktree.mjs';
 
@@ -62,6 +63,11 @@ import {
  *     behind origin/main;
  * 21. status does not say how far behind its base each worktree is, nor flag
  *     an active one that needs main merged in before a gate.
+ * And from the Audit's N1 on #813:
+ * 22. an agents.json that exists and cannot be read (not JSON, no list, or a
+ *     file it may not read) reads as no agent, so remove and prune no longer
+ *     keep an agent's worktree: whose a worktree is cannot be told then, and
+ *     every worktree is kept, saying why. No agents.json at all is no agent.
  *
  * Every repository here is a throwaway one in the temp directory. Free space,
  * the processes' working directories, the clock, npm and gh are handed in, so
@@ -537,6 +543,45 @@ describe("after the Audit's gate of #270", () => {
     expect(pruned.kept.find(k => k.name === 'agent-home')?.why).toMatch(/Tars agent/);
     expect(await refusal(removeWorktree(repo, 'agent-home', {}, ctx))).toMatch(/Tars agent/);
     expect(fs.existsSync(wt.path)).toBe(true);
+  });
+
+  it('22. an agents.json that cannot be read keeps every worktree, and says why; no agents.json is no agent', async () => {
+    const { repo, wt } = await made('agent-home');
+    git(root, 'merge', '-q', '--ff-only', 'agent-home');
+    const agentsFile = path.join(os.homedir(), '.tars', 'agents.json');
+    fs.mkdirSync(path.dirname(agentsFile), { recursive: true });
+    const ctx = { ...world({ now: Date.now() + 30 * DAY }).ctx, agentWorktrees: tarsAgentWorktrees };
+    try {
+      for (const unread of [`{"version": 4, "agents": [{"id": "a", "worktreePath": ${JSON.stringify(wt.path)}`, '{"agents": "none"}']) {
+        fs.writeFileSync(agentsFile, unread);
+        const pruned = await prune(repo, { olderThanDays: 7, base: 'main' }, ctx);
+        expect(pruned.removed, unread).toEqual([]);
+        expect(pruned.kept.find(k => k.name === 'agent-home')?.why, unread).toMatch(/agents\.json/);
+        expect(await refusal(removeWorktree(repo, 'agent-home', {}, ctx))).toMatch(/agents\.json/);
+        expect(fs.existsSync(wt.path)).toBe(true);
+      }
+
+      fs.writeFileSync(agentsFile, JSON.stringify({ version: 4, agents: [{ id: 'a', name: 'Builder', worktreePath: wt.path }] }));
+      expect(await refusal(removeWorktree(repo, 'agent-home', {}, ctx))).toMatch(/Tars agent Builder/);
+      fs.rmSync(agentsFile);
+      expect(tarsAgentWorktrees()).toEqual([]);
+    } finally {
+      fs.rmSync(agentsFile, { force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('22. an agents.json it may not read keeps every worktree too', async () => {
+    const { repo } = await made('agent-home');
+    const agentsFile = path.join(os.homedir(), '.tars', 'agents.json');
+    fs.mkdirSync(path.dirname(agentsFile), { recursive: true });
+    fs.writeFileSync(agentsFile, '[]');
+    fs.chmodSync(agentsFile, 0o000);
+    const ctx = { ...world().ctx, agentWorktrees: tarsAgentWorktrees };
+    try {
+      expect(await refusal(removeWorktree(repo, 'agent-home', {}, ctx))).toMatch(/agents\.json/);
+    } finally {
+      fs.rmSync(agentsFile, { force: true });
+    }
   });
 
   it('16. spares the caller its own worktree on remove only: prune leaves it', async () => {
