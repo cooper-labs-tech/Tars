@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as http from 'http';
 import { uploadHermesAttachment } from '../../../electron/services/hermes-client';
 import type { HermesConnection } from '../../../electron/types/hermes';
@@ -126,16 +126,21 @@ describe('uploadHermesAttachment', () => {
     expect(received[0].body.path).toBe('~/.hermes/uploads/Q3 Report v2.final.pdf');
   });
 
-  it('reports the gateway\'s own refusal rather than a generic failure', async () => {
+  it('says the gateway refused the file in Tars\'s words, and logs the gateway\'s own', async () => {
     reset();
     reply = { status: 400, body: { detail: 'Upload payload must be an image' } };
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const result = await uploadHermesAttachment(conn(), {
-      name: 'notes.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 3,
-    });
+    try {
+      const result = await uploadHermesAttachment(conn(), {
+        name: 'notes.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 3,
+      });
 
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error).toBe('Upload payload must be an image');
+      expect(result).toEqual({ success: false, error: 'notes.txt was not attached.', needsSignIn: false });
+      expect(warned.mock.calls.flat().join('\n')).toContain('Upload payload must be an image');
+    } finally {
+      warned.mockRestore();
+    }
   });
 
   it('treats a 401 as needing a sign-in', async () => {
@@ -159,5 +164,62 @@ describe('uploadHermesAttachment', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('what the page reads when the gateway refuses a file', () => {
+  const STACK = 'Traceback (most recent call last): File "/home/hermes/.hermes/gateway/upload.py", line 41, KeyError: \'api_key\'';
+  /** [status, the gateway's detail, what the page reads, whether signing in would fix it]. */
+  const REFUSALS: Array<[number, unknown, string, boolean]> = [
+    [500, { detail: STACK }, 'notes.txt was not attached: the service failed on its side.', false],
+    [503, { detail: [{ msg: 'worker at /home/hermes/.hermes busy' }] }, 'notes.txt was not attached: the service failed on its side.', false],
+    [504, 'upstream timed out after 120 s', 'notes.txt was not attached: it took too long to answer.', false],
+    [401, { detail: 'Unauthorized: session hm_planted_0042 expired' }, 'notes.txt was not attached: the system did not allow it.', true],
+    [403, { detail: 'Forbidden: /home/hermes/.hermes/uploads is read-only' }, 'notes.txt was not attached: the system did not allow it.', true],
+    [404, {}, 'notes.txt was not attached.', false],
+    [413, { detail: 'Request body of 13 MB over /home/hermes limit' }, 'notes.txt was not attached.', false],
+  ];
+
+  it.each(REFUSALS)('on a %i: the file named, the cause when the status says it, the gateway\'s words only in the log', async (status, body, sentence, needsSignIn) => {
+    reset();
+    reply = { status, body };
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const result = await uploadHermesAttachment(conn(), {
+        name: 'notes.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 3,
+      });
+
+      expect(result).toEqual({ success: false, error: sentence, needsSignIn });
+      if (!result.success) for (const word of ['/home/hermes', 'Traceback', 'api_key', 'hm_planted_0042', 'upstream', 'HTTP']) expect(result.error).not.toContain(word);
+      const log = warned.mock.calls.flat().join('\n');
+      expect(log).toContain(String(status));
+      expect(log).toContain('notes.txt');
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it('logs what the gateway said, word for word', async () => {
+    reset();
+    reply = { status: 500, body: { detail: STACK } };
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await uploadHermesAttachment(conn(), { name: 'notes.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 3 });
+      expect(warned.mock.calls.flat().join('\n')).toContain(STACK);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it('names the file when the gateway took it and gave back no path', async () => {
+    reset();
+    reply = { status: 200, body: { ok: true } };
+
+    const result = await uploadHermesAttachment(conn(), {
+      name: 'notes.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 3,
+    });
+
+    expect(result).toEqual({ success: false, error: 'notes.txt was not attached: the gateway returned no path for it.' });
   });
 });

@@ -121,6 +121,20 @@ describe('what the page reads when a file fails', () => {
     for (const err of [refused, slow, odd]) expect(logged()).toContain(err.message);
   });
 
+  it('8. gives the upload\'s own sentence for a file the gateway refused, which names it once', async () => {
+    upload.mockImplementation(async (_conn: unknown, file: { name: string; bytes: number }) => (file.name === 'a.png'
+      ? { success: false, error: 'a.png was not attached: the service failed on its side.', needsSignIn: false }
+      : { success: true, attachment: { name: file.name, path: `~/.hermes/uploads/${file.name}`, bytes: file.bytes, isImage: true } }));
+    const bytes = new Uint8Array([1, 2]);
+    const result = await attachData(['a.png', 'ok.png'].map(name => ({ name, mimeType: 'image/png', data: bytes })));
+
+    expect(result).toEqual({
+      success: true,
+      attachments: [{ name: 'ok.png', path: '~/.hermes/uploads/ok.png', bytes: 2, isImage: true }],
+      error: 'a.png was not attached: the service failed on its side.',
+    });
+  });
+
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('6, 7. names a picked file that cannot be read, in Tars\'s words, and sends the rest', async () => {
     const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
     const locked = path.join(dir, 'locked.txt');

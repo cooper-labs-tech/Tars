@@ -78,7 +78,7 @@ vi.mock('../../../electron/services/bus-files', async (importOriginal) => {
 });
 
 import { registerBusHandlers } from '../../../electron/handlers/bus-handlers';
-import { stageFiles } from '../../../electron/services/bus-files';
+import { busFilesDir, stageFiles } from '../../../electron/services/bus-files';
 import { Refusal } from '../../../electron/utils/answer-error';
 
 const call = (channel: string, ...args: unknown[]) => {
@@ -178,6 +178,24 @@ describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('4. a 
       expect(logged()).toMatch(/EACCES/);
     } finally {
       fs.chmodSync(root, 0o700);
+    }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('6. a staging folder that is a link', () => {
+  it('is named in Tars\'s words, its path in the log, and nothing is staged', () => {
+    const root = busFilesDir();
+    fs.rmSync(root, { recursive: true, force: true });
+    const elsewhere = fs.mkdtempSync(path.join(os.homedir(), 'elsewhere-'));
+    fs.symlinkSync(elsewhere, root);
+    try {
+      const staged = stageFiles('r1', [{ name: 'a.png', mimeType: 'image/png', data: new Uint8Array([1]) }]);
+      expect(staged).toEqual({ attachments: [], errors: ['The Chat\'s files folder is not a plain folder (a link?): nothing was staged.'] });
+      holdsNone(staged.errors.join(' '), 'bus-files');
+      expect(logged()).toContain(root);
+      expect(fs.readdirSync(elsewhere)).toEqual([]);
+    } finally {
+      fs.unlinkSync(root);
     }
   });
 });
