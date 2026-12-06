@@ -334,6 +334,26 @@ describe('the file', () => {
       }
     });
 
+    it('logs it again when it breaks after the file read fine', () => {
+      if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
+      expect(registryProblem()).toBeNull();
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        fs.mkdirSync(accountsFile(), { recursive: true });
+        for (let i = 0; i < 2; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        fs.rmdirSync(accountsFile());
+        fs.writeFileSync(accountsFile(), JSON.stringify(defaultAccountsSettings()));
+        expect(registryProblem()).toBeNull();
+        fs.unlinkSync(accountsFile());
+        fs.mkdirSync(accountsFile());
+        for (let i = 0; i < 2; i++) expect(registryProblem()).toMatch(/cannot be read/);
+        expect(said(warned)).toBe(2);
+      } finally {
+        if (fs.existsSync(accountsFile())) fs.rmdirSync(accountsFile());
+        warned.mockRestore();
+      }
+    });
+
     it.skipIf(process.getuid?.() === 0)('logs it again when what is wrong changes, once', () => {
       if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
       expect(registryProblem()).toBeNull();
