@@ -621,6 +621,16 @@ export function agentsRefusal(): string | null {
     : null;
 }
 
+/**
+ * Why nothing that tells an agent's folders by the fleet is offered now (the disk janitor, the folders no agent owns),
+ * or null: the fleet of a load that failed is empty, and every agent's folder would look like nobody's.
+ */
+export function agentsFoldersRefusal(): string | null {
+  return loadFailure
+    ? `Tars could not read your agents (${loadFailure.reason}), so it cannot tell an agent's folder from nobody's: nothing is offered until it can.`
+    : null;
+}
+
 /** What the launch does for the agents it reads, run for the agents a Retry reads after it. */
 export function onAgentsLoadedLate(step: () => void): void {
   onLateLoad = step;

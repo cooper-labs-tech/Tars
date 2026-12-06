@@ -8,7 +8,7 @@ import { stopAgent } from '../core/agent-stop';
 import { removeAgent } from '../core/agent-remove';
 import { gitRefusal } from '../core/chat-slots';
 import { restartRunnersOf } from '../services/chat-runners';
-import { diskSpace, listOrphanFolders, removeOrphanFolders } from '../services/orphan-folders';
+import { diskSpace, listOrphanFolders, removeOrphanFolders, type OrphanListing } from '../services/orphan-folders';
 import { janitorApprove, janitorScan, janitorState, setJanitorProjects } from '../services/disk-janitor';
 import { cloneDependencies, logDependencies } from '../services/worktree-deps';
 import { answerPermission, type PermissionDecision } from '../services/permission-asks';
@@ -49,7 +49,7 @@ import { withoutRetiredSettings } from '../services/telegram-retired';
 import { messagesWaiting, oweToFirstMessage, writeHumanInput } from '../core/pty-manager';
 import { killPty } from '../core/pty-kill';
 import { agentStatusOnExit, refuseWhileQuitting } from '../core/quit-state';
-import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal, agentsRefusal, retryAgentsLoad } from '../core/agent-manager';
+import { killStalePty, notePtyKeys, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch, launchIntoTerminal, cliStartRefusal, agentsRefusal, agentsFoldersRefusal, retryAgentsLoad } from '../core/agent-manager';
 import { extractStatusLine } from '../utils/ansi';
 import { scheduleTick } from '../utils/agents-tick';
 import { emitAgentStatus } from '../services/agent-events';
@@ -1131,15 +1131,16 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     return { success: true };
   });
   // What an agent owns is read from the fleet: while agents.json could not be read the fleet is empty and every
-  // agent's folder would look like nobody's, so the listing and the removal answer why instead.
-  ipcMain.handle('system:orphanFolders', async () => {
-    const refusal = agentsRefusal();
-    if (refusal) throw new Error(refusal);
+  // agent's folder would look like nobody's, so the listing and the removal answer why instead. The listing resolves
+  // with it (a rejection reaches the window behind Electron's own prefix): empty, never read as "none".
+  ipcMain.handle('system:orphanFolders', async (): Promise<OrphanListing> => {
+    const refusal = agentsFoldersRefusal();
+    if (refusal) return { folders: [], count: 0, totalBytes: 0, unreadProjects: [], refusal };
     return listOrphanFolders(orphanScope());
   });
   // The rows the window showed and the person confirmed: nothing else goes.
   ipcMain.handle('system:removeOrphanFolders', async (_event, paths: unknown) => {
-    const refusal = agentsRefusal();
+    const refusal = agentsFoldersRefusal();
     if (refusal) return { error: refusal };
     if (!Array.isArray(paths) || !paths.every(p => typeof p === 'string')) {
       return { error: 'the folders to remove must be the list of paths the window showed' };

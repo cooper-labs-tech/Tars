@@ -1330,6 +1330,8 @@ export interface OrphanListing {
   totalBytes: number;
   /** The projects whose worktrees git could not list (as OrphanFolder.project): none of their folders is offered, which an empty list does not say. */
   unreadProjects: string[];
+  /** Set when Tars could not read its agents: nothing was looked at, the lists are empty, and this sentence says why. Show it, never "None". */
+  refusal?: string;
 }
 export interface OrphanRemovalProgress { done: number; total: number; freedBytes: number; current: string }
 /** in-use: a process works in it (detail names it). unknown-use: the processes could not be read. failed: detail says why. */
