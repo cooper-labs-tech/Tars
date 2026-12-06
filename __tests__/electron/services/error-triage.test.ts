@@ -57,7 +57,12 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *  9. the list of what was filed is readable by others, or a broken one is read
  *     as empty and everything is filed again;
  * 10. it polls more often than every 15 minutes, keeps polling once stopped, or
- *     two polls overlap.
+ *     two polls overlap;
+ * 11. a Hermes connection file Tars cannot use puts the file's full path, which holds
+ *     the account's name, into what the user reads on Telegram (a "non" whose task
+ *     cannot be archived) or into the triage's reason. Both must carry Tars's
+ *     sentence instead: Tars could not read the Hermes connection, save it again in
+ *     Settings, Hermes.
  *
  * Sentry is a real HTTP server on the loopback that answers what a case sets.
  * Hermes is the board as measured (fixtures/fake-hermes.ts).

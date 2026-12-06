@@ -75,7 +75,11 @@ import { FakeHermes } from '../../fixtures/fake-hermes';
  *     reset) is reported as "nothing was written": only a connection Hermes never
  *     took proves that. Read the board before writing again;
  * 19. a release refused half way (parked, its lane not given back) says nothing was
- *     written, when the task is parked again (the Audit's mutant M4 on #448).
+ *     written, when the task is parked again (the Audit's mutant M4 on #448);
+ * 20. a connection file Tars cannot use answers the agent with the file's full path,
+ *     which holds the account's name. The agent must read Tars's sentence ("Tars could
+ *     not read the Hermes connection; save it again in Settings, Hermes.") and what to
+ *     do; the path, and why the file cannot be used, go to Tars's log.
  */
 
 // ── The board: Hermes as measured (__tests__/fixtures/fake-hermes.ts) ──────
