@@ -358295,7 +358295,7 @@
                       "x": 5,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -358315,7 +358315,7 @@
                       "x": 15,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -358355,7 +358355,7 @@
                       "x": 15,
                       "y": 10,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -358375,7 +358375,7 @@
                       "x": 5,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -358385,7 +358385,7 @@
                       "x": 10,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -358395,7 +358395,7 @@
                       "x": 15,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-accent",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     }
@@ -358758,7 +358758,7 @@
                           "id": "EbLuA",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · opus 5 · main",
+                          "content": "opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -358846,7 +358846,7 @@
                           "id": "ckRQM",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · sonnet 5 · inbox",
+                          "content": "sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -358934,7 +358934,7 @@
                           "id": "x7RqYl",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "codex · gpt-5.3 · export",
+                          "content": "gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -359166,7 +359166,7 @@
                           "id": "jL8xs",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opencode · main",
+                          "content": "main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -360607,17 +360607,6 @@
                                   "fontWeight": "500"
                                 },
                                 {
-                                  "type": "text",
-                                  "id": "AzII8",
-                                  "name": "t",
-                                  "fill": "$b-text-3",
-                                  "content": "codex",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist Mono",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
-                                },
-                                {
                                   "type": "frame",
                                   "id": "VGrin",
                                   "name": "sp",
@@ -361143,17 +361132,6 @@
                                   "fontWeight": "500"
                                 },
                                 {
-                                  "type": "text",
-                                  "id": "MjTpL",
-                                  "name": "t",
-                                  "fill": "$b-text-3",
-                                  "content": "gemini",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist Mono",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
-                                },
-                                {
                                   "type": "frame",
                                   "id": "k4xZam",
                                   "name": "sp",
@@ -361327,7 +361305,7 @@
                       "x": 5,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -361347,7 +361325,7 @@
                       "x": 15,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -361387,7 +361365,7 @@
                       "x": 15,
                       "y": 10,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -361407,7 +361385,7 @@
                       "x": 5,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -361417,7 +361395,7 @@
                       "x": 10,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -361427,7 +361405,7 @@
                       "x": 15,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-accent",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     }
@@ -361790,7 +361768,7 @@
                           "id": "VUkeF",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · opus 5 · main",
+                          "content": "opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -361878,7 +361856,7 @@
                           "id": "QAq1Q",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · sonnet 5 · inbox",
+                          "content": "sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -361966,7 +361944,7 @@
                           "id": "mdO0f",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "codex · gpt-5.3 · export",
+                          "content": "gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -362198,7 +362176,7 @@
                           "id": "AQ6tB",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opencode · main",
+                          "content": "main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -363639,17 +363617,6 @@
                                   "fontWeight": "500"
                                 },
                                 {
-                                  "type": "text",
-                                  "id": "IqXn6",
-                                  "name": "t",
-                                  "fill": "$b-text-3",
-                                  "content": "codex",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist Mono",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
-                                },
-                                {
                                   "type": "frame",
                                   "id": "W0VIFX",
                                   "name": "sp",
@@ -364175,17 +364142,6 @@
                                   "fontWeight": "500"
                                 },
                                 {
-                                  "type": "text",
-                                  "id": "pWK0Y",
-                                  "name": "t",
-                                  "fill": "$b-text-3",
-                                  "content": "gemini",
-                                  "lineHeight": 1.45,
-                                  "fontFamily": "Geist Mono",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
-                                },
-                                {
                                   "type": "frame",
                                   "id": "q7m5U",
                                   "name": "sp",
@@ -364359,7 +364315,7 @@
                       "x": 5,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -364379,7 +364335,7 @@
                       "x": 15,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -364419,7 +364375,7 @@
                       "x": 15,
                       "y": 10,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -364439,7 +364395,7 @@
                       "x": 5,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -364449,7 +364405,7 @@
                       "x": 10,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -364459,7 +364415,7 @@
                       "x": 15,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-accent",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     }
@@ -364822,7 +364778,7 @@
                           "id": "oDywh",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · opus 5 · main",
+                          "content": "opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -364910,7 +364866,7 @@
                           "id": "muR7Y",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · sonnet 5 · inbox",
+                          "content": "sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -364998,7 +364954,7 @@
                           "id": "xd323",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "codex · gpt-5.3 · export",
+                          "content": "gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -365230,7 +365186,7 @@
                           "id": "qgkqF",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opencode · main",
+                          "content": "main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -367403,7 +367359,7 @@
                       "x": 5,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -367423,7 +367379,7 @@
                       "x": 15,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -367463,7 +367419,7 @@
                       "x": 15,
                       "y": 10,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -367483,7 +367439,7 @@
                       "x": 5,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -367493,7 +367449,7 @@
                       "x": 10,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -367503,7 +367459,7 @@
                       "x": 15,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-accent",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     }
@@ -367866,7 +367822,7 @@
                           "id": "hP5wg",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · opus 5 · main",
+                          "content": "opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -367954,7 +367910,7 @@
                           "id": "N3yVWK",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · sonnet 5 · inbox",
+                          "content": "sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -368042,7 +367998,7 @@
                           "id": "lwww8",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "codex · gpt-5.3 · export",
+                          "content": "gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -368274,7 +368230,7 @@
                           "id": "rH1Dk",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opencode · main",
+                          "content": "main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373077,7 +373033,7 @@
                       "x": 5,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -373097,7 +373053,7 @@
                       "x": 15,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -373137,7 +373093,7 @@
                       "x": 15,
                       "y": 10,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -373157,7 +373113,7 @@
                       "x": 5,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -373167,7 +373123,7 @@
                       "x": 10,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -373177,7 +373133,7 @@
                       "x": 15,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-accent",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     }
@@ -373540,7 +373496,7 @@
                           "id": "yvNNb",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · opus 5 · main",
+                          "content": "opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373628,7 +373584,7 @@
                           "id": "E8E9sR",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · sonnet 5 · inbox",
+                          "content": "sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373716,7 +373672,7 @@
                           "id": "bnVYc",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "codex · gpt-5.3 · export",
+                          "content": "gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373948,7 +373904,7 @@
                           "id": "QAzi0",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opencode · main",
+                          "content": "main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -375329,7 +375285,7 @@
                       "x": 5,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -375349,7 +375305,7 @@
                       "x": 15,
                       "y": 5,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -375389,7 +375345,7 @@
                       "x": 15,
                       "y": 10,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent",
                       "width": 4,
                       "height": 4
                     },
@@ -375409,7 +375365,7 @@
                       "x": 5,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -375419,7 +375375,7 @@
                       "x": 10,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-line",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     },
@@ -375429,7 +375385,7 @@
                       "x": 15,
                       "y": 15,
                       "name": "g",
-                      "fill": "$b-accent",
+                      "fill": "$b-accent-tint",
                       "width": 4,
                       "height": 4
                     }
@@ -375792,7 +375748,7 @@
                           "id": "hgjfZ",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · opus 5 · main",
+                          "content": "opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -375880,7 +375836,7 @@
                           "id": "vxlzB",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "claude · sonnet 5 · inbox",
+                          "content": "sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -375968,7 +375924,7 @@
                           "id": "FwnHk",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "codex · gpt-5.3 · export",
+                          "content": "gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -376200,7 +376156,7 @@
                           "id": "S6YjLD",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opencode · main",
+                          "content": "main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
