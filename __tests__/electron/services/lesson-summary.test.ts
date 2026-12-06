@@ -29,6 +29,8 @@ import type { Lesson, LessonRefusal } from '../../../electron/services/lessons';
  * Y13. The totals count withdrawn or forged lessons, or another project's.
  * Y14. The limits are not said: a refusal for a limit, a kind of lesson at the project's cap of 40, lessons dropped
  *     from an agent's guide for size.
+ * Y15. A private name written as code (Zorvana-api, api-Zorvana, Zorvana_notes, Zorvana2, --Zorvana, ZorvanaNotes) is shown in the window's summary or carried by the
+ *     digest, whether the name was listed before the summary was made or since (the Audit's M1 on #789).
  */
 
 const A = '/projects/alpha';
@@ -227,6 +229,26 @@ describe('Y9 to Y11. what may be read where', () => {
     const d = digestOf(summaryOf(A, week, data({ lessons: many }))!, { privateNames: [] });
     expect(d.text.length).toBeLessThanOrEqual(4096);
     expect(d.text).toMatch(/in the window\.$/);
+  });
+});
+
+describe('Y15. a private name written as code', () => {
+  it('masked in the window, left out of the digest, listed before the summary or since', () => {
+    const forms = ['Zorvana-api', 'api-Zorvana', 'Zorvana_notes', 'Zorvana2', '--Zorvana', 'ZorvanaNotes'];
+    const lessons = forms.map(f => lesson({
+      text: `Before the ${f} release, read the whole checklist twice.`,
+      correction: { ref: `in-${f}`, quote: `Ask ${f} first.`, deliveredAt: iso(mid), about: `the ${f} task` },
+    }));
+    const refusals = forms.map(f => refusal({ text: `Run ${f} before each task.`, detail: `code: ${f}` }));
+    const s = summaryOf(A, week, data({ lessons, refusals }))!;
+    expect(JSON.stringify(s)).not.toMatch(/zorvana/i);
+    expect(s.learned.map(l => l.text)).toContain('Before the [masked]-api release, read the whole checklist twice.');
+    const d = digestOf(s, { privateNames: ['Zorvana'] });
+    expect(d.text).not.toMatch(/zorvana/i);
+    expect(d.leftOut).toBe(true);
+    const since = digestOf(summaryOf(A, week, data({ lessons, refusals, names: { privateNames: [] } }))!, { privateNames: ['Zorvana'] });
+    expect(since.text).not.toMatch(/zorvana/i);
+    expect(since.leftOut).toBe(true);
   });
 });
 

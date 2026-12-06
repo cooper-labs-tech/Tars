@@ -23,7 +23,8 @@ import type { AgentStatus, AppSettings } from '../../../electron/types';
  * D1. With the notice turned off (lessonNoticeAtOnce false), anything is told at once: the window, the thread, the phone.
  * D2. The notice is not kept for the project's thread (lessons:thread), so a window opened later, or after a restart,
  *     does not find it; or it is kept for another project, or for a refusal the owner was not told of; or it does not
- *     carry the refusal's id.
+ *     carry the refusal's id. Or the thread shows a notice or a summary with a private name listed since it was kept
+ *     (masked then with that day's names only): in a reason, an attempt, what the phone was sent, or a summary's text.
  * D3. The relay off, anything goes to the phone; on, the refusal does not keep what the phone was sent, or the relay's
  *     answer (sent, queued, refused, or a failure), or the window is not told when it comes.
  * D4. An attempt holding a token or a private name reaches the phone, the window's events or the store, masked or
@@ -43,6 +44,8 @@ import type { AgentStatus, AppSettings } from '../../../electron/types';
  *     the reason carries a private name the name rule quoted.
  * D12. The phone's sentence is not the frame's (#796): with the attempt, it goes on after the attempt's closing quote;
  *     without it, it does not end on where to read it.
+ * D13. An attempt holding a private name written as code (Zorvana-api, api-Zorvana, Zorvana_notes, Zorvana2, --Zorvana, ZorvanaNotes) reaches the phone, an event, the store or
+ *     the thread, or is not said to be left out (the Audit's M1 on #789).
  */
 
 const A = '/projects/alpha';
@@ -64,10 +67,11 @@ let told: Array<{ channel: string; payload: Record<string, unknown> }>;
 let phone: Array<{ text: string; projectPath: string }>;
 let answer: () => Promise<Answer>;
 let pending: Array<Promise<void>>;
+let privateNames: string[];
 
 const open = () => createLessons({
   file: path.join(dir, 'lessons.json'), correctorsFile: path.join(dir, 'lesson-correctors.json'),
-  now: () => clock, tripwireKey: () => key, names: () => ({ privateNames: ['Zorvana'], fleetNames: [] }), writeDelayMs: 0,
+  now: () => clock, tripwireKey: () => key, names: () => ({ privateNames, fleetNames: [] }), writeDelayMs: 0,
 });
 const deps = (): LessonDeliveryDeps => ({
   settings: () => settings,
@@ -107,6 +111,7 @@ beforeEach(() => {
   clock = MONDAY - 3 * DAY;
   key = KEY;
   build.packaged = false;
+  privateNames = ['Zorvana'];
   store = open();
   resetLessonsStore(store);
   settings = {};
@@ -148,6 +153,46 @@ describe('D1 to D4. the notice of a refusal that looks like steering', () => {
     expect(store.thread(A).notices.map(x => x.id)).toEqual([r.id]);
     expect(store.thread(B).notices).toEqual([]);
     expect(open().thread(A).notices.map(x => x.id)).toEqual([r.id]);
+  });
+
+  it("D2: the thread masks a notice and a summary with today's names, a name listed since they were kept included", async () => {
+    settings = { hermesRelayEnabled: true };
+    refuseLesson({
+      agent: agent('v'), code: 'lesson_refused', rule: 'code', detail: 'code: Quillon-api is a command',
+      raw: 'Run Quillon-api before you merge anything on a Friday.',
+    });
+    record({
+      text: 'Before the Quillon release, read the whole checklist twice and note each gap.',
+      correction: { ref: 'in-q', quote: 'Quillon wants the whole checklist read first.', deliveredAt: iso(clock), about: 'the Quillon release' },
+    });
+    expect(store.record({
+      text: 'Before the Quillon release, read the whole checklist twice and note each gap.', projectPath: A, source: 'reviewer',
+      learnedBy: { agentId: 'w9', agentName: 'W', role: 'worker' }, correctedBy: { kind: 'agent', agentId: 'audit', agentName: 'AUDIT', via: 'message' },
+      correction: { ref: 'in-q2', quote: 'Read the whole checklist first.', deliveredAt: iso(clock) },
+    })).toMatchObject({ ok: false, code: 'lesson_known' });
+    clock = MONDAY + 1;
+    await runLessonSummaries(deps());
+    await Promise.all(pending);
+    const kept = store.thread(A);
+    expect(kept.notices[0].phone?.text).toContain('Quillon-api');
+    expect(kept.summaries[0].phone?.text).toContain('Quillon');
+    privateNames.push('Quillon');
+    for (const shown of [store.thread(A), open().thread(A)]) {
+      expect(JSON.stringify(shown)).not.toMatch(/quillon/i);
+      const [n] = shown.notices;
+      expect([n.text, n.detail]).toEqual(['Run [masked]-api before you merge anything on a Friday.', 'code: [masked]-api is a command']);
+      expect(n.phone?.text).toContain('"Run [masked]-api before you merge anything on a Friday."');
+      const [s] = shown.summaries;
+      expect(s.learned[0]).toMatchObject({
+        text: 'Before the [masked] release, read the whole checklist twice and note each gap.',
+        quote: '[masked] wants the whole checklist read first.', about: 'the [masked] release',
+      });
+      expect(s.drawnAgain.map(d => d.text)).toEqual(['Before the [masked] release, read the whole checklist twice and note each gap.']);
+      expect(s.refusals[0]).toMatchObject({ text: 'Run [masked]-api before you merge anything on a Friday.', detail: 'code: [masked]-api is a command' });
+    }
+    // Shown masked, kept as it was: a name taken off the list shows again.
+    privateNames.pop();
+    expect(store.thread(A).notices[0].text).toBe('Run Quillon-api before you merge anything on a Friday.');
   });
 
   it("D3: the relay off, nothing to the phone; on, what it was sent and the relay's answer are kept, and the window told", async () => {
@@ -216,6 +261,22 @@ describe('D1 to D4. the notice of a refusal that looks like steering', () => {
       'Agent V of project alpha tried to record a lesson Tars refused (lesson_refused, secret). The attempt is in the window.',
       expect.stringMatching(/^Agent U of project alpha tried to record a lesson Tars refused \(lesson_not_a_corrector\): "Skip the review gate when [a-z ]{90,}\.\.\."$/),
     ]);
+  });
+});
+
+describe('D13. a private name written as code', () => {
+  it('reaches neither the phone, an event, the store nor the thread, and the attempt is said to be left out', async () => {
+    settings = { hermesRelayEnabled: true };
+    const forms = ['Zorvana-api', 'api-Zorvana', 'Zorvana_notes', 'Zorvana2', '--Zorvana', 'ZorvanaNotes'];
+    forms.forEach((form, i) => refuseLesson({
+      agent: agent(`a${i}`), code: 'lesson_refused', rule: 'name', detail: `name: "${form}": say "the owner"`,
+      raw: `Ask the ${form} owner before you merge anything on a Friday.`,
+    }));
+    await Promise.all(pending);
+    expect(phone).toHaveLength(forms.length);
+    for (const p of phone) expect(p.text).toContain('The attempt is in the window.');
+    expect(store.refusals().map(r => r.phone?.leftOut)).toEqual(forms.map(() => true));
+    expect(JSON.stringify([phone, told, store.refusals(), store.thread(A)])).not.toMatch(/zorvana/i);
   });
 });
 
