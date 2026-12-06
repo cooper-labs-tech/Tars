@@ -21,6 +21,8 @@ import type { HermesConnection } from '../../../electron/types/hermes';
  *   refused, the gateway failing, the gateway timing out);
  * - the gateway's words lost: they are not in the log either, and nobody can find why;
  * - the file not named: the page lists several files, and an error that does not say which one is no answer.
+ * - a sign-in refused said in the words of a file the system would not let Tars touch: for an expired session,
+ *   that sends the person to their files rather than to Settings, where the other Hermes calls send them.
  */
 
 interface Received {
