@@ -108,7 +108,10 @@ function scan(files: Array<{ name: string; text: string }>): string[] {
   const service = ts.createLanguageService(host, ts.createDocumentRegistry());
   const program = service.getProgram()!;
   const checker = program.getTypeChecker();
-  expect(program.getSourceFile(ELECTRON_DTS), 'the scan reads the installed Electron\'s typings').toBeDefined();
+  // What Electron declares is what this file declares, compared as the compiler's own file, never by path: its paths
+  // are written with `/` on every system, join()'s with `\` on Windows.
+  const electronDts = program.getSourceFile(ELECTRON_DTS);
+  if (!electronDts) throw new Error(`the scan cannot read the installed Electron's typings (${ELECTRON_DTS})`);
   const hits: string[] = [];
   for (const [file] of texts) {
     const source = program.getSourceFile(file)!;
@@ -117,19 +120,21 @@ function scan(files: Array<{ name: string; text: string }>): string[] {
     for (const d of service.getSuggestionDiagnostics(file)) {
       if (!DEPRECATED_CODES.has(d.code) || d.start === undefined) continue;
       const declared = service.getDefinitionAtPosition(file, d.start) ?? [];
-      if (!declared.some(definition => definition.fileName === ELECTRON_DTS)) continue;
+      if (!declared.some(definition => program.getSourceFile(definition.fileName) === electronDts)) continue;
       hits.push(`${at(d.start)}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`);
     }
     // Listeners, and BrowserView by name.
     const visit = (node: ts.Node): void => {
       if (ts.isIdentifier(node) && node.text === 'BrowserView') hits.push(`${at(node.getStart())}: BrowserView is deprecated`);
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && LISTENS.has(node.expression.name.text)) {
-        const [event, listener] = node.arguments;
-        const type = event ? checker.getTypeAtLocation(event) : undefined;
-        const name = type?.isStringLiteral() ? type.value : undefined;
-        if (name && POSITIONAL_EVENTS.has(name)) {
+      const call = ts.isCallExpression(node) ? listenerCall(node, checker) : undefined;
+      if (call?.event) {
+        const type = checker.getTypeAtLocation(call.event);
+        const name = type.isStringLiteral() ? type.value : undefined;
+        if (name && POSITIONAL_EVENTS.has(name) && mayBeElectrons(checker.getTypeAtLocation(call.receiver), electronDts)) {
+          const { listener } = call;
           const inline = listener && (ts.isArrowFunction(listener) || ts.isFunctionExpression(listener)) ? listener : undefined;
-          const eventAlone = inline && inline.parameters.length <= 1 && !inline.parameters.some(p => p.dotDotDotToken);
+          const eventAlone = inline && inline.parameters.length <= 1 && !inline.parameters.some(p => p.dotDotDotToken)
+            && !(ts.isFunctionExpression(inline) && readsOwnArguments(inline));
           if (!eventAlone) hits.push(`${at(node.getStart())}: '${name}' handed a listener that may read its deprecated positional arguments`);
         }
       }
@@ -138,6 +143,50 @@ function scan(files: Array<{ name: string; text: string }>): string[] {
     visit(source);
   }
   return hits;
+}
+
+/**
+ * A listener being added: on, once, addListener, prependListener or prependOnceListener, named after a dot or in
+ * brackets by a literal or a constant (`x['on'](...)`, the Audit's N4, P7), with what it is called on.
+ */
+function listenerCall(call: ts.CallExpression, checker: ts.TypeChecker) {
+  const callee = call.expression;
+  let method: string | undefined;
+  if (ts.isPropertyAccessExpression(callee)) method = callee.name.text;
+  else if (ts.isElementAccessExpression(callee)) {
+    const key = checker.getTypeAtLocation(callee.argumentExpression);
+    method = key.isStringLiteral() ? key.value : undefined;
+  } else return undefined;
+  if (!method || !LISTENS.has(method)) return undefined;
+  const [event, listener] = call.arguments;
+  return { receiver: callee.expression, event, listener };
+}
+
+/**
+ * Whether a listener's receiver may be one of Electron's emitters (the Audit's N3, P6): a type electron.d.ts declares,
+ * or one the compiler cannot name (any, unknown), which may be one. A socket's or an EventEmitter's 'reply' is not.
+ */
+function mayBeElectrons(type: ts.Type, electronDts: ts.SourceFile): boolean {
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return true;
+  if (type.isUnionOrIntersection()) return type.types.some(t => mayBeElectrons(t, electronDts));
+  const declarations = (type.getSymbol() ?? type.aliasSymbol)?.declarations ?? [];
+  return declarations.some(d => d.getSourceFile() === electronDts);
+}
+
+/**
+ * Whether a function expression reads its own `arguments` (the Audit's N4, P8): in its body, or in an arrow inside it,
+ * whose `arguments` is the function's. Not a nested function's own, nor a property that is named so.
+ */
+function readsOwnArguments(fn: ts.FunctionExpression): boolean {
+  const look = (node: ts.Node): boolean => {
+    if (ts.isFunctionLike(node) && !ts.isArrowFunction(node)) return false;
+    if (ts.isIdentifier(node) && node.text === 'arguments') {
+      const { parent } = node;
+      if (!((ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node)) return true;
+    }
+    return ts.forEachChild(node, look) ?? false;
+  };
+  return look(fn.body);
 }
 
 function filesUnder(dir: string): string[] {
