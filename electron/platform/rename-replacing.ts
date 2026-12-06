@@ -60,14 +60,16 @@ const blockFor = (ms: number) => { Atomics.wait(pause, 0, 0, ms); };
 
 /**
  * `op` again while it fails with one of `held`, for `budget` ms counted from
- * the first try (the failing calls included), then `giveUp` says what to throw.
+ * the first try (the failing calls included), then its error is thrown: the
+ * same error, `gaveUp` and how long it was held put before its message when
+ * given, for the log. Whoever answers it says why in Tars's words.
  */
 function whileHeld(
   op: () => void,
   held: ReadonlySet<string>,
   budget: number,
   deps: Clock,
-  giveUp: (err: NodeJS.ErrnoException, spent: number) => unknown,
+  gaveUp?: string,
 ): void {
   const sleep = deps.sleep ?? blockFor;
   const now = deps.now ?? Date.now;
@@ -81,7 +83,10 @@ function whileHeld(
       const code = (err as NodeJS.ErrnoException)?.code;
       const spent = now() - started;
       if (!code || !held.has(code)) throw err;
-      if (spent >= budget) throw giveUp(err as NodeJS.ErrnoException, spent);
+      if (spent >= budget) {
+        if (gaveUp) throw Object.assign(err as Error, { message: `${gaveUp} (still ${code} after ${spent} ms). ${(err as Error).message}` });
+        throw err;
+      }
       sleep(Math.min(wait, budget - spent));
       wait = Math.min(wait * 2, 50);
     }
@@ -94,11 +99,8 @@ export function renameReplacingSync(from: string, to: string, deps: RenameDeps =
     rename(from, to);
     return;
   }
-  whileHeld(() => rename(from, to), HELD_BY_READER, RENAME_RETRY_BUDGET_MS, deps, (e, spent) => {
-    // "may be": a genuine permission error answers the same codes, and is retried then reported alike.
-    e.message = `Could not replace ${to}: it may be held open by another program (still ${e.code} after ${spent} ms). ${e.message}`;
-    return e;
-  });
+  // "may be": a genuine permission error answers the same codes, and is retried then reported alike.
+  whileHeld(() => rename(from, to), HELD_BY_READER, RENAME_RETRY_BUDGET_MS, deps, `Could not replace ${to}: it may be held open by another program`);
 }
 
 /** fs.rmSync(target, options); on win32, waited on while a holder refuses it. */
@@ -108,7 +110,7 @@ export function rmRetryingSync(target: string, options?: fs.RmOptions, deps: Rem
     rm(target, options);
     return;
   }
-  whileHeld(() => rm(target, options), HELD_FROM_DELETE, REMOVE_RETRY_BUDGET_MS, deps, e => e);
+  whileHeld(() => rm(target, options), HELD_FROM_DELETE, REMOVE_RETRY_BUDGET_MS, deps);
 }
 
 /** fs.unlinkSync(target); on win32, waited on while a holder refuses it. */
@@ -118,5 +120,5 @@ export function unlinkRetryingSync(target: string, deps: RemoveDeps = {}): void 
     unlink(target);
     return;
   }
-  whileHeld(() => unlink(target), HELD_FROM_DELETE, REMOVE_RETRY_BUDGET_MS, deps, e => e);
+  whileHeld(() => unlink(target), HELD_FROM_DELETE, REMOVE_RETRY_BUDGET_MS, deps);
 }

@@ -81,7 +81,8 @@ describe('memory-handlers', () => {
       await registerHandlers();
       const result = await invokeHandler('memory:list-projects') as { projects: unknown[]; error: string };
       expect(result.projects).toEqual([]);
-      expect(result.error).toBe('Service down');
+      // Batch 8: Tars's sentence (way 4), where this read the error's own text. No cause Tars can name: the sentence alone.
+      expect(result.error).toBe('Tars could not list the memory of your projects.');
     });
   });
 

@@ -236,7 +236,8 @@ describe('the approval', () => {
     await approveJanitor([id('docker-image sha256:unused'), id('npx-cache .npm/_npx/oldhash'), 'ffffffffffffffff'], () => world(), failing);
     expect(outcomes).toEqual([
       [id('docker-image sha256:unused'), { kind: 'deleted', bytes: 2e9 }],
-      [id('npx-cache .npm/_npx/oldhash'), { kind: 'failed', why: 'the deletion failed: EBUSY' }],
+      // Batch 8: the cause in words (J22), where this read the system's code.
+      [id('npx-cache .npm/_npx/oldhash'), { kind: 'failed', why: 'the deletion failed (it was in use, so try again in a moment)' }],
       ['ffffffffffffffff', { kind: 'kept', why: 'it is not in the scan the window showed' }],
     ]);
   });

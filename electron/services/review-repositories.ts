@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { safeGit } from '../utils/safe-git';
 import { because, errorCode, type ErrorCode } from '../utils/answer-error';
+import { gitRefusal } from '../core/chat-slots';
 
 /**
  * Review, every repository of a project (2.0.4, the frames "Review · projects
@@ -193,7 +194,8 @@ export async function repositoryState(repoPath: string, agents: Array<{ id: stri
       break;
     }
   } catch (err) {
-    state.error = ((err as { stderr?: string }).stderr || (err as Error).message || String(err)).trim().split('\n')[0];
+    // Git's reason with each path cut to its last part, or the cause in words: the Review page shows it.
+    state.error = gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''), err);
   }
   return state;
 }

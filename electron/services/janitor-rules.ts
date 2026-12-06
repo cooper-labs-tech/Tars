@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { shortIdOf } from './agent-tmp';
+import { answerError, because } from '../utils/answer-error';
 
 /**
  * The disk janitor's rules (2.0.5, lot 3 item H; brief lot3-disk-janitor-2810.md, with the orchestrator's additions of
@@ -312,7 +313,9 @@ export async function approveJanitor(ids: string[], worldNow: () => JanitorWorld
       ops.log(`${item.kind} ${item.path ?? item.ref}: freed ${asked.sizeBytes} bytes`);
       ops.done?.(id, { kind: 'deleted', bytes: asked.sizeBytes });
     } catch (err) {
-      keep(`${item.kind} ${item.label}`, `the deletion failed: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`, 'failed');
+      // The window and janitor.log, under ~/.tars where every agent reads, get the cause in words; the log the error.
+      const { code } = answerError(`janitor ${item.kind} ${item.label}`, err, 'The deletion failed.');
+      keep(`${item.kind} ${item.label}`, code ? `the deletion failed (${because(code)})` : 'the deletion failed', 'failed');
     }
   }
   return report;

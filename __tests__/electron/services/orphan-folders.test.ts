@@ -479,8 +479,8 @@ describe('what the window showed', () => {
     const restore = makeUnremovable(wts('stuck', 'locked'), wts('stuck', 'locked', 'f'));
     try {
       const report = await removeShown({ projects: [project], owned: [], processCwds: noProcess });
-      const refused = process.platform === 'win32' ? 'EPERM' : 'EACCES';
-      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: `${refused} on ${path.join('locked', 'f')}` }]);
+      // Batch 8: the cause in words (way 21), where this read the system's code and the path within the folder.
+      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: 'the system did not allow it' }]);
       for (const k of report.kept) expect(k.detail ?? '').not.toContain(root);
     } finally {
       restore();

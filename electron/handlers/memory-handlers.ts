@@ -1,4 +1,5 @@
 import { handle } from '../core/ipc-handle';
+import { answerError } from '../utils/answer-error';
 import {
   listProjectMemories,
   readMemoryFileContent,
@@ -13,7 +14,7 @@ export function registerMemoryHandlers(): void {
       const projects = await listProjectMemories(Array.isArray(extraProjectPaths) ? extraProjectPaths : []);
       return { projects, error: null };
     } catch (err) {
-      return { projects: [], error: err instanceof Error ? err.message : 'Failed to list memory projects' };
+      return { projects: [], ...answerError('memory', err, 'Tars could not list the memory of your projects.') };
     }
   });
 
