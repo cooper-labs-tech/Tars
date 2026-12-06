@@ -23,7 +23,11 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    height of "New chat in" beside it, which is ui's Button;
  * 4. a project with no chat says "0 open, 0 snoozed, 0 settled"; or a
  *    project with chats no longer counts them;
- * 5. a page error on the way.
+ * 5. a page error on the way;
+ * 6. the ask stays in the address once read: a reload, or Back to it, opens
+ *    the asked project again over the tab the user chose since;
+ * 7. an asked room that is not among the rooms at their first read stays
+ *    asked, and the Chat page jumps to it whenever it appears later.
  * The artefact: values.json (each link's href, the URL and the tab or room it
  * opened on, the heights, the counts) and a screenshot at each step.
  */
@@ -114,6 +118,8 @@ test('a project\'s page opens its own terminals and room, with ui\'s links, and 
       await expect.poll(activeTab, { timeout: 30_000 }).toEqual({ type: 'project', projectPath: lantern });
       await expect(page.getByText('Wickkeeper').first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('Dockhand')).toHaveCount(0);
+      // 6. Read once, the ask leaves the address.
+      await expect.poll(() => new URL(page.url()).search, { timeout: 30_000 }).toBe('');
       opened[label] = { url: page.url(), tab: await activeTab() };
       if (label === 'terminals') await stepShot(page, '03-workspace-on-lantern');
       // Leave the Workspace on harbor, so the next link must move it.
@@ -124,6 +130,14 @@ test('a project\'s page opens its own terminals and room, with ui\'s links, and 
     }
     seen.opened = opened;
 
+    // 6. The tab is harbor's now, the user's choice: a reload keeps it.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Workspace', exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Dockhand').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Wickkeeper')).toHaveCount(0);
+    seen.afterReload = { url: page.url(), tab: await activeTab() };
+    expect(seen.afterReload).toEqual({ url: expect.not.stringContaining('project='), tab: { type: 'project', projectPath: harbor } });
+
     // 2: the room link opens the Chat page on lantern's room.
     await projectPage(lantern);
     await room.focus();
@@ -131,8 +145,18 @@ test('a project\'s page opens its own terminals and room, with ui\'s links, and 
     const current = page.locator('[aria-current="true"]').filter({ hasText: 'lantern' });
     await expect(current).toHaveCount(1, { timeout: 60_000 });
     await expect(page.locator('[aria-current="true"]').filter({ hasText: 'All projects' })).toHaveCount(0);
+    // 6. And the room's ask leaves the address once read.
+    await expect.poll(() => new URL(page.url()).search, { timeout: 30_000 }).toBe('');
     seen.room = { url: page.url(), current: (await current.textContent())?.trim().slice(0, 60) };
     await stepShot(page, '04-room-lantern');
+
+    // 7. A room that is not one at the first read of the rooms: dropped, the address bare, All projects kept.
+    const nowhere = path.join(home, 'projects', 'nowhere');
+    await page.goto(`${DEV_URL}/chat?room=${encodeURIComponent(`project:${nowhere}`)}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 90_000 });
+    await expect(page.locator('[aria-current="true"]').filter({ hasText: 'All projects' })).toHaveCount(1, { timeout: 60_000 });
+    await expect.poll(() => new URL(page.url()).search, { timeout: 30_000 }).toBe('');
+    seen.absentRoom = { url: page.url() };
 
     // 5.
     seen.errors = errors;
