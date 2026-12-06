@@ -1948,7 +1948,8 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
     const refused = refuseUnknownRepository(repoPath);
     if (refused) return refused;
     try {
-      return { success: true as const, patch: await fileDiff(repoPath, file, baseBranch) };
+      // `patch`, and for a binary `binary`: its size change, the patch empty.
+      return { success: true as const, ...(await fileDiff(repoPath, file, baseBranch)) };
     } catch (err) {
       return { success: false as const, error: err instanceof Error ? err.message : String(err) };
     }

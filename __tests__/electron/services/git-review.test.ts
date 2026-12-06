@@ -68,7 +68,7 @@ describe('fileDiff', () => {
 
   it('shows an untracked file in a real repository as an addition', async () => {
     fs.writeFileSync(path.join(gitDir, 'untracked.txt'), 'new stuff\n');
-    const patch = await fileDiff(gitDir, 'untracked.txt');
+    const { patch } = await fileDiff(gitDir, 'untracked.txt');
     expect(patch).toContain('+new stuff');
   });
 });

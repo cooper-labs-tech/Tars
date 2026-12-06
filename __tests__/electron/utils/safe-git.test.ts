@@ -113,7 +113,7 @@ describe('a repository\'s own programs never run', () => {
   });
 
   it('G5. Review never reads a file through a link out of the repository', async () => {
-    const shown = await fileDiff(h.repo, 'out/secret.txt').catch((e: Error) => `refused: ${e.message}`);
+    const shown = await fileDiff(h.repo, 'out/secret.txt').then((d) => d.patch, (e: Error) => `refused: ${e.message}`);
     expect(shown).not.toContain('OUTSIDE-SECRET');
     const all = await reviewDiff(h.repo, 'main');
     expect(all.patch).not.toContain('OUTSIDE-SECRET');
