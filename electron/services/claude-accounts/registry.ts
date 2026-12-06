@@ -165,6 +165,7 @@ export function registryProblem(): string | null {
     lastUnreadable = problem;
     return problem;
   }
+  lastUnreadable = null;
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return null;
