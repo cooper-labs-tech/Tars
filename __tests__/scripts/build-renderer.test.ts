@@ -1,11 +1,14 @@
 import { describe, it, expect, afterAll } from 'vitest';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { nextBuild } from '../../scripts/build-renderer.mjs';
+import { nextBuild, nextGraph, GRAPH_FILE, GRAPH_STAMP } from '../../scripts/build-renderer.mjs';
+// @ts-expect-error: an .mjs script of the repo, no types
+import { exportDigest } from '../../scripts/third-party/licences.mjs';
 
 /**
  * scripts/build-renderer.mjs: `npm run build:renderer`. It replaces a
@@ -36,6 +39,27 @@ import { nextBuild } from '../../scripts/build-renderer.mjs';
  *     into or overwritten: the shell version put src/app/api inside it. This
  *     one stops, touches nothing, and says how to recover;
  * 11. a restore that failed reported as a success.
+ *  And, for the third-party list (scripts/third-party/), which reads the renderer's packages from its module graph:
+ * 12. the graph (build/third-party/renderer-graph.jsonl) is another build's than the export's: taken before it, without
+ *     ELECTRON_BUILD=1, or with the routes back in place; or an earlier build's graph left where a failed one wrote none;
+ * 13. a failed next build followed by the graph anyway, a failed graph run reported as a success, or its partial
+ *     output left as the graph;
+ * 14. the graph taken by another next, or with other arguments than `analyze export` into the file;
+ * 15. the graph taken from a second compile instead of the export's own build. A separate `next analyze` compiles
+ *     again, and its chunks get other names: measured on 06/12, 1 of the 64 chunks out/ shipped was in its graph,
+ *     so the list could never be tied to the export. The graph is the build's own: `next build --analyze`, whenever
+ *     a graph is taken, then `analyze export` of the snapshot that build wrote, with no compile in between; an
+ *     earlier build's snapshot read in its place, or a build that wrote none followed by a graph anyway.
+ * 16. (06/12, run 2 and the orchestrator's decision) the link between the graph and out/ left unchecked, now that it
+ *     rests on construction: even the build's own graph names the chunks before their final names (63 of the 64
+ *     shipped under other names), so the third-party list cannot check it chunk by chunk, and checks the stamp
+ *     instead. Ways it fails: a graph taken while Next's snapshot history (.next/diagnostics/analyze/history/
+ *     history.json) holds more than one snapshot, or none; an export whose meta names another snapshot than that
+ *     one; an out/ that changed between the build and the end of the export; or a stamp
+ *     (build/third-party/renderer-graph.json) missing, or not saying how next build ran, which snapshot the graph
+ *     is, and out/'s digest; or an earlier build's stamp left where a failed one wrote none; or (the Audit on #783,
+ *     S1) a stamp that does not hold the sha256 of the graph file it stamps, so that a graph cut short or written
+ *     again into the same file after it passes.
  */
 
 const SCRIPT = path.join(__dirname, '../../scripts/build-renderer.mjs');
@@ -59,6 +83,15 @@ fs.writeFileSync(process.env.FAKE_SAW, JSON.stringify({
   electronBuild: process.env.ELECTRON_BUILD, argv: process.argv.slice(2), cwd: process.cwd(),
 }));
 const mode = process.env.FAKE_MODE;
+// As next build --analyze does: its graph saved as a snapshot under .next, named in the history, latest first.
+// 'two' stands for a history an earlier snapshot survived in.
+if (process.argv.includes('--analyze') && mode === '0' && process.env.FAKE_SNAPSHOT !== 'none') {
+  fs.mkdirSync('.next/diagnostics/analyze/history', { recursive: true });
+  const snapshots = [{ name: process.env.FAKE_BUILD_ID }, ...(process.env.FAKE_SNAPSHOT === 'two' ? [{ name: 'an earlier build' }] : [])];
+  fs.writeFileSync('.next/diagnostics/analyze/history/history.json', JSON.stringify({ snapshots }));
+}
+// The export a build that passes writes.
+if (mode === '0') { fs.mkdirSync('out/_next', { recursive: true }); fs.writeFileSync('out/index.html', 'this export'); fs.writeFileSync('out/_next/a.js', process.env.FAKE_BUILD_ID); }
 if (mode === 'recreate') { fs.mkdirSync('src/app/api/other', { recursive: true }); fs.writeFileSync('src/app/api/other/route.ts', 'x'); process.exit(0); }
 if (mode === 'wait') { fs.writeFileSync(process.env.FAKE_SAW + '.ready', ''); setInterval(() => {}, 1000); }
 // A next build the Ctrl+C never reached: one started just after it was pressed.
@@ -66,10 +99,31 @@ else if (mode === 'deaf') { process.on('SIGINT', () => {}); process.on('SIGBREAK
 else process.exit(Number(mode));
 `;
 
+/**
+ * The fake next analyze: records what it found and when. Its export prints the graph of the snapshot under .next,
+ * as next's does, and fails, as next's does, when there is none. Any other analyze is a compile: it passes.
+ */
+const FAKE_ANALYZE = `
+const fs = require('fs');
+const at = p => fs.existsSync(p);
+fs.appendFileSync(process.env.FAKE_SAW + '.graph', JSON.stringify({
+  api: at('src/app/api'), electronBuild: process.env.ELECTRON_BUILD, argv: process.argv.slice(2), builtBefore: at(process.env.FAKE_SAW),
+}) + '\\n');
+if (process.argv[3] === 'export') {
+  const history = '.next/diagnostics/analyze/history/history.json';
+  const name = at(history) ? JSON.parse(fs.readFileSync(history, 'utf8')).snapshots[0]?.name : undefined;
+  if (!name) { process.stderr.write('Analyzer snapshot not found\\n'); process.exit(4); }
+  process.stdout.write(JSON.stringify({ type: 'meta', snapshot_name: process.env.FAKE_META_SNAPSHOT || name }) + '\\n');
+  if (process.env.FAKE_TOUCH_OUT === '1') fs.appendFileSync('out/index.html', ' and more');
+  process.exit(Number(process.env.FAKE_EXPORT_EXIT || 0));
+}
+process.exit(0);
+`;
+
 interface Checkout { root: string; saw: string; run: string; ready: string }
 
 /** A checkout laid out as the build finds it, and the script that runs the build on it. */
-function checkout({ icon = true, api = true, mode = '0' } = {}): Checkout {
+function checkout({ icon = true, api = true, mode = '0', graph = null as null | { exportExit?: number; snapshot?: 'none' | 'two'; touchOut?: boolean; metaSnapshot?: string } } = {}): Checkout {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-build-renderer-'));
   made.push(dir);
   const root = path.join(dir, 'checkout');
@@ -82,15 +136,26 @@ function checkout({ icon = true, api = true, mode = '0' } = {}): Checkout {
   if (icon) put('src/app/icon.tsx', ICON);
   put('.next/cache/stale', 'an earlier build');
   put('out/index.html', 'an earlier export');
+  put('.next/diagnostics/analyze/history/history.json', JSON.stringify({ snapshots: [{ name: 'an earlier build' }] }));
   const fake = path.join(dir, 'fake-next.cjs');
   fs.writeFileSync(fake, FAKE_NEXT);
+  const fakeAnalyze = path.join(dir, 'fake-analyze.cjs');
+  fs.writeFileSync(fakeAnalyze, FAKE_ANALYZE);
+  const graphOption = graph
+    ? `{ export: { command: process.execPath, args: [${JSON.stringify(fakeAnalyze)}, 'analyze', 'export'] } }`
+    : 'null';
   const saw = path.join(dir, 'saw.json');
   const run = path.join(dir, 'run.mjs');
   fs.writeFileSync(run, [
     `process.env.FAKE_SAW = ${JSON.stringify(saw)};`,
     `process.env.FAKE_MODE = ${JSON.stringify(mode)};`,
+    `process.env.FAKE_EXPORT_EXIT = ${JSON.stringify(String(graph?.exportExit ?? 0))};`,
+    `process.env.FAKE_SNAPSHOT = ${JSON.stringify(graph?.snapshot ?? '')};`,
+    `process.env.FAKE_TOUCH_OUT = ${JSON.stringify(graph?.touchOut ? '1' : '')};`,
+    `process.env.FAKE_META_SNAPSHOT = ${JSON.stringify(graph?.metaSnapshot ?? '')};`,
+    `process.env.FAKE_BUILD_ID = ${JSON.stringify(path.basename(dir))};`,
     `const { main } = await import(${JSON.stringify(pathToFileURL(SCRIPT).href)});`,
-    `await main({ build: { command: process.execPath, args: [${JSON.stringify(fake)}, 'build'] } });`,
+    `await main({ build: { command: process.execPath, args: [${JSON.stringify(fake)}, 'build'] }, graph: ${graphOption} });`,
   ].join('\n'));
   return { root, saw, run, ready: `${saw}.ready` };
 }
@@ -249,6 +314,126 @@ describe.concurrent('npm run build:renderer', { timeout: 60_000 }, () => {
     } finally {
       try { process.kill(pid()); } catch { /* gone, as it should be */ }
     }
+  });
+});
+
+describe('the renderer\'s module graph, for the third-party list', { timeout: 60_000 }, () => {
+  const graphRuns = (c: Checkout) => fs.readFileSync(`${c.saw}.graph`, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  const graphFile = (c: Checkout) => at(c, GRAPH_FILE);
+
+  const id = (c: Checkout) => path.basename(path.dirname(c.root));
+  const thisBuild = (c: Checkout) => `${JSON.stringify({ type: 'meta', snapshot_name: id(c) })}\n`;
+  const stampFile = (c: Checkout) => at(c, GRAPH_STAMP);
+  /** No graph, no partial one, no stamp: what a refused graph leaves. */
+  const expectNoGraph = (c: Checkout) => {
+    expect(fs.existsSync(graphFile(c))).toBe(false);
+    expect(fs.existsSync(`${graphFile(c)}.part`)).toBe(false);
+    expect(fs.existsSync(stampFile(c))).toBe(false);
+  };
+
+  it('12. is taken right after the build, as the build was, and written to its file', async () => {
+    const c = checkout({ graph: {} });
+    const result = await run(c);
+    expect(result.status).toBe(0);
+    expect(graphRuns(c)).toEqual([
+      { api: false, electronBuild: '1', argv: ['analyze', 'export'], builtBefore: true },
+    ]);
+    expect(fs.readFileSync(graphFile(c), 'utf8')).toBe(thisBuild(c));
+    expectPutBack(c);
+  });
+
+  it('15. is the export build\'s own: next build --analyze, then the export of its snapshot, and no compile between', async () => {
+    const c = checkout({ graph: {} });
+    expect((await run(c)).status).toBe(0);
+    expect(saw(c).argv).toEqual(['build', '--analyze']);
+    // The one graph run reads a snapshot: none compiles (a bare `analyze`, or `analyze --output`, would).
+    expect(graphRuns(c).map(r => r.argv)).toEqual([['analyze', 'export']]);
+    // The snapshot of the build that just ran, never the one an earlier build left under .next.
+    expect(fs.readFileSync(graphFile(c), 'utf8')).toBe(thisBuild(c));
+  });
+
+  it('15. without a graph, next build runs as it always did, with no --analyze', async () => {
+    const c = checkout();
+    expect((await run(c)).status).toBe(0);
+    expect(saw(c).argv).toEqual(['build']);
+    expect(fs.existsSync(`${c.saw}.graph`)).toBe(false);
+  });
+
+  it('15 and 16. a build that wrote no snapshot fails the command, takes no graph, and leaves none, not even an earlier build\'s', async () => {
+    const c = checkout({ graph: { snapshot: 'none' } });
+    const result = await run(c);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/snapshot/);
+    expect(fs.existsSync(`${c.saw}.graph`)).toBe(false);
+    expectNoGraph(c);
+    expectPutBack(c);
+  });
+
+  it('12, 13 and 16. after a failed build: no graph taken, the build\'s own code, and an earlier graph and its stamp removed', async () => {
+    // 3, not 1: a graph step refused after the build would exit 1, and must not stand in for the build's code.
+    const c = checkout({ mode: '3', graph: {} });
+    fs.mkdirSync(path.dirname(graphFile(c)), { recursive: true });
+    fs.writeFileSync(graphFile(c), 'an earlier build\'s graph');
+    fs.writeFileSync(stampFile(c), 'an earlier build\'s stamp');
+    const result = await run(c);
+    expect(result.status).toBe(3);
+    expect(fs.existsSync(`${c.saw}.graph`)).toBe(false);
+    expectNoGraph(c);
+    expectPutBack(c);
+  });
+
+  it('16. stamps the graph: how next build ran, the snapshot it is, out/\'s digest and the graph file\'s own', async () => {
+    const c = checkout({ graph: {} });
+    expect((await run(c)).status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(stampFile(c), 'utf8'))).toEqual({
+      build: ['build', '--analyze'], snapshot: id(c), out: exportDigest(at(c, 'out')),
+      graph: crypto.createHash('sha256').update(fs.readFileSync(graphFile(c))).digest('hex'),
+    });
+  });
+
+  it('16. refuses a graph while the history holds another snapshot than this build\'s', async () => {
+    const c = checkout({ graph: { snapshot: 'two' } });
+    const result = await run(c);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/2 snapshots/);
+    expect(fs.existsSync(`${c.saw}.graph`)).toBe(false);
+    expectNoGraph(c);
+    expectPutBack(c);
+  });
+
+  it('16. refuses an export whose meta names another snapshot', async () => {
+    const c = checkout({ graph: { metaSnapshot: 'another' } });
+    const result = await run(c);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/another/);
+    expectNoGraph(c);
+    expectPutBack(c);
+  });
+
+  it('16. refuses a graph when out/ changed between the build and the end of the export', async () => {
+    const c = checkout({ graph: { touchOut: true } });
+    const result = await run(c);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/out\/ changed/);
+    expectNoGraph(c);
+    expectPutBack(c);
+  });
+
+  it.for([
+    [{ exportExit: 3 }, 3],
+  ] as const)('13. a graph run that fails (%o) fails the command with its code, and leaves no graph', async ([graph, code]) => {
+    const c = checkout({ graph });
+    const result = await run(c);
+    expect(result.status).toBe(code);
+    expectNoGraph(c);
+    expectPutBack(c);
+  });
+
+  it('14 and 15. by default is this checkout\'s next: analyze export, and nothing that compiles', () => {
+    const { command, args } = nextBuild();
+    expect(nextGraph()).toEqual({ export: { command, args: [args[0], 'analyze', 'export'] } });
+    expect(GRAPH_FILE).toBe(path.join('build', 'third-party', 'renderer-graph.jsonl'));
+    expect(GRAPH_STAMP).toBe(path.join('build', 'third-party', 'renderer-graph.json'));
   });
 });
 

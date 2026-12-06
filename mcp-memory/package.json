@@ -8,7 +8,7 @@
     "tars-memory": "./dist/bundle.js"
   },
   "scripts": {
-    "build": "tsc && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/bundle.js --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "build": "tsc && esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/bundle.js --metafile=dist/meta.json --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
     "start": "node dist/bundle.js",
     "dev": "tsx src/index.ts"
   },

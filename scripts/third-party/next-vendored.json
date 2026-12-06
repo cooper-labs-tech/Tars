@@ -1,0 +1,24 @@
+{
+  "about": "The packages next vendors in node_modules/next/dist/compiled that the app ships (the renderer's: next itself is not packed into app.asar) and that do not say on their own what the third-party list needs: no licence file, no package.json, or no declared licence. Each entry gives the SPDX licence, the copyright lines found (in its files, or next's own for next's own code), the author, and where each fact comes from. Reviewed for the one next version below: a pack with another next stops until this table is reviewed again, and so does a vendored package the renderer comes to ship that needs an entry and has none, named (scripts/third-party/licences.mjs). A vendored package with its own licence file and a declared licence needs no entry. `bundles`: the packages of others a file of next outside dist/compiled bundles, each with its version, licence, copyright, a string of its own code the file holds (evidence) and where each fact comes from, listed whenever a part ships that file.",
+  "next": "16.4.2",
+  "packages": {
+    "@edge-runtime/cookies": { "licence": "MIT", "copyright": [], "author": null, "source": "its package.json declares MIT; no licence file, no copyright line in its files, no author on npm" },
+    "hash.js": { "licence": "MIT", "copyright": [], "author": "Fedor Indutny <fedor@indutny.com>", "source": "no package.json: licence and author from the npm registry (hash.js)" },
+    "next-server": { "licence": "MIT", "copyright": ["Copyright (c) 2025 Vercel, Inc."], "author": null, "source": "no package.json: next's own code, compiled, so next's licence and copyright (node_modules/next/license.md)" },
+    "react": { "licence": "MIT", "copyright": [], "author": null, "source": "its LICENSE is the MIT License (Meta Platforms, Inc. and affiliates); its package.json (react-builtin) declares no licence" },
+    "react-dom": { "licence": "MIT", "copyright": [], "author": null, "source": "its LICENSE is the MIT License (Meta Platforms, Inc. and affiliates); its package.json (react-dom-builtin) declares no licence" },
+    "react-server-dom-turbopack": { "licence": "MIT", "copyright": [], "author": null, "source": "its LICENSE is the MIT License (Meta Platforms, Inc. and affiliates); its package.json declares no licence" },
+    "scheduler": { "licence": "MIT", "copyright": [], "author": null, "source": "its LICENSE is the MIT License (Meta Platforms, Inc. and affiliates); its package.json (scheduler-builtin) declares no licence" },
+    "string-hash": { "licence": "CC0-1.0", "copyright": [], "author": "The Dark Sky Company", "source": "its package.json declares CC0-1.0 and its author; no licence file" }
+  },
+  "bundles": {
+    "dist/build/polyfills/polyfill-nomodule.js": {
+      "what": "nomodule polyfill",
+      "packages": [
+        { "name": "core-js", "version": "3.38.1", "licence": "MIT", "copyright": ["Copyright (c) 2014-2024 Denis Pushkarev"], "author": null, "evidence": "version:\"3.38.1\"", "source": "the bundle records core-js 3.38.1 with its licence's URL; the copyright line from core-js 3.38.1's LICENSE on npm; a devDependency of @next/polyfill-nomodule 16.4.2" },
+        { "name": "whatwg-fetch", "version": "3.0.0", "licence": "MIT", "copyright": ["Copyright (c) 2014-2016 GitHub, Inc."], "author": null, "evidence": "_bodyInit", "source": "the version is @next/polyfill-nomodule 16.4.2's devDependency (the bundle records none; its fetch polyfill is in it); the copyright line from whatwg-fetch 3.0.0's LICENSE on npm" },
+        { "name": "object-assign", "version": "4.1.1", "licence": "MIT", "copyright": ["Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)"], "author": null, "evidence": "\"0123456789\"!==Object.getOwnPropertyNames", "source": "the version is @next/polyfill-nomodule 16.4.2's devDependency (the bundle records none; its native Object.assign test is in it); the copyright line from object-assign 4.1.1's license on npm" }
+      ]
+    }
+  }
+}

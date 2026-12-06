@@ -580,10 +580,22 @@ This is the tricky one. It runs `scripts/build-renderer.mjs`, which does, in thi
 rm -rf .next out
 mv src/app/api src/app/_api_backup
 mv src/app/icon.tsx src/app/_icon_backup.tsx      # when there is one
-ELECTRON_BUILD=1 next build
+ELECTRON_BUILD=1 next build --analyze              # --analyze: the export's own module graph, below
 mv src/app/_api_backup src/app/api                # always, once next build has stopped
 mv src/app/_icon_backup.tsx src/app/icon.tsx
 ```
+
+The third-party list reads the export's packages from its module graph, and the graph is the
+export build's own: `next build --analyze` saves Turbopack's graph of that very compile under
+`.next`, and after a build that passed, with the routes still aside, `next analyze export` writes
+it into `build/third-party/renderer-graph.jsonl` (through a `.part` file; a failed run fails the
+command and leaves none). Not a separate `next analyze`: it compiles a second time, and its chunks
+get other names (06/12: 1 of the 64 chunks `out/` shipped was in its graph). Even the build's own
+graph names the chunks before their final names, so it is tied to `out/` by construction, and the
+construction is checked: Next's snapshot history holds this build's snapshot alone, the export says
+it is that snapshot, and `out/` is byte for byte the same before and after it. Any of those failing
+fails the command and leaves no graph. `build/third-party/renderer-graph.json` then stamps the graph:
+next build's arguments, the snapshot, `out/`'s digest and the graph file's sha256. See "Full build" below.
 
 `next.config.ts` switches to `output: 'export'` when `ELECTRON_BUILD=1`, and a static export
 cannot contain route handlers or a dynamic `icon.tsx`: hence the move-and-restore dance. The
@@ -617,7 +629,13 @@ electron-builder config lives inline in `package.json` under `"build"`:
 - `appId: xyz.cooperlabs.tars`, `productName: Tars`, icon `public/icon.icns`
 - `directories.output: release`
 - `files`: `electron/dist`, `electron/resources`, `out`, `node_modules`
-  (minus `@next/swc*`, `@next/env`, `@next/eslint-plugin-next`), `skills/`, `hooks/`
+  (minus `next` itself, about 7,700 files with the 153 packages it vendors: the renderer is a
+  static export and nothing in `electron/` or an MCP server loads next, which the same test
+  checks; minus `@next/swc*`, `@next/env`, `@next/eslint-plugin-next`, and `sharp` with its native
+  `@img/*` packages, at any depth: `next` brings them as an optional dependency, nothing the app
+  runs loads them, the export's images are unoptimized, and their libvips is under the LGPL;
+  `third-party-licences.test.ts` reads the patterns through electron-builder's own matcher, and
+  fails if a source starts loading sharp), `skills/`, `hooks/`
 - `asarUnpack`: `out/**`, `hooks/**`, `electron/resources/**`,
   `node_modules/better-sqlite3/**`, `node_modules/node-pty/**`: the two native modules and
   everything read from disk by path at runtime
@@ -632,6 +650,52 @@ electron-builder config lives inline in `package.json` under `"build"`:
   `node_modules/electron/dist` into `licenses/`; `__tests__/scripts/third-party-notice.test.ts`
   fails when the build stops carrying any of them, or when a source file (tests and specs
   included) says it was taken from elsewhere and `NOTICE` does not name it
+- `afterPack` (`scripts/third-party/after-pack.mjs`): writes `licenses/third-party.txt` into the
+  resources folder before the app is signed, the npm packages and fonts the package ships, each
+  with its licence's whole text and its copyright (`scripts/third-party/licences.mjs`). Generated
+  from what each part bundled or packed, never by hand:
+  - the renderer: every package Turbopack's module graph names, a superset of what `out/` ships
+    (every layer's modules, and each chunk's parts, since a chunk's own module list names only
+    the module the others were hoisted into). `build:renderer` saves the graph with the export
+    (`next build --analyze`, then `next analyze export` into
+    `build/third-party/renderer-graph.jsonl`) and stamps it. The pack stops when the stamp is
+    missing, its build ran without `--analyze`, the graph is another snapshot, the graph's bytes
+    are not the ones stamped (an export run again into it and cut short), or `out/` is not
+    the one the graph was taken with (its digest differs): run `npm run build:renderer` again. A
+    chunk count or total size that differs from `out/`'s is printed as a warning only;
+  - each MCP server: its bundle's esbuild metafile, `mcp-*/dist/meta.json`;
+  - the main process: the packages `app.asar` holds;
+  - the fonts: the export's `@font-face` rules and their woff2 name tables (the copyright, and the
+    licence's URL; the licence's text comes from `licenses/`).
+
+  A copyleft or unknown licence stops the pack, every one listed at once. A decision on one goes
+  into `scripts/third-party/reviewed.json`, for that package, version and licence only; the
+  decisions are the owner's. A package with no licence file gets its licence's standard text
+  from `licenses/` (`MIT.txt`), and one whose licence has no text there stops the pack too
+
+  The packages next vendors in `node_modules/next/dist/compiled/<name>` (153 in next 16.4.2) are
+  listed under next, as `<name> (vendored by next <version>)`, from each part that ships them:
+  the renderer's graph names 20 (next itself is not packed into `app.asar`). Their own licence files go in
+  whole. What a vendored folder does not say (no licence file, no `package.json`, or no declared
+  licence, such as react's `react-builtin`) comes from `scripts/third-party/next-vendored.json`:
+  licence, copyright, author and where each fact was found, reviewed for one exact next
+  version, with an entry for each such package the renderer ships (8 in next 16.4.2). A next
+  bump stops the pack until the table is reviewed for the new version: check each entry against
+  its folder, and set `next`. A vendored package the renderer comes to ship with no entry, when
+  it needs one, stops the pack, named. `__tests__/scripts/third-party-licences.test.ts` checks
+  each entry against the next installed
+
+  One file of next outside `dist/compiled` bundles packages of others: its nomodule polyfill
+  (`dist/build/polyfills/polyfill-nomodule.js`, the export's `noModule` script), which holds
+  core-js 3.38.1, whatwg-fetch 3.0.0 and object-assign 4.1.1. The table's `bundles` name them,
+  each with its version, licence, copyright, a string of its own code the file holds, and where
+  each fact came from; whenever the renderer ships the file, each is listed as
+  `<name> <version> (bundled in next <version>'s nomodule polyfill)`. On a next bump, check the
+  bundle's packages against `@next/polyfill-nomodule`'s devDependencies at that version; the test
+  checks each one's string is still in the file. The renderer ships the file when its graph names
+  it, or when a file of `out/` has its exact bytes (the `noModule` chunk is next's file, byte for
+  byte, a raw asset a module graph may leave out) or holds one of its packages' strings; the pack
+  prints which file of `out/` held it, and how
 
 If `hooks/` or `out/` were left in the asar, `getHooksPath()` and `getAppBasePath()` (both of
 which do `appPath.replace('app.asar', 'app.asar.unpacked')`) would resolve to nothing and the

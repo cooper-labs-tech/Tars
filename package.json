@@ -39,6 +39,7 @@
     "directories": {
       "output": "release"
     },
+    "afterPack": "./scripts/third-party/after-pack.mjs",
     "files": [
       "electron/dist/**/*",
       "electron/resources/**/*",
@@ -46,6 +47,9 @@
       "node_modules/**/*",
       "!node_modules/@next/swc*",
       "!node_modules/@next/env",
+      "!node_modules/next{,/**/*}",
+      "!**/node_modules/sharp{,/**/*}",
+      "!**/node_modules/@img{,/**/*}",
       "skills/**/*",
       "hooks/**/*"
     ],
