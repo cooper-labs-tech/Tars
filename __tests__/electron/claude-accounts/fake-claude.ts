@@ -30,6 +30,8 @@ case "$1 $2" in
     printf '{\\n  "loggedIn": false,\\n  "authMethod": "none",\\n  "configDirectory": "%s"\\n}\\n' "$d"
     exit 1;;
   "auth logout")
+    # The marker's content, when it has one, is the stderr line a test planted.
+    if [ -s "$d/.fake-logout-fails" ]; then cat "$d/.fake-logout-fails" >&2; exit 1; fi
     [ -f "$d/.fake-logout-fails" ] && { echo "Failed to log out" >&2; exit 1; }
     # Measured on 2.1.285: a logout in a folder that is gone makes it again,
     # 0755, with a .claude.json of its own.
