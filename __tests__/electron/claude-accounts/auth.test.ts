@@ -28,6 +28,11 @@
  *   .claude.json into the home after the quit. The quit's first pass ends it
  *   and whatever it started (endAuthCommands), the check fails rather than
  *   reading as signed out, and one asked for during the quit is not started.
+ * - a failed logout's reason, Claude Code's own stderr line, thrown inside the
+ *   sentence: it reaches the Settings page, and can name a path. The page reads
+ *   Tars's sentence, thrown as one (a Refusal), and the line goes to the log;
+ * - a command that could not run thrown without its cause: the page cannot say
+ *   why (the program is not installed) without quoting spawn's message.
  */
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';

@@ -49,6 +49,24 @@
  *   and concurrent asks share one run;
  * - with the option off, the window coming to the front runs `claude auth
  *   status` all the same, though no row shows an address.
+ *
+ * And what the page reads when something fails. An error's own words name a
+ * path (the home, the account's folder, the binary), and Claude Code's stderr
+ * names whatever it read; they go to the log, never to the page:
+ * - a logout that fails answers the removal with Claude Code's stderr line;
+ * - the sign-out after a second login of the same account answers with that
+ *   line too, stored as the row's error;
+ * - a Trash that fails answers with the system's message, which names the
+ *   folder and the Trash: Tars's sentence, with the cause's clause, and the
+ *   rest of the sentence kept;
+ * - a status check that cannot run stores spawn's message, which names the
+ *   binary's path, as the row's error;
+ * - a write the system refuses (a folder of a new account) answers with fs's
+ *   message and its path: the channel's sentence, with the cause's clause;
+ * - and over-correction: a sentence Tars throws on purpose (a label, a sixth
+ *   account, a folder that fails the checks, a registry that does not parse,
+ *   a credential for every folder, a chat's runner, an unknown id) swallowed
+ *   into the channel's sentence. Each reaches the page word for word.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
