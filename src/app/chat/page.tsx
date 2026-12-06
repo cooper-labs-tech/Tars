@@ -258,7 +258,7 @@ export default function ChatPage() {
   // The fleet as the rest of the app reads it, kept current by the tick: the
   // room list counts from it and an approval card checks its agent is still
   // in it. The page used to read a second copy every 15 s beside it.
-  const { agents: fleetAgents, isLoading: fleetLoading } = useElectronAgents();
+  const { agents: fleetAgents, isLoading: fleetLoading, error: fleetError } = useElectronAgents();
   const fleetIds = useMemo(
     () => (fleetLoading ? null : new Set(fleetAgents.map(a => a.id))),
     [fleetAgents, fleetLoading],
@@ -382,7 +382,8 @@ export default function ChatPage() {
   // Nothing said yet, and nothing to watch on a first run: the frames' own
   // states, once both reads are in, and only while a message could change them.
   const nothingSaid = !historyLoading && messages.length === 0 && !pendingSend && queued.length === 0;
-  const nothingToWatch = nothingSaid && !fleetLoading && fleetAgents.length === 0;
+  // An unread fleet is not an empty one: Hermes then has only said nothing yet.
+  const nothingToWatch = nothingSaid && !fleetLoading && !fleetError && fleetAgents.length === 0;
   const hermesItem: ConversationItem = {
     id: GLOBAL_ID,
     name: 'Hermes',

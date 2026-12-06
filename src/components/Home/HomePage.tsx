@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FolderPlus, MessageSquare, Plus } from 'lucide-react';
-import { AgentMark, Button, StatusBadge, StatusSquare } from '@/components/ui';
+import { AgentMark, Button, ErrorState, StatusBadge, StatusSquare } from '@/components/ui';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
 import { useAgentDialogTerminal } from '@/components/AgentWorld/useAgentDialogTerminal';
 import { ADD_PROJECT_REQUEST } from '@/lib/add-project';
@@ -89,11 +89,11 @@ function Focus({ agent }: { agent: AgentStatus }) {
  * states in design/modern-a.pen. Its date line names the project; its title counts the agents at work; the
  * question waiting longest is on top, answered here; the orchestrator's terminal is in front while it works, the
  * others listed beside it. With none at work, they are listed alone; with no agent, Add a project and Talk to
- * Tars. What it says is src/lib/home.ts's.
+ * Tars; with none read because the read failed, why, and Retry. What it says is src/lib/home.ts's.
  */
 export default function HomePage() {
   const router = useRouter();
-  const { agents, isLoading } = useElectronAgents();
+  const { agents, isLoading, error, refresh } = useElectronAgents();
   const { projects, isLoading: projectsLoading } = useElectronFS();
   // The project on screen stays while it has an agent: nothing elsewhere moves the page.
   const [kept, setKept] = useState<string | null>(null);
@@ -107,6 +107,11 @@ export default function HomePage() {
   }, []);
 
   if (isLoading || projectsLoading) return null;
+  // A list that could not be read is not an empty one: "No agent yet" would ask
+  // someone to make again the projects they have. Agents read earlier stay.
+  if (error && agents.length === 0) {
+    return <ErrorState title="Tars could not read your agents" detail={error} onRetry={refresh} />;
+  }
 
   const list = homeAgents(agents, project);
   const view = homeView(list, projects.length);

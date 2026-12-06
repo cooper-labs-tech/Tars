@@ -19,6 +19,11 @@ const programKey = (p: AgentStatus['programStatus']) => (p ? `${p.state}\u0000${
 export function useElectronAgents() {
   const [agents, setAgents] = useState<AgentStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Why the last read of the list failed, null once one succeeds. A read that
+  // fails leaves `agents` as the last read left it, empty if none ever came
+  // back: a page tells "no agent" from "could not read" by this, never by the
+  // length alone (board 3 of the design review).
+  const [error, setError] = useState<string | null>(null);
 
   // Mirror of `agents`, readable from event callbacks without making them
   // depend on the current state. Kept in sync after every commit so the
@@ -38,6 +43,7 @@ export function useElectronAgents() {
 
     try {
       const list = await window.electronAPI!.agent.list();
+      setError(null);
       // Only update state if data has actually changed to prevent unnecessary re-renders
       setAgents(prev => {
         // Quick length check first
@@ -78,8 +84,9 @@ export function useElectronAgents() {
         });
         return hasChanged ? list : prev;
       });
-    } catch (error) {
-      console.error('Failed to fetch agents:', error);
+    } catch (err) {
+      console.error('Failed to fetch agents:', err);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoading(false);
     }
@@ -337,6 +344,7 @@ export function useElectronAgents() {
   return {
     agents,
     isLoading,
+    error,
     isElectron: isElectron(),
     createAgent,
     updateAgent,
