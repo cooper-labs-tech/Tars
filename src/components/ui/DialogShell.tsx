@@ -1,7 +1,10 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { currentOpener, openLayer } from '@/lib/layer-stack';
+
+let titles = 0;
 
 /**
  * Every dialog in the app.
@@ -17,11 +20,19 @@ import type { ReactNode } from 'react';
  * surface, in the strong line, over the scrim; a title of 32 and a sentence of
  * 16, padding 36/40/32/40, and 26px of air between head, body and foot, with
  * no rule between them.
+ *
+ * The keyboard and a screen reader (the review's gap 3): the dialog is named
+ * by its title, or by `label` when it has none. On open, focus moves onto its
+ * box unless something inside already took it, Tab and Shift+Tab go round its
+ * controls, and on close focus goes back to what opened it. It is a layer
+ * (`lib/layer-stack`): Escape closes the top layer only, a dialog over a card
+ * or over another dialog included.
  */
 export function DialogShell({
   open = true,
   onClose,
   title,
+  label,
   subtitle,
   headerRight,
   width = 620,
@@ -35,6 +46,8 @@ export function DialogShell({
   /** Escape and a click on the scrim both call it. */
   onClose: () => void;
   title?: ReactNode;
+  /** The dialog's name for a screen reader when it has no title (the agent's terminal). */
+  label?: string;
   subtitle?: ReactNode;
   /** Sits opposite the title, top-right of the header band - a mode switch, not an action. */
   headerRight?: ReactNode;
@@ -47,14 +60,20 @@ export function DialogShell({
   children?: ReactNode;
   className?: string;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [titleId] = useState(() => `dialog-title-${++titles}`);
+  // Escape calls the onClose of the latest render, whatever the caller passed since the dialog opened.
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    const el = box.current;
+    // Read before the box takes focus; closing on top gives focus back to it.
+    const shut = openLayer({ element: () => box.current, onClose: () => close.current(), opener: currentOpener(el) });
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    return shut;
+  }, [open]);
 
   if (!open) return null;
   const hasHead = Boolean(title || subtitle);
@@ -63,19 +82,23 @@ export function DialogShell({
   return (
     <div className="fixed inset-0 z-[70] bg-scrim" onClick={onClose}>
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : label}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         // Height comes from the content. The max only exists so a long body
         // scrolls inside the dialog instead of running off the bottom of the
         // window - it is not a fixed height.
         style={{ width }}
-        className={`absolute top-[70px] left-1/2 -translate-x-1/2 max-w-[calc(100vw-48px)] max-h-[calc(100vh-120px)] flex flex-col border border-border-accent bg-card ${className}`}
+        className={`absolute top-[70px] left-1/2 -translate-x-1/2 max-w-[calc(100vw-48px)] max-h-[calc(100vh-120px)] flex flex-col border border-border-accent bg-card outline-none ${className}`}
       >
         {hasHead && (
           <div className="px-10 pt-9 shrink-0 flex items-start justify-between gap-4">
             <div className="min-w-0">
-              {title && <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-foreground">{title}</h2>}
+              {title && <h2 id={titleId} className="text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-foreground">{title}</h2>}
               {subtitle && (
                 <p className="mt-2 text-[16px] leading-[1.4] text-text-secondary">{subtitle}</p>
               )}
