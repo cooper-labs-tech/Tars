@@ -20,6 +20,13 @@ import * as path from 'path';
  * Written after the wrapper, for the channels the cases above do not reach:
  * 5. A terminal the Dashboard opens (shell:startPty), or an installation started from Skills or Plugins, answers the
  *    generic sentence instead of its own, or the error's text.
+ * Written before the change that answers it:
+ * 6. A start (agent:start, the Dashboard, Projects, Agents, the Chat) loses a sentence Tars wrote for it to the
+ *    generic one: an agent that is not there, its folder gone, a model name refused by the start or by the agent's
+ *    provider, Tasmania not running for a local agent, Tars not listening on its port. Or the folder gone is named by
+ *    its full path, which holds the account's name: the person chose it, so its last segment says which. On Windows,
+ *    where the CLI takes the place of the agent's shell, the same: Tars not listening, a session typed by hand into
+ *    that shell, another terminal opened for the agent at the same moment, the CLI's terminal gone once opened.
  */
 
 const { tmpHome, git, ptySpawn } = vi.hoisted(() => ({
