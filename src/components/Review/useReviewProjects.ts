@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentStatus } from '@/types/electron';
 import { reviewProjects, searchRows, type SearchRow } from '@/lib/review-repositories';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * Every project Review reads and every repository in it (2.0.4, #472): the last scan of each at once, a scan's
@@ -80,7 +81,7 @@ export function useReviewProjects() {
     try {
       started = await review.repositories(path, refresh ? { refresh: true } : undefined);
     } catch (err) {
-      patch(path, (p) => ({ ...p, scanning: false, error: err instanceof Error ? err.message : String(err) }));
+      patch(path, (p) => ({ ...p, scanning: false, error: failureSentence(err, 'Tars could not scan this project.') }));
       return;
     }
     if ('error' in started) {

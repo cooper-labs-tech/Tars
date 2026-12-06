@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle } from 'lucide-react';
 import {
-  Button, DialogShell, FieldError, Input, Label, LoadingState, PageHeader, StatusSquare, Textarea,
+  Button, DialogShell, ErrorState, FieldError, Input, Label, LoadingState, PageHeader, StatusSquare, Textarea,
 } from '@/components/ui';
+import { Toggle } from '@/components/Settings/Toggle';
+import { failureSentence, hermesAnswerSentence, hermesFailureSentence } from '@/lib/error-sentence';
 // Hermes sends `schedule` as an object, not a string. Putting it straight into
 // JSX threw React error #31 and killed the whole document - see schedule-text.ts.
 import { formatSchedule, scheduleExpression, type CronSchedule } from './schedule-text';
@@ -103,22 +104,29 @@ export default function CronsPage() {
   const [draft, setDraft] = useState<EditDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const fieldId = useId();
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const r = await window.electronAPI?.hermes?.crons();
-      if (!r) { setError('Electron API unavailable'); return; }
+      if (!r) { setError('Schedules are read in the desktop app.'); return; }
       if (!r.success) {
-        setError(r.error || 'Could not read Hermes schedules');
+        // Main's answer is a status, the gateway's detail, or a sentence that
+        // names the connection's file: in words here, the answer in the console.
+        setError(r.needsSignIn
+          ? failureSentence(r.error, 'Hermes asks you to sign in first.')
+          : hermesAnswerSentence(r.error, 'Hermes refused to list its schedules.'));
         setNeedsSignIn(!!r.needsSignIn);
         return;
       }
       setNeedsSignIn(false);
       setJobs(asJobs(r.jobs));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // Hermes down, the page's most common state: Electron's own words were
+      // the whole message (board 18 of the design review, item 1).
+      setError(hermesFailureSentence(err, { otherwise: 'Tars could not read the schedules.' }));
     } finally {
       setLoading(false);
     }
@@ -139,6 +147,8 @@ export default function CronsPage() {
     try {
       await window.electronAPI?.hermes?.cronAction({ action, jobId: job.id, profile: job.profile });
       await load();
+    } catch (err) {
+      setError(hermesFailureSentence(err, { otherwise: 'Hermes refused the action.' }));
     } finally {
       setBusyId(null);
     }
@@ -172,14 +182,15 @@ export default function CronsPage() {
       });
       if (!r?.success) {
         // The gateway rejects a bad expression with its own list of the forms
-        // it accepts. Show that, keep the dialog open with the text in it.
-        setSaveError(r?.error || 'Hermes refused the change');
+        // it accepts: Hermes's words for the user, shown, the dialog kept open
+        // with the text in it. A status or anything raw is put in words.
+        setSaveError(hermesAnswerSentence(r?.error, 'Hermes refused the change.'));
         return;
       }
       setDraft(null);
       await load();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
+      setSaveError(hermesFailureSentence(err, { otherwise: 'Tars could not save the change.' }));
     } finally {
       setSaving(false);
     }
@@ -191,6 +202,8 @@ export default function CronsPage() {
     try {
       await window.electronAPI?.hermes?.cronDelete({ jobId: job.id, profile: job.profile });
       await load();
+    } catch (err) {
+      setError(hermesFailureSentence(err, { otherwise: 'Hermes refused to delete the schedule.' }));
     } finally {
       setBusyId(null);
     }
@@ -213,20 +226,22 @@ export default function CronsPage() {
           />
         )}
 
+        {/* An alert, so a screen reader hears it, in Tars's words with what to do. */}
         {error && (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-6">
-            <AlertCircle className="w-6 h-6 text-warning" />
-            <p className="text-sm text-foreground max-w-md">{error}</p>
-            <div className="flex items-center gap-2">
+          <ErrorState
+            title={error}
+            onRetry={load}
+            retryLabel="Try again"
+            className="h-full"
+            action={
               <Link
                 href="/settings?section=hermes"
                 className="inline-flex items-center justify-center h-8 px-3 text-sm font-medium border border-primary bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 {needsSignIn ? 'Sign in to Hermes' : 'Open Hermes settings'}
               </Link>
-              <Button size="md" onClick={load}>Retry</Button>
-            </div>
-          </div>
+            }
+          />
         )}
 
         {!error && !loading && jobs.length === 0 && (
@@ -323,8 +338,9 @@ export default function CronsPage() {
         >
           <div className="space-y-3">
             <div>
-              <Label>Name</Label>
+              <Label htmlFor={`${fieldId}-name`}>Name</Label>
               <Input
+                id={`${fieldId}-name`}
                 value={draft.name}
                 onChange={e => setDraft({ ...draft, name: e.target.value })}
                 placeholder={draft.job.id}
@@ -332,8 +348,9 @@ export default function CronsPage() {
             </div>
 
             <div>
-              <Label>Schedule</Label>
+              <Label htmlFor={`${fieldId}-schedule`}>Schedule</Label>
               <Input
+                id={`${fieldId}-schedule`}
                 mono
                 value={draft.schedule}
                 error={!!saveError && /schedule/i.test(saveError)}
@@ -346,8 +363,9 @@ export default function CronsPage() {
             </div>
 
             <div>
-              <Label>Prompt</Label>
+              <Label htmlFor={`${fieldId}-prompt`}>Prompt</Label>
               <Textarea
+                id={`${fieldId}-prompt`}
                 rows={6}
                 value={draft.prompt}
                 onChange={e => setDraft({ ...draft, prompt: e.target.value })}
@@ -355,15 +373,15 @@ export default function CronsPage() {
               />
             </div>
 
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                className="accent-primary"
-                checked={draft.enabled}
-                onChange={e => setDraft({ ...draft, enabled: e.target.checked })}
+            {/* B's switch, named by the word beside it. */}
+            <div className="flex items-center gap-2">
+              <Toggle
+                enabled={draft.enabled}
+                onChange={() => setDraft({ ...draft, enabled: !draft.enabled })}
+                label="Enabled"
               />
               <span className="text-xs text-foreground">Enabled</span>
-            </label>
+            </div>
 
             {/* Not a field: the gateway takes `profile` in the body and
                 ignores it, so a job cannot move profiles from here. */}

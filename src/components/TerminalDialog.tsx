@@ -8,6 +8,7 @@ import { BrandSpinner, Button } from '@/components/ui';
 import { createXtermOptions, useTerminalTheme, TERMINAL_SURFACE_CLASS } from '@/lib/terminal-theme';
 import { disposeTerminalSafely, stopWheelTyping, stripTerminalReplies } from '@/lib/terminal';
 import 'xterm/css/xterm.css';
+import { failureSentence } from '@/lib/error-sentence';
 
 interface TerminalDialogProps {
   open: boolean;
@@ -146,7 +147,7 @@ export default function TerminalDialog({ open, repo, title, onClose, availablePr
           if (result) ptyIdRef.current = result.id;
         } catch (err) {
           xtermRef.current?.writeln(
-            `Failed to start: ${err instanceof Error ? err.message : 'Unknown error'}`
+            `Failed to start: ${failureSentence(err, 'Tars could not open a terminal for it.')}`
           );
           setInstallComplete(true);
           setInstallExitCode(1);
@@ -161,7 +162,7 @@ export default function TerminalDialog({ open, repo, title, onClose, availablePr
           ptyIdRef.current = result.id;
         } catch (err) {
           xtermRef.current?.writeln(
-            `Failed to start installation: ${err instanceof Error ? err.message : 'Unknown error'}`
+            `Failed to start installation: ${failureSentence(err, 'Tars could not open a terminal for it.')}`
           );
           setInstallComplete(true);
           setInstallExitCode(1);

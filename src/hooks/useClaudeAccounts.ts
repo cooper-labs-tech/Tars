@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { ClaudeAccountsResult, ClaudeAccountsView, ClaudeAccountId } from '@/types/electron';
 import { moveLine } from '@/lib/claude-accounts';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * The Claude accounts as main sees them (#263, DESIGN-COMPTES-CLAUDE.md B6),
@@ -28,7 +29,6 @@ function publish(next: Partial<Snapshot>) {
 type Bridge = NonNullable<NonNullable<Window['electronAPI']>['claudeAccounts']>;
 const api = (): Bridge | undefined => (typeof window === 'undefined' ? undefined : window.electronAPI?.claudeAccounts);
 const asView = (r: ClaudeAccountsView): ClaudeAccountsView => ({ settings: r.settings, accounts: r.accounts, registryError: r.registryError ?? null });
-const sentence = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // The bridge the store was started on. Another one (a reloaded page, a test's
 // stand-in) starts it over: nothing said by the old one is kept.
@@ -48,7 +48,7 @@ function start() {
   mine.unsubscribe = bridge.onChanged(view => { if (bound === mine) publish({ view: asView(view), loading: false }); });
   bridge.list().then(
     r => { if (bound === mine) publish(r.success ? { view: asView(r), error: null, loading: false } : { error: r.error, loading: false }); },
-    e => { if (bound === mine) publish({ error: sentence(e), loading: false }); },
+    e => { if (bound === mine) publish({ error: failureSentence(e, 'Tars could not read the Claude accounts.'), loading: false }); },
   );
 }
 
@@ -63,8 +63,9 @@ async function run<T extends object>(call: (bridge: Bridge) => Promise<ClaudeAcc
     else publish({ error: null });
     return r;
   } catch (e) {
-    publish({ error: sentence(e) });
-    return { success: false, error: sentence(e) };
+    const error = failureSentence(e, 'Tars could not change the Claude accounts.');
+    publish({ error });
+    return { success: false, error };
   }
 }
 

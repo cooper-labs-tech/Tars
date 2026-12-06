@@ -5,6 +5,7 @@ import type { DragEvent } from 'react';
 import { Button, DialogShell, StatusSquare } from '@/components/ui';
 import { importButtonLabel, reviewTemplateFile, skipsChecksNotice, type TemplateFileReview } from '@/lib/template-review';
 import { FactRow, PromptBlock, TemplateFactRows } from './TemplateReview';
+import { ipcReason } from '@/lib/ipc-error';
 
 interface ImportDialogProps {
   onClose: () => void;
@@ -83,7 +84,7 @@ export function ImportDialog({ onClose, onImport }: ImportDialogProps) {
       }
       onClose();
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Import failed');
+      setSubmitError(ipcReason(err, 'Tars could not import it.'));
     } finally {
       setSubmitting(false);
     }

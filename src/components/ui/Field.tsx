@@ -48,8 +48,8 @@ const READ_ONLY = 'read-only:enabled:bg-card read-only:enabled:text-text-seconda
 const border = (error?: boolean) =>
   error ? 'border-danger focus:border-danger' : 'border-border-accent focus:border-primary';
 
-export function Label({ children }: { children: ReactNode }) {
-  return <label className="block text-[13.5px] font-medium text-text-secondary mb-2">{children}</label>;
+export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
+  return <label htmlFor={htmlFor} className="block text-[13.5px] font-medium text-text-secondary mb-2">{children}</label>;
 }
 
 /** The caption under a field in its error state. Pair with `error` on the field itself. */

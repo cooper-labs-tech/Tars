@@ -3,6 +3,7 @@
 import type { AgentStatus } from '@/types/electron';
 import { AgentMark, Button } from '@/components/ui';
 import { errorReason, wakeRefusedReason } from '@/app/agents/constants';
+import { inWords } from '@/lib/error-sentence';
 import { stopLine } from '@/lib/stop-line';
 import { permissionAskLine } from '@/lib/permission-ask';
 import { blockedReason } from '@/lib/blocked-reason';
@@ -37,7 +38,7 @@ export function AgentManagementCard({ agent, onClick, onEdit, onStart, onStop, o
   const isRunning = agent.status === 'running' || agent.status === 'waiting';
 
   // Show the user's last prompt, not terminal output
-  const lastPrompt = agent.currentTask || null;
+  const lastPrompt = agent.currentTask ? inWords(agent.currentTask) : null;
   // In error, or asleep with its wake refused (no terminal left): why, in main's words.
   const reason = errorReason(agent) ?? wakeRefusedReason(agent);
   // Who stopped it, when and why. Frame: `Agent stopped · who and why`.
@@ -78,28 +79,29 @@ export function AgentManagementCard({ agent, onClick, onEdit, onStart, onStop, o
             and never what stopped it. A stopped agent shows who stopped it,
             when and why, in the secondary ink, and an asleep one since when,
             or who is waking it. One waiting on a permission question Tars
-            holds says what it asks, in the waiting ink. One line, cut at the
-            card's edge, the whole sentence in the title. */}
+            holds says what it asks, in the waiting ink. Two lines at most, so the
+            sentence is read whole (board 11 of the design review, item 2), and
+            in the title too. */}
         {agent.pathMissing ? (
           <p className="text-[11px] text-status-error truncate">Path not found</p>
         ) : reason ? (
-          <p className="text-[11px] text-status-error truncate" title={reason}>
+          <p className="text-[11px] text-status-error line-clamp-2 wrap-break-word" title={reason}>
             {reason}
           </p>
         ) : stop ? (
-          <p className="text-[11px] text-text-secondary truncate" title={stop}>
+          <p className="text-[11px] text-text-secondary line-clamp-2 wrap-break-word" title={stop}>
             {stop}
           </p>
         ) : ask ? (
-          <p className="text-[11px] text-status-waiting truncate" title={ask.title}>
+          <p className="text-[11px] text-status-waiting line-clamp-2 wrap-break-word" title={ask.title}>
             {ask.title}
           </p>
         ) : blocked ? (
-          <p data-blocked-line className={`text-[11px] truncate ${blocked.tone === 'error' ? 'text-status-error' : 'text-status-waiting'}`} title={blocked.line}>
+          <p data-blocked-line className={`text-[11px] line-clamp-2 wrap-break-word ${blocked.tone === 'error' ? 'text-status-error' : 'text-status-waiting'}`} title={blocked.line}>
             {blocked.line}
           </p>
         ) : sleep ? (
-          <p className="text-[11px] text-text-secondary truncate" title={sleep}>
+          <p className="text-[11px] text-text-secondary line-clamp-2 wrap-break-word" title={sleep}>
             {sleep}
           </p>
         ) : lastPrompt ? (

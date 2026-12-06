@@ -60,6 +60,7 @@ export default function NewChatModal({
   onTeamDeployed,
   editAgent,
   projects,
+  projectsReadFailed = false,
   onBrowseFolder,
   // `installedSkills` is still accepted (all three call sites pass it) but
   // unused: the picker now reads `allInstalledSkills` plus the per-provider
@@ -564,6 +565,7 @@ export default function NewChatModal({
               onNameChange={setAgentName}
               namePlaceholder={generatedAgentName(projectPath)}
               projects={projects}
+              projectsReadFailed={projectsReadFailed}
               projectPath={projectPath}
               onSelectProject={setProjectPath}
               onBrowseFolder={onBrowseFolder}
@@ -605,6 +607,7 @@ export default function NewChatModal({
           ) : (
             <TeamPanel
               projects={projects}
+              projectsReadFailed={projectsReadFailed}
               projectPath={projectPath}
               onSelectProject={setProjectPath}
               teams={teams}

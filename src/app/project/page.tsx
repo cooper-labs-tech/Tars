@@ -9,6 +9,8 @@ import { useElectronAgents } from '@/hooks/useElectron';
 import { projectNameOf, useChats } from '@/hooks/useChats';
 import { sectionOf } from '@/lib/chat-sections';
 import { AgentSquare, StateWord, clockOf } from '@/components/NewShell/chat-bits';
+import { errorReason } from '@/app/agents/constants';
+import { inWords } from '@/lib/error-sentence';
 
 /**
  * A project's page, under Projects (`Shell · chats · project page, from the
@@ -112,7 +114,11 @@ function ProjectPageInner() {
                     )}
                     {agent.model && <span className="font-mono text-[10.5px] text-status-idle truncate">{agent.model}</span>}
                   </span>
-                  <span className="text-[11.5px] text-text-secondary truncate">{agent.currentTask || 'free'}</span>
+                  {/* What it does or why it cannot, in words and whole, on two
+                      lines at most; "No task." for none (board 20, item 2). */}
+                  <span data-team-line className="text-[11.5px] text-text-secondary line-clamp-2 wrap-break-word">
+                    {errorReason(agent) ?? (agent.currentTask ? inWords(agent.currentTask) : 'No task.')}
+                  </span>
                 </span>
                 <StateWord status={agent.status} />
               </div>

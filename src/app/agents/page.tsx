@@ -52,7 +52,7 @@ export default function AgentsPage() {
     wakeAgent,
     removeAgent,
   } = useElectronAgents();
-  const { projects, openFolderDialog } = useElectronFS();
+  const { projects, readFailed: projectsReadFailed, openFolderDialog } = useElectronFS();
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
   const { create: createTemplate } = useElectronTemplates();
   const { data: claudeData } = useClaude();
@@ -197,7 +197,7 @@ export default function AgentsPage() {
       setEditAgentId(null);
     } catch (error) {
       console.error('Failed to update agent:', error);
-      return { error: error instanceof Error ? error.message : String(error) };
+      return { error: ipcReason(error, 'Tars did not save it') };
     }
   }, [updateAgent]);
 
@@ -417,6 +417,7 @@ export default function AgentsPage() {
         onClose={() => setShowNewChatModal(false)}
         onSubmit={handleCreateAgent}
         projects={projects.map(p => ({ path: p.path, name: p.name }))}
+        projectsReadFailed={projectsReadFailed}
         onBrowseFolder={isElectron() ? openFolderDialog : undefined}
         installedSkills={installedSkills}
         allInstalledSkills={claudeData?.skills || []}
@@ -434,6 +435,7 @@ export default function AgentsPage() {
         onUpdate={handleUpdateAgent}
         editAgent={editAgentData}
         projects={projects.map(p => ({ path: p.path, name: p.name }))}
+        projectsReadFailed={projectsReadFailed}
         onBrowseFolder={isElectron() ? openFolderDialog : undefined}
         installedSkills={installedSkills}
         allInstalledSkills={claudeData?.skills || []}

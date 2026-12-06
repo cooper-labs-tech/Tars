@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BusDelivery, BusMember, BusMessage, BusRoom, BusThread } from '@/types/electron';
 import { BUS_READ_MS, noAnswer, retryingRead, type RetryingRead } from '@/lib/bus-read';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * The agent bus, as the Chat page sees it.
@@ -48,9 +49,8 @@ function busRead<T>(channel: string, call: () => Promise<T>): Promise<T> {
   return Promise.race([call(), late]).finally(() => clearTimeout(timer));
 }
 
-/** What failed, without the wrapper IPC puts around the main process's words. */
-const readError = (err: unknown): string =>
-  (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+/** What failed, in Tars's words: the raw failure goes to the console (src/lib/error-sentence.ts). */
+const readError = (err: unknown): string => failureSentence(err, 'Tars could not read the rooms.');
 
 export function useBusRooms() {
   const [rooms, setRooms] = useState<BusRoom[]>([]);

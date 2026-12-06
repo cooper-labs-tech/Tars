@@ -21,6 +21,7 @@ import { AgentDialogSuperAgentSidebar } from './AgentDialogSuperAgentSidebar';
 import { useAgentDialogTerminal } from './useAgentDialogTerminal';
 import { useQuickTerminal } from './useQuickTerminal';
 import type { AgentPermissionMode } from '@/types/agent';
+import { failureSentence } from '@/lib/error-sentence';
 
 /** Width of the permanent right rail. The design does not let it collapse. */
 const RAIL_WIDTH = 312;
@@ -212,7 +213,7 @@ export default function AgentTerminalDialog({
       setEditPermissionMode(value);
     } catch (err) {
       console.error('Failed to save settings:', err);
-      setPermissionError(err instanceof Error ? err.message : 'Could not reach the agent.');
+      setPermissionError(failureSentence(err, 'Tars could not reach the agent.'));
     } finally {
       setIsSavingSettings(false);
     }

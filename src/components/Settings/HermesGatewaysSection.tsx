@@ -9,6 +9,7 @@ import {
   type GatewayConnection, type KnownProject,
 } from '@/lib/hermes-gateways';
 import { SettingsRow } from './SettingsRow';
+import { ipcReason } from '@/lib/ipc-error';
 
 /** Row actions are words, not glyphs: 26px bordered lowercase mono. */
 const ROW_ACTION = 'font-mono lowercase';
@@ -72,7 +73,7 @@ function NewGateway({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
       if (answer?.success) onAdded();
       else setError(notSavedLine(answer?.error));
     } catch (err) {
-      setError(notSavedLine(err instanceof Error ? err.message : String(err)));
+      setError(notSavedLine(ipcReason(err, 'no reason was given')));
     } finally {
       setBusy(false);
     }
@@ -174,7 +175,7 @@ function GatewayBlock({ gateway, info, known, onChanged }: {
       if (!answer?.success) { setError(refused(answer?.error)); return false; }
       return true;
     } catch (err) {
-      setError(refused(err instanceof Error ? err.message : String(err)));
+      setError(refused(ipcReason(err, 'no reason was given')));
       return false;
     } finally {
       setBusy(false);

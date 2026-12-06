@@ -81,6 +81,8 @@ export interface NewChatModalProps {
   onTeamDeployed?: (agentIds: string[]) => void;
   editAgent?: EditAgentData | null;
   projects: Project[];
+  /** The project list could not be read: the Project field says so, rather than looking empty. */
+  projectsReadFailed?: boolean;
   onBrowseFolder?: () => Promise<string | null>;
   installedSkills?: string[];
   allInstalledSkills?: ClaudeSkill[];

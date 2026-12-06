@@ -14,11 +14,12 @@ import { Button } from './Button';
  * point: the operation that failed is nearly always worth trying again, and the
  * page already holds the function that does it.
  *
- * `detail` is for the machine's own words. It is rendered small and monospaced,
- * under the sentence rather than instead of it, because "ECONNREFUSED
- * 127.0.0.1:9119" tells an engineer everything and a user nothing. Where a
- * transport failure can be translated into a sentence first, do that: see
- * `KanbanBoard/hermes-error.ts`.
+ * Never the machine's own words, as title or detail: "ECONNREFUSED
+ * 127.0.0.1:9119" tells an engineer everything and a user nothing, and a path
+ * or "[object Object]" tells nobody anything. They go to the console, and the
+ * screen gets Tars's sentence, through `src/lib/error-sentence.ts` (the
+ * Audit's M1 on #795, the rule of the whole app since). `detail` is a second
+ * sentence, small, under the first.
  *
  * A retry that answers later (`onRetry` returns a promise) says so on its
  * button, Retrying… and disabled, until it answers, whatever it answers: a

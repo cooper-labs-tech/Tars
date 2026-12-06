@@ -7,6 +7,7 @@ import { Toggle } from './Toggle';
 import { SettingsRow } from './SettingsRow';
 import { SecretRow } from './SecretRow';
 import type { AppSettings } from './types';
+import { failureSentence } from '@/lib/error-sentence';
 
 interface SocialDataSectionProps {
   appSettings: AppSettings;
@@ -36,7 +37,7 @@ export const SocialDataSection = ({ appSettings, onSaveAppSettings, onSecretChan
         setTestResult({ success: false, message: result.error || 'Connection failed' });
       }
     } catch (err) {
-      setTestResult({ success: false, message: `Connection failed: ${err instanceof Error ? err.message : String(err)}` });
+      setTestResult({ success: false, message: failureSentence(err, 'Connection failed: Tars could not reach SocialData.') });
     } finally {
       setTesting(false);
     }
@@ -58,7 +59,7 @@ export const SocialDataSection = ({ appSettings, onSaveAppSettings, onSecretChan
         setTestXResult({ success: false, message: result.error || 'Connection failed' });
       }
     } catch (err) {
-      setTestXResult({ success: false, message: `Connection failed: ${err instanceof Error ? err.message : String(err)}` });
+      setTestXResult({ success: false, message: failureSentence(err, 'Connection failed: Tars could not reach X.') });
     } finally {
       setTestingX(false);
     }

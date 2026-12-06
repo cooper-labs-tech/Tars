@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandSpinner, Button, StatusSquare } from '@/components/ui';
 import { SimpleMarkdown } from '../components/MarkdownRenderer';
 import { changedAt, clockOf, extensionOf, runnerOf, sizeWords } from './file-words';
+import { failureSentence } from '@/lib/error-sentence';
 
 type Read = Awaited<ReturnType<NonNullable<NonNullable<Window['electronAPI']>['vault']>['readProjectFile']>>;
 type FileRead = Extract<Read, { path: string }>;
@@ -99,7 +100,7 @@ export function ProjectFilePanel({ projectKey, place, name, names, changes, onOp
         setSaveError(answer.error);
       }
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
+      setSaveError(failureSentence(err, 'Tars could not save the file.'));
     } finally {
       setSaving(false);
     }

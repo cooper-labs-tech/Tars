@@ -8,6 +8,7 @@ import { useTaskBanner } from '@/hooks/useTaskBanner';
 import { useAgentQueue } from '@/hooks/useAgentQueue';
 import type { AgentQueue } from '@/types/electron';
 import { cleanLine, clockOf, elapsedSince, sendersOf } from '@/lib/task-banner';
+import { failureSentence } from '@/lib/error-sentence';
 
 interface Waiting { ref: string; from: string; queuedAt: string; firstLine: string; via?: string }
 
@@ -78,7 +79,7 @@ export default function TaskBanner({ agent }: { agent: AgentStatus }) {
       const result = await window.electronAPI?.agent?.stopTask?.(agent.id, task.ref);
       if (result && !result.success) setError(result.error || 'This task could not be stopped.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(failureSentence(err, 'This task could not be stopped.'));
     } finally {
       setStopping(false);
     }

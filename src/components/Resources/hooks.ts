@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { channel, type FleetResources, type HeavySlotStatus } from './contract';
+import { failureSentence } from '@/lib/error-sentence';
 
 /**
  * One data hook per view of the Resources page, each over its backend's channel (contract.ts): what it read, whether
@@ -40,7 +41,7 @@ function useReading<T>(read: (() => Promise<T>) | undefined, onChanged: ((cb: (s
     const once = () => {
       if (inFlight) return;
       inFlight = true;
-      read().then((s) => { if (live) { setState(s); setError(null); } }, (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)); })
+      read().then((s) => { if (live) { setState(s); setError(null); } }, (e: unknown) => { if (live) setError(failureSentence(e, 'Tars could not read it.')); })
         .finally(() => { inFlight = false; });
     };
     once();
@@ -98,7 +99,7 @@ export function useDiskJanitor() {
       const res = await call();
       if (!res.success) setActionError(res.error ?? fallback);
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e));
+      setActionError(failureSentence(e, fallback));
     }
   }, []);
   const scan = useCallback(() => (api ? act(() => api.scan(), 'The scan could not start.') : Promise.resolve()), [api, act]);

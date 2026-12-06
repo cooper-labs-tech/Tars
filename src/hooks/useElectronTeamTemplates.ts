@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isElectron } from './useElectron';
 import type { TeamTemplate, TeamTemplateInput } from '@/types/electron';
+import { failureSentence } from '@/lib/error-sentence';
 
 export function useElectronTeamTemplates() {
   const [teams, setTeams] = useState<TeamTemplate[]>([]);
@@ -20,7 +21,7 @@ export function useElectronTeamTemplates() {
       setError(result.error ?? null);
     } catch (err) {
       console.error('Failed to list team templates:', err);
-      setError(err instanceof Error ? err.message : 'Failed to list team templates');
+      setError(failureSentence(err, 'Tars could not read the team templates.'));
     } finally {
       setIsLoading(false);
     }

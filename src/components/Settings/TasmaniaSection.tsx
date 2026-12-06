@@ -5,6 +5,7 @@ import { Button, Input, Select, Dropdown } from '@/components/ui';
 import { SettingsRow } from './SettingsRow';
 import { Toggle } from './Toggle';
 import type { AppSettings } from './types';
+import { failureSentence } from '@/lib/error-sentence';
 
 interface TasmaniaSectionProps {
   appSettings: AppSettings;
@@ -136,7 +137,7 @@ export const TasmaniaSection = ({ appSettings, onSaveAppSettings, onUpdateLocalS
         setTestResult({ success: false, message: parts.join('. ') || 'Connection failed' });
       }
     } catch (err) {
-      setTestResult({ success: false, message: `Test failed: ${err instanceof Error ? err.message : String(err)}` });
+      setTestResult({ success: false, message: failureSentence(err, 'Test failed: Tars could not reach Tasmania.') });
     } finally {
       setTesting(false);
     }

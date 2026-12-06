@@ -1,3 +1,4 @@
+import { inWords } from '@/lib/error-sentence';
 import type { AgentStatus } from '@/types/electron';
 import type { StatusTone } from '@/components/ui/StatusBadge';
 
@@ -49,8 +50,12 @@ export const statusWord = (status: AgentStatus['status']): StatusWord =>
  * status still says error: shown on a working agent, it would describe a
  * failure that is over. Frame: `Agent error · reason`.
  */
-export const errorReason = (agent: Pick<AgentStatus, 'status' | 'error'>): string | null =>
-  agent.status === 'error' ? agent.error?.trim() || null : null;
+export const errorReason = (agent: Pick<AgentStatus, 'status' | 'error'>): string | null => {
+  const reason = agent.status === 'error' ? agent.error?.trim() : '';
+  // A raw network code in words, its address kept (board 11 of the design
+  // review, item 2): "ECONNREFUSED 127.0.0.1:5432" is no sentence.
+  return reason ? inWords(reason) : null;
+};
 
 /**
  * Why an asleep agent did not wake, or null. A wake refused for lack of a terminal leaves the agent asleep with the

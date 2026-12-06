@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
-import { useMemory, formatBytes, timeAgo } from '@/hooks/useMemory';
+import { useMemory, formatBytes, sourceInWords, timeAgo } from '@/hooks/useMemory';
 import type { ProjectMemory, MemoryFile, HermesMcpServer, HermesMemoryProvider } from '@/types/electron';
 import AgentKnowledgeGraph from '@/components/Memory/AgentKnowledgeGraph';
 import { useCardTitle } from '@/components/ui/CardTitle';
@@ -20,6 +20,7 @@ import {
   StatusBadge,
   StatusSquare,
 } from '@/components/ui';
+import { failureSentence, hermesAnswerSentence } from '@/lib/error-sentence';
 
 type Tab = 'projects' | 'agents' | 'backends';
 
@@ -228,6 +229,11 @@ interface SourceStatus {
   reachable: boolean;
   detail: string;
   tools?: string[];
+}
+
+/** A Hermes answer that refused, in Tars's words (src/lib/error-sentence.ts); one that answered, as it is. */
+function hermesRefusal<R extends { success: true } | { success: false; error: string; needsSignIn?: boolean }>(r: R | undefined, otherwise: string): R | undefined {
+  return r && !r.success && !r.needsSignIn ? { ...r, error: hermesAnswerSentence(r.error, otherwise) } : r;
 }
 
 type McpServersResult =
@@ -440,6 +446,7 @@ export default function MemoryPage() {
     loading,
     saving,
     error,
+    partial,
     isElectron,
     selectProject,
     selectFile,
@@ -476,9 +483,9 @@ export default function MemoryPage() {
         window.electronAPI?.hermes?.mcpServers(),
         window.electronAPI?.hermes?.memoryProviders(),
       ]);
-      setSources(sourcesRes?.sources ?? []);
-      setMcpServers(mcpRes ?? { success: false, error: 'No response from the gateway' });
-      setMemoryProviders(providersRes ?? { success: false, error: 'No response from the gateway' });
+      setSources((sourcesRes?.sources ?? []).map(sourceInWords));
+      setMcpServers(hermesRefusal(mcpRes, 'Hermes did not list its MCP servers.') ?? { success: false, error: 'No response from the gateway' });
+      setMemoryProviders(hermesRefusal(providersRes, 'Hermes did not list its memory providers.') ?? { success: false, error: 'No response from the gateway' });
     } catch {
       setSources([]);
       setMcpServers({ success: false, error: 'No response from the gateway' });
@@ -495,12 +502,12 @@ export default function MemoryPage() {
       const res = await window.electronAPI?.hermes?.setMemoryProvider(name);
       if (res?.success) {
         const providersRes = await window.electronAPI?.hermes?.memoryProviders();
-        setMemoryProviders(providersRes ?? { success: false, error: 'No response from the gateway' });
+        setMemoryProviders(hermesRefusal(providersRes, 'Hermes did not list its memory providers.') ?? { success: false, error: 'No response from the gateway' });
       } else {
-        setActivateError(res?.error ?? 'Could not activate the provider');
+        setActivateError(hermesAnswerSentence(res?.error, 'Tars could not turn the provider on.'));
       }
     } catch (err) {
-      setActivateError(err instanceof Error ? err.message : 'Could not activate the provider');
+      setActivateError(failureSentence(err, 'Tars could not turn the provider on.'));
     } finally {
       setActivatingProvider(null);
     }
@@ -591,6 +598,14 @@ export default function MemoryPage() {
           <div className="mb-3 p-3 bg-danger/10 border border-danger/30 text-danger text-xs flex items-center gap-2 shrink-0">
             <AlertCircle className="w-4 h-4 shrink-0" />
             {error}
+          </div>
+        )}
+
+        {/* ── What could not be read, the rest listed: the CLIs main could not read, the agents and projects ── */}
+        {!error && partial && (
+          <div role="status" className="mb-3 p-3 border border-border bg-card text-text-secondary text-xs flex items-center gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {partial}
           </div>
         )}
 

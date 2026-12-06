@@ -30,6 +30,7 @@ import { disposeTerminalSafely, stopWheelTyping, stripTerminalReplies } from '@/
 import { BrandSpinner, Button, DialogShell, ErrorState, LoadingPanel } from '@/components/ui';
 // Import xterm CSS
 import 'xterm/css/xterm.css';
+import { failureSentence } from '@/lib/error-sentence';
 
 const CATEGORY_ICONS: Record<string, typeof Code2> = {
   'Code Intelligence': Code2,
@@ -305,7 +306,7 @@ export default function PluginsTab() {
         setPendingInstallCommand(null);
       } catch (err) {
         setShowToast({
-          message: `Failed to start installation: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          message: failureSentence(err, 'Tars could not start the installation.'),
           type: 'error',
         });
         setInstallingPlugin(null);

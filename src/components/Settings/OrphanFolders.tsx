@@ -7,6 +7,7 @@ import { flat } from '@/lib/stop-line';
 import {
   changedLabel, confirmText, doneHint, folderLabel, keptTitle, listingHint, removeLabel, removingHint, sizeLabel, unreadLine, whyLabel,
 } from '@/lib/orphan-folders';
+import { ipcReason } from '@/lib/ipc-error';
 
 type Phase =
   | { kind: 'reading' }
@@ -62,7 +63,7 @@ export function OrphanFolders() {
     try {
       answer = await system.removeOrphanFolders(paths);
     } catch (err) {
-      answer = { error: err instanceof Error ? err.message : String(err) };
+      answer = { error: ipcReason(err, 'no reason was given') };
     } finally {
       off();
     }

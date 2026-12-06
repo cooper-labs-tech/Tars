@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { BrandSpinner, Button, Input, PanelCaption, PasswordInput, StatusBadge } from '@/components/ui';
 import { SettingsRow } from './SettingsRow';
+import { failureSentence } from '@/lib/error-sentence';
 
 interface McpServer {
   name: string;
@@ -56,7 +57,7 @@ export function McpSection() {
         setEditStates(states);
       }
     } catch (err) {
-      setError(String(err));
+      setError(failureSentence(err, 'Tars could not read the MCP servers.'));
       setServers([]);
     } finally {
       setLoading(false);
@@ -97,7 +98,7 @@ export function McpSection() {
         setError(result?.error || 'Failed to save');
       }
     } catch (err) {
-      setError(String(err));
+      setError(failureSentence(err, 'Tars could not save the server.'));
     } finally {
       setSavingServer(null);
     }
@@ -117,7 +118,7 @@ export function McpSection() {
         setError(result?.error || 'Failed to delete');
       }
     } catch (err) {
-      setError(String(err));
+      setError(failureSentence(err, 'Tars could not delete the server.'));
     } finally {
       setDeletingServer(null);
     }

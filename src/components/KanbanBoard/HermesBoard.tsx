@@ -5,7 +5,7 @@ import { AlertCircle, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { Button, Dropdown, Input, LoadingPanel, PanelCaption, Textarea, PageHeader } from '@/components/ui';
 import { DialogShell } from '@/components/ui';
-import { describeHermesFailure } from './hermes-error';
+import { hermesAnswerSentence, hermesFailureSentence } from '@/lib/error-sentence';
 
 /**
  * Hermes-backed board. The harness - task lifecycle, workers, runs - lives in
@@ -68,7 +68,6 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
   const [board, setBoard] = useState<BoardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
@@ -88,12 +87,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    setErrorDetail(null);
     try {
       const r = await window.electronAPI?.hermes?.kanbanBoard();
-      if (!r) { setError('Electron API unavailable'); return; }
+      if (!r) { setError('The board is read in the desktop app.'); return; }
       if (!r.success) {
-        setError(r.error || 'Could not read the Hermes board');
+        setError(hermesAnswerSentence(r.error, 'Hermes refused to show its board.'));
         setNeedsSignIn(!!r.needsSignIn);
         return;
       }
@@ -104,13 +102,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
       // of returning a result, so the raw "Error invoking remote method ...
       // ECONNREFUSED" used to land on screen. Kanban is the Hermes board with
       // nothing to fall back to, so say which gateway went silent.
-      const raw = err instanceof Error ? err.message : String(err);
+      // The raw failure goes to the console, never under the sentence.
       let baseUrl: string | null = null;
       try { baseUrl = (await window.electronAPI?.hermes?.getConnection())?.baseUrl || null; } catch { /* best effort */ }
-      const { message, detail: d } = describeHermesFailure(raw, baseUrl);
       setNeedsSignIn(false);
-      setError(message);
-      setErrorDetail(d);
+      setError(hermesFailureSentence(err, { at: baseUrl, otherwise: 'Tars could not read the Hermes board.' }));
     } finally {
       setLoading(false);
     }
@@ -135,9 +131,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
         title,
         ...(newBody.trim() ? { body: newBody.trim() } : {}),
       });
-      if (!r?.success) { setCreateError(r?.error || 'Could not create the task.'); return; }
+      if (!r?.success) { setCreateError(hermesAnswerSentence(r?.error, 'Could not create the task.')); return; }
       setNewTaskOpen(false);
       await load();
+    } catch (err) {
+      setCreateError(hermesFailureSentence(err, { otherwise: 'Could not create the task.' }));
     } finally {
       setCreating(false);
     }
@@ -150,10 +148,12 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     setDetailLoading(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanGetTask({ taskId: id });
-      if (!r?.success) { setDetailError(r?.error || 'Could not load the task.'); return; }
+      if (!r?.success) { setDetailError(hermesAnswerSentence(r?.error, 'Could not load the task.')); return; }
       const d = r.detail as HermesTaskDetail;
       setDetail(d);
       setAssigneeDraft(d.task?.assignee ?? '');
+    } catch (err) {
+      setDetailError(hermesFailureSentence(err, { otherwise: 'Could not load the task.' }));
     } finally {
       setDetailLoading(false);
     }
@@ -171,9 +171,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     setBusy(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanUpdateTask({ taskId: selectedId, patch: { status } });
-      if (!r?.success) { setDetailError(r?.error || 'Could not move the task.'); return; }
+      if (!r?.success) { setDetailError(hermesAnswerSentence(r?.error, 'Could not move the task.')); return; }
       setDetail(prev => prev ? { ...prev, task: { ...prev.task, status } } : prev);
       await load();
+    } catch (err) {
+      setDetailError(hermesFailureSentence(err, { otherwise: 'Could not move the task.' }));
     } finally {
       setBusy(false);
     }
@@ -185,9 +187,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     try {
       const value = assigneeDraft.trim();
       const r = await window.electronAPI?.hermes?.kanbanUpdateTask({ taskId: selectedId, patch: { assignee: value || null } });
-      if (!r?.success) { setDetailError(r?.error || 'Could not assign the task.'); return; }
+      if (!r?.success) { setDetailError(hermesAnswerSentence(r?.error, 'Could not assign the task.')); return; }
       setDetail(prev => prev ? { ...prev, task: { ...prev.task, assignee: value || null } } : prev);
       await load();
+    } catch (err) {
+      setDetailError(hermesFailureSentence(err, { otherwise: 'Could not assign the task.' }));
     } finally {
       setBusy(false);
     }
@@ -198,9 +202,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     setBusy(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanAddComment({ taskId: selectedId, body: commentDraft.trim() });
-      if (!r?.success) { setDetailError(r?.error || 'Could not post the comment.'); return; }
+      if (!r?.success) { setDetailError(hermesAnswerSentence(r?.error, 'Could not post the comment.')); return; }
       setCommentDraft('');
       await openTask(selectedId);
+    } catch (err) {
+      setDetailError(hermesFailureSentence(err, { otherwise: 'Could not post the comment.' }));
     } finally {
       setBusy(false);
     }
@@ -211,9 +217,11 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     setBusy(true);
     try {
       const r = await window.electronAPI?.hermes?.kanbanDeleteTask({ taskId: selectedId });
-      if (!r?.success) { setDetailError(r?.error || 'Could not delete the task.'); return; }
+      if (!r?.success) { setDetailError(hermesAnswerSentence(r?.error, 'Could not delete the task.')); return; }
       closeTask();
       await load();
+    } catch (err) {
+      setDetailError(hermesFailureSentence(err, { otherwise: 'Could not delete the task.' }));
     } finally {
       setBusy(false);
     }
@@ -244,12 +252,9 @@ export default function HermesBoard({ subtitle }: { subtitle?: string } = {}) {
     return (
       <div className="flex flex-col h-full">
       {header}
-      <div className="flex flex-col items-center justify-center flex-1 gap-3 text-center px-6">
+      <div role="alert" className="flex flex-col items-center justify-center flex-1 gap-3 text-center px-6">
         <AlertCircle className="w-6 h-6 text-warning" />
         <p className="text-sm text-foreground max-w-md">{error}</p>
-        {errorDetail && (
-          <p className="text-[11px] font-mono text-muted-foreground max-w-md break-all">{errorDetail}</p>
-        )}
         <div className="flex items-center gap-2">
           {/* An anchor, so it cannot come through <Button>; the classes are the
               primary variant at the 26px control height, copied verbatim. */}
