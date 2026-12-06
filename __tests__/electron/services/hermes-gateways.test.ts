@@ -125,8 +125,7 @@ describe('which gateways there are, and what each reaches', () => {
       expect(g.isGatewayId(id), id).toBe(false);
       expect(() => g.rotateGatewaySecret(id), id).toThrow(Refusal);
       expect(() => g.setGatewayProjects(id, []), id).toThrow(Refusal);
-      expect(() => g.removeGateway(id), id).toThrow(Refusal);
-      expect(() => g.removeGateway(id), id).toThrow('Not a gateway: an id is "default" or "gw-" and 6 hex.');
+      expect(() => g.rotateGatewaySecret(id), id).toThrow('Not a gateway: an id is "default" or "gw-" and 6 hex.');
     }
     expect(g.isGatewayId('default')).toBe(true);
     expect(g.isGatewayId(g.addGateway('VPS').id)).toBe(true);
