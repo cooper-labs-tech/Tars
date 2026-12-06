@@ -14,6 +14,7 @@ import { API_PORT, DATA_DIR } from '../constants';
 import { TARS_MCP_ENV } from './mcp-orchestrator-env';
 import { dropSharedMcpEntries, ensureSharedMcp, SHARED_MCP_SERVERS, writeClaudeCopy, writeSharedMcpEntries } from './mcp-shared';
 import { tarsInstanceId } from '../core/agent-tokens';
+import { answerError } from '../utils/answer-error';
 
 /**
  * MCP Orchestrator Service
@@ -448,8 +449,7 @@ export function setupOrchestratorStatusHandler(): void {
         mcpJsonConfigured,
       };
     } catch (err) {
-      console.error('Failed to get orchestrator status:', err);
-      return { configured: false, error: String(err) };
+      return { configured: false, ...answerError('orchestrator', err, 'Tars could not tell whether the orchestrator is set up.') };
     }
   });
 }
@@ -525,8 +525,7 @@ export function setupOrchestratorSetupHandler(): void {
         return { success: true, path: mcpConfigPath, method: 'mcp-json-fallback' };
       }
     } catch (err) {
-      console.error('Failed to setup orchestrator:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('orchestrator', err, 'Tars could not set the orchestrator up.') };
     }
   });
 }
@@ -554,8 +553,7 @@ export function setupOrchestratorRemoveHandler(): void {
 
       return { success: true };
     } catch (err) {
-      console.error('Failed to remove orchestrator:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('orchestrator', err, 'Tars could not remove the orchestrator.') };
     }
   });
 }

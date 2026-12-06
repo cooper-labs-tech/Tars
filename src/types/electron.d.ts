@@ -2199,7 +2199,7 @@ export interface ElectronAPI {
   // Discord bot
   discord?: {
     /** Asks Discord who the saved token is: the bot's name, and the link that invites it to a server. */
-    test: () => Promise<{ success: boolean; botName?: string; inviteUrl?: string; error?: string }>;
+    test: () => Promise<{ success: boolean; botName?: string; inviteUrl?: string; error?: string; code?: ErrorCode }>;
     /** Posts a test message to the channel the bot detected. */
     sendTest: () => Promise<{ success: boolean; error?: string }>;
     /** The link that invites the bot, made in main from a token as it is typed; null when it holds no bot id. */
@@ -2315,15 +2315,18 @@ export interface ElectronAPI {
       currentConfig?: unknown;
       reason?: string;
       error?: string;
+      code?: ErrorCode;
     }>;
     setup: () => Promise<{
       success: boolean;
       path?: string;
       error?: string;
+      code?: ErrorCode;
     }>;
     remove: () => Promise<{
       success: boolean;
       error?: string;
+      code?: ErrorCode;
     }>;
   };
 
