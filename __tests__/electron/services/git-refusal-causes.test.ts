@@ -63,6 +63,9 @@ import { agents } from '../../../electron/core/agent-manager';
 import { removeAgent } from '../../../electron/core/agent-remove';
 import { registerChatHandlers } from '../../../electron/handlers/chat-handlers';
 import { sendToChat } from '../../../electron/services/chat-runners';
+import { gitRefusal } from '../../../electron/core/chat-slots';
+import { errorCode } from '../../../electron/utils/answer-error';
+import { safeGit, safeGitSync } from '../../../electron/utils/safe-git';
 import type { AgentStatus } from '../../../electron/types';
 
 const TOKEN = 'ghp_0123456789abcdefPLANTED';
@@ -165,5 +168,19 @@ describe("an agent's removal, whose worktree git cannot remove", () => {
 });
 
 describe('a folder that is gone', () => {
-  it.todo('4. not found, through safeGit and safeGitSync, never git not installed, and git not started');
+  it('4. not found, through safeGit and safeGitSync, never git not installed, and git not started', async () => {
+    const gone = path.join(fs.realpathSync(os.tmpdir()), `tars-folder-gone-${process.pid}`);
+    expect(fs.existsSync(gone)).toBe(false);
+
+    const failed = await safeGit(gone, ['status']).then(() => null, (e: unknown) => e);
+    let failedSync: unknown = null;
+    try { safeGitSync(gone, ['status']); } catch (e) { failedSync = e; }
+
+    for (const err of [failed, failedSync]) {
+      expect(err).toBeInstanceOf(Error);
+      expect(errorCode(err)).toBe('missing');
+      expect(gitRefusal('', err)).toBe('it was not found');
+      expect(String((err as { syscall?: unknown }).syscall ?? '')).not.toMatch(/^spawn/);
+    }
+  });
 });

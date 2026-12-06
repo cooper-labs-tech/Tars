@@ -51,6 +51,8 @@ vi.mock('fs', async (importOriginal) => {
 });
 
 import { describeSecretFileError } from '../../../electron/utils/secret-file';
+import { codeTag } from '../../../electron/utils/answer-error';
+import { rawErrorUses } from '../../../scripts/raw-error-flow.mjs';
 import { createChatStore, type ChatError, type OrchestratorFacts } from '../../../electron/services/chats';
 
 /** The words for a cause Tars cannot name. */
@@ -209,11 +211,46 @@ describe('chats.json, as the window reads it', () => {
     expect(logged()).toContain(err.message);
   });
 
-  it.todo('9. chats.json put right but not written again: the log line keeps the code, the problem holds none');
+  it('9. chats.json put right but not written again: the log line keeps the code, the problem holds none', () => {
+    // One record that does not hold: it is dropped, the file kept aside, then written again, which fails.
+    fs.writeFileSync(file, JSON.stringify({ version: 1, numbers: {}, chats: [{ id: 42 }] }));
+    h.plant = { call: 'writeFileSync', at: `${file}.tmp`, err: errno('EISDIR', 'open') };
+    const problem = open().problem();
+    expect(problem).toMatchObject({ kind: 'repaired', dropped: 1 });
+    holdsNone(problem!.detail, 'EISDIR');
+    expect(logged()).toContain(`[chats] chats.json could not be written again (${NONE} (EISDIR))`);
+  });
 });
 
 describe('the code beside the words, in a log line only', () => {
-  it.todo('9. codeTag: a code shaped as the system\'s, read through a cause');
-  it.todo('9. codeTag: nothing for anything else');
-  it.todo('9. the guard counts codeTag anywhere but a log line');
+  it.each([
+    ['EISDIR', () => errno('EISDIR'), ' (EISDIR)'],
+    ['EACCES', () => errno('EACCES'), ' (EACCES)'],
+    ['SQLITE_BUSY', () => Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' }), ' (SQLITE_BUSY)'],
+    ['a cause one level down', () => new Error('could not save it', { cause: errno('EMFILE') }), ' (EMFILE)'],
+  ])("9. codeTag: %s, a code shaped as the system's", (_what, made, tag) => {
+    expect(codeTag(made())).toBe(tag);
+  });
+
+  it.each([
+    ['a Node code', () => Object.assign(new TypeError('bad argument'), { code: 'ERR_INVALID_ARG_TYPE' })],
+    ['an exit status', () => Object.assign(new Error('Command failed'), { code: 1 })],
+    ['a code holding a path', () => Object.assign(new Error('x'), { code: `E${SECRET_FILE()}` })],
+    ['a code holding words', () => Object.assign(new Error('x'), { code: 'EACCES for the key sk-live-PLANTED' })],
+    ['a code in lower case', () => Object.assign(new Error('x'), { code: 'eacces' })],
+    ["a parser's refusal", () => new SyntaxError('Unexpected token s in JSON at position 0: "sk-live-PLANTED"')],
+    ['no code', () => new Error(`it failed at ${SECRET_FILE()}`)],
+    ['a text', () => 'EACCES'],
+    ['null', () => null],
+    ['undefined', () => undefined],
+  ])('9. codeTag: nothing for %s', (_what, made) => {
+    expect(codeTag(made())).toBe('');
+  });
+
+  it('9. the guard counts codeTag anywhere but a log line', () => {
+    const answered = 'try { f(); } catch (err) { return { error: `not saved (${describeSecretFileError(err)}${codeTag(err)})` }; }';
+    const logged = 'try { f(); } catch (err) { console.error(`[x] not saved (${describeSecretFileError(err)}${codeTag(err)})`); return null; }';
+    expect(rawErrorUses(answered, 'planted.ts')).toHaveLength(1);
+    expect(rawErrorUses(logged, 'planted.ts')).toEqual([]);
+  });
 });
