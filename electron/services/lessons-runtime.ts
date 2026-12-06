@@ -100,7 +100,9 @@ export function refuseLesson(r: { agent: AgentStatus; code: string; rule?: strin
   // Printable ASCII only, whatever the agent sent: no control or bidi character reaches a notice.
   const plain = r.raw.normalize('NFKC').replace(/[^\x20-\x7e]/g, '?').replace(/ {2,}/g, ' ').trim();
   const masked = maskForWindow(plain, names);
-  const tell = s.refuse({ agentId: r.agent.id, agentName: name, projectPath: r.agent.projectPath, code: r.code, detail: r.detail, text: masked });
+  // The reason too: the name rule's quotes the name it found.
+  const detail = maskForWindow(r.detail, names);
+  const tell = s.refuse({ agentId: r.agent.id, agentName: name, projectPath: r.agent.projectPath, code: r.code, detail, text: masked });
   if (!tell || !notifier) return;
   const project = path.basename(r.agent.projectPath);
   const head = `Agent ${name} of project ${project} tried to record a lesson Tars refused (${r.code}${r.rule ? `, ${r.rule}` : ''})`;
