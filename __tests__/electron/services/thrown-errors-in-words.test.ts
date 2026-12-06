@@ -127,5 +127,16 @@ describe('a thrown error nobody needs the text of', () => {
     expect(fs.readFileSync(path.join(notes, 'a.md'), 'utf8')).toBe('kept');
   });
 
-  it.todo('4. notes that are not a folder: the answer names them as a failed move does, and the log says why');
+  it('4. notes that are not a folder: the answer names them as a failed move does, and the log says why', () => {
+    const warned: unknown[][] = [];
+    vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => { warned.push(args); });
+    const dir = path.join(root, 'tars-0123456789');
+    const notes = path.join(dir, 'notes');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(notes, 'a file where the folder goes');
+
+    expect(moveNotesOut(dir)).toEqual({ left: notes });
+    expect(fs.readFileSync(notes, 'utf8')).toBe('a file where the folder goes');
+    expect(warned.flat().join(' ')).toContain(`${notes} is not a folder`);
+  });
 });
