@@ -7,6 +7,7 @@ import { ipcReason } from '@/lib/ipc-error';
 import { isElectron } from '@/hooks/useElectron';
 import { DndContext } from '@dnd-kit/core';
 import { useElectronAgents, useElectronFS, useElectronSkills } from '@/hooks/useElectron';
+import { ErrorState } from '@/components/ui';
 import { panelAgentsKey } from './utils/panelAgentsKey';
 import { useMultiTerminal } from './hooks/useMultiTerminal';
 import { useTerminalGrid } from './hooks/useTerminalGrid';
@@ -47,6 +48,8 @@ export default function TerminalsView() {
   const {
     agents,
     isLoading,
+    readFailed: agentsReadFailed,
+    refresh: refreshAgents,
     startAgent,
     stopAgent,
     wakeAgent,
@@ -733,34 +736,39 @@ export default function TerminalsView() {
 
         {/* Terminal grid - takes full space, relative for sidebar panel */}
         <div className="flex-1 min-h-0 relative mt-2">
-          <TerminalGrid
-            agents={filteredAgents}
-            visiblePanels={grid.visiblePanels}
-            rglLayout={grid.rglLayout}
-            cols={grid.cols}
-            rows={grid.gridDefinition.rows}
-            orchestratorId={orchestratorId}
-            columnIds={columnIds}
-            onDragStop={grid.onDragStop}
-            broadcastMode={broadcast.broadcastMode}
-            focusedPanelId={focusedPanelId}
-            fullscreenPanelId={grid.fullscreenPanelId}
-            isLoading={isLoading}
-            isEditable={isEditable}
-            tabType={tabType}
-            onRegisterContainer={multiTerminal.registerContainer}
-            onStartAgent={handleStartAgent}
-            onStopAgent={handleStopAgent}
-            onRestartAgent={handleRestartAgent}
-            onWakeAgent={handleWakeAgent}
-            onRemoveAgent={handleRemoveAgent}
-            onClearTerminal={multiTerminal.clearTerminal}
-            onFullscreenPanel={grid.fullscreenPanel}
-            onExitFullscreen={grid.exitFullscreen}
-            onFocusPanel={handleFocusPanel}
-            onContextMenu={contextMenu.openMenu}
-            onFitAll={multiTerminal.fitAll}
-          />
+          {agentsReadFailed && agents.length === 0 ? (
+            // Not "No agents for this project": the list could not be read.
+            <ErrorState title="Tars could not read your agents" onRetry={refreshAgents} className="h-full" />
+          ) : (
+            <TerminalGrid
+              agents={filteredAgents}
+              visiblePanels={grid.visiblePanels}
+              rglLayout={grid.rglLayout}
+              cols={grid.cols}
+              rows={grid.gridDefinition.rows}
+              orchestratorId={orchestratorId}
+              columnIds={columnIds}
+              onDragStop={grid.onDragStop}
+              broadcastMode={broadcast.broadcastMode}
+              focusedPanelId={focusedPanelId}
+              fullscreenPanelId={grid.fullscreenPanelId}
+              isLoading={isLoading}
+              isEditable={isEditable}
+              tabType={tabType}
+              onRegisterContainer={multiTerminal.registerContainer}
+              onStartAgent={handleStartAgent}
+              onStopAgent={handleStopAgent}
+              onRestartAgent={handleRestartAgent}
+              onWakeAgent={handleWakeAgent}
+              onRemoveAgent={handleRemoveAgent}
+              onClearTerminal={multiTerminal.clearTerminal}
+              onFullscreenPanel={grid.fullscreenPanel}
+              onExitFullscreen={grid.exitFullscreen}
+              onFocusPanel={handleFocusPanel}
+              onContextMenu={contextMenu.openMenu}
+              onFitAll={multiTerminal.fitAll}
+            />
+          )}
 
           {/* Sidebar panel - overlays grid from the right */}
           <Sidebar

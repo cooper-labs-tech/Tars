@@ -4,7 +4,7 @@ import { Suspense, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { LayoutDashboard, Plus, Users } from 'lucide-react';
-import { Button, LoadingPanel, PageHeader, PanelCaption } from '@/components/ui';
+import { Button, ErrorState, LoadingPanel, PageHeader, PanelCaption } from '@/components/ui';
 import { useElectronAgents } from '@/hooks/useElectron';
 import { projectNameOf, useChats } from '@/hooks/useChats';
 import { sectionOf } from '@/lib/chat-sections';
@@ -28,7 +28,7 @@ function ProjectPageInner() {
   const router = useRouter();
   const asked = useSearchParams().get('path');
   const { chats, at } = useChats();
-  const { agents, isLoading } = useElectronAgents();
+  const { agents, isLoading, readFailed, refresh } = useElectronAgents();
 
   const project = useMemo(() => {
     if (asked) return asked;
@@ -37,6 +37,10 @@ function ProjectPageInner() {
   }, [asked, chats, agents]);
 
   if (chats === null || (isLoading && agents.length === 0)) return <LoadingPanel what="Reading the project" />;
+  // Neither "No project yet" nor a team of none: the agents could not be read.
+  if (readFailed && agents.length === 0) {
+    return <ErrorState title="Tars could not read your agents" onRetry={refresh} />;
+  }
   if (!project) {
     return <PageHeader title="Projects" subtitle="No project yet: add one from Agents, with its first agent." />;
   }

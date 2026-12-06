@@ -99,8 +99,14 @@ export function useRoomAgents(members: BusMember[]): RoomAgent[] {
 
   const load = useCallback(async () => {
     if (!isElectron() || !window.electronAPI?.agent?.list) return;
-    const all = await window.electronAPI.agent.list();
-    setAgents(all ?? []);
+    // A read that fails keeps the agents the last one brought, and the next
+    // status reads again. Uncaught, it was an error of the page itself.
+    try {
+      const all = await window.electronAPI.agent.list();
+      setAgents(all ?? []);
+    } catch (err) {
+      console.error('Failed to read the agents of the room:', err);
+    }
   }, []);
 
   useEffect(() => { void load(); }, [load]);

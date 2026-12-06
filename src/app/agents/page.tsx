@@ -18,7 +18,7 @@ import {
   AgentListHeader,
   AgentManagementCard,
 } from '@/components/AgentList';
-import { Button, Chip, Dropdown, LoadingState, type DropdownOption } from '@/components/ui';
+import { Button, Chip, Dropdown, ErrorState, LoadingState, type DropdownOption } from '@/components/ui';
 import { statusWord } from './constants';
 import type { AgentPermissionMode } from '@/types/agent';
 import { templateModeOf } from '@/lib/plan-mode';
@@ -42,6 +42,8 @@ export default function AgentsPage() {
   const {
     agents,
     isLoading: agentsLoading,
+    readFailed: agentsReadFailed,
+    refresh: refreshAgents,
     isElectron: hasElectron,
     createAgent,
     updateAgent,
@@ -379,6 +381,9 @@ export default function AgentsPage() {
               </section>
             ))}
           </div>
+        ) : agentsReadFailed && agents.length === 0 ? (
+          // Not "No agents yet": the list could not be read.
+          <ErrorState title="Tars could not read your agents" onRetry={refreshAgents} />
         ) : (
           <div className="flex flex-col items-center justify-center py-20">
             <Bot className="w-12 h-12 text-muted-foreground/30 mb-4" />

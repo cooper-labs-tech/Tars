@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FolderKanban } from 'lucide-react';
-import { Button, PanelCaption } from '@/components/ui';
+import { Button, ErrorState, PanelCaption } from '@/components/ui';
 import { useElectronAgents } from '@/hooks/useElectron';
 import { changeChat, isChatError, projectNameOf, useChats } from '@/hooks/useChats';
 import type { ChatError } from '@/types/electron';
@@ -12,11 +12,14 @@ import type { ChatError } from '@/types/electron';
  * New chat, as a record (`Shell · chats · new chat, its record`): the project,
  * the current one chosen and one without an orchestrator dimmed, and a title,
  * or New chat until its first message names it. The chat takes the project's
- * next number; its first message starts its orchestrator (PR D).
+ * next number; its first message starts its orchestrator (PR D). With no agent
+ * read because the read failed, it says so with Retry: which project has an
+ * orchestrator is not known, and every one would read "no orchestrator" with
+ * Create off (the Audit's S2 on #795).
  */
 export function NewChatRecord({ initialProject }: { initialProject: string | null }) {
   const router = useRouter();
-  const { agents } = useElectronAgents();
+  const { agents, readFailed, refresh } = useElectronAgents();
   const { chats } = useChats();
   const projects = useMemo(() => {
     const paths = new Set<string>();
@@ -44,6 +47,14 @@ export function NewChatRecord({ initialProject }: { initialProject: string | nul
     }
     router.push(`/chats?chat=${encodeURIComponent(answer.id)}`);
   };
+
+  if (readFailed && agents.length === 0) {
+    return (
+      <div className="h-[calc(100vh-92px)] flex items-center justify-center">
+        <ErrorState title="Tars could not read your agents" onRetry={refresh} />
+      </div>
+    );
+  }
 
   return (
     <div className="h-[calc(100vh-92px)] flex items-center justify-center">
