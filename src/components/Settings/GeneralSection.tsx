@@ -7,6 +7,7 @@ import type { ClaudeInfo, AppSettings } from './types';
 import { PRIVACY_POLICY_URL } from './constants';
 import { errorReportsOffered } from '@/lib/error-reports';
 import { lastReportLine } from '@/lib/error-report-line';
+import { keepAwakeLine } from '@/lib/keep-awake-line';
 
 interface GeneralSectionProps {
   info: ClaudeInfo | null;
@@ -143,14 +144,3 @@ export const GeneralSection = ({ appSettings, onSaveAppSettings }: GeneralSectio
     </SettingsCard>
   );
 };
-
-/** What the keep awake row says it does now, under its hint (frame `Keep awake (2.0.5) · states`). */
-function keepAwakeLine(mode: 'while-working' | 'always' | 'never', state: { active: boolean; working: number; refused?: true }): string {
-  // Wanted, but the system would not hold its sleep off (#511's `refused`): the setting stays as chosen.
-  if (state.refused) return 'cannot keep this computer awake here: the system refused';
-  if (state.active) {
-    if (mode === 'always') return 'awake while Tars is open';
-    return `awake now · ${state.working} ${state.working === 1 ? 'agent' : 'agents'} working`;
-  }
-  return mode === 'never' ? 'sleeps as usual, even during a turn' : 'sleeps as usual · no agent is working';
-}
