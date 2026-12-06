@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import {
-  CliNotRunnableError, cliEnv, cliInvocation, findWindowsCli, nodeServerCommand, stdioServerCommand, windowsCliDirs, windowsCliFile,
+  CliNotRunnableError, cliEnv, cliInvocation, endCliProbes, execCli, findWindowsCli, nodeServerCommand, stdioServerCommand, windowsCliDirs, windowsCliFile,
   windowsGcloudDirs,
 } from '../../../electron/providers/cli-exec';
 import { CMD_SHIM_EXE, CMD_SHIM_NODE, GCLOUD_CMD, NODE_DIST_NPX, SH_SHIM, fakeWinFs } from './win-fake-disk';
@@ -73,6 +73,11 @@ import { CMD_SHIM_EXE, CMD_SHIM_NODE, GCLOUD_CMD, NODE_DIST_NPX, SH_SHIM, fakeWi
  *    .js form anything but `node <path>`; darwin/linux differ from before.
  * 24. An unresolved npx is dropped silently: it must be kept as given and
  *    logged with the reason.
+ * execCli's timeout, on a clock of the test's own (the Audit's S1 on #740)
+ * 25. A probe is ended later than its timeout, or before it. The probes file
+ *    (cli-exec-probes.test.ts) proves the end with real processes under any
+ *    load, so its bound is the timeout plus 30 s, which a timer armed at 20
+ *    times the timeout passes.
  */
 
 const HOME = 'C:\\Users\\Sam Lee';
@@ -305,4 +310,28 @@ describe('windowsCliDirs and windowsGcloudDirs', () => {
     for (const d of dirs) expect(d, d).toMatch(/^[A-Z]:\\/i);
     expect(dirs).toContain(NPM);
   });
+});
+
+describe('execCli', () => {
+  // 25. Its group is signalled (endProbe) at the timeout, read on a fake clock, and not a millisecond before. Windows
+  // ends the tree with taskkill, not a signal: there the probes file alone holds the end.
+  it.skipIf(process.platform === 'win32')('ends a probe that never answers at its timeout, not a millisecond before or after', async () => {
+    const kill = vi.spyOn(process, 'kill');
+    const groups = () => kill.mock.calls.filter(([pid]) => pid < 0).map(([pid]) => -pid);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // A real CLI that never answers, gone by itself after a minute whatever the code does.
+    const asked = execCli(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { encoding: 'utf-8', timeout: 500 })
+      .then(() => 'answered', (e: Error) => e.message);
+    try {
+      await vi.advanceTimersByTimeAsync(499);
+      expect(groups(), 'ended before its timeout').toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect([...new Set(groups())], 'not ended at its timeout').toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      kill.mockRestore();
+      endCliProbes();
+    }
+    expect(await asked).toMatch(/did not answer in 500 ms$/);
+  }, 30_000);
 });
