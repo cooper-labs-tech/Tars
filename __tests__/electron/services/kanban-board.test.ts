@@ -79,7 +79,15 @@ import { FakeHermes } from '../../fixtures/fake-hermes';
  * 20. a connection file Tars cannot use answers the agent with the file's full path,
  *     which holds the account's name. The agent must read Tars's sentence ("Tars could
  *     not read the Hermes connection; save it again in Settings, Hermes.") and what to
- *     do; the path, and why the file cannot be used, go to Tars's log.
+ *     do; the path, and why the file cannot be used, go to Tars's log;
+ * 21. a call Hermes does not answer gives the agent the error's own words ("connect
+ *     ECONNREFUSED 127.0.0.1:9119", "getaddrinfo ENOTFOUND" and the host as it was typed):
+ *     in the 502, in a task created and not parked, and in a claim's or a release's note
+ *     not written. The agent must read Tars's words, and the error goes to Tars's log.
+ *     Whether anything was written is still read from the five codes of a connection
+ *     Hermes never took, on the error or its causes, never from errorCode's offline,
+ *     which takes a reset too: a reset can come after Hermes wrote. An address that is
+ *     not a URL is refused before any request: its words, and nothing was written.
  */
 
 // ── The board: Hermes as measured (__tests__/fixtures/fake-hermes.ts) ──────
