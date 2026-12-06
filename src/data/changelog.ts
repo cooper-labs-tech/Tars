@@ -19,7 +19,7 @@ export const CHANGELOG: Release[] = [
       'Cmd and a digit (Ctrl on Windows) work as before: 1 Workspace, 3 Kanban, 4 Schedules and 8 Projects open their page, and 2 Agents, 5 Review, 6 Logs, 7 Vault, 9 Extensions and 0 Usage open their card.',
       'On Windows, the caption band works over the new interface: the window drags by its top, and the caption buttons follow the theme.',
       'A new look begins: warmer greys, square corners, the Geist typeface, larger page titles, and buttons, fields and menus a size up (32 and 40), in dark and light. The colours of a state are a little darker in light, so its word reads on every background.',
-      'With the keyboard and a screen reader: a form\'s fields and every switch in Settings are named by their label, a picker\'s list takes the focus when it opens and says which row the arrows are on, the sidebar\'s More, a chat\'s actions, Snooze until and a chat\'s "…" take the focus, move with the arrows and give it back on Escape, and a button that cannot act now stays in the Tab order and, where Tars knows why, says why.',
+      'With the keyboard and a screen reader: a form\'s fields and every switch in Settings are named by their label, a picker\'s list takes the focus when it opens and says which row the arrows are on, the sidebar\'s More, a chat\'s actions, Snooze until and a chat\'s "…" take the focus, move with the arrows and give it back on Escape, a button that cannot act now stays in the Tab order and, where Tars knows why, says why, the search of the chats shows the focus, More says when What\'s New has something new, and a chats file Tars could not read is read out.',
     ],
   },
   {

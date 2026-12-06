@@ -185,12 +185,16 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         </div>
       )}
 
-      <label className="flex items-center gap-2.5 h-10 px-3 bg-card shrink-0 cursor-text">
+      {/* A field's focus, the 1px accent border (DESIGN.md, Fields), drawn on the label: the field inside
+          has none, and the focus was invisible (board 2 of the design review, piece 2; WCAG 2.4.7). Transparent
+          at rest, the padding a pixel less, so nothing moves. */}
+      <label className="flex items-center gap-2.5 h-10 px-[11px] bg-card border border-transparent focus-within:border-primary transition-colors shrink-0 cursor-text">
         <Search className="w-4 h-4 text-text-muted shrink-0" />
         <input
           ref={searchField}
           type="search"
           aria-label="Search chats"
+          aria-keyshortcuts="/"
           placeholder="Search chats"
           value={query}
           onChange={event => setQuery(event.target.value)}
@@ -239,6 +243,23 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
         })}
 
         <div ref={moreArea} className="relative">
+          <button
+            ref={moreButton}
+            type="button"
+            // The dot says it to the eye; the name says it to a screen reader (board 2, piece 6; Audit #758 N3).
+            aria-label={whatsNewHasNew ? "More, What's New has something new" : 'More'}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            aria-current={place === 'more' && openPage === null ? 'page' : undefined}
+            onClick={() => setMoreOpen(open => !open)}
+            className={iconBox(moreCurrent || moreOpen)}
+          >
+            <Ellipsis className="w-[18px] h-[18px]" />
+            {/* Something new came in: What's New has an entry not yet read. */}
+            {whatsNewHasNew && <span aria-hidden className="absolute top-[5px] right-1 w-1.5 h-1.5 bg-primary" />}
+            {!moreOpen && <Tip label="More" />}
+          </button>
+          {/* After its button, where the document reads it next (board 2, piece 7): drawn above it all the same. */}
           {moreOpen && (
             <div
               ref={moreMenu}
@@ -262,6 +283,7 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
                   key={page.id}
                   type="button"
                   role="menuitem"
+                  aria-label={page.id === 'whats-new' && whatsNewHasNew ? "What's New, something new" : undefined}
                   onPointerEnter={() => hoverStart(ROUTE_OF[page.id])}
                   onPointerLeave={hoverEnd}
                   onClick={() => { setMoreOpen(false); onOpenPage(page.id); }}
@@ -276,21 +298,6 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
               ))}
             </div>
           )}
-          <button
-            ref={moreButton}
-            type="button"
-            aria-label="More"
-            aria-haspopup="menu"
-            aria-expanded={moreOpen}
-            aria-current={place === 'more' && openPage === null ? 'page' : undefined}
-            onClick={() => setMoreOpen(open => !open)}
-            className={iconBox(moreCurrent || moreOpen)}
-          >
-            <Ellipsis className="w-[18px] h-[18px]" />
-            {/* Something new came in: What's New has an entry not yet read. */}
-            {whatsNewHasNew && <span aria-hidden className="absolute top-[5px] right-1 w-1.5 h-1.5 bg-primary" />}
-            {!moreOpen && <Tip label="More" />}
-          </button>
         </div>
 
         <span className="flex-1" />

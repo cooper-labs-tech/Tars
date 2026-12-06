@@ -349,7 +349,7 @@ export function ChatList({ query, selectedId, tarsCurrent }: {
   /** Today's room, /chat, is the page on screen: Tars's row is the current one. */
   tarsCurrent: boolean;
 }) {
-  const { chats, at, limit } = useChats();
+  const { chats, problem, at, limit } = useChats();
   const { agents } = useElectronAgents();
   const working = workingLine(limit);
   const [folded, setFolded] = useState<Set<ChatSectionName>>(() => new Set(FOLDED_FIRST));
@@ -397,6 +397,11 @@ export function ChatList({ query, selectedId, tarsCurrent }: {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      {/* chats.json could not be read as it was (useChats' problem): the list then looks empty or short, and
+          said nothing. Read out, in the main process's own sentence; how it shows in the sidebar is the
+          owner's to draw (board 2 of the design review, piece 5). */}
+      {problem && <p role="alert" className="sr-only">{problem.detail}</p>}
+
       {/* How many chats work of the most this Mac runs (system:chatLimit). */}
       {!none && working && (
         <div data-chats-working className="flex items-center gap-2 px-3 pb-1 shrink-0 font-mono text-[11.5px] text-text-secondary">
