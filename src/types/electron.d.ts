@@ -1345,8 +1345,8 @@ export interface OrphanRemovalReport {
   kept: Array<{ path: string; project: string; reason: 'in-use' | 'unknown-use' | 'failed'; detail?: string }>;
 }
 
-/** What the claude-accounts channels answer: the result, or a sentence. */
-export type ClaudeAccountsResult<T = object> = ({ success: true } & T) | { success: false; error: string };
+/** What the claude-accounts channels answer: the result, or a sentence, with its cause's code when one fits. */
+export type ClaudeAccountsResult<T = object> = ({ success: true } & T) | { success: false; error: string; code?: ErrorCode };
 
 /* ── The chats of each project (electron/services/chats.ts, handlers/chat-handlers.ts) ── */
 
