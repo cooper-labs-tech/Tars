@@ -77,6 +77,8 @@ vi.mock('@slack/bolt', () => ({
 
 import { agents } from '../../../electron/core/agent-manager';
 import { setSlotGate } from '../../../electron/core/agent-launch';
+import { NoTerminalLeft } from '../../../electron/core/pty-pool';
+import { openTerminals, useTestPtyMax } from '../../../electron/core/pty-spawn';
 import { handleDiscordCommand, initDiscordBot, stopDiscordBot, getDiscordClient, sendDiscordMessage } from '../../../electron/services/discord-bot';
 import { handleSlackCommand } from '../../../electron/services/slack-bot';
 import type { AgentStatus, AppSettings } from '../../../electron/types';
@@ -188,5 +190,21 @@ describe('what a channel reads when a bot command fails', () => {
     expect(await bot('start rest Rebase onto main')).toEqual([`${mark} ${NO_ROOM}`]);
   });
 
-  it.todo('7. a start, or a message to the orchestrator, on a machine with no terminal left: its sentence word for word');
+  it.each([
+    ['Discord, a start', discord, 'start rest Rebase onto main', '❌'],
+    ['Discord, a message to the orchestrator', discord, 'Rebase onto main', '❌'],
+    ['Slack, a start', slack, 'start rest Rebase onto main', ':x:'],
+    ['Slack, a message to the orchestrator', slack, 'Rebase onto main', ':x:'],
+  ] as const)('7. %s, on a machine with no terminal left: its sentence word for word', async (_command, bot, text, mark) => {
+    // The pool of a spec: full once Tars's own terminals reach 0, so the agent's real start throws NoTerminalLeft.
+    useTestPtyMax(0);
+    try {
+      const open = openTerminals();
+      const full = new NoTerminalLeft({ inUse: open, max: 0, tars: open, open }).message;
+      expect(await bot(text)).toEqual([`${mark} ${full}`]);
+      expect(logged()).toContain(full);
+    } finally {
+      useTestPtyMax(null);
+    }
+  });
 });
