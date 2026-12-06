@@ -22,6 +22,9 @@ import { NoTerminalLeft } from '../../../electron/core/pty-pool';
  * 3. Notes that could not be moved out of a project's folder (utils/project-files.ts, moveNotesOut): its answer
  *    carries the fs error's text, which nobody reads and the log has already. Or, over-corrected, the answer no
  *    longer names the folder it left where it was.
+ * 4. Notes that are not a folder (a file, a link): moveNotesOut answers a sentence in `left`, where a move that
+ *    fails answers the folder, two shapes for one field that a later caller would read wrongly; and nothing logs why
+ *    they stayed. Written in a later PR than 1 to 3.
  *
  * Planted: an error as fs throws it, its code, its message naming a file under ~/.tars-private. A thrown update is
  * planted in the context's environment, the first thing an update reads.
@@ -123,4 +126,6 @@ describe('a thrown error nobody needs the text of', () => {
     expect(answer).toEqual({ left: notes });
     expect(fs.readFileSync(path.join(notes, 'a.md'), 'utf8')).toBe('kept');
   });
+
+  it.todo('4. notes that are not a folder: the answer names them as a failed move does, and the log says why');
 });
