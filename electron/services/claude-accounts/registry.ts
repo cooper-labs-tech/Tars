@@ -140,6 +140,9 @@ export function readAccountsSettings(platform: NodeJS.Platform = process.platfor
   }
 }
 
+/** Why the file could not be read when it was last asked, so the log says it once, and again when it changes. */
+let lastUnreadable: string | null = null;
+
 /**
  * Why the file cannot be written, or null: it is there and does not read as
  * a registry. It then reads as account 1 alone, and a change written over it
@@ -151,12 +154,18 @@ export function registryProblem(): string | null {
   try {
     text = fs.readFileSync(accountsFile(), 'utf-8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    // The cause in words on the page; the error itself, its code and path, in the log.
-    console.warn('[claude-accounts] the registry cannot be read', err);
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      lastUnreadable = null;
+      return null;
+    }
+    // The cause in words on the page; the error itself, its code and path, in the log, once while it stays the same.
     const code = errorCode(err);
-    return `~/.tars-private/claude-accounts.json cannot be read${code ? `: ${because(code)}` : ''}. Nothing is changed until it can.`;
+    const problem = `~/.tars-private/claude-accounts.json cannot be read${code ? `: ${because(code)}` : ''}. Nothing is changed until it can.`;
+    if (problem !== lastUnreadable) console.warn('[claude-accounts] the registry cannot be read', err);
+    lastUnreadable = problem;
+    return problem;
   }
+  lastUnreadable = null;
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return null;
