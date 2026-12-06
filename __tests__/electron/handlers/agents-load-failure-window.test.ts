@@ -21,6 +21,12 @@ import * as path from 'node:path';
  *      has failed, the scan, the listing and the removal answer the reason instead, and nothing is offered or removed.
  * F15. A load of the window while its dialog is open (a reload after a crash, a dev reload) queues a second dialog
  *      behind it (the Audit's N3): one at a time, and a load after it is answered asks again.
+ * F16. What F14 answers is wrong (the Audit's S3 and N5 on #813). The listing rejects, and a rejection reaches the
+ *      window as "Error invoking remote method ...", so the row drops it and says "None", which nothing was looked at
+ *      to say: it must resolve as an empty listing that carries the reason as `refusal`. And the janitor and the
+ *      orphan folders say agent:create's sentence ("no agent can be created"), not theirs: "Tars could not read your
+ *      agents (<reason>), so it cannot tell an agent's folder from nobody's: nothing is offered until it can." Or,
+ *      fixed, a listing carries `refusal` once the agents are read again.
  */
 
 // Hoisted: the mocks below read them, and run before this file's own lines.
@@ -201,16 +207,27 @@ describe('the dialog on the main window', () => {
 });
 
 describe('what reads the fleet to tell what is an agent\'s (the Audit\'s S2 on #813)', () => {
-  const REFUSAL = /^Tars could not read your agents/;
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it('F14. the folders no agent owns: the listing rejects with the reason, and a removal answers it and removes nothing', async () => {
+  /** The folders' own sentence (F16), for the reason this load failed with. */
+  const foldersRefusal = () =>
+    `Tars could not read your agents (${manager.agentsLoadFailure()!.reason}), so it cannot tell an agent's folder from nobody's: nothing is offered until it can.`;
+
+  it('F14, F16. the folders no agent owns: an empty listing that says why, and a removal that says it and removes nothing', async () => {
     const folder = path.join(tmp, 'project', '.worktrees', 'left');
     fs.mkdirSync(folder, { recursive: true });
-    await expect(call('system:orphanFolders')).rejects.toThrow(REFUSAL);
+    expect(await call('system:orphanFolders')).toEqual({ folders: [], count: 0, totalBytes: 0, unreadProjects: [], refusal: foldersRefusal() });
     const removal = await call('system:removeOrphanFolders', [folder]) as { error?: string };
-    expect(removal.error).toMatch(REFUSAL);
+    expect(removal.error).toBe(foldersRefusal());
     expect(fs.existsSync(folder)).toBe(true);
+  });
+
+  it('F16. once the agents are read, the listing carries no refusal', async () => {
+    fs.writeFileSync(AGENTS_FILE, fleet('a'));
+    expect(manager.retryAgentsLoad()).toBeNull();
+    const listing = await call('system:orphanFolders') as Record<string, unknown>;
+    expect(listing).not.toHaveProperty('refusal');
+    expect(listing).toMatchObject({ folders: [], count: 0 });
   });
 
   it('F14. the disk janitor\'s scan says the reason and offers nothing', async () => {
@@ -225,7 +242,7 @@ describe('what reads the fleet to tell what is an agent\'s (the Audit\'s S2 on #
       if (!s.scan || s.scan.running) throw new Error('the scan is running');
       return s;
     }, { timeout: 30_000, interval: 50 });
-    expect(state.error).toEqual(expect.stringContaining('Tars could not read your agents'));
+    expect(state.error).toEqual(expect.stringContaining(foldersRefusal()));
     expect(state.scan!.items).toEqual([]);
   });
 });
