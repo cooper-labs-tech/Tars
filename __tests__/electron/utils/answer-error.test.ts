@@ -1,0 +1,164 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { Refusal, errorCode, because, answerError, type ErrorCode } from '../../../electron/utils/answer-error';
+
+/**
+ * What a handler answers when something fails (electron/utils/answer-error.ts): Tars's sentence, never the error's
+ * own text, which the window, the API and through them Telegram would repeat.
+ *
+ * How it fails, written before the helper:
+ * 1. The error's own text reaches the answer: a path (so the account's name), an errno code, what a parse error quotes
+ *    of the text it read, a command line and its arguments, a host and its port, SQLite's words.
+ * 2. A sentence Tars throws on purpose (a Refusal) is worded over, and the user loses "That name is already taken".
+ *    Or it loses its code.
+ * 3. A Refusal is reported as a fault: error-reports takes what main logs at error level, and a refusal is none.
+ * 4. A machine's error is not logged whole: the log must get the error itself, with the sentence and the scope.
+ * 5. Something that is not an Error is thrown (a string holding a path, an object, undefined): the helper shows it,
+ *    or throws.
+ * 6. The code is wrong:a missing program read as a missing file, a fetch that failed for its
+ *    network cause read as nothing, a timeout missed or a person's own abort called one, SQLite's families missed, an
+ *    exit status (a number) compared as a string, a cause that loops forever, an errno the list does not know given a
+ *    code anyway.
+ * 7. The clause for a code names a path or a code, or holds a dash, or ends the sentence twice.
+ * 8. The sentence comes out with a doubled period, or a clause where no code fits, or a `code` key with no code.
+ * 9. A Refusal thrown across IPC reads "Refusal: <sentence>": Electron rejects with the error's
+ *    toString(), and the window strips only "Error: ". Its name stays Error; main tells it by instanceof.
+ * 10. Or, fixed, an Error whose message happens to read like a sentence is shown: only a Refusal passes as it is.
+ */
+
+const SENTENCE = 'Tars could not read the MCP servers\' list.';
+const caught = (fn: () => unknown): unknown => {
+  try { fn(); } catch (err) { return err; }
+  throw new Error('the plant did not throw');
+};
+const os_ = (props: Record<string, unknown>, message: string, Kind: ErrorConstructor = Error) => Object.assign(new Kind(message), props);
+
+const hostDown = os_({ code: 'ENOTFOUND', syscall: 'getaddrinfo', hostname: 'jira.example-company.invalid' }, 'getaddrinfo ENOTFOUND jira.example-company.invalid');
+const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
+  ['a JSON parse error, quoting the text it read',caught(() => JSON.parse('{"env": {"API_KEY": sk-live-0123456789abcdef}}')), 'malformed'],
+  ['a file that is not there, with its path', caught(() => fs.readFileSync(path.join(os.tmpdir(), 'tars-answer-error-none', 'mcp.json'))), 'missing'],
+  ['a file Tars may not open, with a home path', os_({ code: 'EACCES', errno: -13, syscall: 'open', path: '/Users/someone/.claude.json' }, 'EACCES: permission denied, open \'/Users/someone/.claude.json\''), 'denied'],
+  ['a command that failed, with its arguments',caught(() => execFileSync(process.execPath, ['-e', 'process.exit(3)', '--', '--token=SECRET123'], { stdio: 'pipe' })), undefined],
+  ['a program that is not installed', caught(() => execFileSync(path.join(os.tmpdir(), 'tars-answer-error-none', 'no-such-cli'), ['--version'], { stdio: 'pipe' })), 'not-installed'],
+  ['a host that cannot be found', hostDown, 'offline'],
+  ['a server that refused, with its address and port', os_({ code: 'ECONNREFUSED', address: '127.0.0.1', port: 11434 }, 'connect ECONNREFUSED 127.0.0.1:11434'), 'offline'],
+  ['a fetch that failed for its network cause', os_({ cause: hostDown }, 'fetch failed', TypeError), 'offline'],
+  ['SQLite busy', os_({ name: 'SqliteError', code: 'SQLITE_BUSY' }, 'database is locked'), 'busy'],
+  ['a full disk', os_({ code: 'ENOSPC', syscall: 'write' }, 'ENOSPC: no space left on device, write'), 'disk-full'],
+  ['a timeout', new DOMException('The operation was aborted due to timeout', 'TimeoutError'), 'timeout'],
+  ['a person\'s own abort, which is no timeout', new DOMException('This operation was aborted', 'AbortError'), undefined],
+  ['an exit status, a number', os_({ code: 3, status: 3 }, 'Command failed: gws auth status --token=SECRET123'), undefined],
+  ['SQLite full', os_({ name: 'SqliteError', code: 'SQLITE_FULL' }, 'database or disk is full'), 'disk-full'],
+  ['SQLite cannot open', os_({ name: 'SqliteError', code: 'SQLITE_CANTOPEN' }, 'unable to open database file /Users/someone/.tars/vault.db'), 'denied'],
+  ['SQLite read-only, an extended code', os_({ name: 'SqliteError', code: 'SQLITE_READONLY_DBMOVED' }, 'attempt to write a readonly database'), 'denied'],
+  ['SQLite corrupt', os_({ name: 'SqliteError', code: 'SQLITE_CORRUPT' }, 'database disk image is malformed'), 'malformed'],
+  ['SQLite not a database', os_({ name: 'SqliteError', code: 'SQLITE_NOTADB' }, 'file is not a database'), 'malformed'],
+  ['SQLite locked', os_({ name: 'SqliteError', code: 'SQLITE_LOCKED' }, 'database table is locked: documents'), 'busy'],
+  ['git, with a remote URL holding credentials',os_({ code: 128, stderr: 'fatal: unable to access \'https://someone:ghp_0123456789abcdefTOKEN@github.com/o/r.git/\'' }, 'Command failed: git fetch\nfatal: unable to access \'https://someone:ghp_0123456789abcdefTOKEN@github.com/o/r.git/\''), undefined],
+  ['an errno the list does not know', os_({ code: 'EXDEV', syscall: 'rename' }, 'EXDEV: cross-device link not permitted, rename \'/Users/someone/a\' -> \'/Volumes/b\''), undefined],
+];
+/** What none of the answers may hold. */
+const LEAKS = [/\/Users\//, /sk-live/, /SECRET123/, /--token/, /ghp_/, /github\.com/, /example-company/, /127\.0\.0\.1/, /11434/, /\bE[A-Z]{3,}\b/, /SQLITE/, /SyntaxError/, /Command failed/, /database/, /tars-answer-error-none/, /fetch failed/, /aborted/, /\/Volumes\//];
+const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed'];
+
+afterEach(() => { vi.restoreAllMocks(); });
+const quiet = () => ({ error: vi.spyOn(console, 'error').mockImplementation(() => {}), warn: vi.spyOn(console, 'warn').mockImplementation(() => {}) });
+
+describe('a machine\'s error', () => {
+  it.each(PLANTS)('1. %s: the answer is Tars\'s sentence, and holds none of its text', (_name, err) => {
+    quiet();
+    const { error } = answerError('mcp', err, SENTENCE);
+    expect(error.startsWith(SENTENCE.slice(0, -1))).toBe(true);
+    for (const leak of LEAKS) expect(error, `${leak}`).not.toMatch(leak);
+  });
+
+  it('4. is logged whole, at error level, with the scope and the sentence', () => {
+    const { error, warn } = quiet();
+    const err = PLANTS[2][1];
+    answerError('mcp', err, SENTENCE);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]).toEqual([`[mcp] ${SENTENCE}`, err]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a string holding a path', 'EACCES: permission denied, open \'/Users/someone/x\''],
+    ['a plain object', { message: 'connect ECONNREFUSED 127.0.0.1:11434' }],
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 42],
+  ])('5. %s thrown: the sentence alone, and nothing thrown', (_name, thrown) => {
+    quiet();
+    expect(answerError('mcp', thrown, SENTENCE)).toEqual({ error: SENTENCE });
+  });
+
+  it('10. an Error that reads like a sentence is still not shown', () => {
+    quiet();
+    expect(answerError('accounts', new Error('That name is already taken.'), SENTENCE)).toEqual({ error: SENTENCE });
+  });
+});
+
+describe('a Refusal, a sentence Tars throws on purpose', () => {
+  it('2. passes as it is, with its code, and without one when it has none', () => {
+    quiet();
+    expect(answerError('accounts', new Refusal('That name is already taken.', 'busy'), SENTENCE)).toEqual({ error: 'That name is already taken.', code: 'busy' });
+    const bare = answerError('accounts', new Refusal('That name is already taken.'), SENTENCE);
+    expect(bare).toEqual({ error: 'That name is already taken.' });
+    expect(bare).not.toHaveProperty('code');
+  });
+
+  it('9. thrown across IPC, it reads "Error: <sentence>", which the window strips, never "Refusal: "', () => {
+    const refusal = new Refusal('That name is already taken.');
+    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal.name).toBe('Error');
+    // What Electron puts after "Error invoking remote method '<channel>': " (#818, error-sentence.ts).
+    expect(refusal.toString()).toBe('Error: That name is already taken.');
+  });
+
+  it('3. is logged at warn level, never at error level', () => {
+    const { error, warn } = quiet();
+    answerError('accounts', new Refusal('That name is already taken.'), SENTENCE);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the code', () => {
+  it.each(PLANTS)('6. %s', (_name, err, code) => {
+    expect(errorCode(err)).toBe(code);
+  });
+
+  it('6. a cause that loops ends, with no code', () => {
+    const looped = new Error('fetch failed') as Error & { cause?: unknown };
+    looped.cause = looped;
+    expect(errorCode(looped)).toBeUndefined();
+  });
+
+  it('7. each code\'s clause is words: no path, no code, no dash, no closing period', () => {
+    for (const code of CODES) {
+      const words = because(code);
+      expect(words.length, code).toBeGreaterThan(3);
+      expect(words, code).not.toMatch(/[/\\]|\bE[A-Z]{3,}\b|SQLITE|\.$/);
+      expect(words, code).not.toMatch(new RegExp(`[${String.fromCodePoint(0x2013, 0x2014)}-]`));
+      expect(words, code).not.toContain(code);
+    }
+  });
+});
+
+describe('the answer', () => {
+  it('8. a code adds its clause once, with one period', () => {
+    quiet();
+    expect(answerError('mcp', PLANTS[2][1], SENTENCE)).toEqual({ error: `Tars could not read the MCP servers' list: ${because('denied')}.`, code: 'denied' });
+    expect(answerError('mcp', PLANTS[2][1], 'Tars could not read the MCP servers\' list').error).toBe(`Tars could not read the MCP servers' list: ${because('denied')}.`);
+  });
+
+  it('8. no code fits: the sentence as given, and no code key', () => {
+    quiet();
+    const answer = answerError('mcp', PLANTS[3][1], SENTENCE);
+    expect(answer).toEqual({ error: SENTENCE });
+    expect(answer).not.toHaveProperty('code');
+  });
+});
