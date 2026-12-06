@@ -1318,3 +1318,18 @@ owner at once, once per agent per day, unless he turns it off
 (`lessonNoticeAtOnce`): in the window, with the masked text, and on his phone
 through his own Hermes relay when it is on, where the text is left out
 altogether when it holds a token or a private name.
+
+Once a week, on the owner's day and hour (`lessonSummaryAt`, Monday 09:00 in the
+machine's local time unless set), each project with something to tell gets a
+summary of the period since the last one: the lessons learned (the owner's
+first, a lesson promoted from another project marked so), the ones drawn again,
+the refusals, the limits reached, the entries that fail the check, the totals.
+The notices and the summaries are kept in `lessons.json` for the project's inbox
+chat, whose thread the window shows them in (`lessons:thread`): no agent receives
+them, so none is started or steered by one. The refusal keeps when the owner was
+told and what the phone was sent, the relay's answer with it. The summary's
+digest goes to the phone when the relay is on, under the notice's rule for every
+text in it: an attempt, a reason, a quote, a lesson or what a correction was
+about that the window shows masked, or that a name added to the list since would
+mask, is left out and said to be in the window; the digest fits in one Telegram
+message. Off macOS the summary says the check only catches a careless edit.
