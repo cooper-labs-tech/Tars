@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { answerSentence } from '@/lib/error-sentence';
 
 /**
  * Each project's folder in the Vault, every folder of it (2.0.5, vault.projectPlace of PR 530; frames `Vault (2.0.5) ·
@@ -70,7 +71,9 @@ export function useProjectFolders(enabled: boolean) {
   const ask = useCallback(async (at: ProjectPlace, offset = 0, limit?: number): Promise<PlaceAnswer | null> => {
     const vault = window.electronAPI?.vault;
     if (!vault?.projectPlace) return null;
-    return vault.projectPlace({ key: at.key, place: at.place, offset, ...(limit ? { limit } : {}) });
+    const answer = await vault.projectPlace({ key: at.key, place: at.place, offset, ...(limit ? { limit } : {}) });
+    // A refusal in main's words, or Tars's when it holds a code or a path: the tree and the list show it alone.
+    return 'error' in answer ? { ...answer, error: answerSentence(answer.error, 'Tars could not read this folder.') } : answer;
   }, []);
 
   const loadFolders = useCallback(async () => {

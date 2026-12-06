@@ -343,7 +343,7 @@ export default function NewChatModal({
         });
         if (result === false) return;
         if (result && typeof result === 'object' && 'error' in result) {
-          setSaveRefusal(result.error);
+          setSaveRefusal(ipcReason(result.error, 'Tars did not save it.'));
           return;
         }
         onClose();
@@ -358,7 +358,7 @@ export default function NewChatModal({
       const result = await onSubmit(projectPath, selectedSkills, finalPrompt, model, worktreeConfig, agentCharacter, finalName, undefined, permissionMode, provider, undefined, undefined, effort, isOrchestrator ? 'orchestrator' : 'worker', cliPath || undefined);
       if (result === false) return;
       if (result && typeof result === 'object' && 'error' in result) {
-        setSaveRefusal(result.error);
+        setSaveRefusal(ipcReason(result.error, 'Tars could not make the agent.'));
         return;
       }
 

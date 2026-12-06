@@ -403,7 +403,7 @@ export default function TerminalsView() {
       const result = await window.electronAPI?.agent?.restart?.(agentId);
       // A launch that fails, or a restart already running, answers why: on
       // the line a failed start uses, rather than a click that did nothing.
-      if (result && !result.success) setStartError(result.error || 'The agent could not be restarted.');
+      if (result && !result.success) setStartError(ipcReason(result.error, 'The agent could not be restarted.'));
     } catch (err) {
       setStartError(ipcReason(err, 'The agent could not be restarted.'));
     }
@@ -416,7 +416,7 @@ export default function TerminalsView() {
     setStartError(null);
     try {
       const result = await wakeAgent(agentId);
-      if (!result.success) setStartError(result.error || 'The agent could not be woken.');
+      if (!result.success) setStartError(ipcReason(result.error, 'The agent could not be woken.'));
     } catch (err) {
       setStartError(ipcReason(err, 'The agent could not be woken.'));
     }

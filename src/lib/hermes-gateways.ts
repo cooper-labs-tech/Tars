@@ -1,4 +1,5 @@
 import type { HermesGatewayView } from '@/types/electron';
+import { answerSentence } from '@/lib/error-sentence';
 
 /**
  * What Settings, Hermes, Gateways says of each gateway (2.0.4, the window of #469; frames `Gateways · Settings,
@@ -84,10 +85,13 @@ export function projectsLine(count: number): { hint: string; waiting: boolean } 
     : { hint: 'A job for any other project is answered not found.', waiting: false };
 }
 
-/** What a refused save says: a folder Tars may not write or a full disk in the page's words, main's own reason otherwise. */
+/**
+ * What a refused save says: a folder Tars may not write or a full disk in the page's words, main's own reason
+ * otherwise, and any other raw reason in Tars's words, logged (answerSentence).
+ */
 export function notSavedLine(error: string | undefined): string {
   if (!error) return 'Not saved.';
   if (/\b(EACCES|EPERM)\b|permission denied/i.test(error)) return 'Not saved: Tars could not write its private settings (permission denied).';
   if (/\bENOSPC\b/.test(error)) return 'Not saved: Tars could not write its private settings (the disk is full).';
-  return `Not saved: ${error}`;
+  return `Not saved: ${answerSentence(error, 'Tars could not write its private settings.')}`;
 }

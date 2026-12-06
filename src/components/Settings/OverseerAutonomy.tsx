@@ -5,6 +5,7 @@ import { SettingsCard } from './SettingsCard';
 import { SettingsRow } from './SettingsRow';
 import { Toggle } from './Toggle';
 import type { OverseerAutoRule, OverseerSettings } from '@/types/electron';
+import { answerSentence } from '@/lib/error-sentence';
 
 /**
  * What the Chat agent may do without asking.
@@ -39,7 +40,7 @@ export function OverseerAutonomy() {
     // The main process returns what it stored, which is the list after it has
     // dropped any rule it does not recognise.
     if (res?.settings) setEnabled(res.settings.autoActions ?? []);
-    setError(res && !res.success ? (res.error ?? 'Could not save that.') : null);
+    setError(res && !res.success ? answerSentence(res.error, 'Could not save that.') : null);
   };
 
   if (rules.length === 0) return null;

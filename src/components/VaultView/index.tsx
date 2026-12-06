@@ -7,7 +7,8 @@ import { useStore } from '@/store';
 import { Archive, Brain } from 'lucide-react';
 import type { VaultDocumentElectron, VaultFolderElectron, VaultAttachmentElectron } from '@/types/electron';
 
-import { BrandSpinner, Button, PageHeader, Panel, PanelCaption } from '@/components/ui';
+import { BrandSpinner, Button, ErrorState, PageHeader, Panel, PanelCaption } from '@/components/ui';
+import { answerSentence, failureSentence } from '@/lib/error-sentence';
 import FolderTree from './components/FolderTree';
 import DocumentList from './components/DocumentList';
 import DocumentViewer from './components/DocumentViewer';
@@ -27,6 +28,13 @@ function isElectron(): boolean {
 // The list no longer leaves the screen when a document opens, so the mode only
 // says what the right-hand panel is showing.
 type ViewMode = 'list' | 'view' | 'edit';
+
+// A read that failed, answered `{ error }` or thrown, is said where the list
+// would be, with a way to read again: never as an empty Vault (the Audit's S1
+// on #818). Main's own words when they are words.
+const DOCUMENTS_UNREAD = 'Tars could not read the Vault\'s documents.';
+const FOLDERS_UNREAD = 'Tars could not read the Vault\'s folders.';
+type VaultRead = 'documents' | 'all' | 'folders';
 
 const READ_DOCS_KEY = 'vault-read-docs';
 
@@ -105,43 +113,67 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
     });
   }, []);
 
+  // Each read's failure, in words, until it reads again (DOCUMENTS_UNREAD).
+  const [failures, setFailures] = useState<Partial<Record<VaultRead, string>>>({});
+  const failed = useCallback((read: VaultRead, sentence: string | null) => {
+    setFailures(prev => ({ ...prev, [read]: sentence ?? undefined }));
+  }, []);
+  const failure = failures.documents ?? failures.all ?? failures.folders ?? null;
+
   // Load documents and folders
   const loadDocuments = useCallback(async () => {
     if (!isElectron()) return;
     try {
       const params = selectedFolderId ? { folder_id: selectedFolderId } : undefined;
       const result = await window.electronAPI!.vault!.listDocuments(params);
+      if (result.error) {
+        failed('documents', answerSentence(result.error, DOCUMENTS_UNREAD));
+        return;
+      }
       if (result.documents) {
         setDocuments(result.documents);
       }
+      failed('documents', null);
     } catch (err) {
-      console.error('Failed to load documents:', err);
+      failed('documents', failureSentence(err, DOCUMENTS_UNREAD));
     }
-  }, [selectedFolderId]);
+  }, [selectedFolderId, failed]);
 
   const loadAllDocuments = useCallback(async () => {
     if (!isElectron()) return;
     try {
       const result = await window.electronAPI!.vault!.listDocuments();
+      if (result.error) {
+        failed('all', answerSentence(result.error, DOCUMENTS_UNREAD));
+        return;
+      }
       if (result.documents) {
         setAllDocuments(result.documents);
       }
+      failed('all', null);
     } catch (err) {
-      console.error('Failed to load all documents:', err);
+      failed('all', failureSentence(err, DOCUMENTS_UNREAD));
     }
-  }, []);
+  }, [failed]);
 
   const loadFolders = useCallback(async () => {
     if (!isElectron()) return;
     try {
       const result = await window.electronAPI!.vault!.listFolders();
+      if (result.error) {
+        failed('folders', answerSentence(result.error, FOLDERS_UNREAD));
+        return;
+      }
       if (result.folders) {
         setFolders(result.folders);
       }
+      failed('folders', null);
     } catch (err) {
-      console.error('Failed to load folders:', err);
+      failed('folders', failureSentence(err, FOLDERS_UNREAD));
     }
-  }, []);
+  }, [failed]);
+
+  const readAgain = () => Promise.all([loadDocuments(), loadAllDocuments(), loadFolders()]);
 
   // The initial load must run exactly once, so it reads the loaders from a ref
   // captured at mount instead of depending on them. It used to depend on
@@ -477,6 +509,8 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
             <div className="flex items-center justify-center h-full">
               <BrandSpinner size={30} label="Loading documents" />
             </div>
+          ) : failure ? (
+            <ErrorState title={failure} onRetry={readAgain} />
           ) : (
             <div className="flex-1 overflow-y-auto">
               <DocumentList

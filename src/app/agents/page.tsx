@@ -24,6 +24,7 @@ import type { AgentPermissionMode } from '@/types/agent';
 import { templateModeOf } from '@/lib/plan-mode';
 import { agentDeletedNotice, type DeletedNotice } from '@/lib/chat-deleted';
 import { ipcReason } from '@/lib/ipc-error';
+import { answerSentence } from '@/lib/error-sentence';
 
 // The words the cards print, in the frames' order: stopped sits between idle
 // and error (`Agent stopped · who and why`), asleep between idle and stopped
@@ -193,7 +194,7 @@ export default function AgentsPage() {
     try {
       // A refusal keeps the dialog open with the changes made, and says why.
       const result = await updateAgent({ id, ...updates });
-      if (!result?.success) return { error: result?.error || 'Tars did not save it' };
+      if (!result?.success) return { error: ipcReason(result?.error, 'Tars did not save it') };
       setEditAgentId(null);
     } catch (error) {
       console.error('Failed to update agent:', error);
@@ -270,7 +271,7 @@ export default function AgentsPage() {
       savedPrompt: agent.savedPrompt,
     });
     if (!result.success) {
-      alert(`Could not save template: ${result.error ?? 'unknown error'}`);
+      alert(`Could not save template: ${answerSentence(result.error, 'Tars could not write it.')}`);
     }
   }, [agents, createTemplate]);
 

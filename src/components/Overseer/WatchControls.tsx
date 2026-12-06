@@ -5,6 +5,7 @@ import { MenuPicker } from '@/components/ui';
 import { ModelEffortPicker } from './ModelEffortPicker';
 import type { MenuPickerOption } from '@/components/ui';
 import type { OverseerModelProvider, OverseerSettings } from '@/types/electron';
+import { hermesAnswerSentence } from '@/lib/error-sentence';
 
 /**
  * What the overseer runs on, and how often it looks: two controls under the
@@ -90,7 +91,7 @@ export function WatchControls({
       setGatewayDefault({ provider: r.provider, model: r.model });
       setOptionsError(null);
     } else {
-      setOptionsError(r.error);
+      setOptionsError(hermesAnswerSentence(r.error, 'The gateway did not list its models.'));
     }
   }, []);
 

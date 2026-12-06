@@ -8,6 +8,7 @@ import { SettingsCard } from './SettingsCard';
 import { SettingsRow } from './SettingsRow';
 import { SecretRow } from './SecretRow';
 import type { AppSettings } from './types';
+import { answerSentence, failureSentence } from '@/lib/error-sentence';
 
 const ACTION = 'font-mono lowercase';
 
@@ -100,9 +101,9 @@ export const DiscordSection = ({ appSettings, onSaveAppSettings, onSecretChanged
       const r = await window.electronAPI.discord.test();
       setResult(r.success
         ? { success: true, message: r.botName ? `Signed in as ${r.botName}.` : 'Signed in.' }
-        : { success: false, message: r.error || 'Discord did not accept the token.' });
-    } catch {
-      setResult({ success: false, message: 'The test could not reach the app.' });
+        : { success: false, message: answerSentence(r.error, 'Tars could not check the token with Discord.') });
+    } catch (err) {
+      setResult({ success: false, message: failureSentence(err, 'Tars could not check the token with Discord.') });
     } finally {
       setTesting(false);
     }
@@ -116,9 +117,9 @@ export const DiscordSection = ({ appSettings, onSaveAppSettings, onSecretChanged
       const r = await window.electronAPI.discord.sendTest();
       setResult(r.success
         ? { success: true, message: 'Sent a test message to the channel.' }
-        : { success: false, message: r.error || 'The test message was not sent.' });
-    } catch {
-      setResult({ success: false, message: 'The test could not reach the app.' });
+        : { success: false, message: answerSentence(r.error, 'The test message was not sent.') });
+    } catch (err) {
+      setResult({ success: false, message: failureSentence(err, 'The test message was not sent.') });
     } finally {
       setTesting(false);
     }

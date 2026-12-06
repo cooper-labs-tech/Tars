@@ -8,6 +8,7 @@ import { SettingsCard } from './SettingsCard';
 import { SettingsRow } from './SettingsRow';
 import { SecretRow } from './SecretRow';
 import type { AppSettings } from './types';
+import { answerSentence, failureSentence } from '@/lib/error-sentence';
 
 const ACTION = 'font-mono lowercase';
 
@@ -61,10 +62,10 @@ export const SlackSection = ({ appSettings, onSaveAppSettings, onSecretChanged }
       if (result.success) {
         setSlackTestResult({ success: true, message: `Bot @${result.botName} is valid!` });
       } else {
-        setSlackTestResult({ success: false, message: result.error || 'Invalid tokens' });
+        setSlackTestResult({ success: false, message: answerSentence(result.error, 'Tars could not check the tokens with Slack.') });
       }
-    } catch {
-      setSlackTestResult({ success: false, message: 'Failed to test connection' });
+    } catch (err) {
+      setSlackTestResult({ success: false, message: failureSentence(err, 'Tars could not check the tokens with Slack.') });
     } finally {
       setTestingSlack(false);
     }
@@ -79,10 +80,10 @@ export const SlackSection = ({ appSettings, onSaveAppSettings, onSecretChanged }
       if (result.success) {
         setSlackTestResult({ success: true, message: 'Test message sent!' });
       } else {
-        setSlackTestResult({ success: false, message: result.error || 'Failed to send' });
+        setSlackTestResult({ success: false, message: answerSentence(result.error, 'The test message was not sent.') });
       }
-    } catch {
-      setSlackTestResult({ success: false, message: 'Failed to send test message' });
+    } catch (err) {
+      setSlackTestResult({ success: false, message: failureSentence(err, 'The test message was not sent.') });
     } finally {
       setTestingSlack(false);
     }

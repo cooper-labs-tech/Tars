@@ -180,7 +180,7 @@ export const TaskCosts = memo(function TaskCosts({ start, length, control }: {
 
   let body: ReactNode;
   if (error) {
-    body = <p className="text-xs text-danger">{`The tasks could not be read: ${error}`}</p>;
+    body = <p className="text-xs text-danger">{error}</p>;
   } else if (!report) {
     body = <p className="text-xs text-muted-foreground">Reading the transcripts of the tasks…</p>;
   } else if (inTimeframe.length === 0) {

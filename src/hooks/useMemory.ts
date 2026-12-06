@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import type { ProjectMemory, MemoryFile, MemorySourceStatus } from '@/types/electron';
 import { useDesktopApi } from './useDesktopApi';
-import { failureSentence, hermesAnswerSentence, looksRaw } from '@/lib/error-sentence';
+import { failureSentence, hermesAnswerSentence, looksRaw, answerSentence } from '@/lib/error-sentence';
 
 export const isElectron = (): boolean =>
   typeof window !== 'undefined' && window.electronAPI !== undefined;
@@ -97,7 +97,7 @@ export function useMemory() {
       setAgentCountByPath(countMap);
 
       if (memResult.error) {
-        setError(memResult.error);
+        setError(answerSentence(memResult.error, 'Tars could not read the memory folders.'));
       } else {
         setProjects(memResult.projects);
         setPartial(brainPartialNote(pathsUnread, memResult.unreadable ?? []));
@@ -140,7 +140,7 @@ export function useMemory() {
         await fetchProjects(true);
         return true;
       }
-      setError(result.error ?? 'Failed to save file');
+      setError(answerSentence(result.error, 'Tars could not save the file.'));
       return false;
     } catch (err) {
       setError(failureSentence(err, 'Tars could not save the file.'));
@@ -158,7 +158,7 @@ export function useMemory() {
         await fetchProjects();
         return true;
       }
-      setError(result.error ?? 'Failed to create file');
+      setError(answerSentence(result.error, 'Tars could not create the file.'));
       return false;
     } catch (err) {
       setError(failureSentence(err, 'Tars could not create the file.'));
@@ -175,7 +175,7 @@ export function useMemory() {
         await fetchProjects();
         return true;
       }
-      setError(result.error ?? 'Failed to delete file');
+      setError(answerSentence(result.error, 'Tars could not delete the file.'));
       return false;
     } catch (err) {
       setError(failureSentence(err, 'Tars could not delete the file.'));

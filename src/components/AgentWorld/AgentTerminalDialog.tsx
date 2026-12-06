@@ -22,6 +22,7 @@ import { useAgentDialogTerminal } from './useAgentDialogTerminal';
 import { useQuickTerminal } from './useQuickTerminal';
 import type { AgentPermissionMode } from '@/types/agent';
 import { failureSentence } from '@/lib/error-sentence';
+import { ipcReason } from '@/lib/ipc-error';
 
 /** Width of the permanent right rail. The design does not let it collapse. */
 const RAIL_WIDTH = 312;
@@ -205,7 +206,7 @@ export default function AgentTerminalDialog({
       // still running under the stricter mode it had before. This is the one
       // control in the app where being wrong about the state is dangerous.
       if (!result.success) {
-        setPermissionError(result.error || 'The agent kept its previous permission mode.');
+        setPermissionError(ipcReason(result.error, 'The agent kept its previous permission mode.'));
         return;
       }
       setPermissionError(null);

@@ -76,6 +76,25 @@ export function hermesAnswerSentence(error: string | null | undefined, otherwise
   return theirs ? words : hermesFailureSentence(error, { otherwise });
 }
 
+/**
+ * An `{ error }` main answered rather than threw: its own sentence when it is
+ * one ("Room not found", "Insufficient credits on your SocialData account"),
+ * shown as it is; anything raw (an errno code, a path, an error class, a
+ * status line with or without the server's body) or nothing, the sentence
+ * given, the answer logged in full. hermesAnswerSentence's rule without
+ * Hermes. About 65 handlers answer `String(err)` or `err.message`, which the
+ * window's catch never sees (the Audit's M1 on #818).
+ *
+ * An answer that may name the person's own folder or channel on purpose (an
+ * agent's start, a project added, a Claude account) goes through ipcReason
+ * instead, whose narrower check keeps it (#417).
+ */
+export function answerSentence(error: string | null | undefined, otherwise: string): string {
+  const words = error?.trim() ?? '';
+  const theirs = words && !looksRaw(words) && !/^HTTP \d{3}\b/.test(words);
+  return theirs ? words : failureSentence(error, otherwise);
+}
+
 const ADDRESS ='([\\w.-]+(?::\\d+)?|\\[[0-9a-f:]+\\](?::\\d+)?)';
 const NETWORK_CODES: [RegExp, (address: string) => string][] = [
   [new RegExp(`ECONNREFUSED\\s+${ADDRESS}`), (a) => `The service at ${a} does not answer.`],

@@ -73,7 +73,7 @@ export function ProjectFileList({ folder, place, list, selected, notesMoved, onO
           <div role="alert" className="flex items-center gap-2.5 px-2.5 py-2 bg-secondary border border-border">
             <StatusSquare tone="error" />
             <p className="flex-1 text-[11.5px] leading-[1.45] text-foreground">
-              {list.code === 'unreadable' ? 'Tars cannot read this folder: permission denied.' : `Tars cannot read this folder: ${list.error}`}
+              {list.code === 'unreadable' ? 'Tars cannot read this folder: permission denied.' : list.error}
             </p>
             <Button size="sm" className="font-mono" onClick={onRetry}>try again</Button>
           </div>
@@ -94,7 +94,7 @@ export function ProjectFileList({ folder, place, list, selected, notesMoved, onO
                     data-folder-name={entry.name}
                     disabled={!!entry.heavy}
                     onClick={() => onOpenFolder([...place, entry.name])}
-                    title={entry.heavy ? "A tool's cache: named, never opened" : entry.error}
+                    title={entry.heavy ? "A tool's cache: named, never opened" : entry.error ? 'Tars cannot read this folder.' : undefined}
                     className="w-full flex items-center gap-2 px-2.5 py-[7px] text-left hover:bg-secondary/60 disabled:hover:bg-transparent disabled:cursor-default"
                   >
                     <Icon className="w-3 h-3 shrink-0 text-muted-foreground" />

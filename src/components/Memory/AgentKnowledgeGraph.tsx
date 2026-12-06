@@ -11,6 +11,7 @@ import { SimpleMarkdown } from '@/components/VaultView/components/MarkdownRender
 import { BrandSpinner, Button, Panel, PanelCaption, StatusSquare } from '@/components/ui';
 import type { StatusTone } from '@/components/ui';
 import { readClaudeData } from '@/hooks/useClaude';
+import { answerSentence } from '@/lib/error-sentence';
 
 // ── Node / edge types ─────────────────────────────────────────────────────────
 
@@ -115,7 +116,7 @@ export function globalMcpServers(result: { content?: string; error?: string } | 
  */
 export function openedFile(result: { content?: string; error?: string } | null | undefined): { content: string; refused: string | null } {
   if (!result) return { content: '', refused: 'The file was not read.' };
-  if (result.error) return { content: '', refused: result.error };
+  if (result.error) return { content: '', refused: answerSentence(result.error, 'Tars could not read the file.') };
   return { content: result.content ?? '', refused: null };
 }
 
@@ -396,9 +397,7 @@ export default function AgentKnowledgeGraph() {
       const claudeMdResult = { output: Object.keys(homeFiles?.files ?? {}).join('\n') };
       const instrFiles: InstructionFiles = {};
       // shell:exec via PTY may include \r and ANSI codes - strip them
-      const rawOutput = (claudeMdResult as { output?: string; error?: string } | null)?.output
-        ?? (claudeMdResult as { output?: string; error?: string } | null)?.error
-        ?? '';
+      const rawOutput = claudeMdResult.output;
        
       const cleanOutput = rawOutput.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
       const foundPaths = cleanOutput.split('\n').map(l => l.trim()).filter(l => isAbsolutePath(l, rendererPlatform()));

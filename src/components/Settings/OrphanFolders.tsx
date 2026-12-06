@@ -71,7 +71,7 @@ export function OrphanFolders() {
     await read();
     if (!mounted.current) return;
     setGone(new Set());
-    setPhase('error' in answer ? { kind: 'failed', message: answer.error } : { kind: 'done', report: answer });
+    setPhase('error' in answer ? { kind: 'failed', message: ipcReason(answer.error, 'no reason was given') } : { kind: 'done', report: answer });
   };
 
   if (!listing) {

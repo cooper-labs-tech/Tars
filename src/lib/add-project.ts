@@ -53,7 +53,7 @@ export async function addProject(
     return { kind: 'refused', reason: sentence(ipcReason(err, 'Tars could not add it')) };
   }
   if (!answer) return { kind: 'refused', reason: OUTSIDE_THE_APP };
-  if (!answer.success) return { kind: 'refused', reason: sentence(answer.error?.trim() || 'Tars could not add it') };
+  if (!answer.success) return { kind: 'refused', reason: sentence(ipcReason(answer.error, 'Tars could not add it')) };
   target.dispatchEvent(new Event(PROJECTS_CHANGED));
   return { kind: 'added', path };
 }
