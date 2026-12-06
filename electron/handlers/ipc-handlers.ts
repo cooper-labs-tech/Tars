@@ -81,6 +81,7 @@ import { spawnAgentPty, cliRunningIn, agentShell, agentPtyEnv } from '../core/ag
 import { resolveShell, shellArgs, childEnv, toLaunch, withPath, resolveCliBinary, cliEnv } from '../platform';
 import { spawnSkillInstallerOnWindows, startPluginInstallOnWindows } from '../core/installer-pty';
 import { updateSharedJsonSync } from '../utils/shared-file';
+import { answerError, type ErrorCode } from '../utils/answer-error';
 import { terminalSnapshot, leftFullscreenIn, rememberPanelSize, resizeTerminalMirror } from '../core/terminal-mirror';
 import { probeVersion } from '../core/version-probe';
 import { readCodexModels } from '../providers/codex-cli';
@@ -1427,8 +1428,7 @@ function registerSkillHandlers(deps: IpcHandlerDependencies): void {
 
       return { success: true };
     } catch (err) {
-      console.error(`Failed to link skill "${skillName}" to ${providerId}:`, err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('skills', err, 'Tars could not link the skill.') };
     }
   });
 }
@@ -1756,12 +1756,11 @@ function registerSettingsHandlers(deps: IpcHandlerDependencies): void {
         return newSettings;
       }, { createMode: 0o644 });
 
-      if (outcome === 'unreadable') return { success: false, error: `${SETTINGS_PATH} is not valid JSON: left untouched` };
-      if (outcome === 'busy') return { success: false, error: `${SETTINGS_PATH} kept changing while saving: nothing written` };
+      if (outcome === 'unreadable') return { success: false, error: 'Claude Code\'s settings.json is not valid JSON, so Tars left it as it is.', code: 'malformed' as const };
+      if (outcome === 'busy') return { success: false, error: 'Claude Code\'s settings.json kept changing while Tars saved it, so nothing was written.', code: 'busy' as const };
       return { success: true };
     } catch (err) {
-      console.error('Failed to save settings:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('settings', err, 'Tars could not save Claude Code\'s settings.') };
     }
   });
 
@@ -1998,7 +1997,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
     return saved.success ? { success: true, set: secretStates(getAppSettings())[name] } : saved;
   });
 
-  async function applySettings(newSettings: Partial<AppSettings>, merge: (current: AppSettings) => AppSettings): Promise<{ success: boolean; error?: string }> {
+  async function applySettings(newSettings: Partial<AppSettings>, merge: (current: AppSettings) => AppSettings): Promise<{ success: boolean; error?: string; code?: ErrorCode }> {
     try {
       const slackChanged = newSettings.slackEnabled !== undefined ||
                            newSettings.slackBotToken !== undefined ||
@@ -2043,8 +2042,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
 
       return { success: true };
     } catch (err) {
-      console.error('Failed to save app settings:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('settings', err, 'Tars could not save the settings.') };
     }
   }
 
@@ -2085,7 +2083,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
       const authHeader = 'OAuth ' + Object.keys(oauthParams).sort()
         .map(k => `${percentEncode(k)}="${percentEncode(oauthParams[k])}"`).join(', ');
 
-      const result = await new Promise<{ success: boolean; username?: string; error?: string }>((resolve) => {
+      const result = await new Promise<{ success: boolean; username?: string; error?: string }>((resolve, reject) => {
         const req = https.request({
           hostname: 'api.x.com',
           port: 443,
@@ -2108,13 +2106,12 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
             }
           });
         });
-        req.on('error', (err: Error) => resolve({ success: false, error: err.message }));
+        req.on('error', reject);
         req.end();
       });
       return result;
     } catch (err) {
-      console.error('X API test failed:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('x', err, 'The X API test did not finish.') };
     }
   });
 
@@ -2154,13 +2151,12 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
             }
           });
         });
-        req.on('error', (err: Error) => resolve({ success: false, error: err.message }));
+        req.on('error', reject);
         req.end();
       });
       return result;
     } catch (err) {
-      console.error('SocialData test failed:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('socialdata', err, 'The SocialData test did not finish.') };
     }
   });
 
@@ -2186,8 +2182,13 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
 
       return { success: true, botName: authResult.user };
     } catch (err) {
-      console.error('Slack test failed:', err);
-      return { success: false, error: String(err) };
+      // Slack's own code for a refusal (invalid_auth...) is compared, never shown.
+      const said = (err as { data?: { error?: unknown } }).data?.error;
+      if (said === 'invalid_auth' || said === 'not_authed' || said === 'token_revoked' || said === 'account_inactive') {
+        console.warn('[slack] Slack refused the tokens:', said);
+        return { success: false, error: 'Slack did not accept these tokens.', code: 'denied' as const };
+      }
+      return { success: false, ...answerError('slack', err, 'The Slack test did not finish.') };
     }
   });
 
@@ -2208,8 +2209,12 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
       });
       return { success: true };
     } catch (err) {
-      console.error('Slack send test failed:', err);
-      return { success: false, error: String(err) };
+      const said = (err as { data?: { error?: unknown } }).data?.error;
+      if (said === 'channel_not_found' || said === 'not_in_channel') {
+        console.warn('[slack] Slack refused the channel:', said);
+        return { success: false, error: 'Slack could not post in that channel: invite the bot to it first.' };
+      }
+      return { success: false, ...answerError('slack', err, 'Tars could not send the test message to Slack.') };
     }
   });
 
@@ -2240,8 +2245,7 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
         return { success: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` };
       }
     } catch (err) {
-      console.error('JIRA test failed:', err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('jira', err, 'The Jira test did not finish.') };
     }
   });
 }
@@ -2531,7 +2535,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
       const models = await res.json();
       return { models: Array.isArray(models) ? models : [] };
     } catch (err) {
-      return { models: [], error: String(err) };
+      return { models: [], ...answerError('tasmania', err, 'Tars could not read the models from Tasmania.') };
     }
   });
 
@@ -2548,7 +2552,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
       }
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('tasmania', err, 'Tars could not ask Tasmania to start the model.') };
     }
   });
 
@@ -2562,7 +2566,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
       }
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('tasmania', err, 'Tars could not ask Tasmania to stop the model.') };
     }
   });
 
@@ -2620,7 +2624,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
 
       return { configured };
     } catch (err) {
-      return { configured: false, error: String(err) };
+      return { configured: false, ...answerError('tasmania', err, 'Tars could not tell whether Tasmania is set up in the CLIs.') };
     }
   });
 
@@ -2654,7 +2658,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
 
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('tasmania', err, 'Tars could not set Tasmania up in the CLIs.') };
     }
   });
 
@@ -2674,7 +2678,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
 
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('tasmania', err, 'Tars could not remove Tasmania from the CLIs.') };
     }
   });
 }
@@ -2833,7 +2837,7 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
       const { stdout, stderr } = await probeVersion(binary, env);
       return { success: true, output: (stdout || stderr || '').trim() };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, ...answerError('version', err, 'Tars could not read this program\'s version.') };
     }
   });
 

@@ -7,6 +7,7 @@ import { promisify } from 'util';
 import { buildFullPath } from '../utils/path-builder';
 import type { AppSettings } from '../types';
 import { joinPathEntries, withPath } from '../platform';
+import { answerError } from '../utils/answer-error';
 import {
   CliNotRunnableError, execCli, findWindowsCli, stdioServerCommand, windowsCliDirs, windowsGcloudDirs, type CliLookup,
 } from '../providers/cli-exec';
@@ -257,7 +258,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
 
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('gws', err, 'Tars could not set Google Workspace up in the CLIs.') };
     }
   });
 
@@ -277,7 +278,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
 
       return { success: true };
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('gws', err, 'Tars could not remove Google Workspace from the CLIs.') };
     }
   });
 
@@ -306,7 +307,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
 
       return { configured };
     } catch (err) {
-      return { configured: false, error: String(err) };
+      return { configured: false, ...answerError('gws', err, 'Tars could not tell whether Google Workspace is set up in the CLIs.') };
     }
   });
 

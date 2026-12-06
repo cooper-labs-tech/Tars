@@ -7,6 +7,7 @@ import { exec, execFile } from 'child_process';
 import { promisify } from 'util';
 import type { AppSettings, CLIPaths } from '../types';
 import { dataPath } from '../constants';
+import { answerError } from '../utils/answer-error';
 import { getPath, joinPathEntries, pathEntries, realFs, type Env, type FsProbe } from '../platform';
 import { findWindowsCli, windowsCliDirs, windowsCliFile, windowsGcloudDirs, type CliLookup } from '../providers/cli-exec';
 
@@ -576,7 +577,7 @@ export function registerCLIPathsHandlers(deps: CLIPathsHandlerDependencies): voi
 
       return { success: true };
     } catch (error) {
-      return { success: false, error: String(error) };
+      return { success: false, ...answerError('cli-paths', error, 'Tars could not save the CLI paths.') };
     }
   });
 }

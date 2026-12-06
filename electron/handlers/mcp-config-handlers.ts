@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import { addMcpServerToJson, removeMcpServerFromJson } from '../utils/mcp-json';
 import { updateSharedTextSync, writeSharedJsonSync } from '../utils/shared-file';
 import { removeTomlTable } from '../utils/toml-tables';
+import { Refusal, answerError } from '../utils/answer-error';
 import { parse as parseToml } from 'smol-toml';
 
 // Tars-managed MCP servers, hidden from the Custom MCP UI
@@ -286,8 +287,9 @@ function writeCodexMcp(action: 'update' | 'delete', server?: McpServer, deleteNa
     }
     return current === undefined && action === 'delete' ? undefined : content;
   }, { parse: parseToml });
-  if (outcome === 'refused') throw new Error(`${configPath} would not parse with this change (or did not already): left as it was`);
-  if (outcome === 'busy') throw new Error(`${configPath} kept changing while saving: nothing written`);
+  const shown = `${path.basename(path.dirname(configPath))}/${path.basename(configPath)}`;
+  if (outcome === 'refused') throw new Refusal(`${shown} would not read as TOML with this change, or did not already, so Tars left it as it was.`, 'malformed');
+  if (outcome === 'busy') throw new Refusal(`${shown} kept changing while Tars saved it, so nothing was written.`, 'busy');
 }
 
 // ── Dispatch by provider ────────────────────────────────────────────
@@ -301,7 +303,7 @@ function writeCodexMcp(action: 'update' | 'delete', server?: McpServer, deleteNa
 const QWEN_IDS = new Set(['qwencode', 'qwen-code']);
 function refuseQwen(provider: string): void {
   if (QWEN_IDS.has(provider)) {
-    throw new Error("Settings > MCP does not manage Qwen Code's servers: qwen reads its own ~/.qwen/settings.json (mcpServers), and Tars's agents get Tars's servers by themselves");
+    throw new Refusal("Settings > MCP does not manage Qwen Code's servers: qwen reads its own ~/.qwen/settings.json (mcpServers), and Tars's agents get Tars's servers by themselves");
   }
 }
 
@@ -371,8 +373,7 @@ export function registerMcpConfigHandlers(): void {
       const servers = listServers(params.provider);
       return { servers };
     } catch (err) {
-      console.error(`Failed to list MCP servers for ${params.provider}:`, err);
-      return { servers: [], error: String(err) };
+      return { servers: [], ...answerError('mcp', err, 'Tars could not read the MCP servers\' list.') };
     }
   });
 
@@ -392,8 +393,7 @@ export function registerMcpConfigHandlers(): void {
       });
       return { success: true };
     } catch (err) {
-      console.error(`Failed to update MCP server:`, err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('mcp', err, 'Tars could not save the MCP server.') };
     }
   });
 
@@ -402,8 +402,7 @@ export function registerMcpConfigHandlers(): void {
       deleteServer(params.provider, params.name);
       return { success: true };
     } catch (err) {
-      console.error(`Failed to delete MCP server:`, err);
-      return { success: false, error: String(err) };
+      return { success: false, ...answerError('mcp', err, 'Tars could not remove the MCP server.') };
     }
   });
 }

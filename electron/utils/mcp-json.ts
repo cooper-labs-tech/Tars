@@ -1,6 +1,11 @@
+import * as path from 'path';
 import { updateSharedJsonSync } from './shared-file';
+import { Refusal } from './answer-error';
 
 type McpJson = { mcpServers?: Record<string, unknown>; [key: string]: unknown };
+
+/** The file as a person knows it, `.claude/mcp.json`: its folder and its name, not the home it sits in. */
+const shown = (file: string) => `${path.basename(path.dirname(file))}/${path.basename(file)}`;
 
 /**
  * Adds or replaces one server in an `mcp.json`: `~/.claude/mcp.json`, which
@@ -20,8 +25,8 @@ export function addMcpServerToJson(file: string, name: string, entry: Record<str
     ...config,
     mcpServers: { ...config?.mcpServers, [name]: entry },
   }));
-  if (outcome === 'unreadable') throw new Error(`${file} is not valid JSON: left untouched, ${name} not registered`);
-  if (outcome === 'busy') throw new Error(`${file} kept changing: ${name} not registered`);
+  if (outcome === 'unreadable') throw new Refusal(`${shown(file)} is not valid JSON, so Tars left it as it is and did not add ${name}.`, 'malformed');
+  if (outcome === 'busy') throw new Refusal(`${shown(file)} kept changing while Tars wrote it, so ${name} was not added.`, 'busy');
 }
 
 /** Removes one server from an `mcp.json`, and writes nothing when it is not there. */
@@ -32,6 +37,6 @@ export function removeMcpServerFromJson(file: string, name: string): void {
     delete mcpServers[name];
     return { ...config, mcpServers };
   });
-  if (outcome === 'unreadable') throw new Error(`${file} is not valid JSON: ${name} left in it`);
-  if (outcome === 'busy') throw new Error(`${file} kept changing: ${name} left in it`);
+  if (outcome === 'unreadable') throw new Refusal(`${shown(file)} is not valid JSON, so Tars left it as it is, with ${name} still in it.`, 'malformed');
+  if (outcome === 'busy') throw new Refusal(`${shown(file)} kept changing while Tars wrote it, so ${name} is still in it.`, 'busy');
 }
