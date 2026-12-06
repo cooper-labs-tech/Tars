@@ -159,10 +159,26 @@ const CASES = COMMANDS.flatMap(command => CARRIERS.map(carrier => [command[0], c
 const DISCORD_CARRIERS: Carrier[] = [
   ['Discord\'s words, naming the channel',
     () => Object.assign(new Error('Missing Access'), { name: 'DiscordAPIError[50001]', code: 50001, status: 403, method: 'POST', url: 'https://discord.com/api/v10/channels/C-TEAM/messages' }),
-    '', ['Missing Access', '50001', 'discord.com']],
+    ': the bot may not post in that channel', ['Missing Access', '50001', 'discord.com']],
   ['a host the system could not find',
     () => Object.assign(new Error('getaddrinfo ENOTFOUND discord.com'), { code: 'ENOTFOUND', syscall: 'getaddrinfo', hostname: 'discord.com' }),
     ': the server could not be reached', ['ENOTFOUND', 'getaddrinfo', 'discord.com']],
+];
+
+/** Discord's refusal as discord.js rejects with it: its words, its name with Discord's code, the status, the address. */
+const discordRefused = (status: number, code: number, message: string) => () =>
+  Object.assign(new Error(message), { name: `DiscordAPIError[${code}]`, code, status, method: 'POST', url: 'https://discord.com/api/v10/channels/C-TEAM/messages' });
+
+/** Why Discord refused a post, by its status: [what, the error, the clause Tars adds]. */
+const DISCORD_REFUSALS: Array<[string, () => unknown, string]> = [
+  ['401, a token Discord no longer takes', discordRefused(401, 0, '401: Unauthorized'), ': the bot\'s token was refused, so check it in Settings > Discord'],
+  ['403, Missing Access', discordRefused(403, 50001, 'Missing Access'), ': the bot may not post in that channel'],
+  ['403, Missing Permissions', discordRefused(403, 50013, 'Missing Permissions'), ': the bot may not post in that channel'],
+  ['404, Unknown Channel', discordRefused(404, 10003, 'Unknown Channel'), ': there is no such channel'],
+  ['503, Discord failing on its side',
+    () => Object.assign(new Error('Service Unavailable'), { name: 'HTTPError', status: 503, method: 'POST', url: 'https://discord.com/api/v10/channels/C-TEAM/messages' }),
+    ': the service failed on its side'],
+  ['400, a status Tars has no words for', discordRefused(400, 50035, 'Invalid Form Body'), ''],
 ];
 
 /** The refusal a chat's runner meets when the machine has no room for it, as the slot gate words it. */
@@ -190,7 +206,15 @@ describe('what a channel reads when a bot command fails', () => {
     expect(logged()).toContain((err as Error).message);
   });
 
-  it.todo('8. send_discord, refused for a reason its status says: the clause in Tars\'s words, 502, the log');
+  it.each(DISCORD_REFUSALS)('8. send_discord, refused with %s: the clause in Tars\'s words, 502, the log', async (_what, planted, clause) => {
+    initDiscordBot(() => SETTINGS, () => {}, null);
+    const err = planted() as Error & { code?: number };
+    h.fail = { at: 'fetch', err };
+    const answer = await sendDiscordMessage('Rebased onto main', SETTINGS);
+    expect(answer).toEqual({ ok: false, status: 502, error: `Tars could not post to Discord${clause}.` });
+    holdsNone((answer as { error: string }).error, err.message, 'discord.com', 'C-TEAM', 'DiscordAPIError', ...(err.code ? [String(err.code)] : []));
+    expect(logged()).toContain(err.message);
+  });
 
   it.each([['Discord', discord, '❌'], ['Slack', slack, ':x:']] as const)('5. %s: a start refused on purpose keeps its words', async (_bot, bot, mark) => {
     setSlotGate(async () => ({ ok: false as const, error: NO_ROOM }));

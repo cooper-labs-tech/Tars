@@ -173,7 +173,7 @@ const CASES = ROUTES.flatMap(route => CARRIERS.map(carrier => [route[0], carrier
 const SLACK_CARRIERS: Array<[string, () => unknown, string, string | undefined, string[]]> = [
   ['Slack\'s own words for a refusal',
     () => Object.assign(new Error('An API error occurred: invalid_auth'), { code: 'slack_webapi_platform_error', data: { ok: false, error: 'invalid_auth' } }),
-    '', undefined, ['An API error occurred', 'invalid_auth', 'slack_webapi']],
+    ': the bot\'s token was refused, so check it in Settings > Slack', 'denied', ['An API error occurred', 'invalid_auth', 'slack_webapi']],
   ['a request that failed on the network, its cause kept in original',
     () => Object.assign(new Error('A request error occurred: getaddrinfo ENOTFOUND slack.com'), {
       code: 'slack_webapi_request_error', original: Object.assign(new Error('getaddrinfo ENOTFOUND slack.com'), { code: 'ENOTFOUND' }),
@@ -182,6 +182,29 @@ const SLACK_CARRIERS: Array<[string, () => unknown, string, string | undefined, 
   ['an error Tars has no words for',
     () => new Error('token xoxb-0123-secret was rejected'),
     '', undefined, ['xoxb-0123-secret', 'rejected']],
+];
+
+/** Slack's refusal as its client rejects with it: its words, and its error token in `data`. */
+const slackRefused = (token: string) => () =>
+  Object.assign(new Error(`An API error occurred: ${token}`), { code: 'slack_webapi_platform_error', data: { ok: false, error: token } });
+
+const TOKEN_REFUSED = ': the bot\'s token was refused, so check it in Settings > Slack';
+const MAY_NOT_POST = ': the bot may not post in that channel';
+/** Why Slack refused a post, by its token: [token, the clause Tars adds, its code]. */
+const SLACK_REFUSALS: Array<[string, string, string | undefined]> = [
+  ['invalid_auth', TOKEN_REFUSED, 'denied'],
+  ['not_authed', TOKEN_REFUSED, 'denied'],
+  ['account_inactive', TOKEN_REFUSED, 'denied'],
+  ['token_revoked', TOKEN_REFUSED, 'denied'],
+  ['token_expired', TOKEN_REFUSED, 'denied'],
+  ['not_in_channel', MAY_NOT_POST, 'denied'],
+  ['is_archived', MAY_NOT_POST, 'denied'],
+  ['restricted_action', MAY_NOT_POST, 'denied'],
+  ['channel_not_found', ': there is no such channel', 'missing'],
+  ['internal_error', ': the service failed on its side', 'server-error'],
+  ['fatal_error', ': the service failed on its side', 'server-error'],
+  ['service_unavailable', ': the service failed on its side', 'server-error'],
+  ['msg_too_long', '', undefined],
 ];
 
 describe('what an agent reads when a call Tars makes outward fails', () => {
@@ -216,7 +239,14 @@ describe('what an agent reads when a call Tars makes outward fails', () => {
     expect(logged()).toContain((err as Error).message);
   });
 
-  it.todo('8. Slack, refused for a reason its token says: the clause in Tars\'s words and its code, 500, the log');
+  it.each(SLACK_REFUSALS)('8. Slack, refused with %s: the clause in Tars\'s words and its code, 500, the log', async (token, clause, code) => {
+    const err = slackRefused(token)();
+    postMessage.mockRejectedValue(err);
+    const answer = await call('/api/slack/send', { message: 'Rebased onto main' });
+    expect(answer).toEqual({ body: { error: `Tars could not send the message to Slack${clause}.`, ...(code ? { code } : {}) }, status: 500 });
+    holdsNone(answer.body.error, token, 'An API error occurred', 'slack_webapi');
+    expect(logged()).toContain(err.message);
+  });
 
   it('7. keeps the refusals given on purpose', async () => {
     settings = { ...KEYS, xPostingEnabled: false };
