@@ -12,6 +12,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-11-24',
     updates: [
       'When Tars itself starts with GEMINI_CLI_HOME or GROK_HOME set, as when you open it from a shell that exports one, it writes Gemini\'s and Grok\'s settings, hooks and MCP servers into that home and starts them on it. Opened from the Dock, Tars cannot see a value your shell\'s startup files set: its agents then use the default home, and a Gemini or Grok agent says so when your sign-in is in the other one.',
+      'A Gemini agent asking permission to run a tool now raises a desktop notification, as the other agents do: Tars refused its notice, which did not say what kind it was. On macOS and Linux it is raised too for a project whose folder has a quote or a backslash in its path.',
     ],
   },
   {

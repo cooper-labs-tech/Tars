@@ -452,10 +452,14 @@ async function geminiNotification(input) {
   const message = jqRaw(input, ['message']);
   const cwd = jqRaw(input, ['cwd']);
   const projectPath = env.DOROTHY_PROJECT_PATH || cwd;
+  // ToolPermission, Gemini CLI's one notification, is the route's
+  // permission_prompt; another type, or none, posts nothing (the route answers
+  // 400 to a post without a type it knows).
+  if (jqRaw(input, ['notification_type']) !== 'ToolPermission') return CONTINUE;
   if (message) {
     await postJson(`${apiUrl()}/api/hooks/notification`, token(), JSON.stringify({
       // `echo "$MESSAGE" | jq -Rs .`: the newline echo adds is kept.
-      agent_id: geminiAgent(sessionId), session_id: sessionId, message: `${message}\n`, project_path: projectPath,
+      agent_id: geminiAgent(sessionId), session_id: sessionId, type: 'permission_prompt', message: `${message}\n`, project_path: projectPath,
     }));
   }
   return CONTINUE;
