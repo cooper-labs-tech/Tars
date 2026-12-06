@@ -37,7 +37,10 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    the words itself).
  * 7. A handler registered straight with ipcMain.handle: what it throws reaches the window as the error's own text.
  *    Each goes through handle() (electron/core/ipc-handle.ts), which answers Tars's sentence; a direct registration is
- *    a use, named by its channel. Or the uses inside a handle() lose their channel's name.
+ *    a use, named by its channel. Or the uses inside a handle() lose their channel's name. Or, written before the
+ *    rule that reads them, a registration through another name for ipcMain goes unseen: an alias (`const ipc =
+ *    ipcMain`), ipcMain imported or destructured under another name, `electron.ipcMain`. Or, over-read, another
+ *    object's `handle`, or an alias's listener (`on`, which answers nothing), is counted.
  *
  * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
  * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
