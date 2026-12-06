@@ -100,8 +100,24 @@ const NOT_ANSWERING = (at: string) => `Error: Hermes does not answer at ${at}. S
 const NOT_IN_TIME = (at: string) => `Error: Hermes did not answer in time at ${at}. It may be offline, or out of the network's reach.`;
 const CERTIFICATE = (at: string) => `Error: The certificate of Hermes at ${at} was refused. Check it, or use http for a tunnelled port.`;
 const NOT_A_URL = 'Error: The Hermes address set in Settings is not a valid URL. Correct it in Settings, Hermes.';
+const CONNECTION_UNUSABLE = 'Tars could not read the Hermes connection; save it again in Settings, Hermes.';
+
+/** What the window gets back from a call that answers rather than rejects. */
+async function theWindowGets(channel: string, ...args: unknown[]): Promise<unknown> {
+  const handler = handlers.get(channel);
+  if (!handler) throw new Error(`no handler for ${channel}`);
+  return handler({ sender: 'the window' }, ...args);
+}
+
+/** A connection file as it is on disk, whatever it holds. */
+function connectionFile(content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content, { mode: 0o600 });
+}
 
 let logged: ReturnType<typeof vi.spyOn>;
+let warned: ReturnType<typeof vi.spyOn>;
+const warnings = () => warned.mock.calls.flat().map(String).join('\n');
 // The handlers bring the overseer with them: loaded once, with the time that takes.
 beforeAll(async () => {
   (await import('../../../electron/handlers/hermes-handlers')).registerHermesHandlers();
@@ -109,7 +125,7 @@ beforeAll(async () => {
 beforeEach(() => {
   failure.next = undefined;
   logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -178,5 +194,36 @@ describe('a Kanban call that fails for a cause with no advice: its own sentence 
     gatewayAt({ mode: 'local', localPort: 9 });
     failure.next = Object.assign(new Error(`EXDEV: cross-device link not permitted, rename '${home}/.tars-private/a' -> '/Volumes/b'`), { code: 'EXDEV' });
     expect(await theWindowReads(channel, ...args)).toBe(`Error: ${sentence}`);
+  });
+});
+
+describe('a connection file Tars cannot use: Tars\'s sentence and a code, the path to the log (8)', () => {
+  it.each([
+    ['not JSON', '{"mode": "local", "localPort": 9119'],
+    ['no connection in it', 'null'],
+    ['no mode', '{"localPort":9119}'],
+    ['local with no port', '{"mode":"local","authMode":"token"}'],
+    ['remote with no URL', '{"mode":"remote"}'],
+  ])('%s: malformed, on the board and the schedules alike', async (_what, content) => {
+    connectionFile(content);
+    for (const [channel, args] of [['hermes:kanban:board', [{}]], ['hermes:crons:list', []]] as const) {
+      expect(await theWindowGets(channel, ...args), channel).toEqual({ success: false, error: CONNECTION_UNUSABLE, code: 'malformed' });
+    }
+    expect(warnings()).toContain(file);
+  });
+
+  it('one the system will not let Tars read: denied', async (ctx) => {
+    connectionFile('{"mode":"local","localPort":9}');
+    fs.chmodSync(file, 0o000);
+    try {
+      // Root reads through a 000 mode, and Windows keeps no such mode: there the file reads, and this case has nothing to say.
+      let readable = true;
+      try { fs.readFileSync(file); } catch { readable = false; }
+      if (readable) ctx.skip();
+      expect(await theWindowGets('hermes:kanban:board', {})).toEqual({ success: false, error: CONNECTION_UNUSABLE, code: 'denied' });
+      expect(warnings()).toContain(file);
+    } finally {
+      fs.chmodSync(file, 0o600);
+    }
   });
 });
