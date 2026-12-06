@@ -30,7 +30,8 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
     // Masked again with today's names: one put on the private list since a lesson was accepted, or a refusal kept, is
     // masked too. Such a lesson says it is no longer given (`allowed: false`).
     const names = store.names();
-    const mask = (text: string) => maskForWindow(text, names);
+    // A text missing or not a string (a file edited by hand, which the load lets through) shows empty, never throws.
+    const mask = (text: unknown) => (typeof text === 'string' ? maskForWindow(text, names) : '');
     const correctorsFailure = store.correctorsLoadFailure();
     return {
       lessons: lessons.map(l => ({

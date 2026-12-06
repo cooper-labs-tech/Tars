@@ -303,7 +303,8 @@ export function createLessons(deps: LessonsDeps) {
       // Masked again with today's names, as they are shown: one put on the private list since a notice or a summary was
       // kept (masked then with that day's names) is masked too. What is kept stays as it was.
       const names = deps.names();
-      const mask = (text: string) => maskForWindow(text, names);
+      // A text missing or not a string (a file edited by hand, which the load lets through) shows empty, never throws.
+      const mask = (text: unknown) => (typeof text === 'string' ? maskForWindow(text, names) : '');
       const notices = refusals.filter(r => r.projectPath === projectPath && r.notifiedAt).map(r => {
         const n = structuredClone(r);
         n.text = mask(n.text);
