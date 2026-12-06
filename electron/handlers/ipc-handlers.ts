@@ -146,11 +146,28 @@ export interface IpcHandlerDependencies {
  *  neither durable nor visible outside the Projects page). */
 const CUSTOM_PROJECTS_FILE = path.join(DATA_DIR, 'projects.json');
 
+/** The projects added by hand: none when the file is not there yet; a file that cannot be read or holds no list throws. */
+function readCustomProjectsOrThrow(): string[] {
+  let text: string;
+  try {
+    text = fs.readFileSync(CUSTOM_PROJECTS_FILE, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
+  const parsed: unknown = JSON.parse(text);
+  if (!Array.isArray(parsed)) throw new Error(`${CUSTOM_PROJECTS_FILE} holds no list of projects`);
+  return parsed.filter((p: unknown): p is string => typeof p === 'string');
+}
+
+/**
+ * The same, none when it cannot be read: for the folders the window may read or write and the projects searched for
+ * folders no agent owns, where fewer is the safe side. What lists the projects, or writes the file, reads it with
+ * readCustomProjectsOrThrow.
+ */
 function readCustomProjects(): string[] {
   try {
-    if (!fs.existsSync(CUSTOM_PROJECTS_FILE)) return [];
-    const parsed = JSON.parse(fs.readFileSync(CUSTOM_PROJECTS_FILE, 'utf-8'));
-    return Array.isArray(parsed) ? parsed.filter((p: unknown) => typeof p === 'string') : [];
+    return readCustomProjectsOrThrow();
   } catch {
     return [];
   }
@@ -2270,33 +2287,31 @@ function registerUpdateHandlers(): void {
 function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
   const { getMainWindow, agents, getClaudeSkills } = deps;
 
+  // [] only when there is no project. A list main could not read rejects, and the window says it could not read
+  // them (Home, the template picker), where an empty answer read as "no project yet".
   ipcMain.handle('fs:list-projects', async () => {
-    try {
-      const claudeDir = path.join(os.homedir(), '.claude', 'projects');
-      const projects: Array<{ id: string; path: string; name: string; custom?: boolean }> = [];
-      const seen = new Set<string>();
+    const claudeDir = path.join(os.homedir(), '.claude', 'projects');
+    const projects: Array<{ id: string; path: string; name: string; custom?: boolean }> = [];
+    const seen = new Set<string>();
 
-      const push = async (p: string, id: string, custom = false) => {
-        if (!p || p === '/' || p === os.homedir()) return;
-        if (seen.has(p) || /\/\.?worktrees\//.test(p)) return;
-        seen.add(p);
-        if (!await fs.promises.access(p).then(() => true, () => false)) return;
-        projects.push({ id, path: p, name: path.basename(p), ...(custom ? { custom: true } : {}) });
-      };
+    const push = async (p: string, id: string, custom = false) => {
+      if (!p || p === '/' || p === os.homedir()) return;
+      if (seen.has(p) || /\/\.?worktrees\//.test(p)) return;
+      seen.add(p);
+      // A project whose folder is gone is no project, not a failure.
+      if (!await fs.promises.access(p).then(() => true, () => false)) return;
+      projects.push({ id, path: p, name: path.basename(p), ...(custom ? { custom: true } : {}) });
+    };
 
-      // Projects the user explicitly added (persisted here, not in the
-      // renderer's localStorage, so they survive updates and are visible to
-      // every surface: agent creation, team deployment, Brain).
-      for (const p of readCustomProjects()) await push(p, `custom:${p}`, true);
+    // Projects the user explicitly added (persisted here, not in the
+    // renderer's localStorage, so they survive updates and are visible to
+    // every surface: agent creation, team deployment, Brain).
+    for (const p of readCustomProjectsOrThrow()) await push(p, `custom:${p}`, true);
 
-      // Decoded once per folder, without blocking (services/project-index.ts).
-      for (const folder of await projectFolders(claudeDir)) await push(folder.projectPath, folder.name);
+    // Decoded once per folder, without blocking (services/project-index.ts).
+    for (const folder of await projectFolders(claudeDir)) await push(folder.projectPath, folder.name);
 
-      return projects;
-    } catch (err) {
-      console.error('Failed to list projects:', err);
-      return [];
-    }
+    return projects;
   });
 
   /**
@@ -2362,10 +2377,13 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
       if (agent.worktreePath) roots.push(agent.worktreePath);
     }
 
-    // Projects Claude Code has seen, same source as fs:list-projects.
-    for (const folder of await projectFolders(path.join(os.homedir(), '.claude', 'projects'))) {
-      roots.push(folder.projectPath);
-    }
+    // Projects Claude Code has seen, same source as fs:list-projects. A folder it cannot read adds no root: the
+    // other roots still read, where fs:list-projects says it could not read the projects.
+    const seenByClaude = await projectFolders(path.join(os.homedir(), '.claude', 'projects')).catch((err: unknown) => {
+      console.error('Failed to read the projects Claude Code has seen:', err);
+      return [];
+    });
+    for (const folder of seenByClaude) roots.push(folder.projectPath);
 
     // Skills can be symlinks out of ~/.claude/skills, so allow the real paths
     // the app resolved rather than only the directory they are linked from.
@@ -2417,7 +2435,8 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
       const clean = String(projectPath || '').trim();
       if (!clean || !fs.existsSync(clean)) return { success: false, error: 'Folder not found' };
       if (!mayBeProject(clean)) return { success: false, error: 'A folder of credentials or of Tars\'s own cannot be a project' };
-      const list = readCustomProjects();
+      // Never written over when it could not be read: the list would lose every other project.
+      const list = readCustomProjectsOrThrow();
       if (!list.includes(clean)) {
         list.push(clean);
         writeCustomProjects(list);
@@ -2430,7 +2449,7 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
 
   ipcMain.handle('fs:remove-custom-project', async (_event, projectPath: string) => {
     try {
-      const list = readCustomProjects().filter(p => p !== projectPath);
+      const list = readCustomProjectsOrThrow().filter(p => p !== projectPath);
       writeCustomProjects(list);
       return { success: true, projects: list };
     } catch (err) {
