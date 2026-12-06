@@ -135,6 +135,16 @@ describe('what the page reads when a file fails', () => {
     });
   });
 
+  it('8. gives the upload\'s own sentence for a picked file the gateway refused, which names it once', async () => {
+    const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
+    const picked = path.join(dir, 'a.png');
+    fs.writeFileSync(picked, 'x');
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
+    upload.mockResolvedValue({ success: false, error: 'a.png was not attached: the service failed on its side.', needsSignIn: false });
+
+    expect(await attachFiles()).toEqual({ success: false, attachments: [], error: 'a.png was not attached: the service failed on its side.' });
+  });
+
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('6, 7. names a picked file that cannot be read, in Tars\'s words, and sends the rest', async () => {
     const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
     const locked = path.join(dir, 'locked.txt');
