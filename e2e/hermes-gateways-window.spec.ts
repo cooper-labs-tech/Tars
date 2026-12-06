@@ -166,7 +166,11 @@ test(`settings, hermes, gateways: each hermes's addresses, its secret shown and 
       fs.chmodSync(s.priv, 0o500);
       try {
         await hermes.getByRole('button', { name: 'save', exact: true }).click();
-        await expect(hermes).toContainText('Not saved: Tars could not write its private settings (permission denied).', { timeout: 15_000 });
+        // Main answers the system's own refusal (an errno and the file's path): the page says it in its own words,
+        // guessing no cause from the errno, and shows none of it.
+        await expect(hermes).toContainText('Not saved: Tars could not write its private settings.', { timeout: 15_000 });
+        await expect(hermes).not.toContainText('EACCES');
+        await expect(hermes).not.toContainText('hermes-gateways.json');
       } finally {
         fs.chmodSync(s.priv, 0o700);
       }
