@@ -113,9 +113,8 @@ describe('the project folder on disk', () => {
     fs.writeFileSync(dir, 'in the way');
     const made = ensureProjectFiles(project);
     expect(made.dir).toBeNull();
-    // Written into an agent's prompt: a clause in words, with no path.
-    expect(made.why).toMatch(/^its folder could not be made: [a-z]/);
-    expect(made.why).not.toContain(dir);
+    expect(made.why).toContain(dir);
+    expect(made.why).toMatch(/could not be made/);
     expect(made.why).not.toMatch(/absolute/);
     fs.rmSync(dir);
   });

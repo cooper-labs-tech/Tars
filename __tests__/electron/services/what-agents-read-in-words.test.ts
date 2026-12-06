@@ -27,8 +27,10 @@ import * as path from 'path';
  *    Hermes prompt, where the cause in words must. Or, over-corrected, the local API's own refusal (its `error`,
  *    already Tars's words) is lost.
  * 6. A project's folder Tars cannot make (utils/project-files.ts, ensureProjectFiles): the why that an agent's
- *    identity and tars_guide write into its prompt holds the folder's full path and the fs error's message, where it
- *    must be a clause in words, with no path, that fits the parentheses it is written into.
+ *    identity and tars_guide write into its prompt holds the fs error's message (a file of its own, its code), where
+ *    it must say the cause in words, in a clause that fits the parentheses it is written into. The folder's own path
+ *    stays: it is the agent's folder, which the same prompt names whenever it exists (start-without-task-guide.test.ts
+ *    and project-files.test.ts 11 pin it). Amended after the code, which had taken the path out too.
  *
  * Planted: an MCP server on the loopback, which answers each case as it is told to; fs failing at one path with an
  * error naming a file under ~/.tars-private; the local API's port with nothing listening on it.
@@ -66,7 +68,7 @@ vi.mock('electron', () => ({
 import { probeMcpEndpoint } from '../../../electron/services/mcp-http-client';
 import { searchMemory, writeMemory, writeProjectMemory, type MemorySettings } from '../../../electron/services/memory-hub';
 import { sendToAgent } from '../../../electron/services/overseer-gate';
-import { ensureProjectFiles } from '../../../electron/utils/project-files';
+import { ensureProjectFiles, projectFilesDir } from '../../../electron/utils/project-files';
 import { agents } from '../../../electron/core/agent-manager';
 import type { AgentStatus } from '../../../electron/types';
 
@@ -255,12 +257,12 @@ describe('a message handed to an agent over the loopback', () => {
 });
 
 describe("a project's folder that cannot be made", () => {
-  it('6. the why is a clause in words, with no path', () => {
+  it('6. the why is a clause: the folder, and the cause in words', () => {
     h.plant = { call: 'mkdirSync', endsWith: `${path.sep}reports`, err: errno('EACCES') };
-    const folder = ensureProjectFiles(path.join(os.homedir(), 'projects', 'harbor'));
-    expect(folder).toEqual({ dir: null, why: `its folder could not be made: ${DENIED}` });
-    holdsNone(folder.why);
-    expect(folder.why).not.toMatch(/project-files|harbor|\.$/);
+    const project = path.join(os.homedir(), 'projects', 'harbor');
+    const folder = ensureProjectFiles(project);
+    expect(folder).toEqual({ dir: null, why: `${projectFilesDir(project)} could not be made: ${DENIED}` });
+    expect(folder.why).not.toContain(SECRET_FILE);
     expect(logged()).toContain(SECRET_FILE);
   });
 });
