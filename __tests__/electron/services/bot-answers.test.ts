@@ -14,6 +14,10 @@ import * as os from 'os';
  *    is no longer 502;
  * 5. a start refused on purpose (no room for a chat's runner) loses its words, or says them after "Error:";
  * 6. the cause dropped, or the error not in the log.
+ * Written before a full machine's sentence passed through answerError:
+ * 7. a start, or a message the orchestrator is given, that finds no terminal left on the machine reads Tars's sentence
+ *    (or "NoTerminalLeft: ..."), and loses how many terminals are in use and what frees one, which a person in a
+ *    channel cannot see from there: the channel must read that sentence word for word, after the bot's mark.
  *
  * The bots and their command handling are the real ones; the start, the delivery, the usage read and Discord's client
  * throw what a test plants.
@@ -183,4 +187,6 @@ describe('what a channel reads when a bot command fails', () => {
     setSlotGate(async () => ({ ok: false as const, error: NO_ROOM }));
     expect(await bot('start rest Rebase onto main')).toEqual([`${mark} ${NO_ROOM}`]);
   });
+
+  it.todo('7. a start, or a message to the orchestrator, on a machine with no terminal left: its sentence word for word');
 });
