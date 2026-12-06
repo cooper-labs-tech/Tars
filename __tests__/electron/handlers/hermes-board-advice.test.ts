@@ -26,6 +26,11 @@
  *    the window can act on. It must answer Tars's sentence, "Tars could not read the Hermes connection; save it again
  *    in Settings, Hermes.", with a code: malformed for a file that holds no connection Tars can use, denied for one the
  *    system will not let it read. The path, and why the file cannot be used, go to the log.
+ * 9. The gateway's probe (probeHermes: Settings' Test, the gateway check, the Chat's send) answers the error's own
+ *    words ("connect ECONNREFUSED 127.0.0.1:9119", "getaddrinfo ENOTFOUND" and the host), which name the address as
+ *    it was typed, and the window cannot choose the advice from them. It must answer the board's advice, chosen by
+ *    the same code (offline, timeout, the certificate), naming the gateway by its host and port alone; Tars's own
+ *    sentence for a failure with no advice, and a Refusal's words as they are. The error's words go to the log.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
