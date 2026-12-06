@@ -3,7 +3,7 @@ export type { ButtonProps } from './Button';
 export { StatusBadge, StatusSquare, StatusDot } from './StatusBadge';
 export { AgentMark } from './AgentMark';
 export type { Tone, StatusTone, AnyTone } from './StatusBadge';
-export { Field, NamedBy, Label, FieldError, Input, PasswordInput, Select, Textarea } from './Field';
+export { Field, NamedBy, Label, FieldError, Input, PasswordInput, Select, Textarea, PlainInput, PlainSelect, PlainTextarea } from './Field';
 export { useMenuKeys } from './menu-keys';
 export { useUnavailable } from './unavailable';
 export { Dropdown } from './Dropdown';

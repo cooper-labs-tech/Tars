@@ -7,7 +7,7 @@ import { useStore } from '@/store';
 import { Archive, Brain } from 'lucide-react';
 import type { VaultDocumentElectron, VaultFolderElectron, VaultAttachmentElectron } from '@/types/electron';
 
-import { BrandSpinner, Button, PageHeader, Panel, PanelCaption } from '@/components/ui';
+import { BrandSpinner, Button, ErrorState, PageHeader, Panel, PanelCaption } from '@/components/ui';
 import FolderTree from './components/FolderTree';
 import DocumentList from './components/DocumentList';
 import DocumentViewer from './components/DocumentViewer';
@@ -48,6 +48,27 @@ function saveReadDocs(ids: Set<string>) {
   localStorage.setItem(READ_DOCS_KEY, JSON.stringify([...ids]));
 }
 
+/**
+ * What a Vault read answered, or null when it failed. Main answers `{ error }`
+ * when SQLite refuses (vault-handlers.ts), and the call rejects when nothing
+ * answers it. Either is logged in full here, and the page says only Tars's own
+ * sentence: an empty list read from a failure drew an empty Vault, "No
+ * documents yet", which was false.
+ */
+async function readVault<T extends { error?: string }>(what: string, read: () => Promise<T>): Promise<T | null> {
+  try {
+    const result = await read();
+    if (result.error) {
+      console.error(`Failed to load ${what}:`, result.error);
+      return null;
+    }
+    return result;
+  } catch (err) {
+    console.error(`Failed to load ${what}:`, err);
+    return null;
+  }
+}
+
 export default function VaultView({ embedded, subtitle }: { embedded?: boolean; subtitle?: string } = {}) {
   // False for the pre-render and for the hydration pass, true right after, so
   // the page renders the same tree in both: see useDesktopApi.
@@ -65,6 +86,8 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // A read of the Vault failed; only a full read, the mount's or Retry's, clears it.
+  const [readFailed, setReadFailed] = useState(false);
   const setVaultUnreadCount = useStore(s => s.setVaultUnreadCount);
 
   // Each project's folder, every folder of it (2.0.5, the places of PR 530), beside the documents made here.
@@ -105,42 +128,32 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
     });
   }, []);
 
-  // Load documents and folders
+  // Load documents and folders. Each read that fails raises readFailed, which
+  // the list of documents shows as Tars's sentence and a Retry.
   const loadDocuments = useCallback(async () => {
     if (!isElectron()) return;
-    try {
-      const params = selectedFolderId ? { folder_id: selectedFolderId } : undefined;
-      const result = await window.electronAPI!.vault!.listDocuments(params);
-      if (result.documents) {
-        setDocuments(result.documents);
-      }
-    } catch (err) {
-      console.error('Failed to load documents:', err);
-    }
+    const params = selectedFolderId ? { folder_id: selectedFolderId } : undefined;
+    const result = await readVault('documents', () => window.electronAPI!.vault!.listDocuments(params));
+    if (!result) setReadFailed(true);
+    else if (result.documents) setDocuments(result.documents);
   }, [selectedFolderId]);
 
-  const loadAllDocuments = useCallback(async () => {
-    if (!isElectron()) return;
-    try {
-      const result = await window.electronAPI!.vault!.listDocuments();
-      if (result.documents) {
-        setAllDocuments(result.documents);
-      }
-    } catch (err) {
-      console.error('Failed to load all documents:', err);
+  const loadAllDocuments = useCallback(async (): Promise<VaultDocumentElectron[] | null> => {
+    if (!isElectron()) return null;
+    const result = await readVault('all documents', () => window.electronAPI!.vault!.listDocuments());
+    if (!result) {
+      setReadFailed(true);
+      return null;
     }
+    if (result.documents) setAllDocuments(result.documents);
+    return result.documents ?? null;
   }, []);
 
   const loadFolders = useCallback(async () => {
     if (!isElectron()) return;
-    try {
-      const result = await window.electronAPI!.vault!.listFolders();
-      if (result.folders) {
-        setFolders(result.folders);
-      }
-    } catch (err) {
-      console.error('Failed to load folders:', err);
-    }
+    const result = await readVault('folders', () => window.electronAPI!.vault!.listFolders());
+    if (!result) setReadFailed(true);
+    else if (result.folders) setFolders(result.folders);
   }, []);
 
   // The initial load must run exactly once, so it reads the loaders from a ref
@@ -154,26 +167,27 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
   // `loading === false`.
   const initialLoadersRef = useRef({ loadDocuments, loadAllDocuments, loadFolders });
 
-  // Initial load - on first ever load, mark all existing docs as read
-  useEffect(() => {
+  // The three reads, on mount and on Retry. On the first visit ever, every
+  // document there is counted as read, from the documents just read: it used to
+  // be a fourth read, unguarded, so one that rejected left the page loading for
+  // good. A first visit whose read failed saves no marks: saved empty, every
+  // document would come back unread the next time.
+  const readAll = useCallback(async (loaders: typeof initialLoadersRef.current) => {
     const firstLoad = isFirstLoad();
-    const loaders = initialLoadersRef.current;
-    const init = async () => {
-      setLoading(true);
-      await Promise.all([loaders.loadDocuments(), loaders.loadAllDocuments(), loaders.loadFolders()]);
-      // On first load, mark all existing documents as already read
-      if (firstLoad) {
-        const result = await window.electronAPI?.vault?.listDocuments();
-        if (result?.documents) {
-          const ids = new Set(result.documents.map((d: VaultDocumentElectron) => d.id));
-          setReadDocIds(ids);
-          saveReadDocs(ids);
-        }
-      }
-      setLoading(false);
-    };
-    init();
+    setLoading(true);
+    setReadFailed(false);
+    const [, all] = await Promise.all([loaders.loadDocuments(), loaders.loadAllDocuments(), loaders.loadFolders()]);
+    if (firstLoad && all) {
+      const ids = new Set(all.map((d) => d.id));
+      setReadDocIds(ids);
+      saveReadDocs(ids);
+    }
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    void readAll(initialLoadersRef.current);
+  }, [readAll]);
 
   // Reload documents when folder changes. Seeded with the initial folder id so
   // it does not re-fetch what the init effect above already loaded (and so a
@@ -477,6 +491,12 @@ export default function VaultView({ embedded, subtitle }: { embedded?: boolean; 
             <div className="flex items-center justify-center h-full">
               <BrandSpinner size={30} label="Loading documents" />
             </div>
+          ) : readFailed ? (
+            <ErrorState
+              title="Tars could not read the Vault."
+              onRetry={() => { void readAll({ loadDocuments, loadAllDocuments, loadFolders }); }}
+              className="h-full"
+            />
           ) : (
             <div className="flex-1 overflow-y-auto">
               <DocumentList
