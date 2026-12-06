@@ -115,7 +115,7 @@ function carriesError(param, index, fn) {
     const [event] = call.arguments;
     if (['on', 'once', 'addListener', 'prependListener'].includes(method) && event && ts.isStringLiteral(event) && event.text === 'error') return true;
     const module = dotted && dotted !== method ? dotted.slice(0, dotted.indexOf('.')) : null;
-    const nodeStyle = NODE_CALLBACKS.has(method) || (NODE_CALLBACK_MODULES.has(module) && !NOT_NODE_CALLBACKS.has(method));
+    const nodeStyle = NODE_CALLBACKS.has(method) || NODE_CALLBACK_MODULES.has(module);
     if (nodeStyle && call.arguments[call.arguments.length - 1] === fn) return true;
   }
   if (!ts.isIdentifier(param.name)) return false;
@@ -158,7 +158,7 @@ export function rawErrorUses(text, fileName) {
     const look = (n) => {
       if (found) return;
       const named = n.parent && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
-      if (ts.isIdentifier(n) && (TARS_PATH.test(n.text) || (!named && lookup(PATH_OF + n.text) === true))) found = true;
+      if (ts.isIdentifier(n) && (TARS_PATH.test(n.text) || lookup(PATH_OF + n.text) === true)) found = true;
       else if (ts.isCallExpression(n) && TARS_PATH_CALLS.has(calleeNames(n.expression).name)) found = true;
       else ts.forEachChild(n, look);
     };
@@ -168,7 +168,7 @@ export function rawErrorUses(text, fileName) {
   const declare = (nameNode, taint, tarsPath = false) => {
     if (ts.isIdentifier(nameNode)) {
       scopes[scopes.length - 1].set(nameNode.text, nameNode.text === 'stderr' ? 'source' : taint);
-      scopes[scopes.length - 1].set(PATH_OF + nameNode.text, tarsPath);
+      if (tarsPath) scopes[scopes.length - 1].set(PATH_OF + nameNode.text, tarsPath);
       return;
     }
     for (const element of nameNode.elements) {
