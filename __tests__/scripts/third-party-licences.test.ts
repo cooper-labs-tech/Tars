@@ -113,6 +113,14 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *        bundle when a file of out/ (at any depth) has its exact bytes or holds one of its packages' evidence
  *        strings, besides the graph naming it; not when no file of out/ does and the graph does not name it; and says
  *        which file of out/ it found, and how.
+ * 18. (run 3 on a real pack, 06/12) The main process's packages are read from the checkout, not from what was packed.
+ *     electron-builder's npm collector lays app.asar's node_modules out its own way: it hoists one version of a
+ *     package and nests another under its dependent. So a path app.asar holds names, in the checkout, no folder (4 on
+ *     run 3, a refusal) or another version (7, listed under a version and a licence that do not ship). Ways it fails:
+ *     a. a package of app.asar read from the checkout's folder at the same path, not from app.asar itself: its
+ *        package.json and its own files, an unpacked one from app.asar.unpacked;
+ *     b. a part's folders read from the project's root when the part has a root of its own;
+ *     c. an app packed without asar (resources/app) not read from that folder.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -755,6 +763,65 @@ describe('9, 10 and 11. the list itself', () => {
 
   it('refuses a folder that holds no package.json', () => {
     expect(() => list(root, [{ label: 'the renderer', dirs: ['node_modules/missing'] }])).toThrow(/node_modules\/missing/);
+  });
+});
+
+describe('18. the main process\'s packages are read from what was packed', () => {
+  // The checkout: foo 1.0.0 hoisted, nothing at node_modules/qux. app.asar, as electron-builder laid it out: foo
+  // 2.0.0 hoisted, bar 3.0.0 nested under qux, and baz, whose licence file is unpacked.
+  const checkout = () => tree({ 'node_modules/foo': pkg('foo', '1.0.0', 'MIT', { LICENSE: MIT('Disk Foo') }) });
+  const packed = () => {
+    const app = fresh('app-src');
+    const put = (rel: string, json: Record<string, unknown>, files: Record<string, string>) => {
+      const dir = path.join(app, rel);
+      fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(json));
+      fs.writeFileSync(path.join(dir, 'lib', 'index.js'), 'module.exports = 1;\n');
+      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+    };
+    fs.mkdirSync(path.join(app, 'electron', 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(app, 'electron', 'dist', 'main.js'), '');
+    put('node_modules/foo', { name: 'foo', version: '2.0.0', license: 'MIT' }, { LICENSE: MIT('Packed Foo') });
+    put('node_modules/qux', { name: 'qux', version: '1.0.0', license: 'MIT' }, { LICENSE: MIT('Packed Qux') });
+    put('node_modules/qux/node_modules/bar', { name: 'bar', version: '3.0.0', license: 'ISC' }, { LICENSE: 'ISC License\n\nCopyright (c) 2021 Packed Bar\n' });
+    put('node_modules/baz', { name: 'baz', version: '1.0.0', license: 'MIT' }, { LICENCE: MIT('Unpacked Baz') });
+    return app;
+  };
+  const expectPacked = (text: string) => {
+    const titles = tp.sectionTitles(text);
+    expect(titles).toEqual(expect.arrayContaining(['foo 2.0.0', 'bar 3.0.0', 'baz 1.0.0', 'qux 1.0.0']));
+    expect(titles).not.toContain('foo 1.0.0');
+    expect(text).toContain('Packed Foo');
+    expect(text).toContain('Packed Bar');
+    expect(text).toContain('Unpacked Baz');
+    expect(text).not.toContain('Disk Foo');
+  };
+
+  it('a. from app.asar itself, an unpacked file from app.asar.unpacked, whatever the checkout holds at that path', async () => {
+    const resources = fresh('resources');
+    const asar = (await import('@electron/asar')).default;
+    await asar.createPackageWithOptions(packed(), path.join(resources, 'app.asar'), { unpack: 'LICENCE' });
+    expect(fs.existsSync(path.join(resources, 'app.asar.unpacked', 'node_modules', 'baz', 'LICENCE'))).toBe(true);
+    const part = tp.packedPart({ resources, into: fresh('extracted') });
+    expect(part.label).toBe('the main process');
+    expect(part.dirs).toEqual(['node_modules/baz', 'node_modules/foo', 'node_modules/qux', 'node_modules/qux/node_modules/bar']);
+    expectPacked(list(checkout(), [part]));
+  });
+
+  it('b. a part with a root of its own is read from it, the others from the project\'s root', () => {
+    const own = tree({ 'node_modules/only-here': pkg('only-here', '1.0.0', 'MIT', { LICENSE: MIT('Own Root') }) });
+    const text = list(checkout(), [{ label: 'the main process', dirs: ['node_modules/only-here'], root: own } as never, { label: 'mcp-x', dirs: ['node_modules/foo'] }]);
+    expect(tp.sectionTitles(text)).toEqual(['foo 1.0.0', 'only-here 1.0.0']);
+    expect(text).toContain('Own Root');
+    expect(text).toContain('Disk Foo');
+  });
+
+  it('c. an app packed without asar is read from resources/app', () => {
+    const resources = fresh('resources');
+    fs.cpSync(packed(), path.join(resources, 'app'), { recursive: true });
+    const part = tp.packedPart({ resources, into: fresh('extracted') });
+    expect(part.dirs).toEqual(['node_modules/baz', 'node_modules/foo', 'node_modules/qux', 'node_modules/qux/node_modules/bar']);
+    expectPacked(list(checkout(), [part]));
   });
 });
 
