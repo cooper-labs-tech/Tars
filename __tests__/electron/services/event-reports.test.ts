@@ -36,6 +36,10 @@ import * as path from 'node:path';
  *     in clear.
  * 12. Put on one line by the shared rule, the text is cut by its 200 characters too: an error text loses what it had
  *     up to its own 300, or a long PR link is cut and no longer opens.
+ * 13. (the Audit's N1 on #800) An error text longer than 300 characters goes out longer: nothing held the cap itself.
+ * 14. (the Audit's N2 on #800) The Arabic letter mark (U+061C, the third directional mark beside U+200E and U+200F)
+ *     or a zero-width character (U+200B to U+200D, U+2060, U+FEFF) goes out as it is, and a key split by a
+ *     zero-width space passes the mask and reads whole.
  */
 
 type Reports = typeof import('../../../electron/services/event-reports');
@@ -194,6 +198,27 @@ describe('an event report', () => {
     await minutes(2.01);
     expect(sent[0].text).toContain(`: ${'y'.repeat(299)}\n`);
     expect(sent[0].text).toContain(url);
+  });
+
+  it('13. cuts an error text of 400 characters at exactly 300', async () => {
+    r.reportEvent(error('a1', 'y'.repeat(400)));
+    await minutes(2.01);
+    const lines = sent[0].text.split('\n');
+    expect(lines.find(l => l.startsWith('- Agent a1'))).toBe(`- Agent a1 stopped on an error: ${'y'.repeat(300)}`);
+  });
+
+  it('14. leaves no Arabic letter mark and no zero-width character, and masks a key a zero-width space splits', async () => {
+    const MARKS = [0x061c, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff];
+    const [ALM, ZWSP, ZWNJ, ZWJ, WJ, BOM] = MARKS.map((c) => String.fromCodePoint(c));
+    r.reportEvent({ ...error('a1', `bad${ALM} ${ZWNJ}thi${BOM}ng`), agentName: `Rex${ZWJ}evil${WJ}`, checkpoint: `step${ZWSP} 2` });
+    r.reportEvent({ ...error('a2'), reason: `key sk-ant-api03-AbCdEfGh${ZWSP}IjKlMnOpQrStUvWxYz0123456789` });
+    await minutes(2.01);
+
+    const lines = sent[0].text.split('\n');
+    expect(lines).toContain('- Rexevil stopped on an error: bad thing (its last checkpoint: step 2)');
+    expect([...sent[0].text].filter((c) => MARKS.includes(c.codePointAt(0) ?? 0))).toEqual([]);
+    expect(sent[0].text).not.toContain('AbCdEfGh');
+    expect(sent[0].text).not.toContain('IjKlMnOp');
   });
 
   it('9. says where an agent stood when it stopped on an error: its last checkpoint, masked, on its own line', async () => {
