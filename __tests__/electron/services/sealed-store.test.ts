@@ -42,8 +42,9 @@ import { sealedStore, safeStorageBackend, sealBackend, type SealBackend } from '
  *     owner to pair again for nothing; or the file is changed.
  * 15. A step that fails keeps every later one waiting: the file can no longer be read or written in this run.
  * 16. safeStorageBackend still calls the sync methods, or drops `shouldReEncrypt`; on Linux, a backend it cannot name
- *     (`unknown`: asked before the app is ready) is taken as a seal rather than refused. The E2E suite's key is not
- *     behind the same async calls.
+ *     (`unknown`: the sync store's name, asked before the app is ready, and on the async path unmeasured) is taken as
+ *     a seal rather than refused, or its refusal promises a retry nobody measured (the Audit's N2 on #803). The E2E
+ *     suite's key is not behind the same async calls.
  */
 
 let dir: string;
@@ -341,7 +342,11 @@ describe('9 and 16. the backends Tars really uses', () => {
     expect(refused.ok).toBe(false);
     expect(refused.ok ? '' : refused.why).toMatch(/secret service/);
     electron.backend = 'unknown';
-    expect((await safeStorageBackend().available()).ok).toBe(false);
+    const unnamed = await safeStorageBackend().available();
+    expect(unnamed.ok).toBe(false);
+    // Said why, and no retry promised: whether `unknown` ever turns into a name on the async path is unmeasured.
+    expect(unnamed.ok ? '' : unnamed.why).toMatch(/cannot tell which secret store/);
+    expect(unnamed.ok ? '' : unnamed.why).not.toMatch(/again|in a moment/i);
     electron.backend = 'gnome_libsecret';
     expect(await safeStorageBackend().available()).toEqual({ ok: true });
   });
