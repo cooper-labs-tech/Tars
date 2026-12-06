@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 
 /**
  * overseer:attachData, what a paste or a drop on the Hermes page needs (#124,
@@ -11,6 +14,16 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  * 3. A file over the 12 MB cap goes up anyway, or sinks the ones beside it.
  * 4. Something that is not bytes (a string, an object) is sent as if it were.
  * 5. With Hermes not configured it says nothing about why.
+ *
+ * And what the page reads when a file fails, overseer:attachFiles as well (written before that code):
+ * 6. A file that cannot be read, or sent, is named with the error's own words after it: the path of the file
+ *    picked, under the home, an errno, the gateway's address.
+ * 7. The cause dropped: the page says the file was not attached and not why, when Tars can say it (it was not
+ *    found, the system did not allow it, the server could not be reached); or the error not in the log.
+ * 8. A file the gateway refused named twice: its name put before the upload's own sentence, which names it already.
+ * 9. A gateway that does not answer, or not in time, said with the bare clause rather than the advice the other Hermes
+ *    pages give: where Tars looked for it (the host and port of the settings, never the error's address) and what to
+ *    do about it.
  */
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -79,5 +92,101 @@ describe('a file pasted or dropped on the Hermes page', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/not configured/i);
     expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the page reads when a file fails', () => {
+  let errored: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { errored = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { errored.mockRestore(); });
+  const logged = () => errored.mock.calls.flat().map(v => (v instanceof Error ? `${v.name}: ${v.message}` : String(v))).join('\n');
+  const attachFiles = () => handlers.get('overseer:attachFiles')!(null) as Promise<Result>;
+
+  it('6, 7, 9. names a paste or a drop that did not go up, in Tars\'s words or the board\'s advice, and sends the rest', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED', address: '127.0.0.1', port: 8642 });
+    const slow = Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+    const odd = new Error(`request to http://hermes.test/api/files/upload failed, reason: ${os.homedir()}/.hermes/uploads`);
+    upload.mockImplementation(async (_conn: unknown, file: { name: string; bytes: number }) => {
+      if (file.name === 'a.png') throw refused;
+      if (file.name === 'b.png') throw slow;
+      if (file.name === 'c.png') throw odd;
+      return { success: true, attachment: { name: file.name, path: `~/.hermes/uploads/${file.name}`, bytes: file.bytes, isImage: true } };
+    });
+    const bytes = new Uint8Array([1, 2]);
+    const result = await attachData(['a.png', 'b.png', 'c.png', 'ok.png'].map(name => ({ name, mimeType: 'image/png', data: bytes })));
+
+    expect(result).toEqual({
+      success: true,
+      attachments: [{ name: 'ok.png', path: '~/.hermes/uploads/ok.png', bytes: 2, isImage: true }],
+      error: 'a.png was not attached. Hermes does not answer at hermes.test. Start Hermes, or check its address in Settings.'
+        + ' b.png was not attached. Hermes did not answer in time at hermes.test. It may be offline, or out of the network\'s reach.'
+        + ' c.png was not attached.',
+    });
+    // The advice names the gateway of the settings, by its host: never the address the error carries.
+    for (const word of ['ECONNREFUSED', '127.0.0.1', '8642', '/api/files/upload', os.homedir(), 'timeout']) expect(result.error).not.toContain(word);
+    for (const err of [refused, slow, odd]) expect(logged()).toContain(err.message);
+  });
+
+  it('9. gives the board\'s advice for a picked file when the gateway does not answer', async () => {
+    const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
+    const picked = path.join(dir, 'a.png');
+    fs.writeFileSync(picked, 'x');
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED' });
+    upload.mockRejectedValue(refused);
+
+    expect(await attachFiles()).toEqual({
+      success: false,
+      attachments: [],
+      error: 'a.png was not attached. Hermes does not answer at hermes.test. Start Hermes, or check its address in Settings.',
+    });
+    expect(logged()).toContain(refused.message);
+  });
+
+  it('8. gives the upload\'s own sentence for a file the gateway refused, which names it once', async () => {
+    upload.mockImplementation(async (_conn: unknown, file: { name: string; bytes: number }) => (file.name === 'a.png'
+      ? { success: false, error: 'a.png was not attached: the service failed on its side.', needsSignIn: false }
+      : { success: true, attachment: { name: file.name, path: `~/.hermes/uploads/${file.name}`, bytes: file.bytes, isImage: true } }));
+    const bytes = new Uint8Array([1, 2]);
+    const result = await attachData(['a.png', 'ok.png'].map(name => ({ name, mimeType: 'image/png', data: bytes })));
+
+    expect(result).toEqual({
+      success: true,
+      attachments: [{ name: 'ok.png', path: '~/.hermes/uploads/ok.png', bytes: 2, isImage: true }],
+      error: 'a.png was not attached: the service failed on its side.',
+    });
+  });
+
+  it('8. gives the upload\'s own sentence for a picked file the gateway refused, which names it once', async () => {
+    const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
+    const picked = path.join(dir, 'a.png');
+    fs.writeFileSync(picked, 'x');
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
+    upload.mockResolvedValue({ success: false, error: 'a.png was not attached: the service failed on its side.', needsSignIn: false });
+
+    expect(await attachFiles()).toEqual({ success: false, attachments: [], error: 'a.png was not attached: the service failed on its side.' });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('6, 7. names a picked file that cannot be read, in Tars\'s words, and sends the rest', async () => {
+    const dir = fs.mkdtempSync(path.join(os.homedir(), 'picked-'));
+    const locked = path.join(dir, 'locked.txt');
+    const ok = path.join(dir, 'ok.txt');
+    fs.writeFileSync(locked, 'x');
+    fs.chmodSync(locked, 0o000);
+    fs.writeFileSync(ok, 'hi');
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [path.join(dir, 'gone.png'), locked, ok] });
+    try {
+      const result = await attachFiles();
+      expect(result).toEqual({
+        success: true,
+        attachments: [{ name: 'ok.txt', path: '~/.hermes/uploads/ok.txt', bytes: 2, isImage: false }],
+        error: 'gone.png was not attached: it was not found. locked.txt was not attached: the system did not allow it.',
+      });
+      for (const word of ['ENOENT', 'EACCES', 'picked-', os.homedir()]) expect(result.error).not.toContain(word);
+      expect(logged()).toMatch(/ENOENT/);
+      expect(logged()).toMatch(/EACCES/);
+    } finally {
+      fs.chmodSync(locked, 0o600);
+    }
   });
 });

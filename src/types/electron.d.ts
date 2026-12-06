@@ -2472,7 +2472,7 @@ export interface ElectronAPI {
   /** The agent bus. Mirror of the `bus` namespace in electron/preload.ts:
    *  its calls, and three pushes so the Chat page never polls. */
   bus?: {
-    listRooms: () => Promise<{ rooms: BusRoom[]; error?: string }>;
+    listRooms: () => Promise<{ rooms: BusRoom[]; error?: string; code?: ErrorCode }>;
     getRoom: (
       roomId: string,
       params?: { limit?: number; before?: string },
@@ -2484,6 +2484,7 @@ export interface ElectronAPI {
       messages?: BusMessage[];
       deliveries?: BusDelivery[];
       error?: string;
+      code?: ErrorCode;
     }>;
     postMessage: (params: { roomId: string; text: string; mentions?: string[]; attachments?: string[] }) => Promise<{
       success: boolean;
@@ -2491,12 +2492,13 @@ export interface ElectronAPI {
       threadId?: string;
       deliveries?: BusDelivery[];
       error?: string;
+      code?: ErrorCode;
     }>;
-    stopThread: (threadId: string) => Promise<{ success: boolean; thread?: BusThread; error?: string }>;
+    stopThread: (threadId: string) => Promise<{ success: boolean; thread?: BusThread; error?: string; code?: ErrorCode }>;
     setMembers: (
       roomId: string,
       memberIds: string[],
-    ) => Promise<{ success: boolean; room?: BusRoom; error?: string }>;
+    ) => Promise<{ success: boolean; room?: BusRoom; error?: string; code?: ErrorCode }>;
     /** Send what is held for an agent that has no end of turn, oldest first.
      *  A human decision: it writes into a session whose state Tars does not
      *  know, which is why nothing does it automatically.
@@ -2512,6 +2514,7 @@ export interface ElectronAPI {
       success: boolean;
       deliveries?: BusDelivery[];
       error?: string;
+      code?: ErrorCode;
     }>;
     /** Put files where every agent can read them, for a message to come.
      *  `attachments` are then passed by id to postMessage or sendNow. 12 MB a
@@ -2519,7 +2522,7 @@ export interface ElectronAPI {
     stageFiles: (params: {
       roomId: string;
       files: Array<{ name: string; mimeType: string; data: Uint8Array }>;
-    }) => Promise<{ success: boolean; attachments: BusAttachment[]; error?: string }>;
+    }) => Promise<{ success: boolean; attachments: BusAttachment[]; error?: string; code?: ErrorCode }>;
     /** Send to one agent now: recorded as postMessage records it; a busy
      *  member that `canInterrupt` gets an Esc first, and the message is typed
      *  once its transcript records the interrupt (5 s at most), through the
@@ -2534,6 +2537,7 @@ export interface ElectronAPI {
       interrupted: boolean;
       deliveries?: BusDelivery[];
       error?: string;
+      code?: ErrorCode;
     }>;
     onMessage: (callback: (message: BusMessage) => void) => () => void;
     onDelivery: (callback: (delivery: BusDelivery) => void) => () => void;
@@ -2542,14 +2546,14 @@ export interface ElectronAPI {
 
   // Agent templates
   template?: {
-    list: () => Promise<{ templates: AgentTemplate[]; error?: string }>;
+    list: () => Promise<{ templates: AgentTemplate[]; error?: string; code?: ErrorCode }>;
     get: (id: string) => Promise<{ template: AgentTemplate | null }>;
-    create: (input: AgentTemplateInput) => Promise<{ success: boolean; template?: AgentTemplate; error?: string }>;
-    update: (patch: AgentTemplatePatch) => Promise<{ success: boolean; template?: AgentTemplate; error?: string }>;
-    delete: (id: string) => Promise<{ success: boolean; error?: string }>;
-    duplicate: (id: string) => Promise<{ success: boolean; template?: AgentTemplate; error?: string }>;
-    export: (ids: string[]) => Promise<{ success: boolean; payload?: TemplateExport; error?: string }>;
-    import: (payload: unknown) => Promise<{ success: boolean; imported?: number; skipped?: number; errors?: string[]; templates?: AgentTemplate[]; error?: string }>;
+    create: (input: AgentTemplateInput) => Promise<{ success: boolean; template?: AgentTemplate; error?: string; code?: ErrorCode }>;
+    update: (patch: AgentTemplatePatch) => Promise<{ success: boolean; template?: AgentTemplate; error?: string; code?: ErrorCode }>;
+    delete: (id: string) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    duplicate: (id: string) => Promise<{ success: boolean; template?: AgentTemplate; error?: string; code?: ErrorCode }>;
+    export: (ids: string[]) => Promise<{ success: boolean; payload?: TemplateExport; error?: string; code?: ErrorCode }>;
+    import: (payload: unknown) => Promise<{ success: boolean; imported?: number; skipped?: number; errors?: string[]; templates?: AgentTemplate[]; error?: string; code?: ErrorCode }>;
   };
 
   // Hermes integration (remote scheduler wiring)
@@ -2652,9 +2656,9 @@ export interface ElectronAPI {
 
   // Team templates (sets of agents deployed onto a project in one click)
   teamTemplate?: {
-    list: () => Promise<{ teams: TeamTemplate[]; error?: string }>;
-    create: (input: TeamTemplateInput) => Promise<{ success: boolean; team?: TeamTemplate; error?: string }>;
-    delete: (id: string) => Promise<{ success: boolean; error?: string }>;
+    list: () => Promise<{ teams: TeamTemplate[]; error?: string; code?: ErrorCode }>;
+    create: (input: TeamTemplateInput) => Promise<{ success: boolean; team?: TeamTemplate; error?: string; code?: ErrorCode }>;
+    delete: (id: string) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   // Which providers enforce orchestrator mode rather than only asking for it

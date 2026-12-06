@@ -10,6 +10,7 @@ import type {
   TeamTemplateStore,
 } from '../types/team-template';
 import { requestedRole, roleFromName } from '../core/agent-role';
+import { answerError } from '../utils/answer-error';
 
 const TEAM_TEMPLATES_FILE = path.join(DATA_DIR, 'team-templates.json');
 
@@ -113,11 +114,7 @@ export function registerTeamTemplateHandlers(): void {
       const store = loadStore();
       return { teams: [...BUILTIN_TEAM_TEMPLATES, ...store.user] };
     } catch (err) {
-      console.error('teamTemplate:list error:', err);
-      return {
-        teams: BUILTIN_TEAM_TEMPLATES,
-        error: err instanceof Error ? err.message : 'Failed to list team templates',
-      };
+      return { teams: BUILTIN_TEAM_TEMPLATES, ...answerError('team-templates', err, 'Tars could not read the teams.') };
     }
   });
 
@@ -148,8 +145,7 @@ export function registerTeamTemplateHandlers(): void {
       saveStore(store);
       return { success: true, team };
     } catch (err) {
-      console.error('teamTemplate:create error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to create team template' };
+      return { success: false, ...answerError('team-templates', err, 'Tars could not save the team.') };
     }
   });
 
@@ -167,8 +163,7 @@ export function registerTeamTemplateHandlers(): void {
       saveStore(store);
       return { success: true };
     } catch (err) {
-      console.error('teamTemplate:delete error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete team template' };
+      return { success: false, ...answerError('team-templates', err, 'Tars could not delete the team.') };
     }
   });
 }

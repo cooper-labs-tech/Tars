@@ -3,6 +3,7 @@ import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { DATA_DIR } from '../constants';
 import { MAX_ATTACHMENT_BYTES, safeUploadName } from './hermes-client';
+import { answerError } from '../utils/answer-error';
 import type { BusAttachment } from '../types';
 
 /**
@@ -76,7 +77,10 @@ export function stageFiles(roomId: string, files: unknown): StagedFiles {
   const attachments: BusAttachment[] = [];
   const errors: string[] = [];
   const root = stagingRoot();
-  if (!root) return { attachments, errors: [`${busFilesDir()} is not a plain folder (a link?): nothing was staged.`] };
+  if (!root) {
+    console.warn(`[bus] ${busFilesDir()} is not a plain folder (a link?): nothing was staged.`);
+    return { attachments, errors: ['The Chat\'s files folder is not a plain folder (a link?): nothing was staged.'] };
+  }
   pruneStaged(root);
   const list = Array.isArray(files) ? files : [];
   for (const extra of list.slice(MAX_FILES_PER_STAGE)) {
@@ -103,7 +107,7 @@ export function stageFiles(roomId: string, files: unknown): StagedFiles {
       fs.mkdirSync(dir, { mode: 0o700 });
       fs.writeFileSync(file_, f.data, { flag: 'wx' });
     } catch (err) {
-      errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+      errors.push(answerError('bus', err, `${name} was not staged.`).error);
       continue;
     }
     const mimeType = typeof f.mimeType === 'string' ? f.mimeType : '';

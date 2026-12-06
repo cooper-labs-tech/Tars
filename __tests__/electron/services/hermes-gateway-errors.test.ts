@@ -15,6 +15,10 @@ import * as fs from 'node:fs';
  * hermes-session.ts) still stringified the detail. It is held to the same
  * list below, written before its fix.
  *
+ * The upload has left the list: it no longer puts the gateway's detail on the
+ * page, which reads "<name> was not attached." and the cause its status says
+ * (hermes-attachment.test.ts). The detail goes to the log, under the same cap.
+ *
  * How this can fail, written before the fix:
  * 1. a validation error in FastAPI's shape reaches the page as "[object Object]", on any of the eight calls;
  * 2. a plain string detail loses its words, or gains the quotes JSON wraps it in (the model picker's call);
@@ -95,7 +99,6 @@ async function calls() {
     updateHermesCron: () => c.updateHermesCron(conn, 'j1', { schedule: 'soon' }),
     setHermesModel: () => c.setHermesModel(conn, { provider: 'anthropic', model: 'm' }),
     createHermesCron: () => c.createHermesCron(conn, { name: '', schedule: 'soon', prompt: 'p' }),
-    uploadHermesAttachment: () => c.uploadHermesAttachment(conn, { name: 'a.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 2 }),
     appendHermesMemory: () => c.appendHermesMemory(conn, 'a note'),
     setHermesMemoryProvider: () => c.setHermesMemoryProvider(conn, 'holographic'),
     setReasoningEffort: () => session.setReasoningEffort(conn, 'high'),
@@ -128,10 +131,20 @@ describe('what a refused Hermes call says', () => {
     }
   });
 
-  it('keeps the 200-character cap of the upload, the model picker and the effort picker', async () => {
+  it('keeps the 200-character cap of the upload\'s log line, the model picker and the effort picker', async () => {
     refusal = 'long';
     const c = await calls();
-    expect(errorOf(await c.uploadHermesAttachment())).toBe(LONG_MSG.slice(0, 200));
+    const client = await import('../../../electron/services/hermes-client');
+    const conn = { mode: 'local' as const, localPort: port, authMode: 'token' as const, token: 'tok' };
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(errorOf(await client.uploadHermesAttachment(conn, { name: 'a.txt', mimeType: 'text/plain', base64: 'aGk=', bytes: 2 }))).toBe('a.txt was not attached.');
+      const log = warned.mock.calls.flat().join('\n');
+      expect(log).toContain(LONG_MSG.slice(0, 200));
+      expect(log).not.toContain(LONG_MSG.slice(0, 201));
+    } finally {
+      warned.mockRestore();
+    }
     expect(errorOf(await c.setHermesModel())).toBe(LONG_MSG.slice(0, 200));
     expect(errorOf(await c.setReasoningEffort())).toBe(LONG_MSG.slice(0, 200));
   });

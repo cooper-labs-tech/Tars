@@ -14,6 +14,7 @@ import {
   sendNow,
 } from '../services/bus-delivery';
 import { forgetStaged, stagedFor, stageFiles } from '../services/bus-files';
+import { answerError } from '../utils/answer-error';
 import {
   appendMessage,
   closeThread,
@@ -85,8 +86,7 @@ export function registerBusHandlers(): void {
     try {
       return { rooms: listRooms() };
     } catch (err) {
-      console.error('[bus] listRooms failed:', err);
-      return { rooms: [], error: err instanceof Error ? err.message : 'Failed to list rooms' };
+      return { rooms: [], ...answerError('bus', err, 'Tars could not read the rooms.') };
     }
   });
 
@@ -96,8 +96,7 @@ export function registerBusHandlers(): void {
       if (!snapshot) return { success: false, error: 'Room not found' };
       return { success: true, ...snapshot };
     } catch (err) {
-      console.error('[bus] getRoom failed:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to read room' };
+      return { success: false, ...answerError('bus', err, 'Tars could not read this room.') };
     }
   });
 
@@ -137,8 +136,7 @@ export function registerBusHandlers(): void {
 
       return { success: true, messageId: message.id, threadId: thread.id, deliveries };
     } catch (err) {
-      console.error('[bus] postMessage failed:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to post' };
+      return { success: false, ...answerError('bus', err, 'Tars could not post the message.') };
     }
   });
 
@@ -159,8 +157,7 @@ export function registerBusHandlers(): void {
         ...(errors.length ? { error: errors.join(' ') } : {}),
       };
     } catch (err) {
-      console.error('[bus] stageFiles failed:', err);
-      return { success: false, attachments: [], error: err instanceof Error ? err.message : 'Failed to stage files' };
+      return { success: false, attachments: [], ...answerError('bus', err, 'Tars could not stage the files.') };
     }
   });
 
@@ -169,8 +166,7 @@ export function registerBusHandlers(): void {
     try {
       return await sendNow(params ?? {});
     } catch (err) {
-      console.error('[bus] sendNow failed:', err);
-      return { success: false, interrupted: false, error: err instanceof Error ? err.message : 'Failed to send' };
+      return { success: false, interrupted: false, ...answerError('bus', err, 'Tars could not send the message.') };
     }
   });
 
@@ -186,8 +182,7 @@ export function registerBusHandlers(): void {
       announceSystem(thread.roomId, thread.id, 'thread_stopped', 'You stopped this conversation.');
       return { success: true, thread };
     } catch (err) {
-      console.error('[bus] stopThread failed:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to stop thread' };
+      return { success: false, ...answerError('bus', err, 'Tars could not stop the conversation.') };
     }
   });
 
@@ -201,8 +196,7 @@ export function registerBusHandlers(): void {
       if (reason) return { success: false, error: reason, deliveries: [] };
       return { success: true, deliveries: released };
     } catch (err) {
-      console.error('[bus] releaseNotSent failed:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to release' };
+      return { success: false, ...answerError('bus', err, 'Tars could not send the held messages.') };
     }
   });
 
@@ -237,8 +231,7 @@ export function registerBusHandlers(): void {
       }
       return { success: true, room: result.room };
     } catch (err) {
-      console.error('[bus] setMembers failed:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to set members' };
+      return { success: false, ...answerError('bus', err, 'Tars could not change the members.') };
     }
   });
 }
