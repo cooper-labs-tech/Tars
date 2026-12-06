@@ -42,7 +42,8 @@ export class FakeHermes implements KanbanHermes {
   private unauthorized() { return { success: false as const, error: 'Unauthorized', needsSignIn: true }; }
 
   private async tick() {
-    if (this.down) throw new Error('connect ECONNREFUSED 127.0.0.1:8642');
+    // As Node's socket fails: its code on the error, which is what says nothing reached Hermes, not its words.
+    if (this.down) throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED', syscall: 'connect', address: '127.0.0.1', port: 8642 });
     await new Promise(r => setTimeout(r, this.latencyMs));
   }
   private record(t: FakeTask) {
