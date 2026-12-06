@@ -21,6 +21,7 @@ export const CHANGELOG: Release[] = [
       'A new look begins: warmer greys, square corners, the Geist typeface, larger page titles, and buttons, fields and menus a size up (32 and 40), in dark and light. The colours of a state are a little darker in light, so its word reads on every background.',
       'With the keyboard and a screen reader: a form\'s fields and every switch in Settings are named by their label, a picker\'s list takes the focus when it opens and says which row the arrows are on, the sidebar\'s More, a chat\'s actions, Snooze until and a chat\'s "…" take the focus, move with the arrows and give it back on Escape, a button that cannot act now stays in the Tab order and, where Tars knows why, says why, the search of the chats, the message field of a chat, and the composer of a room and of Hermes show the focus, a room\'s head reads out only what asks for you or went wrong, More says when What\'s New has something new, and a chats file Tars could not read is read out.',
       'In the Vault, from the keyboard: a folder\'s new subfolder and delete buttons show while the focus is on its row, Enter opens a folder, deleting one waits with the focus on cancel and gives it back, and a screen reader hears a folder\'s row as the folder alone and names every field: a folder\'s name, a document\'s title, folder, tags and content.',
+      'When Tars cannot read the Vault, the Vault says so and offers Retry, instead of showing itself empty with "No documents yet".',
     ],
   },
   {
