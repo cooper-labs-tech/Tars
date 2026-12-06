@@ -194,6 +194,31 @@ export async function markWhatsNewSeen(page, key, lastSeen) {
   }, [key, lastSeen]);
 }
 
+/** The rule that hides Next's dev indicator, as the pictures take it (e2e/screenshot.css). */
+const DEV_INDICATOR_CSS = fs.readFileSync(path.join(process.cwd(), 'e2e', 'screenshot.css'), 'utf8');
+
+/**
+ * Next's dev indicator hidden for the clicks too, in this document and every one the page loads after.
+ *
+ * The suite drives `next dev`, whose indicator sits in the window's bottom left corner, over B's main
+ * menu at the sidebar's foot: 36 pixels wide on Home's icon, 124 with a count of issues, over Workspace
+ * and Kanban as well. Playwright then waits 30 s on "<nextjs-portal> intercepts pointer events" and the
+ * spec times out (QA's D3 on #766). A packaged Tars has no indicator: hidden, the app is the one a user
+ * clicks. A page error still reaches the spec's own listener.
+ */
+export async function hideDevIndicator(page) {
+  await page.addInitScript(css => {
+    const add = () => {
+      const style = document.createElement('style');
+      style.textContent = css;
+      document.head.appendChild(style);
+    };
+    if (document.head) add();
+    else document.addEventListener('DOMContentLoaded', add, { once: true });
+  }, DEV_INDICATOR_CSS);
+  await page.addStyleTag({ content: DEV_INDICATOR_CSS });
+}
+
 /**
  * A fixed day in the documents loaded under `route`, and in those alone.
  *

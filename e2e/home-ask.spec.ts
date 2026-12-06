@@ -41,6 +41,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * blocks' measures).
  */
 
+type StartApi = { electronAPI: { agent: { start(p: { id: string; prompt: string }): Promise<{ success?: boolean; cliRunning?: boolean; error?: string }> } } };
+
 const STAND_IN = (home: string, project: string) => [
   "const fs = require('fs'); const path = require('path'); const crypto = require('crypto');",
   "if (process.argv.includes('--version')) { console.log('2.1.289 (Claude Code)'); process.exit(0); }",
@@ -126,6 +128,16 @@ test('home answers a held question with Allow once and Decline, scrolls a long c
     await page.goto(`${DEV_URL}/home`, { waitUntil: 'domcontentloaded' });
     const main = page.getByRole('main');
     const ask = main.locator('[data-home-ask="fe"]');
+
+    // The two agents are started here, as the window starts them: only the Workspace starts the
+    // seeded agents at launch, and this spec goes to Home before it may have. A start the Workspace
+    // already made answers that a CLI runs in its terminal, which is as good.
+    await expect(main.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 90_000 });
+    for (const id of ['main', 'fe']) {
+      const started = await page.evaluate((i: string) => (window as unknown as StartApi).electronAPI.agent.start({ id: i, prompt: '' }), id);
+      seen[`start-${id}`] = started;
+      expect(started.success || started.cliRunning, `${id} did not start: ${started.error ?? ''}`).toBe(true);
+    }
 
     // 1. Busy, one asks: the title, the banner with the call whole, Main's terminal in front.
     await expect(main.getByRole('heading', { level: 1, name: 'Two agents at work.' })).toBeVisible({ timeout: 120_000 });

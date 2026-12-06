@@ -2,7 +2,7 @@ import { test, expect, _electron as electron, type Locator, type Page } from '@p
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, removeHome, seedSandbox, splashGone, writeNodeCli } from './fixture.mjs';
+import { hideDevIndicator, launchSandboxed, recordValues, removeHome, seedSandbox, splashGone, writeNodeCli } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -94,6 +94,7 @@ test('a panel remounted after a long turn, and the agent window, still send the 
 
   try {
     const page = await app.firstWindow();
+    await hideDevIndicator(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForLoadState('domcontentloaded');
     await page.goto(`${DEV_URL}/`, { waitUntil: 'domcontentloaded' });
