@@ -31,8 +31,8 @@ async function ask(win: BrowserWindow): Promise<void> {
   }
 }
 
+/** The reason as written, which starts with the file's own name (agents.json, never capitalised), then the copy. */
 function detailOf(failure: AgentsLoadFailure): string {
-  const reason = `${failure.reason[0].toUpperCase()}${failure.reason.slice(1)}.`;
   const copy = failure.copy ? ` A copy of it is kept at ${failure.copy}.` : '';
-  return `${reason}${copy} Tars writes nothing over it until it can read it again.`;
+  return `${failure.reason}.${copy} Tars writes nothing over it until it can read it again.`;
 }
