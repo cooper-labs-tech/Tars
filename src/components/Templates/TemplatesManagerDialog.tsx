@@ -9,6 +9,7 @@ import { revealLine } from '@/lib/template-review';
 import { InstantiateDialog } from './InstantiateDialog';
 import { TemplateFormDialog } from './TemplateFormDialog';
 import { ImportDialog } from './ImportDialog';
+import { oneLine } from '@/lib/one-line';
 
 interface TemplatesManagerDialogProps {
   open: boolean;
@@ -72,12 +73,12 @@ export function TemplatesManagerDialog({ open, onClose }: TemplatesManagerDialog
   }
 
   async function handleDelete(template: AgentTemplate) {
-    if (!confirm(`Delete template "${template.displayName}"? This cannot be undone.`)) return;
+    if (!confirm(`Delete template "${oneLine(template.displayName)}"? This cannot be undone.`)) return;
     await remove(template.id);
   }
 
   async function handleReset(template: AgentTemplate) {
-    if (!confirm(`Reset "${template.displayName}" to its default settings?`)) return;
+    if (!confirm(`Reset "${oneLine(template.displayName)}" to its default settings?`)) return;
     await remove(template.id);
   }
 
