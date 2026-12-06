@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-06',
+    updates: [
+      'When a test or a save fails in Settings (MCP, X, SocialData, Slack, Discord, Jira, Tasmania, Google Workspace, the orchestrator, the CLI paths, a key), Tars says so in its own words, with the cause when it knows it (the server could not be reached, the system did not allow it), instead of the error\'s own text.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
