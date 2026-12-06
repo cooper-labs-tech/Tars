@@ -16,19 +16,27 @@ import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
  *    Every count is exact, and an entry that matches nothing fails.
  * 3. It misses a form or a flow:`.message`, `?.message`, `as`, brackets, `String()`, a template,
  *    `toString()`, `+`, `JSON.stringify()`, git's `.stderr`; a catch binding of any name, a `.catch` or an error
- *    listener's parameter, a helper's `err`, a node callback's `stderr`, a stream's stderr text; an alias (`const`, or
- *    a `let` assigned in the catch), a stored property, a pushed list, an error's code shown, the bare error handed to
- *    a helper, a concise arrow body, answerError's own sentence holding it (found by a mutant).
+ *    listener's parameter (destructured too), `.then`'s rejection handler, the first parameter of a child process's or
+ *    an fs callback, whatever their name, a helper's `err`, a node callback's `stderr`, a stream's stderr text; an
+ *    alias (`const`, or a `let` assigned in the catch), a stored property, a pushed list, an error's code shown, the
+ *    bare error handed to a helper, a concise arrow body, answerError's own sentence holding it (found by a mutant);
+ *    the error emitted under an event other than 'error'; a method call whose answer is only tested (a send).
  * 4. A Refusal carries what it must not:an error's text in a hole, or a path of Tars's own (a
- *    `*_FILE`, `*_DIR` or `*_PATH` constant, homedir(), getPath()).
+ *    `*_FILE`, `*_DIR` or `*_PATH` constant, homedir(), getPath()), or a name made from one.
  * 5. It counts what shows nothing: a log line (and a helper called inside one), answerError, errorCode,
- *    reportHandledError, an instanceof, a code compared, a message tested, a helper whose answer is only tested, a
- *    rethrow or a return of the same error (`Object.assign(err, ...)` included), a `.message` that is not an error's,
- *    a child's stdout read on purpose, a parameter named `error` typed as a code, a Refusal holding what the person
- *    typed. Or, fixed, it lets one through beside them: a branch that shows the text, an error rebuilt around it.
+ *    reportHandledError, an instanceof, a code compared, a message tested, a helper (a function called by its name)
+ *    whose answer is only tested, a rethrow or a return of the same error (`Object.assign(err, ...)` included), the
+ *    error emitted as 'error', a value `.then` hands on, a parameter `e` of any other callback, a `.message` that is
+ *    not an error's, a child's stdout read on purpose, a parameter named `error` typed as a code, a Refusal holding
+ *    what the person typed. Or, fixed, it lets one through beside them: a branch that shows the text, an error
+ *    rebuilt around it.
  * 6. It reads nothing and passes:a folder moved, a file it cannot parse. It counts the files it
  *    reads, and fails loudly. It reads all of electron/ but the two boundaries that are there to take an error
  *    whole: electron/utils/answer-error.ts and electron/services/error-reports/ (which strips the words itself).
+ *
+ * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
+ * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
+ * throw ... r.stdout`), which needs the branch's sense; a success path's stdout is data.
  */
 
 const ROOT = join(__dirname, '..', '..');
@@ -86,6 +94,14 @@ describe('no error\'s own text leaves main', () => {
     ['a branch beside a tested helper', CATCH("return refused(err) ? 'Tars could not do it.' : (err as Error).message;")],
     ['an error\'s text in answerError\'s own sentence', CATCH("return { success: false, ...answerError('x', err, `Tars could not do it (${(err as Error).message}).`) };")],
     ['an error handed up with words of its own', "function explain(err: unknown) { return full ? new NoTerminalLeft() : new Error(`no terminal: ${err}`); }"],
+    ['a destructured .catch parameter', 'export const f = () => p().catch(({ message }) => ({ error: message }));'],
+    ['a destructured error listener parameter', "req.on('error', ({ message }) => resolve({ success: false, error: message }));"],
+    ['a method call whose answer is only tested, sending the text out', CATCH("if (!win.webContents.send('fail', (err as Error).message)) return null; return null;")],
+    ['the error emitted under an event other than error', CATCH("bus.emit('failed', err); return null;")],
+    ['a child process callback\'s first parameter, whatever its name', 'execFile(bin, args, (e, stdout) => resolve(e ? { error: e.message } : { out: stdout }));'],
+    ['an fs callback\'s first parameter, whatever its name', 'fs.readFile(file, (problem) => { if (problem) send(problem.message); });'],
+    ['.then\'s rejection handler, whatever its name', 'export const k = () => p().then(() => ({ ok: true }), (e) => ({ error: e.message }));'],
+    ['a Refusal holding an alias of a path of Tars\'s own', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${file} is not a list.`);"],
   ];
   it.each(COUNTED)('3, 4. it counts %s, once', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts').map(use => use.text)).toHaveLength(1);
@@ -109,8 +125,19 @@ describe('no error\'s own text leaves main', () => {
     ['a helper whose answer is only tested', CATCH("if (code(err) !== 'ENOENT') return undefined; if (!missing(err)) throw err; if (refused(err)) return null; return refused(err) && gone(err) ? 1 : 2;")],
     ['an error parameter typed as a code', "const fail = (error: Exclude<ChatErrorCode, 'write_failed'>): ChatError => ({ error, reason: REASONS[error] });"],
     ['the same error handed up', "function explain(err: unknown) { return full ? new NoTerminalLeft() : err; } const call = () => new Promise((resolve, reject) => execFile('git', [], (err, stdout) => { if (err) reject(Object.assign(err, { stdout })); }));"],
+    ['the error emitted as an error, to the error listeners', CATCH("bus.emit('error', err); return null;")],
+    ['a value .then hands on, and a parameter e of any other callback', "p().then((e) => send({ text: e.message })); win.on('close', (e) => e.preventDefault()); items.forEach((e) => show(e.message));"],
   ];
   it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
+    expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
+  });
+
+  // Known limits, each pinned as missed: the day one is closed, its case fails here and moves to COUNTED.
+  const MISSED: Array<[string, string]> = [
+    ['an allSettled result\'s reason', "async function h() { const rs = await Promise.allSettled(ps); return rs.map(r => r.status === 'rejected' ? { error: String(r.reason) } : { ok: true }); }"],
+    ['a child\'s stdout read on a failure path', "const r = spawnSync(bin, ['logout']); if (r.status !== 0) throw new Error(`Claude Code did not log out: ${r.stdout}`);"],
+  ];
+  it.each(MISSED)('a known limit, not counted: %s', (_name, text) => {
     expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
   });
 });
