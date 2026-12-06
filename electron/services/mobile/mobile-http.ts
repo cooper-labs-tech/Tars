@@ -236,7 +236,20 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
     await send(res, checked.status, said, signer(checked.device, checked.canonical, checked.status));
     return;
   }
-  await svc.registry.touch(checked.device.id);
+  // The phone read again in the touch's own turn, after the proof's: a revoke or "Forget all phones" that came between
+  // them ends it before its route runs, told as the proof's check would have told it (the Audit's S1 on #803).
+  // So a request opens the sealed record three times, in three turns queued with every other step on it (the proof's
+  // lookup, this touch, the key its answer is signed with): apart on purpose, each reading the record as it is then,
+  // so no open is shared. Fine at three phones; to weigh again if the push code adds steps (the Audit's N4 on #803).
+  const standing = await svc.registry.touch(checked.device.id);
+  if (standing === 'unknown') {
+    await send(res, 401, { error: 'Unauthorized' });
+    return;
+  }
+  if (standing !== 'live') {
+    await send(res, 410, { state: standing }, signer(checked.device, checked.canonical, 410));
+    return;
+  }
   if ('open' in route) {
     await route.open(checked.device, res);
     return;

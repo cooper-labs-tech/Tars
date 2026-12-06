@@ -251,14 +251,24 @@ export function deviceRegistry(store: SealedFile, opts: { now: () => number; lap
     /** Every phone forgotten and a new Mac key, even when the record could not be read: the owner's own choice. */
     forgetAll: (): Promise<{ ok: true } | Refused> => store.exclusive((f) => save(f, fresh())),
 
-    /** A phone's last use, written at most once a minute; nothing when the record could not be read. */
-    touch: (id: string): Promise<void> => store.exclusive(async (f) => {
+    /**
+     * A phone's last use, written at most once a minute, and its standing read in the same turn: a request's act
+     * starts right after the turn that read its phone live, so a revoke queued after the proof's check, or "Forget all
+     * phones", ends it before it acts (the Audit's S1 on #803). `unknown`: the record could not be read, or no longer
+     * holds the phone.
+     */
+    touch: (id: string): Promise<'live' | 'revoked' | 'lapsed' | 'unknown'> => store.exclusive(async (f) => {
       const loaded = await load(f);
-      if (!loaded.ok || !loaded.reg) return;
+      if (!loaded.ok || !loaded.reg) return 'unknown';
       const now = opts.now();
-      const d = loaded.reg.devices.find((x) => x.id === id && live(x, now));
-      if (!d || now - d.lastSeenAt < TOUCH_EVERY_MS) return;
-      await save(f, { ...loaded.reg, devices: loaded.reg.devices.map((x) => (x.id === id ? { ...x, lastSeenAt: now } : x)) });
+      const d = loaded.reg.devices.find((x) => x.id === id);
+      if (!d) return 'unknown';
+      if (d.revokedAt !== undefined) return 'revoked';
+      if (!live(d, now)) return 'lapsed';
+      if (now - d.lastSeenAt >= TOUCH_EVERY_MS) {
+        await save(f, { ...loaded.reg, devices: loaded.reg.devices.map((x) => (x.id === id ? { ...x, lastSeenAt: now } : x)) });
+      }
+      return 'live';
     }),
   };
 }

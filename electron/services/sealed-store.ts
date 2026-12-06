@@ -36,6 +36,9 @@
  * in one turn. What the system asks to seal again (a key rotated: `shouldReEncrypt`) is sealed again in the read's
  * turn. A store that cannot open the file for now (a locked keychain) says so, `temporary`, never "damaged", and
  * nothing is written over a file that could not be opened.
+ * A turn has no time bound (the Audit's N3 on #803): on macOS a keychain prompt holds the turn that asked until the
+ * owner answers it, and every later step on the same file waits behind it. The main process no longer waits; the
+ * callers of that file do (for the paired phones' record, every phone request and the window's calls on it).
  *
  * Linux, unmeasured: the async calls choose among their own providers (the Secret portal, the Secret Service, and a
  * fallback "for environments without a secret service"), and Electron does not say that getSelectedStorageBackend()
@@ -173,7 +176,8 @@ export function safeStorageBackend(): SealBackend {
         if (named === 'basic_text') {
           return { ok: false, why: 'this Linux has no secret service (GNOME Keyring or KWallet), so a seal would protect nothing. Install one, then try again.' };
         }
-        if (named === 'unknown') return { ok: false, why: 'Tars cannot tell yet which secret store this Linux uses, so nothing is sealed or opened. Try again in a moment.' };
+        // No retry is promised: whether `unknown` ever turns into a name on the async path is unmeasured (the Audit's N2 on #803).
+        if (named === 'unknown') return { ok: false, why: 'Tars cannot tell which secret store this Linux uses, so nothing is sealed or opened.' };
       }
       return { ok: true };
     },

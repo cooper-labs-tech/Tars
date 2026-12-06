@@ -1083,6 +1083,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('mobile:pair:changed', listener);
       return () => ipcRenderer.removeListener('mobile:pair:changed', listener);
     },
+    // devices, revoke and forgetAll refuse with `temporary` when the system's store could not open the record for now
+    // (a locked keychain), as src/types/electron.d.ts declares.
     devices: () => ipcRenderer.invoke('mobile:devices'),
     revoke: (id: string) => ipcRenderer.invoke('mobile:revoke', id),
     forgetAll: () => ipcRenderer.invoke('mobile:forgetAll'),
