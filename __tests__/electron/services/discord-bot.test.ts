@@ -32,6 +32,11 @@ import * as path from 'node:path';
  *    of the cause Tars can name: it must say the test did not finish, and why in
  *    words, with its code. A token Discord refuses, and no token, are said as
  *    before. Written before the change that answers it.
+ * 12. "test token" answers another failure status of Discord's as "HTTP <n>",
+ *    which says nothing a person can act on, or with what Discord's body said:
+ *    it must say the status in words, with its code, as the other services'
+ *    tests do (answerStatus), and leave the body to the log. Written before
+ *    the change that answers it.
  *
  * Written after the adapter, not before it, against the repo's rule: each
  * test was then shown to bite by a mutant of the code it holds (see the PR).
