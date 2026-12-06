@@ -615,7 +615,8 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
         `${agentName} finished`,
         agent.currentTask ? `Done: ${agent.currentTask.slice(0, 80)}` : 'Task completed successfully.',
         agent.id,
-        ctx.getAppSettings()
+        ctx.getAppSettings(),
+        'complete',
       );
     }
 
@@ -801,7 +802,8 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
         `${agentName}`,
         agent.lastCleanOutput ? agent.lastCleanOutput.slice(0, 80) : 'Agent has finished and is ready for the next prompt.',
         agent.id,
-        ctx.getAppSettings()
+        ctx.getAppSettings(),
+        'stop',
       );
     }
 
@@ -848,7 +850,7 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     if (type === 'permission_prompt') {
       if (ctx.getAppSettings().notifyOnWaiting) {
         const { title: said, body } = waitingNotification(agent, type, message);
-        ctx.sendNotificationCallback(said, body, agent.id, ctx.getAppSettings());
+        ctx.sendNotificationCallback(said, body, agent.id, ctx.getAppSettings(), 'waiting');
       }
     } else if (type === 'idle_prompt') {
       // The second channel the idle prompt reached. The error notification,
@@ -871,7 +873,7 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
       }
       if (ctx.getAppSettings().notifyOnWaiting) {
         const { title: said, body } = waitingNotification(agent, type, message);
-        ctx.sendNotificationCallback(said, body, agent.id, ctx.getAppSettings());
+        ctx.sendNotificationCallback(said, body, agent.id, ctx.getAppSettings(), 'waiting');
       }
     }
 

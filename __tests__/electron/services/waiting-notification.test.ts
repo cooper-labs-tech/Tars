@@ -34,9 +34,10 @@
  *     "Claude": it falls back to the provider's display name, else "An agent"
  *     (the Design Reviewer's neutral fallback, 06/12), and the provider is
  *     then not said twice ("DeepSeek, on DeepSeek").
- *  9. The titles lose the words the sound is chosen by (utils/index.ts
- *     inferSoundKey): "permission" for a permission prompt, "waiting" for an
- *     idle one.
+ *  9. The titles lose the words that tell the two prompts apart: "permission"
+ *     for a permission prompt, "waiting" for an idle one. (Until the Audit's N1
+ *     on #790 they also chose the sound; the caller's kind does now,
+ *     notification-sound.test.ts.)
  * 10. The two are swapped: an idle prompt asking permission, or a permission
  *     prompt saying it waits for an answer.
  * 11. The route still sends the CLI's sentence, or "Claude" as the name.

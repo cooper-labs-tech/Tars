@@ -13,6 +13,7 @@ import { broadcastToAllWindows } from '../utils/broadcast';
 import { AGENTS_FILE, API_TOKEN_FILE, DATA_DIR, dataPath } from '../constants';
 import { dropRejectedTails, keysHandedToClaude, maskKeyFragments } from './key-fragments';
 import { ensureDataDir, sendNotification } from '../utils';
+import type { NotificationSoundKey } from '../utils';
 import { isSkillName } from '../utils/skill-name';
 import { quoted } from '../utils/reveal';
 import { hasOrchestratorPowers, rolesOnLoad } from './agent-role';
@@ -266,7 +267,7 @@ export function handleStatusChangeNotification(
   agent: AgentStatus,
   newStatus: string,
   appSettings: AppSettings,
-  sendNotification: (title: string, body: string, agentId?: string, settings?: { notificationsEnabled: boolean }) => void,
+  sendNotification: (title: string, body: string, agentId?: string, settings?: { notificationsEnabled: boolean }, kind?: NotificationSoundKey) => void,
 ) {
   if (statusNotificationsStopped) return;
   const prevStatus = previousAgentStatus.get(agent.id);
@@ -327,7 +328,7 @@ export function handleStatusChangeNotification(
     if (newStatus === 'waiting') {
       if (!conversing && appSettings.notifyOnWaiting) {
         const { title, body } = waitingNotification(currentAgent, 'idle_prompt', undefined);
-        sendNotification(title, body, currentAgent.id, appSettings);
+        sendNotification(title, body, currentAgent.id, appSettings, 'waiting');
       }
     } else if (newStatus === 'completed' && appSettings.notifyOnComplete) {
       if (!conversing) {
@@ -335,7 +336,8 @@ export function handleStatusChangeNotification(
           `${called} completed`,
           currentAgent.currentTask ? `Finished: ${currentAgent.currentTask.slice(0, 50)}...` : 'Task completed successfully.',
           currentAgent.id,
-          appSettings
+          appSettings,
+          'complete',
         );
       }
     }
@@ -357,7 +359,8 @@ export function handleStatusChangeNotification(
           `${called} encountered an error`,
           currentAgent.error || 'An error occurred while running.',
           currentAgent.id,
-          appSettings
+          appSettings,
+          'error',
         );
       }
     }

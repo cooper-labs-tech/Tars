@@ -12,8 +12,8 @@ import { oneLine } from '../utils/waiting-on';
  * announced as Claude. Of that sentence only the tool's name is kept, and only
  * when it is nothing but a name.
  *
- * The titles keep "permission" and "waiting": utils/index.ts chooses the
- * notification's sound by them.
+ * The titles say "permission" and "waiting", which tell the two apart; the
+ * sound is the caller's `waiting` kind (utils/index.ts), never read off them.
  */
 export function waitingNotification(
   agent: Pick<AgentStatus, 'name' | 'provider'>,
