@@ -53,7 +53,7 @@ export function stopReasonOf(raw: unknown): string | undefined {
 /**
  * What a stop did to the agent's queue (2.0.5, lot 2): kept, paused, and said so in its answer, or dropped when asked
  * (`dropQueue`), each requester told it never ran. A stop used to empty it, and each item had to be sent again by
- * hand (Kotsna's item 16, 27/10).
+ * hand (item 16 of another project's list, 27/10).
  */
 export interface StopQueueOutcome { kept: number; dropped: number }
 

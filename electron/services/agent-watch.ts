@@ -126,7 +126,7 @@ const lastSeen = new Map<string, string>();
 function stateOf(agent: AgentStatus): string {
   // The idle prompt's `waiting` is the same rest as the `idle` before it: Claude Code says so 60 s on. Read as a
   // second transition, an end of turn with background work (its link kept) was told twice, 18 times in 4 days on
-  // Parallel's orchestrator (the DB brief fix-twin-deliveries-2810.md).
+  // another project's orchestrator (the DB brief fix-twin-deliveries-2810.md).
   const resting = agent.status === 'waiting' && agent.waitingReason === 'idle';
   return [resting ? 'idle' : agent.status, resting ? '' : agent.waitingReason ?? '', agent.lastTurnStartedAt ?? ''].join('|');
 }
@@ -362,8 +362,8 @@ export function tellTakenBack(requesterId: string, workerId: string, why: string
  * A message typed into a worker's field that its CLI never took: no turn began
  * on it, and the worker is back at its prompt (services/status-truth.ts,
  * `not-taken`). Whoever handed it is told it never ran, since no turn means no
- * end of turn and no other note: Kotsna-QA's six queued tasks of 28/10 waited
- * 42 minutes for one.
+ * end of turn and no other note: the six tasks queued for another project's QA
+ * agent on 28/10 waited 42 minutes for one.
  */
 export function tellNotTaken(worker: AgentStatus): void {
   const link = worker.requestedBy;
