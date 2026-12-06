@@ -14,6 +14,11 @@ import type { AddressInfo } from 'net';
  * vendor key is attached to the outbound call and never handed back - so a
  * fake OpenAI server stands in for the vendor and the assertions are made on
  * what it actually received.
+ *
+ * Written before the code (what the claude binary reads in the agent's
+ * terminal when the vendor cannot be reached): the bridge's 500 carries the
+ * fetch error's own text (`TypeError: fetch failed`), where it must say Tars's
+ * sentence and the cause in words, the error going to the log.
  */
 
 const TOKEN = 'a'.repeat(64);
@@ -295,4 +300,6 @@ describe('translating a turn', () => {
       upstreamUrl = saved;
     }
   });
+
+  it.todo("a vendor that cannot be reached: Tars's sentence and the cause in words, never fetch's text");
 });

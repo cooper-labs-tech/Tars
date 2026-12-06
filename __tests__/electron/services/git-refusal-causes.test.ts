@@ -21,6 +21,11 @@ import * as path from 'node:path';
  *    spawn), which reads as git not installed. A chat's worktree, or an agent's removal, in a project folder deleted
  *    under it says "the program is not installed" and sends the person to install git. safe-git refuses the folder
  *    first, as not found, through safeGit and safeGitSync alike, and git is not started.
+ * 5. An agent's removal whose save of its uncommitted work fails (services/save-worktree-work.ts): the reason it kept
+ *    the worktree carries git's stderr, cut at 300 characters, or the error's message: a remote's credentials, a
+ *    file's full path, a spawn error's text. It must say git's reason through gitRefusal, or the cause in words, and
+ *    keep the worktree's path, which is the user's own folder. Or, over-corrected, Tars's own reason is lost: no free
+ *    wip name left reads as git refusing without saying why.
  *
  * git is planted at safe-git (electron/utils/safe-git.ts), the one way Tars runs it: a case answers the calls it
  * names, and every other call reaches the real git.
@@ -165,6 +170,11 @@ describe("an agent's removal, whose worktree git cannot remove", () => {
     expect(removed.worktreeKept).toBe(`git could not remove it (${words}), so its worktree was kept at ${wt}`);
     expect(fs.existsSync(wt)).toBe(true);
   });
+});
+
+describe("an agent's removal whose save fails", () => {
+  it.todo("5. git's reason, cut, or the cause in words, and the worktree's path");
+  it.todo('5. no free wip name: Tars\'s own reason');
 });
 
 describe('a folder that is gone', () => {
