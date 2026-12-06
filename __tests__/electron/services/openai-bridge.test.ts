@@ -209,6 +209,35 @@ describe('translating a turn', () => {
     expect(tools[0].function.parameters).toMatchObject({ type: 'object' });
   });
 
+  // Written before the bridge answered through answerError: a block it cannot translate is refused in its own words,
+  // a 400, and the vendor is never asked.
+  it('refuses a block it cannot translate with its own sentence, without calling the vendor', async () => {
+    received.length = 0;
+    const r = await callBridge('/custom/v1/messages', {
+      model: 'm',
+      max_tokens: 10,
+      messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'text', data: 'x' } }] }],
+    });
+
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.text)).toEqual({ type: 'error', error: { type: 'invalid_request_error', message: 'Unsupported Anthropic content block type for Venice: document' } });
+    expect(received).toEqual([]);
+  });
+
+  // Written after the code, for a mutant that survived the case above: an image is refused on its own path.
+  it('refuses an image whose source it cannot translate with its own sentence, without calling the vendor', async () => {
+    received.length = 0;
+    const r = await callBridge('/custom/v1/messages', {
+      model: 'm',
+      max_tokens: 10,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'file', file_id: 'f-1' } }] }],
+    });
+
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.text)).toEqual({ type: 'error', error: { type: 'invalid_request_error', message: 'Unsupported Anthropic content block type for Venice: image' } });
+    expect(received).toEqual([]);
+  });
+
   it('streams as Anthropic block-delta events', async () => {
     received.length = 0;
     const res = await fetch(`http://127.0.0.1:${BRIDGE_PORT}/custom/v1/messages`, {

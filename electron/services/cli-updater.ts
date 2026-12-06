@@ -11,6 +11,7 @@ import {
   classifyWindowsInstall, locateOnWindows, npmOnWindows, processesInPackage, unstartableOnWindows,
   windowsGlobalManifest, windowsNativeVersion,
 } from './cli-updater-windows';
+import { answerError } from '../utils/answer-error';
 
 /**
  * Keeps the agent CLIs Tars runs up to date, so a model that a CLI release adds
@@ -581,7 +582,8 @@ export async function runCliUpdatePass(
         ? { cli, outcome: 'skipped', detail: 'no agent runs it, so Tars does not check it' }
         : await updateCli(cli, command, ctx);
     } catch (err) {
-      result = { cli, outcome: 'failed', detail: err instanceof Error ? err.message : String(err) };
+      // cli-updates.log is under ~/.tars, which every agent reads: the cause in words, the error itself to the log.
+      result = { cli, outcome: 'failed', detail: answerError('cli-updates', err, 'The update could not run.').error };
     }
     results.push(result);
     // A skip's reason is part of what it says: an Amp no agent runs, then one

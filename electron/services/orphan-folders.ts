@@ -63,19 +63,17 @@ type ProcessCwd = { pid: number; command: string; cwd: string };
 /** git, through safe-git: no program of the repository's runs (the Audit's Hole 3 on 2.0.4). */
 function gitIn(cwd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return safeGit(cwd, args, { maxBuffer: 32 * 1024 * 1024 }).then(
-    ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+    ({ stdout }) => ({ code: 0, stdout, stderr: '' }),
     (err: { code?: unknown; stdout?: string; stderr?: string; message?: string }) => ({ code: typeof err.code === 'number' ? err.code : 1, stdout: String(err.stdout ?? ''), stderr: String(err.stderr || err.message || '') }),
   );
 }
 
-function run(file: string, args: string[], cwd?: string): Promise<{ code: number; stdout: string; stderr: string }> {
+/** du's and lsof's exit status and output: what they wrote to stderr nobody reads. */
+function run(file: string, args: string[], cwd?: string): Promise<{ code: number; stdout: string }> {
   return new Promise(resolve => {
-    execFile(file, args, { cwd, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
-      resolve({
-        code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0,
-        stdout: String(stdout),
-        stderr: String(stderr || (err ? err.message : '')),
-      });
+    execFile(file, args, { cwd, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
+      const status = (err as { code?: unknown } | null)?.code;
+      resolve({ code: err ? (typeof status === 'number' ? Number(status) : 1) : 0, stdout: String(stdout) });
     });
   });
 }
