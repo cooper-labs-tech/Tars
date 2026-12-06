@@ -25,9 +25,12 @@ export default function WhatsNewPage() {
         {CHANGELOG.map((release, i) => (
           <Panel key={release.id}>
             <div className="flex items-baseline gap-3">
-              <span className="font-serif text-[28px] leading-none text-foreground">
+              {/* A heading, so a screen reader can move from release to release.
+                  It keeps the version's look: font-normal and tracking-[normal]
+                  undo the weight and spacing every heading takes in globals.css. */}
+              <h2 className="font-serif text-[28px] leading-none text-foreground font-normal tracking-[normal]">
                 {release.version}
-              </span>
+              </h2>
               {i === 0 && (
                 <span className="px-1.5 py-0.5 text-[10px] font-medium bg-primary text-primary-foreground">
                   new
