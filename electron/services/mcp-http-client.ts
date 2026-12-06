@@ -10,7 +10,7 @@
  * A call a server refuses throws a Refusal in Tars's words: what the server
  * says goes to the log, never to the agent or the Brain page.
  */
-import { Refusal, answerError, answerStatus } from '../utils/answer-error';
+import { Refusal, answerError, answerStatus, because, errorCode } from '../utils/answer-error';
 
 export interface McpEndpoint {
   url: string;
@@ -76,7 +76,30 @@ function parseBody(raw: string): JsonRpcResponse | null {
   return null;
 }
 
+/**
+ * One call. A backend that is off, too slow (the timeout runs on through the body), or whose certificate the system
+ * refused is the user's state, not a fault of Tars's: a Refusal in words, the error logged whole at warn. answerError
+ * would otherwise log each such call at error, one error report per call for one stopped server. Any other failure
+ * goes on as it is.
+ */
 async function rpc(
+  endpoint: McpEndpoint,
+  method: string,
+  params: Record<string, unknown> | undefined,
+  timeoutMs: number,
+): Promise<unknown> {
+  try {
+    return await exchange(endpoint, method, params, timeoutMs);
+  } catch (err) {
+    if (err instanceof Refusal) throw err;
+    const code = errorCode(err);
+    if (code !== 'offline' && code !== 'timeout' && code !== 'tls') throw err;
+    console.warn(`[mcp] ${endpoint.label} could not be reached:`, err);
+    throw new Refusal(`Tars could not talk to ${endpoint.label}: ${because(code)}.`, code);
+  }
+}
+
+async function exchange(
   endpoint: McpEndpoint,
   method: string,
   params: Record<string, unknown> | undefined,
