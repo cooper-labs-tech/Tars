@@ -78,7 +78,8 @@ import { getTasmaniaStatus, tasmaniaFetch } from '../services/tasmania-client';
 import { enforcesOrchestratorMode } from '../providers/cli-provider';
 import { withSessionTruth } from '../services/agent-truth';
 import { spawnAgentPty, cliRunningIn, agentShell, agentPtyEnv } from '../core/agent-pty';
-import { resolveShell, shellArgs, childEnv, toLaunch, withPath, resolveCliBinary, cliEnv } from '../platform';
+import { resolveShell, shellArgs, childEnv, toLaunch, withPath } from '../platform';
+import { execCli } from '../providers/cli-exec';
 import { spawnSkillInstallerOnWindows, startPluginInstallOnWindows } from '../core/installer-pty';
 import { updateSharedJsonSync } from '../utils/shared-file';
 import { terminalSnapshot, leftFullscreenIn, rememberPanelSize, resizeTerminalMirror } from '../core/terminal-mirror';
@@ -2589,33 +2590,17 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
 
       // Fallback: also check via claude mcp list if not found
       if (!configured) {
+        // Through execCli: the claude an agent finds, by argv, ended with what
+        // it started at its timeout and at the quit (providers/cli-exec.ts).
+        // What it printed counts even when it exits with an error, as before.
+        let stdout = '';
         try {
-          const { exec, execFile } = await import('child_process');
-          await new Promise<void>((resolve) => {
-            const done = (_err: Error | null, stdout: string) => {
-              if (stdout) configured = stdout.includes('tasmania');
-              resolve();
-            };
-            // darwin/linux: the line /bin/sh has always run. win32: the claude
-            // found (a .exe, or an npm claude.cmd read through to node and its
-            // script), by argv, with no cmd.exe.
-            if (process.platform !== 'win32') {
-              exec('claude mcp list', { timeout: 3000 }, done);
-              return;
-            }
-            // Looked up on the PATH an agent gets, as execCli does, and started
-            // with no console window.
-            const env = (cliEnv('win32') ?? process.env) as NodeJS.ProcessEnv;
-            const claude = resolveCliBinary('claude', env, 'win32');
-            if (!claude.ok) {
-              resolve();
-              return;
-            }
-            execFile(claude.file, [...claude.prefixArgs, 'mcp', 'list'], { timeout: 3000, env, windowsHide: true }, done);
-          });
-        } catch {
-          // claude CLI not available
+          ({ stdout } = await execCli('claude', ['mcp', 'list'], { encoding: 'utf-8', timeout: 3000 }));
+        } catch (err) {
+          const said = (err as { stdout?: unknown }).stdout;
+          if (typeof said === 'string') stdout = said;
         }
+        if (stdout) configured = stdout.includes('tasmania');
       }
 
       return { configured };

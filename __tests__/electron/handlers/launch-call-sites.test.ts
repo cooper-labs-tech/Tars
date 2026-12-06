@@ -89,6 +89,8 @@ const spawned = vi.hoisted(() => [] as FakePty[]);
 const children = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; file: string; args?: string[]; options?: Record<string, unknown> }>,
   out: new Map<string, string>(),
+  /** A spawned child's exit code, when it is not 0. */
+  codes: new Map<string, number>(),
 }));
 
 vi.mock('os', async (importOriginal) => {
@@ -147,8 +149,9 @@ vi.mock('child_process', async (importOriginal) => {
     process.nextTick(() => {
       let out: string;
       try { out = answer([file, ...args].join(' ')); } catch (e) { child.emit('error', e); return; }
-      child.stdout.emit('data', out);
-      child.emit('close', 0, null);
+      // Bytes, as a real child's pipe gives them (execCli joins them as Buffers).
+      child.stdout.emit('data', Buffer.from(out));
+      child.emit('close', children.codes.get([file, ...args].join(' ')) ?? 0, null);
     });
     return child;
   };
@@ -171,6 +174,11 @@ vi.mock('child_process', async (importOriginal) => {
     },
   };
   return { ...mocked, default: mocked };
+});
+// The real execCli, through a spy that keeps what each call was given (its timeout).
+vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../electron/providers/cli-exec')>();
+  return { ...actual, execCli: vi.fn(actual.execCli) };
 });
 vi.mock('electron-updater', () => ({
   autoUpdater: {
@@ -245,6 +253,7 @@ const { WIN_PATH, POSIX_PATH, WIN_DISK, CLAUDE_EXE, NODE_EXE, NPX_CLI, WIN_POWER
 
 import * as pty from 'node-pty';
 import { registerIpcHandlers, type IpcHandlerDependencies } from '../../../electron/handlers/ipc-handlers';
+import { execCli } from '../../../electron/providers/cli-exec';
 import { broadcastToAllWindows } from '../../../electron/utils/broadcast';
 import { agentForToken } from '../../../electron/core/agent-tokens';
 import { API_PORT } from '../../../electron/constants';
@@ -336,6 +345,8 @@ beforeEach(() => {
   vi.mocked(broadcastToAllWindows).mockClear();
   children.calls.length = 0;
   children.out.clear();
+  children.codes.clear();
+  vi.mocked(execCli).mockClear();
   settings = {} as AppSettings;
   delete process.env.SHELL;
   registerIpcHandlers(deps());
@@ -519,6 +530,18 @@ describe.each(['darwin', 'linux'] as const)('1. on %s, what each call site start
     const probe = children.calls.find(c => c.file === 'claude' && c.args?.[0] === '--version' && c.fn === 'spawn');
     expect((probe!.options!.env as Record<string, string>).PATH).toBe(POSIX_PATH);
     expect((await handlers.get('shell:version')!({}, { binary: X86_CLAUDE }) as { success: boolean }).success).toBe(false);
+  });
+
+  it('tasmania:getMcpStatus reads what claude mcp list printed, even when it exits with an error', async () => {
+    children.out.set('claude mcp list', 'tasmania: node /x/index.js - failed\n');
+    children.codes.set('claude mcp list', 1);
+    expect(await handlers.get('tasmania:getMcpStatus')!({})).toMatchObject({ configured: true });
+  });
+
+  it('tasmania:getMcpStatus gives claude mcp list 3 s, then execCli ends it', async () => {
+    children.out.set('claude mcp list', 'tasmania: connected\n');
+    await handlers.get('tasmania:getMcpStatus')!({});
+    expect(vi.mocked(execCli).mock.calls.find(c => c[1].join(' ') === 'mcp list')?.[2]).toMatchObject({ timeout: 3000 });
   });
 });
 
@@ -794,8 +817,10 @@ describe('2-6. on win32', () => {
     expect(mcp.configured).toBe(true);
     expect(version).toEqual({ success: true, output: '2.1.301 (Claude Code)' });
     expect(children.calls.filter(c => c.fn === 'exec' || c.fn === 'execSync')).toEqual([]);
+    // tasmania:getMcpStatus's `claude mcp list` goes through execCli, which spawns it.
     expect(children.calls.filter(c => c.fn === 'spawn').map(c => [c.file, c.args, c.options?.shell])).toEqual([
       [CLAUDE_EXE, ['--version'], undefined],
+      [CLAUDE_EXE, ['mcp', 'list'], undefined],
       [X86_CLAUDE, ['--version'], undefined],
     ]);
     // None opens a console window: Tars is a GUI program, claude a console one.

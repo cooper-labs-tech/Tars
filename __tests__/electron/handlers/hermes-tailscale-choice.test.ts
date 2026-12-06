@@ -34,19 +34,22 @@ import { tailscaleCandidates } from '../../../electron/platform';
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
 const packaged = vi.hoisted(() => ({ value: false }));
 const ran = vi.hoisted(() => [] as string[]);
+/** The timeout execCli was given for each probe, in order. */
+const timeouts = vi.hoisted(() => [] as Array<number | undefined>);
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); } },
   app: { get isPackaged() { return packaged.value; } },
 }));
-vi.mock('child_process', async importOriginal => ({
-  ...(await importOriginal<typeof import('child_process')>()),
-  execFile: (file: string, args: string[], _opts: unknown, cb: (err: Error | null, out?: { stdout: string; stderr: string }) => void) => {
+// The page asks tailscale through execCli (providers/cli-exec.ts), which ends it at its timeout and at the quit.
+vi.mock('../../../electron/providers/cli-exec', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../electron/providers/cli-exec')>()),
+  execCli: async (file: string, args: string[], options?: { timeout?: number }) => {
     ran.push(`${file} ${args.join(' ')}`);
+    timeouts.push(options?.timeout);
     if (file === '/sandbox/fake-tailscale' && args[0] === 'status') {
-      cb(null, { stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'tars-sandbox.example.ts.net.', TailscaleIPs: ['100.64.0.1'] } }), stderr: '' });
-      return;
+      return { stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'tars-sandbox.example.ts.net.', TailscaleIPs: ['100.64.0.1'] } }), stderr: '' };
     }
-    cb(Object.assign(new Error('not installed'), { code: 'ENOENT' }));
+    throw Object.assign(new Error('not installed'), { code: 'ENOENT' });
   },
 }));
 
@@ -60,7 +63,7 @@ async function info(): Promise<Info> {
 }
 
 let saved: string | undefined;
-beforeEach(() => { saved = process.env.DOROTHY_TAILSCALE_BIN; ran.length = 0; packaged.value = false; });
+beforeEach(() => { saved = process.env.DOROTHY_TAILSCALE_BIN; ran.length = 0; timeouts.length = 0; packaged.value = false; });
 afterEach(() => {
   if (saved === undefined) delete process.env.DOROTHY_TAILSCALE_BIN;
   else process.env.DOROTHY_TAILSCALE_BIN = saved;
@@ -99,6 +102,12 @@ describe('the tailscale the Hermes page asks', () => {
     delete process.env.DOROTHY_TAILSCALE_BIN;
     await info();
     expect(status()).toEqual(tailscaleCandidates());
+  });
+
+  it('6. gives status and serve status 4 s each, then execCli ends them', async () => {
+    process.env.DOROTHY_TAILSCALE_BIN = '/sandbox/fake-tailscale';
+    await info();
+    expect(timeouts).toEqual([4000, 4000]);
   });
 
   it('5. is still the named one alone when that one fails, and the page reads not installed', async () => {
