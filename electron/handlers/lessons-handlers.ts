@@ -7,8 +7,8 @@ import { maskForWindow } from '../services/lesson-text';
  * The owner's acts on the lessons, from the window only (SECURITY.md §11): every one an IPC,
  * none an API route, so no agent can promote, withdraw or name a corrector.
  *
- * - lessons:list: every lesson with its provenance and whether it verifies, the refusals (their text masked when they
- *   were kept), the projects' correctors; and why the lessons file could not be loaded, when it could not (by its
+ * - lessons:list: every lesson with its provenance, whether it verifies and whether the rules still allow it, the
+ *   refusals, every text of both masked with today's names, the projects' correctors; and why the lessons file could not be loaded, when it could not (by its
  *   copy's name, none of its content), the file read again first, which is the window's Retry.
  * - lessons:promote: a project lesson applies to every project, the only way one does.
  * - lessons:withdraw: no longer given; named as withdrawn in every session start for 30 days, and to every running
@@ -27,12 +27,17 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
     const failure = store.loadFailure();
     const lessons = store.forOwner();
     const projects = new Set([...lessons.map(l => l.projectPath), ...[...agents.values()].map(a => a.projectPath)]);
-    // Masked again with today's names: one put on the private list since a refusal was kept is masked too.
+    // Masked again with today's names: one put on the private list since a lesson was accepted, or a refusal kept, is
+    // masked too. Such a lesson says it is no longer given (`allowed: false`).
     const names = store.names();
+    const mask = (text: string) => maskForWindow(text, names);
     const correctorsFailure = store.correctorsLoadFailure();
     return {
-      lessons,
-      refusals: store.refusals().map(r => ({ ...r, text: maskForWindow(r.text, names), detail: maskForWindow(r.detail, names) })),
+      lessons: lessons.map(l => ({
+        ...l, text: mask(l.text),
+        correction: { ...l.correction, quote: mask(l.correction.quote), ...(l.correction.about !== undefined ? { about: mask(l.correction.about) } : {}) },
+      })),
+      refusals: store.refusals().map(r => ({ ...r, text: mask(r.text), detail: mask(r.detail) })),
       correctors: Object.fromEntries([...projects].map(p => [p, store.correctorsOf(p)])),
       untrusted: lessons.filter(l => !l.trusted).length,
       ...(failure ? { loadFailure: failure } : {}),

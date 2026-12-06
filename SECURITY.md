@@ -1331,8 +1331,10 @@ A private name counts wherever it stands as a word, by the rule of
 `scripts/check-private-names.mjs`: any character but a letter, or a turn from
 lower to upper case, ends a word, so `name-api`, `name_notes`, `Name2`,
 `--name` and `NameNotes` hold it (the fleet's names keep a narrower rule, so
-`tars` does not refuse `tars-slot`). The window masks a refusal with the
-private names of the day it shows it, not only those of the day it was kept.
+`tars` does not refuse `tars-slot`). The window masks a refusal, and a
+lesson's text, quote and what its correction was about, with the private names
+of the day it shows them, not only those of the day they were kept; a lesson
+that holds a name listed since it was accepted is said to be no longer given.
 
 Once a week, on the owner's day and hour (`lessonSummaryAt`, Monday 09:00 in the
 machine's local time unless set), each project with something to tell gets a

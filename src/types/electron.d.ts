@@ -40,7 +40,13 @@ export interface LessonEntry {
   seenAgain: Array<{ at: string; ref: string; by: string }>;
   promotedAt?: string;
   withdrawnAt?: string;
+  /** False: written or edited without Tars's key; never given. */
   trusted: boolean;
+  /**
+   * False: it breaks the content rules today, a name put on the private list since it was accepted (shown masked, as
+   * its text, quote and what the correction was about always are, with today's names); never given.
+   */
+  allowed: boolean;
 }
 
 /**

@@ -345,13 +345,17 @@ export function createLessons(deps: LessonsDeps) {
       if (lessons.find(l => l.id === id)?.state !== 'active') return false;
       return resign(id, l => { l.state = 'withdrawn'; l.withdrawnAt = iso(); });
     },
-    /** The window's listing: every lesson without its hash, and whether it verifies (one that does not is never given). */
-    forOwner(): Array<Omit<Lesson, 'tripwire'> & { trusted: boolean }> {
+    /**
+     * The window's listing: every lesson without its hash, whether it verifies, and whether the content rules still
+     * allow it today (`allowed`: false for one holding a name listed since it was accepted). Either false, it is never
+     * given.
+     */
+    forOwner(): Array<Omit<Lesson, 'tripwire'> & { trusted: boolean; allowed: boolean }> {
       const key = deps.tripwireKey();
       return lessons.map(l => {
         const { tripwire: _hash, ...shown } = l;
         void _hash;
-        return { ...shown, seenAgain: [...l.seenAgain], trusted: !!key && trusted(l, key) };
+        return { ...shown, seenAgain: [...l.seenAgain], trusted: !!key && trusted(l, key), allowed: stillAllowed(l) };
       });
     },
     /** What an agent is given: its project's active lessons and the promoted ones, trusted and allowed today. */
