@@ -45,6 +45,7 @@ vi.mock('../../../../electron/core/agent-manager', () => ({
   ensureProjectTrusted: vi.fn(),
   appendAgentOutput: vi.fn(),
   armTaskStartWatch: vi.fn(),
+  agentsRefusal: vi.fn(() => null),
 }));
 vi.mock('../../../../electron/core/pty-manager', () => ({
   launchPrompt: (_sender: unknown, data: string) => data,
@@ -61,7 +62,7 @@ vi.mock('../../../../electron/utils/path-builder', () => ({ buildFullPath: vi.fn
 
 import * as pty from 'node-pty';
 import { registerAgentRoutes } from '../../../../electron/services/api-routes/agent-routes';
-import { agents } from '../../../../electron/core/agent-manager';
+import { agents, agentsRefusal, saveAgents } from '../../../../electron/core/agent-manager';
 import { ptyProcesses } from '../../../../electron/core/pty-manager';
 import { restartForSettings } from '../../../../electron/core/agent-restart';
 import { getSuperAgentInstructionsPath } from '../../../../electron/utils';
@@ -329,22 +330,17 @@ describe('POST /api/agents', () => {
     expect(agents.size).toBe(1);
   });
 
+  // The store's refusal itself is agents-file-unreadable.test.ts's (F7): here, that the route refuses on it.
   it('5. refuses with why while Tars could not read agents.json, and creates nothing', async () => {
-    const { AGENTS_FILE } = await import('../../../../electron/constants');
-    const { loadAgents, retryAgentsLoad } = await import('../../../../electron/core/agent-manager');
+    const why = 'Tars could not read your agents (agents.json is not a list of agents): no agent can be created until it can, so that nothing is written over them';
+    vi.mocked(agentsRefusal).mockReturnValueOnce(why);
     agent('caller');
-    fs.mkdirSync(path.dirname(AGENTS_FILE), { recursive: true });
-    fs.writeFileSync(AGENTS_FILE, 'not json at all');
-    loadAgents();
-    try {
-      const answer = await createAgent({ name: 'Made while unread' }, 'caller');
+    const saves = vi.mocked(saveAgents).mock.calls.length;
 
-      expect(answer!.status).toBe(409);
-      expect(String(answer!.body.error)).toMatch(/could not read your agents/);
-      expect([...agents.keys()]).toEqual(['caller']);
-    } finally {
-      fs.rmSync(AGENTS_FILE, { force: true });
-      expect(retryAgentsLoad(), 'no agents.json is a fresh fleet').toBeNull();
-    }
+    const answer = await createAgent({ name: 'Made while unread' }, 'caller');
+
+    expect(answer).toEqual({ body: { error: `${why}.` }, status: 409 });
+    expect([...agents.keys()]).toEqual(['caller']);
+    expect(vi.mocked(saveAgents).mock.calls.length).toBe(saves);
   });
 });
