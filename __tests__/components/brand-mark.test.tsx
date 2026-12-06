@@ -16,7 +16,10 @@ import { Brand, BrandGrid, BrandMark, BrandWordmark, BRAND_NAME } from '../../sr
  *    of the mark's own dark, the accent's tint (#2E2015 in the icon);
  * 4. the small mark (BrandMark) is still the single orange square;
  * 5. the name is set in the serif, by the sidebar's wordmark or by Brand's default;
- * 6. the name says another word than BRAND_NAME.
+ * 6. the name says another word than BRAND_NAME;
+ * 7. a mark is drawn at a size its 4 squares and 3 one-pixel gaps do not
+ *    divide, so its squares fall on fractions of a pixel and blur (10px gave
+ *    1.75px squares, 12px 2.25px): the Audit's S2 on #840.
  */
 
 const ACCENT = '#FF9E42';
@@ -67,11 +70,23 @@ describe("Tars's mark", () => {
   });
 
   it('is the same grid when small, never a single square', () => {
-    const cells = squares(renderToStaticMarkup(<BrandMark className="w-2.5 h-2.5" />));
+    const cells = squares(renderToStaticMarkup(<BrandMark />));
     expect(cells).toHaveLength(16);
     expect(lit(cells)).toBe(iconPattern());
-    const inBrand = squares(renderToStaticMarkup(<Brand markClassName="w-2.5 h-2.5" />));
+    const inBrand = squares(renderToStaticMarkup(<Brand />));
     expect(lit(inBrand)).toBe(iconPattern());
+  });
+
+  it('draws every square on whole pixels, small or large', () => {
+    for (const html of [
+      renderToStaticMarkup(<BrandMark />),
+      renderToStaticMarkup(<Brand />),
+      renderToStaticMarkup(<BrandGrid />),
+    ]) {
+      const size = html.match(/\bw-\[(\d+)px\]/);
+      expect(size, html).not.toBeNull();
+      expect((Number(size![1]) - 3) % 4, html).toBe(0);
+    }
   });
 });
 

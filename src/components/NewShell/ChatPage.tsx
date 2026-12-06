@@ -78,7 +78,7 @@ const TONES: Partial<Record<AgentStatus['status'], StatusTone>> = { running: 'ru
 
 function Mark({ speaker }: { speaker: Speaker }) {
   if (speaker.mark === 'you') return null;
-  if (speaker.mark === 'tars') return <span className="w-4 h-4 shrink-0 flex items-center justify-center"><BrandMark className="w-2.5 h-2.5" /></span>;
+  if (speaker.mark === 'tars') return <BrandMark size={19} />;
   return <AgentMark name={speaker.name} orchestrator={speaker.orchestrator} />;
 }
 
