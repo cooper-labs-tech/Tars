@@ -24,7 +24,8 @@ import { makeUnreadable } from '../../setup/file-access';
  * And what the fix must not get wrong:
  * F5. The copy: beside agents.json, 0600 (POSIX), named for the time only, never a word of the file in its name, and
  *     never written over. A second failure with other bytes gets a copy of its own; a retry on the same unchanged file
- *     makes no second one.
+ *     makes no second one, and neither does a launch after on the same bytes: a Tars started again and again on a
+ *     broken file keeps one copy of it, not one per launch.
  * F6. A save while the load has failed writes nothing, whatever the map holds: the boot save, the quit's, a status
  *     change's and the autosave all go through saveAgents.
  * F7. It says why: the reason, and where the copy is; a file it may not read has no copy, and says so.
@@ -167,6 +168,20 @@ describe('the copy set aside', () => {
     expect(manager.retryAgentsLoad()).not.toBeNull();
     expect(copies()).toHaveLength(2);
     expect(copies().map((n) => fs.readFileSync(path.join(tmp, n), 'utf-8')).sort()).toEqual([first, second].sort());
+  });
+
+  it('F5. a launch after, on the same bytes, makes no second copy', async () => {
+    fs.writeFileSync(AGENTS_FILE, 'not json at all');
+    manager.loadAgents();
+    const [name] = copies();
+
+    // Tars started again: the module, and all it remembered, loaded afresh.
+    vi.resetModules();
+    manager = await import('../../../electron/core/agent-manager');
+    manager.loadAgents();
+
+    expect(copies()).toEqual([name]);
+    expect(manager.agentsLoadFailure()?.copy).toBe(path.join(tmp, name));
   });
 });
 
