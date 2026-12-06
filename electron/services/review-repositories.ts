@@ -82,7 +82,7 @@ export async function scanProject(
       // The cause in words on the page; the error itself, its code and path, in the log.
       console.warn(`[review] could not open ${dir}`, err);
       scan.skipped.push({ path: dir, why: whyUnopened(errorCode(err)) });
-      break;
+      continue;
     }
     scan.foldersRead++;
     const subdirs: string[] = [];
