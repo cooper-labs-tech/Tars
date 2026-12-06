@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { tildePath } from '@/lib/display-path';
+import { refusalWords } from '@/lib/add-project';
 import type { AgentEffort, AgentPermissionMode } from '@/types/agent';
 import type { AgentProvider } from '@/types/electron';
 import { AgentMark, Button, Dropdown, Input, PanelCaption, Textarea } from '@/components/ui';
@@ -68,6 +69,10 @@ export function AgentPanel(props: {
 
   const currentIsListed = orderedProjects.some((p) => p.path === props.projectPath);
 
+  // A folder chosen here that main would not add to the projects: still this agent's, and said under the row while
+  // it is the one chosen. `words` is main's reason, '' when there is none to give.
+  const [notAdded, setNotAdded] = useState<{ path: string; words: string } | null>(null);
+
   const summary = agentOptionsSummary({
     skillsCount: props.selectedSkills.length,
     effort: props.effort,
@@ -99,41 +104,57 @@ export function AgentPanel(props: {
 
       {/* PROJECT beside OR / Choose a folder - the two ways to point an agent
           somewhere, side by side rather than a field with a button glued on. */}
-      <div className="flex items-end gap-3">
-        <div className="flex-1 min-w-0">
-          <PanelCaption className="mb-1.5">Project</PanelCaption>
-          <Dropdown
-            mono
-            ariaLabel="Project"
-            placeholder="Select a project"
-            searchable={orderedProjects.length > 12}
-            searchPlaceholder={`filter ${orderedProjects.length} projects`}
-            value={props.projectPath}
-            options={[
-              ...(props.projectPath && !currentIsListed
-                ? [{ value: props.projectPath, label: tildePath(props.projectPath) }]
-                : []),
-              ...orderedProjects.map((p) => ({ value: p.path, label: tildePath(p.path) })),
-            ]}
-            onChange={props.onSelectProject}
-          />
-        </div>
-        {props.onBrowseFolder && (
-          <div className="shrink-0">
-            <PanelCaption className="mb-1.5">Or</PanelCaption>
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                const picked = await props.onBrowseFolder!();
-                if (!picked) return;
-                const normalized = picked.replace(/\/+$/, '');
-                props.onSelectProject(normalized);
-                try { await window.electronAPI?.fs?.addCustomProject(normalized); } catch { /* still applies this run */ }
-              }}
-            >
-              Choose a folder…
-            </Button>
+      <div>
+        <div className="flex items-end gap-3">
+          <div className="flex-1 min-w-0">
+            <PanelCaption className="mb-1.5">Project</PanelCaption>
+            <Dropdown
+              mono
+              ariaLabel="Project"
+              placeholder="Select a project"
+              searchable={orderedProjects.length > 12}
+              searchPlaceholder={`filter ${orderedProjects.length} projects`}
+              value={props.projectPath}
+              options={[
+                ...(props.projectPath && !currentIsListed
+                  ? [{ value: props.projectPath, label: tildePath(props.projectPath) }]
+                  : []),
+                ...orderedProjects.map((p) => ({ value: p.path, label: tildePath(p.path) })),
+              ]}
+              onChange={props.onSelectProject}
+            />
           </div>
+          {props.onBrowseFolder && (
+            <div className="shrink-0">
+              <PanelCaption className="mb-1.5">Or</PanelCaption>
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  const picked = await props.onBrowseFolder!();
+                  if (!picked) return;
+                  const normalized = picked.replace(/\/+$/, '');
+                  props.onSelectProject(normalized);
+                  setNotAdded(null);
+                  // The folder is this agent's whatever main answers; only the list of projects depends on it.
+                  let words: string | null;
+                  try {
+                    words = refusalWords(await window.electronAPI?.fs?.addCustomProject(normalized), '');
+                  } catch (err) {
+                    console.error('Tars could not add the folder to the projects:', err);
+                    words = '';
+                  }
+                  if (words !== null) setNotAdded({ path: normalized, words });
+                }}
+              >
+                Choose a folder…
+              </Button>
+            </div>
+          )}
+        </div>
+        {notAdded && notAdded.path === props.projectPath && (
+          <p role="alert" className="mt-1.5 text-xs text-status-error">
+            Not added to your projects{notAdded.words ? `: ${notAdded.words}` : ''}. This agent still starts in it.
+          </p>
         )}
       </div>
 
