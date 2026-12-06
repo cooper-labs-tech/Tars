@@ -119,21 +119,28 @@ function hoverCardAnchor(index: number, count: number): string {
 }
 
 /**
- * One tab stop per chart: the bar last reached, else the latest. The arrows,
- * Home and End move the focus between its bars, and a bar with the focus shows
- * its card as it does under the pointer.
+ * One tab stop per chart: the bar last reached, else the latest. The stop is
+ * the bar's key, not its place, so another timeframe starts on its latest bar.
+ * The arrows, Home and End move the focus between its bars; a bar with the
+ * focus shows its card as it does under the pointer, and gets it back when the
+ * pointer leaves.
  */
 function useBarStop() {
-  const [stop, setStop] = useState<number | null>(null);
-  const at = (count: number) => (stop === null || stop >= count ? count - 1 : stop);
-  const keyDown = (count: number) => (event: React.KeyboardEvent<HTMLElement>) => {
-    const next = barAfterKey(at(count), event.key, count);
+  const [stop, setStop] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const at = (keys: string[]) => {
+    const i = stop === null ? -1 : keys.indexOf(stop);
+    return i < 0 ? keys.length - 1 : i;
+  };
+  const keyDown = (keys: string[]) => (event: React.KeyboardEvent<HTMLElement>) => {
+    const next = barAfterKey(at(keys), event.key, keys.length);
     if (next === null) return;
     event.preventDefault();
-    setStop(next);
     event.currentTarget.querySelectorAll<HTMLElement>('[data-bar]')[next]?.focus();
   };
-  return { at, setStop, keyDown };
+  const focus = (key: string) => { setStop(key); setFocused(key); };
+  const blur = () => setFocused(null);
+  return { at, keyDown, focus, blur, focused };
 }
 
 /** The models of a bar's tokens card, biggest first, as the card lists them. */
@@ -258,6 +265,7 @@ export default function UsagePage() {
   // One list of bars for the three charts, the latest tile and the edges under
   // them: the charts used to show three different periods side by side.
   const bars = period.buckets.map((bucket, i) => ({ ...bucket, ...totals.buckets[i] }));
+  const barKeys = bars.map(bar => bar.key);
   const latest = bars[bars.length - 1];
   const firstEdge = bars[0].label.toLowerCase();
   const maxCost = Math.max(...bars.map(b => b.cost), 0.01);
@@ -408,7 +416,7 @@ export default function UsagePage() {
               <div
                 role="group"
                 aria-label={chartName(text.unit, 'cost', text.length)}
-                onKeyDown={costStop.keyDown(bars.length)}
+                onKeyDown={costStop.keyDown(barKeys)}
                 className="flex items-stretch gap-1 flex-1 min-h-0"
               >
                 {bars.map((item, i) => {
@@ -422,12 +430,12 @@ export default function UsagePage() {
                       data-bar
                       role="img"
                       aria-label={`${item.label}: ${fmtUsd(item.cost)}`}
-                      tabIndex={i === costStop.at(bars.length) ? 0 : -1}
+                      tabIndex={i === costStop.at(barKeys) ? 0 : -1}
                       className="group relative flex-1 min-w-0 flex flex-col items-center gap-1"
                       onMouseEnter={() => setHoveredBar(item.key)}
-                      onMouseLeave={() => setHoveredBar(null)}
-                      onFocus={() => { costStop.setStop(i); setHoveredBar(item.key); }}
-                      onBlur={() => setHoveredBar(null)}
+                      onMouseLeave={() => setHoveredBar(costStop.focused)}
+                      onFocus={() => { costStop.focus(item.key); setHoveredBar(item.key); }}
+                      onBlur={() => { costStop.blur(); setHoveredBar(null); }}
                     >
                       {/* The app's own card, not the operating system's
                           tooltip: `title` renders a grey system box in a
@@ -476,7 +484,7 @@ export default function UsagePage() {
             <div
               role="group"
               aria-label={chartName(text.unit, 'tokens', text.length)}
-              onKeyDown={tokenStop.keyDown(bars.length)}
+              onKeyDown={tokenStop.keyDown(barKeys)}
               className="flex items-stretch gap-1 flex-1 min-h-0"
             >
               {bars.map((bar, i) => {
@@ -490,11 +498,11 @@ export default function UsagePage() {
                     data-bar
                     role="img"
                     aria-label={`${bar.label}: ${fmtTokens(bar.tokens)} tokens`}
-                    tabIndex={i === tokenStop.at(bars.length) ? 0 : -1}
+                    tabIndex={i === tokenStop.at(barKeys) ? 0 : -1}
                     onMouseEnter={() => setHoveredTokenBar(bar.key)}
-                    onMouseLeave={() => setHoveredTokenBar(null)}
-                    onFocus={() => { tokenStop.setStop(i); setHoveredTokenBar(bar.key); }}
-                    onBlur={() => setHoveredTokenBar(null)}
+                    onMouseLeave={() => setHoveredTokenBar(tokenStop.focused)}
+                    onFocus={() => { tokenStop.focus(bar.key); setHoveredTokenBar(bar.key); }}
+                    onBlur={() => { tokenStop.blur(); setHoveredTokenBar(null); }}
                   >
                     {open && (
                       <div data-bar-card className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-3 py-2 min-w-[190px]`}>
@@ -560,7 +568,7 @@ export default function UsagePage() {
             <div
               role="group"
               aria-label={chartName(text.unit, 'messages', text.length)}
-              onKeyDown={messageStop.keyDown(bars.length)}
+              onKeyDown={messageStop.keyDown(barKeys)}
               className="flex items-stretch gap-1 flex-1 min-h-0"
             >
               {bars.map((bar, i) => {
@@ -576,11 +584,11 @@ export default function UsagePage() {
                     data-bar
                     role="img"
                     aria-label={`${bar.label}: ${bar.messages.toLocaleString()} ${bar.messages === 1 ? 'message' : 'messages'}`}
-                    tabIndex={i === messageStop.at(bars.length) ? 0 : -1}
+                    tabIndex={i === messageStop.at(barKeys) ? 0 : -1}
                     onMouseEnter={() => setHoveredMessageBar(bar.key)}
-                    onMouseLeave={() => setHoveredMessageBar(null)}
-                    onFocus={() => { messageStop.setStop(i); setHoveredMessageBar(bar.key); }}
-                    onBlur={() => setHoveredMessageBar(null)}
+                    onMouseLeave={() => setHoveredMessageBar(messageStop.focused)}
+                    onFocus={() => { messageStop.focus(bar.key); setHoveredMessageBar(bar.key); }}
+                    onBlur={() => { messageStop.blur(); setHoveredMessageBar(null); }}
                   >
                     {open && (
                       <div data-bar-card className={`absolute ${hoverCardAnchor(i, bars.length)} bottom-full mb-1.5 z-20 pointer-events-none border border-border bg-secondary px-3 py-2 min-w-[190px]`}>
