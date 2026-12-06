@@ -17,7 +17,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    leads to /, the Workspace on whatever tab it opens on, not on this
  *    project's terminals: the active tab is not lantern's, or harbor's agent
  *    shows instead of lantern's;
- * 2. "Open the room" leads to /chat on All projects, not on lantern's room;
+ * 2. "Open the room" leads to /chat on Hermes, the room of every project, not
+ *    on lantern's room;
  * 3. the links are not links (a screen reader is not told where they go), or
  *    are hand-made boxes of their own height: "Open terminals" is not the
  *    height of "New chat in" beside it, which is ui's Button;
@@ -143,18 +144,20 @@ test('a project\'s page opens its own terminals and room, with ui\'s links, and 
     await room.focus();
     await page.keyboard.press('Enter');
     const current = page.locator('[aria-current="true"]').filter({ hasText: 'lantern' });
+    // The room of every project is the Hermes row (chat/page.tsx, hermesItem).
+    const hermesCurrent = page.locator('[aria-current="true"]').filter({ hasText: /^\s*Hermes/ });
     await expect(current).toHaveCount(1, { timeout: 60_000 });
-    await expect(page.locator('[aria-current="true"]').filter({ hasText: 'All projects' })).toHaveCount(0);
+    await expect(hermesCurrent).toHaveCount(0);
     // 6. And the room's ask leaves the address once read.
     await expect.poll(() => new URL(page.url()).search, { timeout: 30_000 }).toBe('');
     seen.room = { url: page.url(), current: (await current.textContent())?.trim().slice(0, 60) };
     await stepShot(page, '04-room-lantern');
 
-    // 7. A room that is not one at the first read of the rooms: dropped, the address bare, All projects kept.
+    // 7. A room that is not one at the first read of the rooms: dropped, the address bare, Hermes kept.
     const nowhere = path.join(home, 'projects', 'nowhere');
     await page.goto(`${DEV_URL}/chat?room=${encodeURIComponent(`project:${nowhere}`)}`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 90_000 });
-    await expect(page.locator('[aria-current="true"]').filter({ hasText: 'All projects' })).toHaveCount(1, { timeout: 60_000 });
+    await expect(hermesCurrent).toHaveCount(1, { timeout: 60_000 });
     await expect.poll(() => new URL(page.url()).search, { timeout: 30_000 }).toBe('');
     seen.absentRoom = { url: page.url() };
 
