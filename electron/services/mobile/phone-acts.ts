@@ -6,6 +6,10 @@ import { linesWithoutHidden, withoutHidden } from '../../utils/reveal';
 import { answerUserQuestion } from '../user-questions';
 import { ownerWords } from '../owner-words';
 import { projectKeyOf } from './phone-state';
+import { inboxItemForReply } from '../owner-inbox';
+import { twoZones } from '../../utils/two-zones';
+import { NOT_PAIRED_FOR } from './device-auth';
+import type { MobileRight } from './device-registry';
 import type { Chat } from '../chats';
 
 /**
@@ -128,15 +132,11 @@ const REFUSED: Record<string, number> = {
  * - Words are cleaned line by line and refused past 4,096 characters, never cut.
  */
 export async function sendMessage(to: { thread: string } | { project: string }, body: unknown): Promise<Answer> {
-  if (!isObject(body)) return bad('A message is an object: its text.');
-  const { text } = body;
-  if (typeof text !== 'string') return bad('A message is text.');
-  if (text.length > ANSWER_MAX) return bad(`A message is at most ${ANSWER_MAX} characters: Tars never cuts the owner's words.`);
-  const words = linesWithoutHidden(text).text.trim();
-  if (!words) return bad('A message says something.');
+  const said = ownersWords(body, 'A message');
+  if ('status' in said) return said;
 
   // Loaded here, as user-questions.ts loads them: the chats bring most of the main process with them.
-  const { allChats, chatById, sendToChat } = await import('../chat-runners');
+  const { allChats, chatById } = await import('../chat-runners');
   let chat: Chat | undefined;
   let about: string;
   if ('thread' in to) {
@@ -144,23 +144,108 @@ export async function sendMessage(to: { thread: string } | { project: string }, 
     if (!chat) return { status: 404, body: { error: 'No thread has this id.' } };
     about = 'a message to a chat';
   } else {
-    const { orchestratorOf, projectName } = await import('../orchestrator-routing');
-    const { pickChat } = await import('../chat-addressing');
     // The fleet's projects and the chats', as the state's rows give their keys: a project whose agents are gone keeps
     // its chats, and is told it has no orchestrator (the Audit's N3 on 4c).
     const projects = [...agents.values()].map((a) => a.projectPath).concat(allChats().map((c) => c.projectPath));
     const projectPath = [...new Set(projects.filter(Boolean))].find((p) => projectKeyOf(p) === to.project);
     if (!projectPath) return { status: 404, body: { error: 'No project of Tars has this key.' } };
-    if (!orchestratorOf(agents, projectPath)) {
-      return { status: 409, body: { error: `Project ${projectName(projectPath)} has no orchestrator in Tars: give one of its agents the orchestrator role.` } };
-    }
-    const inbox = pickChat(allChats(), projectPath, null);
-    if (inbox.kind !== 'chat') return { status: 503, body: { error: 'The project\'s chats are not loaded yet: send it again in a moment.' } };
+    const inbox = await inboxChatOf(projectPath);
+    if ('status' in inbox) return inbox;
     chat = inbox.chat;
     about = 'a message to the project';
   }
-  const sent = await sendToChat(chat.id, words, { sender: { kind: 'user', via: 'phone' }, noNewRunner: true });
+  return typeInto(chat, said.words, said.words, about);
+}
+
+/** The owner's words in a body: cleaned line by line, never cut; 400 past what they may say. */
+function ownersWords(body: unknown, what: 'A message' | 'A reply'): { words: string } | Answer {
+  if (!isObject(body)) return bad(`${what} is an object: its text.`);
+  const { text } = body;
+  if (typeof text !== 'string') return bad(`${what} is text.`);
+  if (text.length > ANSWER_MAX) return bad(`${what} is at most ${ANSWER_MAX} characters: Tars never cuts the owner's words.`);
+  const words = linesWithoutHidden(text).text.trim();
+  if (!words) return bad(`${what} says something.`);
+  return { words };
+}
+
+/** A project's inbox chat: Main, unless the owner made another the inbox; 409 with no orchestrator, as "@project". */
+async function inboxChatOf(projectPath: string): Promise<{ chat: Chat } | Answer> {
+  const { allChats } = await import('../chat-runners');
+  const { orchestratorOf, projectName } = await import('../orchestrator-routing');
+  const { pickChat } = await import('../chat-addressing');
+  if (!orchestratorOf(agents, projectPath)) {
+    return { status: 409, body: { error: `Project ${projectName(projectPath)} has no orchestrator in Tars: give one of its agents the orchestrator role.` } };
+  }
+  const inbox = pickChat(allChats(), projectPath, null);
+  if (inbox.kind !== 'chat') return { status: 503, body: { error: 'The project\'s chats are not loaded yet: send it again in a moment.' } };
+  return { chat: inbox.chat };
+}
+
+/**
+ * `typed` into a chat the window's own way (`sendToChat`, as `chat:send`), after the phone's line, and the owner's
+ * `words` alone recorded as the phone's once Tars took them (S1).
+ */
+async function typeInto(chat: Chat, typed: string, words: string, about: string): Promise<Answer> {
+  const { sendToChat } = await import('../chat-runners');
+  const sent = await sendToChat(chat.id, typed, { sender: { kind: 'user', via: 'phone' }, noNewRunner: true });
   if ('error' in sent) return { status: REFUSED[sent.error] ?? 503, body: { error: sent.reason } };
   ownerWords.record({ text: words, via: 'phone', projectPath: chat.projectPath, chatId: chat.id, about });
   return { status: 200, body: { state: SENT[sent.how] } };
+}
+
+/** What a phone is told when Sentry's go-ahead refuses its answer: 400 for neither word, 409 when decided first. */
+const GO_AHEAD_REFUSED: Record<string, number> = { neither: 400, unknown: 404, decided: 409, deciding: 409 };
+
+/**
+ * `POST /api/mobile/v1/inbox/:id/reply` `{ text }`: the owner's reply to an item of their inbox (`GET /inbox`), which
+ * goes where a reply on Telegram to the same message goes (hermes-relay-routing.ts), by what Tars kept of it
+ * (owner-inbox.ts `to`), never by anything the phone says (PR 4, step 4d):
+ * - to Tars's report: the project's inbox chat; to a message a chat sent: that chat, or the project's inbox chat once
+ *   it is gone; typed after the phone's line under what it answers, the owner's words recorded as the phone's;
+ * - to a question: its answer (`answerQuestion`); to a Sentry go-ahead: its answer, "oui" or "non" (error-triage.ts);
+ *   the first answer wins on whichever channel, and a later one is 409 with what it was (S13);
+ * - to a word from Tars: 409, it reaches nobody; to an item kept before Tars kept where a reply goes: 409.
+ * The route asks for the right to write, which a reply to a report or a message needs; a question's answer and a
+ * go-ahead's need the right to answer too, as their own routes do, or they are 403 before anything is decided (the
+ * Audit's M1 on #806).
+ */
+export async function replyToInbox(id: string, body: unknown, now: number, phone: { rights: readonly MobileRight[] }): Promise<Answer> {
+  const said = ownersWords(body, 'A reply');
+  if ('status' in said) return said;
+  const { words } = said;
+  const found = inboxItemForReply(id, now);
+  if (!found) return { status: 404, body: { error: 'The inbox has no item with this id.' } };
+  if (!found.to) return { status: 409, body: { error: 'Tars kept this message before it kept where a reply goes: reply to it on Telegram.' } };
+  const { ref, projectPath, chatId } = found.to;
+  const split = ref.indexOf(':');
+  const type = split < 0 ? ref : ref.slice(0, split);
+  const refId = split < 0 ? '' : ref.slice(split + 1);
+
+  if ((type === 'question' || type === 'sentry') && !phone.rights.includes('answer')) return { status: 403, body: { error: NOT_PAIRED_FOR } };
+  if (type === 'question') return answerQuestion(refId, { text: words }, now);
+  if (type === 'sentry') {
+    // Loaded here: the triage brings the board and Sentry's client with it.
+    const { answerGoAheadFromPhone } = await import('../error-triage');
+    const answer = await answerGoAheadFromPhone(refId, words, now);
+    if (answer.ok) return { status: 200, body: { state: answer.state, said: linesWithoutHidden(answer.said).text } };
+    return { status: GO_AHEAD_REFUSED[answer.refused] ?? 503, body: { error: linesWithoutHidden(answer.why).text, ...(answer.state ? { state: answer.state } : {}) } };
+  }
+  if (type === 'notice') {
+    return { status: 409, body: { error: 'That was a word from Tars, so a reply reaches nobody. To write to a project, send your message to the project.' } };
+  }
+  if ((type !== 'report' && type !== 'message') || !projectPath) {
+    return { status: 409, body: { error: 'Nothing waits for a reply to that message any more.' } };
+  }
+  const { chatById } = await import('../chat-runners');
+  const own = type === 'message' && chatId ? chatById(chatId) : undefined;
+  let chat = own && own.projectPath === projectPath ? own : undefined;
+  if (!chat) {
+    const inbox = await inboxChatOf(projectPath);
+    if ('status' in inbox) return inbox;
+    chat = inbox.chat;
+  }
+  const when = twoZones(Date.parse(found.item.at));
+  return type === 'report'
+    ? typeInto(chat, `Reply to Tars's report of ${when} on this project:\n${words}`, words, `a reply to Tars's report of ${when}`)
+    : typeInto(chat, `Reply to your message of ${when}:\n${words}`, words, `a reply to a message of ${when}`);
 }

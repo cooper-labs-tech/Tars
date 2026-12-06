@@ -1210,8 +1210,8 @@ Both need the right to write and the act key. Words are cleaned of what does not
 show and refused past 4,096 characters, never cut. They go the window's own way,
 after `Message from the user via phone: `, and are recorded as the owner's words
 with `via: 'phone'`, saying "a message to a chat" or "a message to the project",
-once Tars took them (typed, queued or started): these two routes and the answer
-make both, and nothing else does. A message waits behind what holds the agent's
+once Tars took them (typed, queued or started): these routes, the answer and the
+reply below make both, and nothing else does. A message waits behind what holds the agent's
 field, such as a draft or Tars's own previous message settling, and the phone is
 told `queued`. While the agent waits on a permission or a question, a message is
 refused, as the window refuses it (409, the reason says to answer it first), and
@@ -1220,6 +1220,30 @@ asleep, is started on its own conversation, in its own mode; a chat with no
 agent yet is given none from a phone (409): only the window makes an agent. A
 project whose agents are gone, its chats kept, is told it has no orchestrator
 (409).
+
+`POST /api/mobile/v1/inbox/:id/reply` replies to an item of the inbox, with the
+right to write and the act key, and goes where a reply on Telegram to the same
+message goes. Where that is, Tars kept with the item when the relay took it (the
+message's ref, its project's path, the chat it came from), in the same 0600
+file, and neither a phone nor the window ever reads it: the phone names the
+item, never where its reply goes. A reply to Tars's report goes to the
+project's inbox chat; to a message a chat sent, to that chat, or to the inbox
+chat once that chat is gone; both after the phone's line, under what they
+answer, the owner's words alone recorded as theirs. A reply to a question is
+its answer, as above, and a reply to a Sentry go-ahead its "oui" or "non": both
+need the right to answer as well, as the questions' own route does, and a phone
+paired without it is refused (403) before anything is decided. A go-ahead is
+decided as on Telegram: the first answer wins on whichever channel, an answer
+given while another waits for the board to archive the task is refused and told
+to reply again should that one fail, and a later one is a 409 saying what was
+decided. Each write of the go-aheads reads the file again and changes only what
+it owns, with no wait in between, so an answer given while the triage waits for
+Sentry, the board or the relay is never written over; a request goes only while
+the file still says its go-ahead asks, and a "oui" the file cannot record hands
+nothing on. Neither word is a 400,
+and nothing is sent on the relay for a phone's answer. A reply to a word from Tars reaches
+nobody (409), and so does one to an item kept before Tars kept where a reply
+goes.
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of

@@ -399,13 +399,38 @@ function writeGoAheads(file: string, goAheads: GoAheads, now: number): void {
   writeSecretFileSync(file, JSON.stringify(goAheads));
 }
 
+/**
+ * Every write of the go-aheads: the file read again, `change` applied to what it holds now, and written, with no wait
+ * in between, so a step that waited (for Sentry, the board or the relay) never writes back its copy from before the
+ * wait over an answer given meanwhile; each step changes only what it owns (the Audit's M2 on #806). Nothing is
+ * written when the file cannot be read.
+ */
+function updateGoAheads<T>(file: string, now: number, change: (goAheads: GoAheads) => T): { done: T } | { broken: string } {
+  const read = readGoAheads(file);
+  if ('broken' in read) return read;
+  const done = change(read.goAheads);
+  writeGoAheads(file, read.goAheads, now);
+  return { done };
+}
+
+/** A request just sent: its go-ahead marked asked, if it is still asking. */
+const markAsked = (id: string, now: number) => (goAheads: GoAheads): void => {
+  const asking = goAheads.issues[id];
+  if (asking?.state === 'asking') asking.askedAt = now;
+};
+
 /** Asks the user about each go-ahead that has not gone, or that waited in the relay's outbox and expired unsent. */
 async function askWhatWaits(deps: TriageDeps, relay: TriageRelay, now: number, log: (line: string) => void): Promise<void> {
   const file = goAheadFileOf(deps);
   const read = readGoAheads(file);
   if ('broken' in read) return;
-  for (const [id, g] of Object.entries(read.goAheads.issues)) {
-    if (g.state !== 'asking') continue;
+  for (const id of Object.keys(read.goAheads.issues)) {
+    // Read again before each request, with no wait before the send: a go-ahead a phone decided while an earlier
+    // request waited for the relay is not asked about from the copy read before (the Audit's N3 on #806).
+    const current = readGoAheads(file);
+    if ('broken' in current) return;
+    const g = current.goAheads.issues[id];
+    if (g?.state !== 'asking') continue;
     const expired = g.askedAt > 0 && g.askedAt < now - ASK_WAITS_MS && !relay.wasSent(`sentry:${id}`);
     if (g.askedAt > 0 && !expired) continue;
     let result: RelaySendResult;
@@ -419,8 +444,7 @@ async function askWhatWaits(deps: TriageDeps, relay: TriageRelay, now: number, l
       log(`Sentry ${g.name}: the go-ahead could not be asked (${result.reason})`);
       continue;
     }
-    g.askedAt = now;
-    writeGoAheads(file, read.goAheads, now);
+    updateGoAheads(file, now, markAsked(id, now));
   }
 }
 
@@ -443,12 +467,10 @@ async function giveNote(deps: TriageDeps, file: string, id: string, g: GoAhead):
     giving.delete(id);
   }
   if (delivery === 'typed') {
-    const read = readGoAheads(file);
-    const told = 'broken' in read ? undefined : read.goAheads.issues[id];
-    if (told?.noteOwed && 'goAheads' in read) {
-      told.noteOwed = false;
-      writeGoAheads(file, read.goAheads, (deps.now ?? Date.now)());
-    }
+    updateGoAheads(file, (deps.now ?? Date.now)(), (goAheads) => {
+      const told = goAheads.issues[id];
+      if (told?.noteOwed) told.noteOwed = false;
+    });
   }
   return delivery;
 }
@@ -468,65 +490,95 @@ function deliverOwed(deps: TriageDeps): void {
 /** How long the user's answer waits for the note to be typed before it is told the note is on its way. */
 const NOTE_WAIT_MS = 10_000;
 
-/** The user's answer to a request: hands the task on, archives it, or asks again. */
-async function answerGoAhead(deps: TriageDeps, relay: TriageRelay, reply: RelayReply, now: number): Promise<void> {
+/** What became of an answer: decided, with the words that say so, or refused, with why, and what it was if decided. */
+export type GoAheadAnswer =
+  | { ok: true; state: 'released' | 'archived'; said: string; projectPath: string }
+  | {
+    ok: false;
+    refused: 'broken' | 'unknown' | 'decided' | 'deciding' | 'neither' | 'not-archived' | 'not-running';
+    why: string;
+    state?: 'released' | 'archived';
+    projectPath?: string;
+  };
+
+/**
+ * The go-aheads an answer is deciding, while it waits (the board archiving the task): an answer on the other channel
+ * meanwhile is refused, so the first answer wins on whichever channel, Telegram or a phone (the Audit's S13).
+ */
+const deciding = new Set<string>();
+
+/** An answer refused because the list of go-aheads cannot be read: nothing decided. */
+const unreadable = (broken: string): GoAheadAnswer =>
+  ({ ok: false, refused: 'broken', why: `Tars cannot read its list of Sentry go-aheads (${broken}), so your reply changes nothing.` });
+
+/**
+ * The user's answer to a request, from Telegram or a phone: hands the task on, archives it, or is refused. An answer
+ * that is neither word is asked again on Telegram (`askAgain`); a phone is told, and nothing is sent.
+ */
+async function decide(deps: TriageDeps, id: string, text: string, now: number, askAgain?: TriageRelay): Promise<GoAheadAnswer> {
   const file = goAheadFileOf(deps);
   const read = readGoAheads(file);
-  if ('broken' in read) {
-    await relay.tellUser(`Tars cannot read its list of Sentry go-aheads (${read.broken}), so your reply changes nothing.`, reply.projectPath || undefined, now);
-    return;
-  }
-  const id = reply.refId;
+  if ('broken' in read) return unreadable(read.broken);
   const g = /^\d{1,20}$/.test(id) ? read.goAheads.issues[id] : undefined;
-  if (!g) {
-    await relay.tellUser('Tars is not waiting for an answer to that Sentry message, so your reply changes nothing.', reply.projectPath || undefined, now);
-    return;
-  }
+  if (!g) return { ok: false, refused: 'unknown', why: 'Tars is not waiting for an answer to that Sentry message, so your reply changes nothing.' };
   const project = path.basename(g.project);
   if (g.state !== 'asking') {
     const done = g.state === 'released' ? `handed to the orchestrator of ${project}` : 'archived';
-    await relay.tellUser(`Sentry ${g.name} was already ${done}, so your reply changes nothing.`, g.project, now);
-    return;
+    return { ok: false, refused: 'decided', state: g.state, why: `Sentry ${g.name} was already ${done}, so your reply changes nothing.`, projectPath: g.project };
   }
-  const verdict = verdictOf(reply.text);
+  if (deciding.has(id)) {
+    // Said to try again (the Audit's N2 on #806): should the board refuse the first answer, the request stays open.
+    return { ok: false, refused: 'deciding', why: `Sentry ${g.name} is being decided by an answer given before yours, so your reply changes nothing now. If that answer fails, the request stays open: reply again then.`, projectPath: g.project };
+  }
+  const verdict = verdictOf(text);
   if (verdict === null) {
-    const result = await relay.send({
-      text: `Reply "oui" or "non" to this message.\n${g.request}`, kind: 'sentry', ref: `sentry:${id}`,
-      projectPath: g.project, expiresAt: now + ASK_WAITS_MS,
-    }, now);
-    if (result.state !== 'refused') {
-      g.askedAt = now;
-      writeGoAheads(file, read.goAheads, now);
+    if (askAgain) {
+      const result = await askAgain.send({
+        text: `Reply "oui" or "non" to this message.\n${g.request}`, kind: 'sentry', ref: `sentry:${id}`,
+        projectPath: g.project, expiresAt: now + ASK_WAITS_MS,
+      }, now);
+      if (result.state !== 'refused') updateGoAheads(file, now, markAsked(id, now));
     }
-    return;
+    return { ok: false, refused: 'neither', why: `Sentry ${g.name} is answered "oui" or "non".`, projectPath: g.project };
   }
   if (verdict === 'no') {
-    const hermes = deps.hermes();
+    deciding.add(id);
     let refusal = '';
-    if (!hermes) refusal = 'Hermes is not configured';
-    else if ('unusable' in hermes) refusal = hermes.unusable;
-    else {
-      try {
-        const archived = await hermes.update(g.task, { status: 'archived' });
-        if (!archived.success) refusal = archived.error || 'refused';
-      } catch (err) {
-        refusal = `Hermes did not answer: ${messageOf(err)}`;
+    try {
+      const hermes = deps.hermes();
+      if (!hermes) refusal = 'Hermes is not configured';
+      else if ('unusable' in hermes) refusal = hermes.unusable;
+      else {
+        try {
+          const archived = await hermes.update(g.task, { status: 'archived' });
+          if (!archived.success) refusal = archived.error || 'refused';
+        } catch (err) {
+          refusal = `Hermes did not answer: ${messageOf(err)}`;
+        }
       }
+      if (!refusal) {
+        // Read again after the wait: another go-ahead decided meanwhile is kept as it was decided.
+        const after = updateGoAheads(file, now, (goAheads) => {
+          const decided = goAheads.issues[id];
+          if (!decided) return false;
+          decided.state = 'archived';
+          decided.decidedAt = now;
+          return true;
+        });
+        if ('broken' in after || !after.done) refusal = 'Tars could not read its list of Sentry go-aheads again';
+      }
+    } finally {
+      deciding.delete(id);
     }
     if (refusal) {
-      await relay.tellUser(`Sentry ${g.name}: its task is not archived (${refusal}). It stays parked; reply "non" again to try again.`, g.project, now);
-      return;
+      return { ok: false, refused: 'not-archived', why: `Sentry ${g.name}: its task is not archived (${refusal}). It stays parked; reply "non" again to try again.`, projectPath: g.project };
     }
-    g.state = 'archived';
-    g.decidedAt = now;
-    writeGoAheads(file, read.goAheads, now);
-    await relay.tellUser(`Sentry ${g.name}: its task ${g.task} is archived.`, g.project, now);
-    return;
+    return { ok: true, state: 'archived', said: `Sentry ${g.name}: its task ${g.task} is archived.`, projectPath: g.project };
   }
-  g.state = 'released';
-  g.decidedAt = now;
-  g.noteOwed = true;
-  writeGoAheads(file, read.goAheads, now);
+  // In the same stretch as the read above, with no wait: a second answer, on either channel, finds it released. A list
+  // that cannot be read again hands nothing on, the file still saying it asks (the Audit's N4 on #806).
+  const released = updateGoAheads(file, now, (goAheads) => { goAheads.issues[id] = { ...g, state: 'released', decidedAt: now, noteOwed: true }; });
+  if ('broken' in released) return { ...unreadable(released.broken), projectPath: g.project };
   // Owed on disk from here: whatever happens to Tars, it is given once typed.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const delivery = await Promise.race([
@@ -535,18 +587,38 @@ async function answerGoAhead(deps: TriageDeps, relay: TriageRelay, reply: RelayR
   ]);
   clearTimeout(timer);
   if (delivery === 'typed') {
-    await relay.tellUser(`Sentry ${g.name}: handed to the orchestrator of ${project}, who gives it to QA or the Audit.`, g.project, now);
-    return;
+    return { ok: true, state: 'released', said: `Sentry ${g.name}: handed to the orchestrator of ${project}, who gives it to QA or the Audit.`, projectPath: g.project };
   }
   const why = delivery === 'no-orchestrator' ? `${project} has no orchestrator; it gets the task once there is one`
     : delivery === 'not-running' ? `the orchestrator of ${project} is not running; it gets the task once it runs`
     : delivery === 'not-now' ? `the orchestrator of ${project} is at work; it gets the task when its turn ends`
     : `the orchestrator of ${project} gets the task as soon as its terminal takes it`;
-  await relay.tellUser(`Sentry ${g.name}: ${why}.`, g.project, now);
+  return { ok: true, state: 'released', said: `Sentry ${g.name}: ${why}.`, projectPath: g.project };
+}
+
+/** The user's answer on Telegram, and what became of it said there; an answer that is neither word is asked again. */
+async function answerGoAhead(deps: TriageDeps, relay: TriageRelay, reply: RelayReply, now: number): Promise<void> {
+  const answer = await decide(deps, reply.refId, reply.text, now, relay);
+  if (!answer.ok && answer.refused === 'neither') return;
+  await relay.tellUser(answer.ok ? answer.said : answer.why, answer.projectPath ?? (reply.projectPath || undefined), now);
+}
+
+/** The triage's deps, given by listenForGoAheads: what a phone's answer is decided with. */
+let listening: TriageDeps | null = null;
+
+/**
+ * A paired phone's answer to a request (`POST /api/mobile/v1/inbox/:id/reply`, mobile/phone-acts.ts): decided as an
+ * answer on Telegram is, the first answer winning on whichever channel (S13); what became of it is the phone's to
+ * say, and nothing is sent on the relay, not even a request asked again.
+ */
+export function answerGoAheadFromPhone(issueId: string, text: string, now: number = Date.now()): Promise<GoAheadAnswer> {
+  if (!listening) return Promise.resolve({ ok: false, refused: 'not-running', why: 'The Sentry triage is not running, so Tars takes no answer to a go-ahead now.' });
+  return decide(listening, issueId, text, now);
 }
 
 /** Takes the user's answers to the requests, and hands on the notes owed whenever an agent's state changes. */
 export function listenForGoAheads(deps: TriageDeps): void {
+  listening = deps;
   const relay = deps.relay;
   if (!relay) return;
   relay.onReply('sentry', (reply, now) => answerGoAhead(deps, relay, reply, now));
@@ -577,7 +649,6 @@ export async function triageOnce(deps: TriageDeps): Promise<TriageResult> {
   if ('broken' in goAheadRead) {
     return { ran: false, why: `${goAheadFile} cannot be read (${goAheadRead.broken}): nothing is filed until it is repaired or removed` };
   }
-  const { goAheads } = goAheadRead;
 
   const file = deps.seenFile ?? path.join(DATA_DIR, 'error-triage.json');
   const read = readStore(file);
@@ -620,10 +691,15 @@ export async function triageOnce(deps: TriageDeps): Promise<TriageResult> {
       store.filed.push(now);
       filed.push({ task: result.id, name: nameOf(issue) });
       // Kept before the issue is marked filed, so that a stop in between leaves a request to ask, never a task
-      // nobody is asked about.
-      goAheads.issues[issue.id] = { task: result.id, name: nameOf(issue), project, request: requestFor(issue, project), state: 'asking', askedAt: 0 };
+      // nobody is asked about. Added to the file as it is after the waits for Sentry and the board, alone: an answer
+      // given meanwhile stays (the Audit's M2 on #806).
+      const asking: GoAhead = { task: result.id, name: nameOf(issue), project, request: requestFor(issue, project), state: 'asking', askedAt: 0 };
       try {
-        writeGoAheads(goAheadFile, goAheads, now);
+        const kept = updateGoAheads(goAheadFile, now, (goAheads) => { goAheads.issues[issue.id] = asking; });
+        if ('broken' in kept) {
+          error = `${goAheadFile} cannot be read (${kept.broken}): nothing more is filed until it is repaired or removed`;
+          break;
+        }
       } catch (err) {
         error = `the list of go-aheads cannot be written (${messageOf(err)}): nothing more is filed until it can`;
         break;

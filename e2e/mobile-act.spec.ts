@@ -58,11 +58,16 @@ import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
  *    has its Main at once, read in the main process before the window lists the chats again: chat 1, its runner the
  *    new orchestrator, the inbox; a phone's message to the project, by the key its state gives, then starts that
  *    orchestrator with it, under the phone's line (200, `started`).
+ * Asserted, a reply to an item of the owner's inbox (PR 4, step 4d; S13):
+ * 5. the inbox holds a message the project's orchestrator sent the owner and a Sentry go-ahead already decided on
+ *    Telegram (archived), as Tars keeps them in ~/.tars-private; the phone lists them, and never reads where a reply
+ *    goes; its reply to the message starts that orchestrator with it, under the phone's line and under what it answers
+ *    (200, `started`); its "oui" to the go-ahead is 409, saying it was archived, and the go-aheads' list is unchanged.
  * The artefact: values.json (every status, decision and prompt), the app's trace with E2E_TRACE=on.
  * Red before the code: the door has no act route, so every act is a bare 404 (4a); no route answers a question (4b);
  * no route takes a message (4c). Before the Audit's S1 on 4c, a message to an agent waiting on a permission was a 503.
  * Before Main was made at the naming, the project had no chat until a window listed them, and the phone's message was
- * a 503, "not loaded yet".
+ * a 503, "not loaded yet". Before 4d, no route takes a reply: a bare 404 for both.
  */
 
 type Started = { ok: true; code: string; display: string; qr: string } | { ok: false; why: string };
@@ -639,6 +644,76 @@ test("a project whose orchestrator is named after the launch has its Main at onc
     expect(got()).toMatch(/Message from the user via phone: [\s\S]*PHONE-SIX for the new lead/);
     expect(a.prompts).toEqual(['Send for atlas: PHONE-SIX for the new lead']);
     expect(a.unverified).toEqual([]);
+  } finally {
+    await run.app.close();
+    await removeHome(sb.home);
+  }
+});
+
+test("a phone's reply to its inbox reaches the orchestrator that wrote, a go-ahead decided on Telegram first is a 409, and one paired without the right to answer is refused it", async () => {
+  test.setTimeout(240_000);
+  const sb = sandbox('dorothy-e2e-mobile-act-reply-', 31641);
+  const project = path.join(sb.home, 'projects', 'atlas');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(sb.home, '.tars', 'agents.json'), JSON.stringify([{
+    id: 'lead', name: 'Atlas Lead', character: 'robot', provider: 'claude', status: 'idle', role: 'orchestrator',
+    projectPath: project, skills: [], cliPath: recorder(sb.home),
+    createdAt: '2026-12-06T08:00:00.000Z', lastActivity: '2026-12-06T08:00:00.000Z',
+  }], null, 2));
+  // As Tars keeps them: the orchestrator's message the relay took (send_telegram), and a Sentry request the relay took,
+  // answered "non" on Telegram, so archived.
+  const priv = path.join(sb.home, '.tars-private');
+  fs.mkdirSync(priv, { recursive: true, mode: 0o700 });
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const message = '9f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
+  const sentry = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d';
+  fs.writeFileSync(path.join(priv, 'owner-inbox.json'), JSON.stringify([
+    { id: message, at, kind: 'report', project: 'atlas', from: { kind: 'agent', id: 'lead', name: 'Atlas Lead' }, text: 'Release notes drafted.', to: { ref: 'message:m-atlas-1', projectPath: project } },
+    { id: sentry, at, kind: 'sentry', project: 'atlas', from: { kind: 'tars' }, text: 'Sentry, a new error in Tars: TARS-7, 2 events.', to: { ref: 'sentry:4007', projectPath: project } },
+  ]), { mode: 0o600 });
+  const goAheads = JSON.stringify({
+    version: 1,
+    issues: { 4007: { task: 't_7', name: 'TARS-7', project, request: 'Sentry, a new error in Tars: TARS-7.', state: 'archived', askedAt: 1, decidedAt: Date.now() - 30_000 } },
+  });
+  fs.writeFileSync(path.join(priv, 'sentry-go-aheads.json'), goAheads, { mode: 0o600 });
+  const run = await launch(sb);
+  try {
+    const { page } = run;
+    const a = new FakePhone({ base: sb.url, name: 'Phone A' });
+    await pair(page, a, ['read', 'write', 'answer']);
+    // Paired to write, not to answer: a go-ahead is not its to decide, through a reply either (the Audit's M1 on #806).
+    const b = new FakePhone({ base: sb.url, name: 'Phone B' });
+    await pair(page, b, ['read', 'write']);
+    await pastFirstMinute(a);
+
+    const listed = await a.request('GET', '/api/mobile/v1/inbox');
+    const items = (listed.body?.items ?? []) as Array<Record<string, unknown>>;
+    const reply = await a.perform(actPrompt('Reply', 'Atlas Lead', 'PHONE-SEVEN ship the notes'), 'POST', `/api/mobile/v1/inbox/${message}/reply`, { text: 'PHONE-SEVEN ship the notes' });
+    const unanswerable = await b.perform(actPrompt('Reply', 'Tars', 'oui'), 'POST', `/api/mobile/v1/inbox/${sentry}/reply`, { text: 'oui' });
+    const oui = await a.perform(actPrompt('Reply', 'Tars', 'oui'), 'POST', `/api/mobile/v1/inbox/${sentry}/reply`, { text: 'oui' });
+    const said = {
+      reply: { status: reply.status, body: reply.body, signed: reply.signed },
+      unanswerable: { status: unanswerable.status, body: unanswerable.body, signed: unanswerable.signed },
+      oui: { status: oui.status, body: oui.body, signed: oui.signed },
+    };
+    sb.keep({ items, ...said, prompts: a.prompts, promptsOfB: b.prompts });
+    expect(items.map((i) => i.id).sort()).toEqual([message, sentry].sort());
+    expect(items.every((i) => !('to' in i))).toBe(true);
+    expect(JSON.stringify(items)).not.toContain(project);
+    expect(said.reply).toEqual({ status: 200, body: { state: 'started' }, signed: true });
+    expect(said.unanswerable).toEqual({ status: 403, body: { error: 'This phone was not paired with that right.' }, signed: true });
+    expect(said.oui).toMatchObject({ status: 409, body: { state: 'archived', error: expect.stringMatching(/TARS-7[\s\S]*already archived/) }, signed: true });
+    expect(fs.readFileSync(path.join(priv, 'sentry-go-aheads.json'), 'utf8')).toBe(goAheads);
+
+    const got = () => ['argv.txt', 'received.txt'].map((f) => path.join(sb.home, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8')).join('');
+    await expect.poll(() => got().includes('PHONE-SEVEN ship the notes'), { timeout: 30_000 }).toBe(true);
+    sb.keep({ got: got() });
+    // Started by the reply, the orchestrator has it in its command line, which the recorder writes as JSON: a line break
+    // there is the two characters \n. Typed into a running one, it is a line break.
+    expect(got()).toMatch(/Message from the user via phone: [\s\S]*Reply to your message of [^\n"]*:(?:\s|\\n)*PHONE-SEVEN ship the notes/);
+    expect(got()).not.toContain('Release notes drafted.');
+    expect(a.unverified).toEqual([]);
+    expect(b.unverified).toEqual([]);
   } finally {
     await run.app.close();
     await removeHome(sb.home);
