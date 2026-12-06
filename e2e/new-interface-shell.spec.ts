@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, stepShot } from './fixture.mjs';
+import { hideDevIndicator, launchSandboxed, recordValues, stepShot } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -55,6 +55,7 @@ test('the shell of the frames: six page icons named on hover, Tars first, no mad
   const seen: Record<string, unknown> = {};
   try {
     const page = await app.firstWindow();
+    await hideDevIndicator(page);
     page.on('pageerror', e => pageErrors.push(String(e)));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${DEV_URL}/chats`, { waitUntil: 'domcontentloaded' });
