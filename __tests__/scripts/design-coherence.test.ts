@@ -8,8 +8,15 @@ import { makeUnreadable } from '../setup/file-access';
 /**
  * scripts/design-coherence.mjs, the second half of `npm run lint:design`: the
  * design's three copies of its colour tokens must say the same thing. They are
- * DESIGN.md (its front matter and its Colors table), src/app/globals.css
- * (light on :root, dark on .dark) and design/modern-a.pen (its b-* variables).
+ * DESIGN.md (its front matter, and its Colors table, which names each token's
+ * `.pen` variable and CSS variables), src/app/globals.css (light on :root,
+ * dark on .dark) and design/modern-a.pen (its b-* variables).
+ *
+ * DESIGN.md is read in #777's format. The values are written once, in the
+ * front matter, where one token may name another (`status-idle:
+ * "{text-muted}"`). The table pairs each token with its `.pen` variable and
+ * its CSS variables, and may repeat the values in Dark and Light columns so it
+ * reads on its own: when it does, they are compared too.
  *
  * Run on throwaway trees, never on the repository's own files, so the drift
  * the repository has today cannot decide whether the check works.
@@ -19,8 +26,14 @@ import { makeUnreadable } from '../setup/file-access';
  * DESIGN.md with itself
  *   1. a token in the front matter and not in the Colors table passes;
  *   2. a row of the table that the front matter lacks passes;
- *   3. the front matter and the table give a token two values in one theme,
- *      and it passes.
+ *   3. the table repeats a value that differs from the front matter's, and it
+ *      passes;
+ *  21. a reference (`{text-muted}`) is not resolved, or is resolved in the
+ *      other theme, so the token is read as "not a colour" or as the wrong one;
+ *  22. a reference to a token the theme lacks, or a chain of references that
+ *      loops, is read as a colour (or hangs) instead of an unreadable copy;
+ *  23. a table without Dark and Light (each value once) is refused, or passes
+ *      without its values being compared to anything.
  * DESIGN.md to globals.css
  *   4. a row names a CSS variable globals.css never defines, and it passes;
  *   5. a variable differs in light (:root) and it passes;
@@ -32,24 +45,30 @@ import { makeUnreadable } from '../setup/file-access';
  *   9. a var() chain that loops hangs the check.
  * globals.css to DESIGN.md
  *  10. globals.css defines a colour no token lists, and it passes;
- *  11. a variable that is not a colour (a radius) is reported as a missing token.
- * DESIGN.md to the .pen
- *  12. a token's paired b-* variable is missing from the .pen, and it passes;
- *  13. a token no b-* variable is paired with passes (the pairing is a list in
- *      the script, because the names differ: b-line is border);
+ *  11. a variable that is not a colour (a radius, a number, a duration, a font)
+ *      is reported as a missing token;
+ *  24. a colour the check cannot spell as hex (white, transparent, hsl(),
+ *      oklch(), color-mix()) is read as "not a colour": unlisted, it is never
+ *      asked for a row; listed, it is never compared.
+ * DESIGN.md to the .pen (the pairing is the table's `.pen` column)
+ *  12. a row's `.pen` variable is missing from the .pen, and it passes;
+ *  13. a row that names no `.pen` variable passes;
  *  14. a b-* value differs in one theme, and it passes;
- *  15. a b-* variable without a value for a theme passes.
+ *  15. a b-* variable without a value for a theme passes;
+ *  25. the pairing is not the table's: a token whose row pairs it with a new
+ *      variable is refused because a list kept elsewhere does not know it, or a
+ *      row that changes its variable is still compared with the old one.
  * The .pen to DESIGN.md
- *  16. a b-* variable whose token the table lacks passes;
- *  17. a b-* variable the pairing does not know passes.
+ *  16. a b-* variable no row names passes.
  * Spelling
  *  18. the same colour spelt another way is reported: case, `#000000` @ 70%
  *      against #000000B3, rgba() against hex.
  * Reading
  *  19. a copy that is missing, unreadable or not what it should be (the .pen not
- *      JSON or without variables, DESIGN.md without its colours or its table, a
- *      value that is not a colour, globals.css without :root or .dark) is read
- *      as "nothing to compare" and passes;
+ *      JSON or without variables, DESIGN.md without its colours, its table or
+ *      the table's `.pen` column, a value that is neither a colour nor a
+ *      reference, globals.css without :root or .dark) is read as "nothing to
+ *      compare" and passes;
  *  20. only the first difference is printed, so fixing one hides the next.
  *
  * Exit codes: 0 the copies agree, 1 they differ (each difference on a line),
@@ -65,20 +84,36 @@ afterAll(() => {
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-type Token = { name: string; dark: string; light: string; tableDark?: string; tableLight?: string; css: string };
+type Token = {
+  name: string;
+  dark: string; // the colour, for the table's columns and the other copies
+  light: string;
+  fmDark?: string; // what the front matter writes, when it is not the colour (a reference)
+  fmLight?: string;
+  tableDark?: string;
+  tableLight?: string;
+  pen: string; // the `.pen` cell's variable, '' for none
+  css: string;
+};
 
-/** A small but real set: an alias (status-idle), an alpha in each spelling, and the names the .pen pairs. */
+/** A small but real set: an alias (status-idle, which shares b-text-3), an alpha in each spelling. */
 const TOKENS: Token[] = [
-  { name: 'bg', dark: '#0E0E0D', light: '#FBFAF7', css: '`--background`, `--bg-primary`' },
-  { name: 'accent', dark: '#FF9E42', light: '#C76A0E', css: '`--primary`, `--accent`, `--ring`' },
-  { name: 'text-muted', dark: '#8A857D', light: '#6B665E', css: '`--text-muted`' },
-  { name: 'status-idle', dark: '#8A857D', light: '#6B665E', css: '`--color-status-idle` → `--text-muted`' },
-  { name: 'scrim', dark: '#000000B3', light: '#17161466', tableDark: '`#000000` @ 70%', tableLight: '`#171614` @ 40%', css: '`--scrim`' },
+  { name: 'bg', dark: '#0E0E0D', light: '#FBFAF7', pen: 'b-bg', css: '`--background`, `--bg-primary`' },
+  { name: 'accent', dark: '#FF9E42', light: '#C76A0E', pen: 'b-accent', css: '`--primary`, `--accent`, `--ring`' },
+  { name: 'text-muted', dark: '#8A857D', light: '#6B665E', pen: 'b-text-3', css: '`--text-muted`' },
+  { name: 'status-idle', dark: '#8A857D', light: '#6B665E', pen: 'b-text-3', css: '`--color-status-idle` → `--text-muted`' },
+  { name: 'scrim', dark: '#000000B3', light: '#17161466', tableDark: '`#000000` @ 70%', tableLight: '`#171614` @ 40%', pen: 'b-scrim', css: '`--scrim`' },
 ];
 
-function designMd(tokens = TOKENS): string {
-  const fm = (theme: 'dark' | 'light') => tokens.map((t) => `    ${t.name}: "${t[theme]}"`).join('\n');
-  const rows = tokens.map((t) => `| \`${t.name}\` | ${t.tableDark ?? `\`${t.dark}\``} | ${t.tableLight ?? `\`${t.light}\``} | ${t.css} | What it is for |`);
+const withRefs = (tokens = TOKENS): Token[] => tokens.map((t) => (t.name === 'status-idle' ? { ...t, fmDark: '{text-muted}', fmLight: '{text-muted}' } : t));
+
+/** DESIGN.md in #777's format; `values: false` is its each-value-once table, with no Dark and no Light. */
+function designMd(tokens = TOKENS, { values = true } = {}): string {
+  const fm = (theme: 'dark' | 'light') => tokens.map((t) => `    ${t.name}: "${(theme === 'dark' ? t.fmDark : t.fmLight) ?? t[theme]}"`).join('\n');
+  const penCell = (t: Token) => (t.pen ? `\`${t.pen}\`` : '');
+  const rows = tokens.map((t) => (values
+    ? `| \`${t.name}\` | ${t.tableDark ?? `\`${t.dark}\``} | ${t.tableLight ?? `\`${t.light}\``} | ${penCell(t)} | ${t.css} | \`bg-x\` | What it is for |`
+    : `| \`${t.name}\` | ${penCell(t)} | ${t.css} | \`bg-x\` | What it is for |`));
   return [
     '---',
     'name: Tars',
@@ -101,8 +136,8 @@ function designMd(tokens = TOKENS): string {
     '',
     'The tokens live in `src/app/globals.css`.',
     '',
-    '| Token | Dark | Light | CSS variable(s) | Used for |',
-    '|---|---|---|---|---|',
+    values ? '| Token | Dark | Light | `.pen` | CSS variable(s) | Tailwind | Used for |' : '| Token | `.pen` | CSS variable(s) | Tailwind | Used for |',
+    values ? '|---|---|---|---|---|---|---|' : '|---|---|---|---|---|',
     ...rows,
     '',
     'The accent does not change in dark.',
@@ -136,6 +171,10 @@ const GLOBALS_CSS = `@import "tailwindcss";
   --status-idle: var(--text-muted);
   --scrim: rgba(23, 22, 20, 0.4);   /* #17161466 */
   --radius-note: 0px;               /* not a colour */
+  --leading-note: 1.45;
+  --ease-note: 200ms;
+  --font-note: "Geist", ui-sans-serif, sans-serif;
+  --outline-note: none;
 }
 
 .dark {
@@ -162,14 +201,15 @@ const GLOBALS_CSS = `@import "tailwindcss";
 
 type PenVar = { type: string; value: string | Array<{ value: string; theme: { mode: string } }> };
 
+const penVar = (dark: string, light: string): PenVar => ({ type: 'color', value: [{ value: dark, theme: { mode: 'dark' } }, { value: light, theme: { mode: 'light' } }] });
+
 function penVars(): Record<string, PenVar> {
-  const v = (dark: string, light: string): PenVar => ({ type: 'color', value: [{ value: dark, theme: { mode: 'dark' } }, { value: light, theme: { mode: 'light' } }] });
   return {
-    'b-bg': v('#0E0E0D', '#FBFAF7'),
-    'b-accent': v('#FF9E42', '#C76A0E'),
-    'b-text-3': v('#8A857D', '#6B665E'),
-    'b-scrim': v('#000000B3', '#17161466'),
-    'a-old': v('#123456', '#654321'), // not b-*: another direction's, never read
+    'b-bg': penVar('#0E0E0D', '#FBFAF7'),
+    'b-accent': penVar('#FF9E42', '#C76A0E'),
+    'b-text-3': penVar('#8A857D', '#6B665E'),
+    'b-scrim': penVar('#000000B3', '#17161466'),
+    'a-old': penVar('#123456', '#654321'), // not b-*: another direction's, never read
   };
 }
 
@@ -208,6 +248,10 @@ function once(text: string, from: string, to: string): string {
   return text.slice(0, at) + to + text.slice(at + from.length);
 }
 
+/** A glow token, in every copy: a name no list of the script could know. */
+const GLOW: Token = { name: 'glow', dark: '#ABCDEF', light: '#FEDCBA', pen: 'b-glow', css: '`--glow`' };
+const GLOW_CSS = once(once(GLOBALS_CSS, '  --radius-note: 0px;', '  --radius-note: 0px;\n  --glow: #FEDCBA;'), '  --scrim: #000000B3;', '  --scrim: #000000B3;\n  --glow: #ABCDEF;');
+
 describe('design coherence: copies that agree', () => {
   it('passes, and says what it compared', () => {
     const r = check(tree());
@@ -215,12 +259,34 @@ describe('design coherence: copies that agree', () => {
     expect(r.code, r.out).toBe(0);
   });
 
+  it('passes on the each-value-once table, with no Dark and no Light (23)', () => {
+    const r = check(tree({ design: designMd(TOKENS, { values: false }) }));
+    expect(r.out).toMatch(/5 tokens/);
+    expect(r.code, r.out).toBe(0);
+  });
+
+  it('resolves a reference in the front matter, within its theme (21)', () => {
+    // status-idle is "{text-muted}" in both themes: #8A857D in dark, #6B665E in light, which
+    // globals.css and the .pen say. Resolved in the other theme, dark would read #6B665E.
+    for (const values of [true, false]) {
+      const r = check(tree({ design: designMd(withRefs(), { values }) }));
+      expect(r.code, `values: ${values}\n${r.out}`).toBe(0);
+    }
+  });
+
   it('reads the same colour spelt another way as the same (18)', () => {
     // The clean tree already spells them apart: #fbfaf7, rgba(23, 22, 20, 0.4) for #17161466,
-    // `#000000` @ 70% for #000000B3. Here the .pen says the scrim in rgb terms too.
+    // `#000000` @ 70% for #000000B3. Here the .pen says the scrim in lower case too.
     const vars = penVars();
-    vars['b-scrim'] = { type: 'color', value: [{ value: '#000000b3', theme: { mode: 'dark' } }, { value: '#17161466', theme: { mode: 'light' } }] };
+    vars['b-scrim'] = penVar('#000000b3', '#17161466');
     const r = check(tree({ pen: pen(vars) }));
+    expect(r.code, r.out).toBe(0);
+  });
+
+  it('takes the pairing from the table: a token no list knows passes when its copies agree (25)', () => {
+    const vars = { ...penVars(), 'b-glow': penVar('#ABCDEF', '#FEDCBA') };
+    const r = check(tree({ design: designMd([...TOKENS, GLOW]), css: GLOW_CSS, pen: pen(vars) }));
+    expect(r.out).toMatch(/6 tokens/);
     expect(r.code, r.out).toBe(0);
   });
 });
@@ -240,13 +306,23 @@ describe('design coherence: DESIGN.md with itself', () => {
     expect(lines(r.out).join('\n')).toMatch(/bg.*Colors table.*not in its front matter/);
   });
 
-  it('fails when the front matter and the table disagree in one theme (3)', () => {
+  it('fails when the table repeats a value that differs from the front matter, in one theme (3)', () => {
     const design = once(designMd(), '    accent: "#C76A0E"', '    accent: "#C76A0F"');
     const r = check(tree({ design }));
     expect(r.code, r.out).toBe(1);
     const all = lines(r.out).join('\n');
-    expect(all).toMatch(/accent \(light\).*#C76A0F.*#C76A0E/);
+    expect(all).toMatch(/accent \(light\).*front matter.*#C76A0F.*Colors table.*#C76A0E/);
     expect(all).not.toMatch(/accent \(dark\)/);
+  });
+
+  it('compares the front matter, not the table, with the other copies when the table has no values (23)', () => {
+    // The front matter is the one copy of the value: changed there, globals.css and the .pen disagree with it.
+    const design = once(designMd(TOKENS, { values: false }), '    accent: "#C76A0E"', '    accent: "#C76A0F"');
+    const r = check(tree({ design }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out).join('\n');
+    expect(all).toMatch(/accent \(light\).*--primary.*#C76A0E.*not #C76A0F/);
+    expect(all).toMatch(/accent \(light\).*b-accent.*#C76A0E.*#C76A0F/);
   });
 });
 
@@ -299,6 +375,21 @@ describe('design coherence: DESIGN.md to globals.css', () => {
     expect(r.code, r.out).toBe(1);
     expect(lines(r.out).join('\n')).toMatch(/status-idle \(light\).*loops/);
   });
+
+  it.each([
+    ['hsl(28 87% 42%)'],
+    ['oklch(0.62 0.15 55)'],
+    ['color-mix(in srgb, #C76A0E 50%, white)'],
+    ['orange'],
+  ])('reports a listed variable written as %s, which it cannot compare (24)', (spelt) => {
+    const css = once(GLOBALS_CSS, '  --ring: #C76A0E;', `  --ring: ${spelt};`);
+    const r = check(tree({ css }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out);
+    expect(all.join('\n')).toMatch(/accent \(light\).*--ring/);
+    expect(all.join('\n')).toContain(spelt);
+    expect(all).toHaveLength(1);
+  });
 });
 
 describe('design coherence: globals.css to DESIGN.md', () => {
@@ -308,13 +399,29 @@ describe('design coherence: globals.css to DESIGN.md', () => {
     expect(r.code, r.out).toBe(1);
     const all = lines(r.out);
     expect(all.join('\n')).toMatch(/--chart-2.*globals\.css.*no token.*DESIGN\.md/);
-    expect(all.join('\n')).not.toMatch(/radius/);
+    expect(all.join('\n')).not.toMatch(/-note/);
+    expect(all).toHaveLength(1);
+  });
+
+  it.each([
+    ['white'],
+    ['transparent'],
+    ['hsl(0 0% 37%)'],
+    ['oklch(0.7 0.1 200)'],
+    ['color-mix(in srgb, var(--accent) 12%, transparent)'],
+    ['currentColor'],
+  ])('fails on an unlisted colour written as %s (24)', (spelt) => {
+    const css = once(GLOBALS_CSS, '  --radius-note: 0px;', `  --radius-note: 0px;\n  --chart-2: ${spelt};`);
+    const r = check(tree({ css }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out);
+    expect(all.join('\n')).toMatch(/--chart-2.*globals\.css.*no token.*DESIGN\.md/);
     expect(all).toHaveLength(1);
   });
 });
 
 describe('design coherence: DESIGN.md to the .pen', () => {
-  it("fails when a token's b-* variable is not in the .pen (12)", () => {
+  it("fails when a row's .pen variable is not in the .pen (12)", () => {
     const vars = penVars();
     delete vars['b-accent'];
     const r = check(tree({ pen: pen(vars) }));
@@ -322,19 +429,27 @@ describe('design coherence: DESIGN.md to the .pen', () => {
     expect(lines(r.out).join('\n')).toMatch(/accent.*b-accent.*not in design\/modern-a\.pen/);
   });
 
-  it('fails on a token no b-* variable is paired with (13)', () => {
-    const glow: Token = { name: 'glow', dark: '#ABCDEF', light: '#FEDCBA', css: '`--glow`' };
-    const css = once(once(GLOBALS_CSS, '  --radius-note: 0px;', '  --radius-note: 0px;\n  --glow: #FEDCBA;'), '  --scrim: #000000B3;', '  --scrim: #000000B3;\n  --glow: #ABCDEF;');
-    const r = check(tree({ design: designMd([...TOKENS, glow]), css }));
+  it('fails on a row that names no .pen variable (13)', () => {
+    const vars = { ...penVars(), 'b-glow': penVar('#ABCDEF', '#FEDCBA') };
+    const r = check(tree({ design: designMd([...TOKENS, { ...GLOW, pen: '' }]), css: GLOW_CSS, pen: pen(vars) }));
     expect(r.code, r.out).toBe(1);
-    const all = lines(r.out);
-    expect(all.join('\n')).toMatch(/glow.*no b-\* variable.*paired/);
-    expect(all).toHaveLength(1);
+    const all = lines(r.out).join('\n');
+    expect(all).toMatch(/glow.*names no.*variable.*design\/modern-a\.pen/);
+    expect(all).toMatch(/b-glow.*no row/);
+  });
+
+  it('follows the row when it changes its .pen variable (25)', () => {
+    const design = once(designMd(), '| `b-accent` |', '| `b-glow` |');
+    const r = check(tree({ design }));
+    expect(r.code, r.out).toBe(1);
+    const all = lines(r.out).join('\n');
+    expect(all).toMatch(/accent.*b-glow.*not in design\/modern-a\.pen/);
+    expect(all).toMatch(/b-accent.*no row/);
   });
 
   it('fails on a b-* value that differs in one theme (14)', () => {
     const vars = penVars();
-    vars['b-bg'] = { type: 'color', value: [{ value: '#0E0E0D', theme: { mode: 'dark' } }, { value: '#FBFAF8', theme: { mode: 'light' } }] };
+    vars['b-bg'] = penVar('#0E0E0D', '#FBFAF8');
     const r = check(tree({ pen: pen(vars) }));
     expect(r.code, r.out).toBe(1);
     const all = lines(r.out).join('\n');
@@ -352,20 +467,11 @@ describe('design coherence: DESIGN.md to the .pen', () => {
 });
 
 describe('design coherence: the .pen to DESIGN.md', () => {
-  it('fails on a b-* variable whose token the table lacks (16)', () => {
-    const vars = penVars();
-    vars['b-ok'] = { type: 'color', value: [{ value: '#4CC38A', theme: { mode: 'dark' } }, { value: '#187734', theme: { mode: 'light' } }] };
+  it.each([['b-ok'], ['b-glow']])('fails on a b-* variable no row names: %s (16)', (name) => {
+    const vars = { ...penVars(), [name]: penVar('#4CC38A', '#187734') };
     const r = check(tree({ pen: pen(vars) }));
     expect(r.code, r.out).toBe(1);
-    expect(lines(r.out).join('\n')).toMatch(/b-ok.*status-running.*no row/);
-  });
-
-  it('fails on a b-* variable the pairing does not know (17)', () => {
-    const vars = penVars();
-    vars['b-glow'] = { type: 'color', value: '#ABCDEF' };
-    const r = check(tree({ pen: pen(vars) }));
-    expect(r.code, r.out).toBe(1);
-    expect(lines(r.out).join('\n')).toMatch(/b-glow.*paired with no token/);
+    expect(lines(r.out).join('\n')).toMatch(new RegExp(`${name}.*no row`));
   });
 });
 
@@ -402,18 +508,25 @@ describe('design coherence: a copy it cannot read fails (19)', () => {
     expect(r.out).toContain(file);
   });
 
+  const loop = withRefs().map((t) => (t.name === 'text-muted' ? { ...t, fmDark: '{status-idle}' } : t));
   const BROKEN: Array<[string, Trio, RegExp]> = [
     ['the .pen is not JSON', { pen: '{ "version": "2.19", ' }, /design\/modern-a\.pen/],
     ['the .pen has no variables', { pen: JSON.stringify({ version: '2.19', children: [] }) }, /design\/modern-a\.pen.*variables/],
     ['DESIGN.md has no front matter colours', { design: designMd().replace(/^colors:[\s\S]*?(?=^typography:)/m, '') }, /DESIGN\.md.*front matter/],
     ['DESIGN.md has no Colors table', { design: designMd().replace('## Colors', '## Colours, later') }, /DESIGN\.md.*Colors/],
+    ['the table has no .pen column', { design: designMd().replace('| Token | Dark | Light | `.pen` |', '| Token | Dark | Light | Frame |') }, /DESIGN\.md:\d+.*\.pen/],
+    ['the table has Dark and no Light', { design: designMd().replace('| Token | Dark | Light |', '| Token | Dark | Lite |') }, /DESIGN\.md:\d+.*Dark.*Light/],
     ['a value in the table is not a colour', { design: designMd().replace('| `bg` | `#0E0E0D` |', '| `bg` | TBD |') }, /DESIGN\.md:\d+.*TBD/],
+    ['a front matter value is neither a colour nor a reference', { design: designMd().replace('    bg: "#0E0E0D"', '    bg: "TBD"') }, /DESIGN\.md:\d+.*TBD/],
+    ['a reference names no token of its theme (22)', { design: designMd(withRefs()).replace('status-idle: "{text-muted}"', 'status-idle: "{text-mutd}"') }, /DESIGN\.md:\d+.*status-idle.*\{text-mutd\}/],
+    ['a chain of references loops (22)', { design: designMd(loop) }, /DESIGN\.md.*loops/],
     ['globals.css has no :root block', { css: GLOBALS_CSS.replace(':root,\n.light {', '.light {') }, /globals\.css.*:root/],
     ['globals.css has no .dark block', { css: GLOBALS_CSS.replace('.dark {', '.night {') }, /globals\.css.*\.dark/],
   ];
 
   it.each(BROKEN)('%s', (_name, trio, says) => {
     const r = check(tree(trio));
+    expect(r.signal, 'the check hung').toBeNull();
     expect(r.code, r.out).toBe(2);
     expect(r.out).toMatch(says);
   });
