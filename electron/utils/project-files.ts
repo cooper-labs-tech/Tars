@@ -62,8 +62,8 @@ export type ProjectFolder = { dir: string; why?: undefined } | { dir: null; why:
  * None when the path is not absolute or the folder cannot be made (a full disk,
  * a folder Tars may not write), and why, which an agent's identity then says
  * rather than naming a folder that is not there or blaming the project's path:
- * a clause in Tars's words, written into the prompt's parentheses, the error
- * itself in the log.
+ * the folder, which is the agent's own, and the cause in Tars's words, written
+ * into the prompt's parentheses; the error itself goes to the log.
  */
 export function ensureProjectFiles(projectPath: string): ProjectFolder {
   const dir = projectFilesDir(projectPath);
@@ -74,7 +74,7 @@ export function ensureProjectFiles(projectPath: string): ProjectFolder {
     return { dir };
   } catch (err) {
     console.warn(`[project-files] ${dir} could not be made:`, err);
-    return { dir: null, why: `its folder could not be made: ${describeSecretFileError(err)}` };
+    return { dir: null, why: `${dir} could not be made: ${describeSecretFileError(err)}` };
   }
 }
 
