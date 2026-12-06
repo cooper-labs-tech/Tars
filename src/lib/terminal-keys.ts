@@ -28,6 +28,17 @@ function digitRowKey(e: KeyLike): string | null {
 }
 
 /**
+ * A numpad digit, typed with NumLock on: its `code` (`Numpad2`) and its
+ * `key` say the same digit. With NumLock off the same key is End, an arrow,
+ * Home or PageDown, and keeps that meaning: read from `code` alone, Ctrl+End
+ * would open a page.
+ */
+function numpadDigit(e: KeyLike): string | null {
+  const m = /^Numpad([0-9])$/.exec(e.code ?? '');
+  return m && e.key === m[1] ? m[1] : null;
+}
+
+/**
  * Who owns a key pressed in a terminal:
  *
  * - `newline`: Shift+Enter, a literal newline instead of a submit.
@@ -110,19 +121,20 @@ function isTerminalInput(target: ShortcutTarget): boolean {
  * The page a Sidebar shortcut opens: the digit, or null when the key is not
  * one. darwin/linux: Cmd or Ctrl plus a digit, no Alt or Shift, never while a
  * field (a terminal included) has the focus, as always. win32: Ctrl plus a
- * digit row key, from anywhere but a real text field: a terminal's input is
- * not one, since Alt+digit now picks its panel.
+ * digit, from anywhere but a real text field: a terminal's input is not one,
+ * since Alt+digit now picks its panel. The digit is the key's place on the row
+ * (an AZERTY row types & é " ' without Shift), or a numpad digit.
  */
 export function pageShortcutDigit(e: KeyLike, platform: string, target: ShortcutTarget): string | null {
   if (platform !== 'win32') {
     if (!e.metaKey && !e.ctrlKey) return null;
     if (e.altKey || e.shiftKey) return null;
     if (isTextField(target)) return null;
-    return /^[0-9]$/.test(e.key) ? e.key : null;
+    return digitRowKey(e) ?? numpadDigit(e);
   }
   if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return null;
   if (isTextField(target) && !isTerminalInput(target)) return null;
-  return digitRowKey(e);
+  return digitRowKey(e) ?? numpadDigit(e);
 }
 
 /**
@@ -131,7 +143,9 @@ export function pageShortcutDigit(e: KeyLike, platform: string, target: Shortcut
  * Ctrl plus a digit is the page there. The digit is the key's place on the row
  * (digitRowKey) on every platform: read from the character, as it was on
  * macOS and Linux, an AZERTY keyboard, whose row types & é " ' (, never
- * focused a panel (the Audit of #802, N3).
+ * focused a panel (the Audit of #802, N3). A numpad digit counts too, but on
+ * Windows: Alt and the numpad types a character by its code there (Alt, then
+ * 0 2 3 3, is é).
  */
 export function panelShortcutIndex(e: KeyLike, platform: string): number | null {
   if (platform !== 'win32') {
@@ -139,6 +153,6 @@ export function panelShortcutIndex(e: KeyLike, platform: string): number | null 
   } else if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) {
     return null;
   }
-  const digit = digitRowKey(e);
+  const digit = digitRowKey(e) ?? (platform !== 'win32' ? numpadDigit(e) : null);
   return digit && digit !== '0' ? parseInt(digit, 10) - 1 : null;
 }
