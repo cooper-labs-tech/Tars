@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { HERMES_WEBHOOK_SECRET_FILE, HERMES_WEBHOOK_SECRET_LEGACY_FILE } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
+import { codeTag } from '../utils/answer-error';
 
 /**
  * The Hermes webhook secret: the one credential Tars hands to something off
@@ -60,7 +61,7 @@ export function migrateWebhookSecretOutOfAgentReach(): void {
     fs.unlinkSync(HERMES_WEBHOOK_SECRET_LEGACY_FILE);
     console.log('[hermes] the webhook secret is out of the directory the agents are handed');
   } catch (err) {
-    console.error(`[hermes] could not move the webhook secret out of the data directory: ${describeSecretFileError(err)}`);
+    console.error(`[hermes] could not move the webhook secret out of the data directory: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
 }
 
@@ -79,7 +80,7 @@ export function provisionWebhookSecret(): string {
     writeSecretFileSync(HERMES_WEBHOOK_SECRET_FILE, secret);
     return secret;
   } catch (err) {
-    console.error(`[hermes] cannot provision the webhook secret: ${describeSecretFileError(err)}`);
+    console.error(`[hermes] cannot provision the webhook secret: ${describeSecretFileError(err)}${codeTag(err)}`);
     return '';
   }
 }

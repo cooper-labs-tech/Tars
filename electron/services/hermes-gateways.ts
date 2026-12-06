@@ -3,7 +3,7 @@ import * as path from 'path';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { HERMES_GATEWAYS_FILE, HERMES_WEBHOOK_SECRET_FILE } from '../constants';
 import { describeSecretFileError, writeSecretFileSync } from '../utils/secret-file';
-import { Refusal } from '../utils/answer-error';
+import { Refusal, codeTag } from '../utils/answer-error';
 import { pathKey, samePath } from '../platform/path-compare';
 import { provisionWebhookSecret, readWebhookSecret } from './hermes-webhook-secret';
 
@@ -69,7 +69,7 @@ export function listGateways(): HermesGateway[] {
   try {
     listed = JSON.parse(fs.readFileSync(HERMES_GATEWAYS_FILE, 'utf-8'))?.gateways;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`[hermes] cannot read the gateways' registry: ${describeSecretFileError(err)}`);
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`[hermes] cannot read the gateways' registry: ${describeSecretFileError(err)}${codeTag(err)}`);
     listed = [];
   }
   const out: HermesGateway[] = [];

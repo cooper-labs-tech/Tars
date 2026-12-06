@@ -17,6 +17,10 @@ import * as path from 'node:path';
  * 2. A chat's runner keeps git's raw stderr: a fetch that fails logs the remote's URL with its credentials
  *    (https://user:token@host), where git's reason, its paths cut and its credentials out, is what the log needs.
  * 3. Over-correction: git's own refusal (a folder already there, its path) no longer reaches the page, cut as before.
+ * 4. A folder that is gone: Node reports a working folder that does not exist as a spawn failure (ENOENT, syscall
+ *    spawn), which reads as git not installed. A chat's worktree, or an agent's removal, in a project folder deleted
+ *    under it says "the program is not installed" and sends the person to install git. safe-git refuses the folder
+ *    first, as not found, through safeGit and safeGitSync alike, and git is not started.
  *
  * git is planted at safe-git (electron/utils/safe-git.ts), the one way Tars runs it: a case answers the calls it
  * names, and every other call reaches the real git.
@@ -59,6 +63,9 @@ import { agents } from '../../../electron/core/agent-manager';
 import { removeAgent } from '../../../electron/core/agent-remove';
 import { registerChatHandlers } from '../../../electron/handlers/chat-handlers';
 import { sendToChat } from '../../../electron/services/chat-runners';
+import { gitRefusal } from '../../../electron/core/chat-slots';
+import { errorCode } from '../../../electron/utils/answer-error';
+import { safeGit, safeGitSync } from '../../../electron/utils/safe-git';
 import type { AgentStatus } from '../../../electron/types';
 
 const TOKEN = 'ghp_0123456789abcdefPLANTED';
@@ -157,5 +164,23 @@ describe("an agent's removal, whose worktree git cannot remove", () => {
     expect(removed.success).toBe(true);
     expect(removed.worktreeKept).toBe(`git could not remove it (${words}), so its worktree was kept at ${wt}`);
     expect(fs.existsSync(wt)).toBe(true);
+  });
+});
+
+describe('a folder that is gone', () => {
+  it('4. not found, through safeGit and safeGitSync, never git not installed, and git not started', async () => {
+    const gone = path.join(fs.realpathSync(os.tmpdir()), `tars-folder-gone-${process.pid}`);
+    expect(fs.existsSync(gone)).toBe(false);
+
+    const failed = await safeGit(gone, ['status']).then(() => null, (e: unknown) => e);
+    let failedSync: unknown = null;
+    try { safeGitSync(gone, ['status']); } catch (e) { failedSync = e; }
+
+    for (const err of [failed, failedSync]) {
+      expect(err).toBeInstanceOf(Error);
+      expect(errorCode(err)).toBe('missing');
+      expect(gitRefusal('', err)).toBe('it was not found');
+      expect(String((err as { syscall?: unknown }).syscall ?? '')).not.toMatch(/^spawn/);
+    }
   });
 });

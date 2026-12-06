@@ -95,6 +95,26 @@ export function errorCode(err: unknown): ErrorCode | undefined {
   return undefined;
 }
 
+/** A code shaped as the system's: errno's (EISDIR, EMFILE), or SQLite's (SQLITE_BUSY). */
+const SYSTEM_CODE = /^(?:E[A-Z0-9]+|SQLITE_[A-Z_]+)$/;
+
+/**
+ * For a log line only, beside the words: the system's code of `err` or of one of its causes, read as errorCode reads
+ * them, as " (EISDIR)"; else ''. Never the message, the name, an exit status or a code that holds anything else. Not
+ * one of the helpers scripts/raw-error-flow.mjs allows, so that it cannot reach an answer.
+ */
+export function codeTag(err: unknown): string {
+  const seen = new Set<object>();
+  let at = err;
+  for (let depth = 0; depth <= CAUSES_READ && typeof at === 'object' && at !== null && !seen.has(at); depth += 1) {
+    seen.add(at);
+    const { code, cause, original } = at as { code?: unknown; cause?: unknown; original?: unknown };
+    if (typeof code === 'string' && SYSTEM_CODE.test(code)) return ` (${code})`;
+    at = cause ?? original;
+  }
+  return '';
+}
+
 const BECAUSE: Record<ErrorCode, string> = {
   denied: 'the system did not allow it',
   missing: 'it was not found',

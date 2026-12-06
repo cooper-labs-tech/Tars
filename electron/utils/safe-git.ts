@@ -1,4 +1,5 @@
 import { execFile, execFileSync, type StdioOptions } from 'child_process';
+import * as fs from 'fs';
 import * as os from 'os';
 import { gitCommand } from '../platform/git-command';
 
@@ -144,8 +145,12 @@ export interface SafeGitOptions {
 /**
  * git, asynchronously, with no program of the repository's: what execFile('git', ...) promisified gave, but for a
  * success's stderr (git's warnings, which nobody read). A failure keeps both on the error, as execFile's did.
+ *
+ * A folder to run in that is gone throws first, as the system says it (ENOENT on stat): Node reports a working folder
+ * that does not exist as a failure to start the program (spawn ENOENT), which reads as git not installed.
  */
 export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions = {}): Promise<{ stdout: string; cut?: true }> {
+  if (cwd) await fs.promises.stat(cwd);
   const env = safeGitEnv(process.env, opts.env);
   const call = (argv: string[], cut = false) => new Promise<{ stdout: string; cut?: true }>((resolve, reject) => {
     execFile(gitCommand(), argv, { cwd, env, encoding: 'utf8', maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024, timeout: opts.timeout ?? 30_000, windowsHide: true }, (err, stdout, stderr) => {
@@ -162,8 +167,12 @@ export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions 
   return call(argvOf(args, filters), opts.cut === true);
 }
 
-/** git, synchronously, the same way: what execFileSync('git', ...) gave (a Buffer, unless an encoding is asked for). */
+/**
+ * git, synchronously, the same way: what execFileSync('git', ...) gave (a Buffer, unless an encoding is asked for). A
+ * folder that is gone throws first, as in safeGit.
+ */
 export function safeGitSync(cwd: string, args: string[], opts: SafeGitOptions & { stdio?: StdioOptions; encoding?: BufferEncoding } = {}): string {
+  if (cwd) fs.statSync(cwd);
   const env = safeGitEnv(process.env, opts.env);
   const base = { cwd, env, windowsHide: true, maxBuffer: opts.maxBuffer ?? 8 * 1024 * 1024, ...(opts.timeout ? { timeout: opts.timeout } : {}) };
   let filters: string[] = [];

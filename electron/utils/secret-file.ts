@@ -6,7 +6,7 @@ import {
   restrictToOwnerSync, restrictToOwner, restrictDirToOwner, ownerOnlyDirSync, closesByAccessList,
 } from '../platform/owner-only';
 import { pathKey } from '../platform/path-compare';
-import { because, errorCode } from './answer-error';
+import { because, codeTag, errorCode } from './answer-error';
 
 /**
  * Windows only: what the startup pass named (closeSecretsToOtherAccounts),
@@ -226,7 +226,7 @@ export function oneTimeRotationDone(marker: string): void {
     fs.mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 });
     fs.writeFileSync(marker, `${new Date().toISOString()}\n`);
   } catch (err) {
-    console.warn(`[secret-acl] ${marker} could not be written, so api-token will be minted again next start: ${describeSecretFileError(err)}`);
+    console.warn(`[secret-acl] ${marker} could not be written, so api-token will be minted again next start: ${describeSecretFileError(err)}${codeTag(err)}`);
   }
 }
 
@@ -327,7 +327,7 @@ async function rebornClosed(file: string, stagingDir: string): Promise<void> {
     before = fs.readFileSync(file);
     tmp = stageSync(file, before, stagingDir, '.pass.tmp');
   } catch (err) {
-    console.warn(`[secret-acl] ${file} could not be copied into ${stagingDir}: ${describeSecretFileError(err)}`);
+    console.warn(`[secret-acl] ${file} could not be copied into ${stagingDir}: ${describeSecretFileError(err)}${codeTag(err)}`);
     await restrictToOwner(file, { replaceExplicit: true });
     return;
   }
@@ -340,7 +340,7 @@ async function rebornClosed(file: string, stagingDir: string): Promise<void> {
     renameReplacingSync(tmp, file);
   } catch (err) {
     fs.rmSync(tmp, { force: true });
-    console.warn(`[secret-acl] ${file} kept its file object, closed in place instead: ${describeSecretFileError(err)}`);
+    console.warn(`[secret-acl] ${file} kept its file object, closed in place instead: ${describeSecretFileError(err)}${codeTag(err)}`);
     await restrictToOwner(file, { replaceExplicit: true });
   }
 }
