@@ -3,9 +3,10 @@
  * part bundled or packed, and the fonts the renderer's export serves. Generated at build from what was built, never
  * written by hand (the follow-up #754 named):
  *
- * - The renderer: the modules of the chunks its export ships, from Turbopack's graph of the export's own build
- *   (`next build --analyze`, then `next analyze export`, by scripts/build-renderer.mjs), checked chunk by chunk
- *   against out/.
+ * - The renderer: every package Turbopack's graph of the export's own build names (`next build --analyze`, then
+ *   `next analyze export`, by scripts/build-renderer.mjs), a superset of what the export ships. The graph names the
+ *   chunks before their final names, so it is tied to out/ by construction, through build:renderer's stamp (out/'s
+ *   digest, the snapshot, --analyze), not chunk by chunk.
  * - Each MCP server: the node_modules inputs of its bundle's esbuild metafile (MCP_METAFILE).
  * - The main process: the packages electron-builder packed into app.asar, read by its afterPack hook
  *   (scripts/third-party/after-pack.cjs), which writes the list into the resources folder's licenses/.
@@ -17,6 +18,7 @@
  * every one listed at once for review, unless scripts/third-party/reviewed.json records a decision for that package at
  * that version and that licence. Nothing in it depends on the run: sorted, no date.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -64,30 +66,77 @@ export function packagesFromAsar(files) {
 }
 
 /**
- * The renderer's packages: the modules of the chunks the export ships (`shipped`, their file names), from `next
- * analyze export`'s JSON Lines. A shipped chunk the graph does not list means the graph is not the export's.
+ * A digest of an export folder: every file's path from the folder and its bytes, in path order. It names that
+ * export's exact bytes, so build:renderer's stamp ties its graph to one out/, and a changed out/ is seen.
  */
-export function packagesFromGraph(jsonl, shipped) {
-  const paths = new Map();
-  const outputs = new Map();
-  for (const line of String(jsonl).split('\n')) {
+export function exportDigest(dir) {
+  const hash = crypto.createHash('sha256');
+  const files = [];
+  const walkAll = (d, rel) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walkAll(path.join(d, e.name), r);
+      else files.push(r);
+    }
+  };
+  walkAll(dir, '');
+  for (const f of files.sort()) {
+    const bytes = fs.readFileSync(path.join(dir, f));
+    hash.update(`${f}\0${bytes.length}\0`).update(crypto.createHash('sha256').update(bytes).digest('hex')).update('\n');
+  }
+  return hash.digest('hex');
+}
+
+/** How far the graph's total client size may stray from out/'s before it is worth a warning (06/12: about 40 bytes a chunk). */
+const SIZE_SLACK = 0.01;
+
+/**
+ * The renderer's packages, from `next analyze export`'s JSON Lines, and warnings. The graph is the export's by
+ * construction: build:renderer's `stamp` says next build ran with --analyze, which snapshot the graph is and the digest
+ * of the out/ it wrote, and `outDigest` is out/'s now. Every package the graph names is listed, a superset of what the
+ * export ships: its module records of every layer, its parts' source paths (a chunk's module list names only the
+ * module the others were hoisted into) and its chunks' modules. The chunks themselves cannot be matched by name (the
+ * graph names them before their final names), so their count and total size against out/'s `shipped` (each a name and
+ * a size) give a warning, never a refusal.
+ */
+export function rendererPackages({ graph, stamp, outDigest, shipped }) {
+  if (!stamp) refuse('the renderer\'s module graph has no stamp from build:renderer (build/third-party/renderer-graph.json): it is not a graph build:renderer took with the export');
+  if (!stamp.build?.includes('--analyze')) refuse(`the renderer's module graph was stamped from a next build without --analyze (${JSON.stringify(stamp.build)}): it is not that build's own graph`);
+  if (stamp.out !== outDigest) refuse('out/ changed since the renderer\'s module graph was taken with it: build the renderer again (npm run build:renderer)');
+  // An ident is the file, then its layer and transforms after a space; a record's path is the file alone.
+  const file = ident => String(ident).split(' ', 1)[0];
+  const recorded = new Map();
+  const paths = [];
+  const outputs = [];
+  let meta = null;
+  let modules = 0;
+  // A chunk's parts come again under every route that loads it: its size is read under the first.
+  const clientSizes = new Map();
+  const sizedUnder = new Map();
+  for (const line of String(graph).split('\n')) {
     if (!line.trim()) continue;
     const r = JSON.parse(line);
-    if (r.type === 'module') paths.set(r.ident, r.path);
-    else if (r.type === 'output') {
-      const name = path.posix.basename(posix(r.filename));
-      outputs.set(name, [...(outputs.get(name) ?? []), ...r.modules]);
+    if (r.type === 'meta') meta = r;
+    else if (r.type === 'module') { modules++; recorded.set(r.ident, r.path ?? file(r.ident)); paths.push(recorded.get(r.ident)); }
+    else if (r.type === 'output') outputs.push(...r.modules);
+    else if (r.type === 'part') {
+      paths.push(file(r.source_path));
+      const f = posix(r.filename);
+      if (f.startsWith('[client-fs]/') && f.endsWith('.js') && (sizedUnder.get(f) ?? r.route) === r.route) {
+        sizedUnder.set(f, r.route);
+        clientSizes.set(f, (clientSizes.get(f) ?? 0) + r.size);
+      }
     }
   }
-  if (paths.size === 0) refuse('the renderer\'s module graph holds no module: it is not a graph `next analyze export` wrote');
-  if (shipped.length === 0) refuse('the export ships no chunk: there is nothing to read the renderer\'s packages from');
-  const missing = shipped.filter(c => !outputs.has(c));
-  if (missing.length) refuse(`the renderer's module graph does not list ${missing.length} chunk(s) the export ships (${missing.slice(0, 5).join(', ')}): it is not the graph of this export's build`);
-  const dirs = [];
-  for (const c of shipped) {
-    for (const ident of outputs.get(c)) dirs.push(packageDir(paths.get(ident) ?? ident.replace(/ \[.*$/, '')));
-  }
-  return sortedUnique(dirs.filter(Boolean));
+  if (modules === 0) refuse('the renderer\'s module graph holds no module: it is not a graph `next analyze export` wrote');
+  for (const ident of outputs) paths.push(recorded.get(ident) ?? file(ident));
+  if (meta?.snapshot_name !== stamp.snapshot) refuse(`the renderer's module graph is snapshot ${meta?.snapshot_name ?? '(none)'}, and build:renderer stamped ${stamp.snapshot}: it is not the graph build:renderer took`);
+  const warnings = [];
+  if (clientSizes.size !== shipped.length) warnings.push(`the graph holds ${clientSizes.size} client chunks, and out/ ships ${shipped.length}`);
+  const graphBytes = [...clientSizes.values()].reduce((a, b) => a + b, 0);
+  const outBytes = shipped.reduce((a, c) => a + c.size, 0);
+  if (Math.abs(graphBytes - outBytes) > SIZE_SLACK * outBytes) warnings.push(`the graph's client chunks come to ${graphBytes} bytes, and out/'s to ${outBytes}`);
+  return { dirs: sortedUnique(paths.map(packageDir).filter(Boolean)), warnings };
 }
 
 /** Licences that ask for attribution and their text, and no more. */

@@ -41,6 +41,15 @@
  * graph is removed first, and a failed graph run fails the command and leaves
  * no file.
  *
+ * Even this graph names the chunks before their final names (06/12: 63 of the
+ * 64 out/ ships under other names), so nothing can tie it to out/ chunk by
+ * chunk. It is tied by construction, and the construction is checked: Next's
+ * snapshot history must hold this build's snapshot alone, the export must say
+ * it is that snapshot, and out/ must be the same, byte for byte, before and
+ * after it. Then build/third-party/renderer-graph.json stamps the graph: how
+ * next build ran, the snapshot, and out/'s digest, which the third-party list
+ * checks against the out/ it packs.
+ *
  * Tested in __tests__/scripts/build-renderer.test.ts.
  */
 
@@ -50,6 +59,7 @@ import { createRequire } from 'node:module';
 import { constants } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { exportDigest } from './third-party/licences.mjs';
 
 /** What a static export cannot hold, and where it waits during the build. A checkout may have no icon. */
 const ASIDE = [
@@ -87,6 +97,20 @@ export function nextBuild() {
 
 /** Where the renderer's module graph goes, from the checkout's root. */
 export const GRAPH_FILE = path.join('build', 'third-party', 'renderer-graph.jsonl');
+/** Its stamp: how next build ran, which snapshot the graph is, and the digest of the out/ that build wrote. */
+export const GRAPH_STAMP = path.join('build', 'third-party', 'renderer-graph.json');
+/** Next's index of the analyzer's snapshots, latest first, which `next analyze export` reads. */
+const SNAPSHOT_HISTORY = path.join('.next', 'diagnostics', 'analyze', 'history', 'history.json');
+
+/** The snapshot an exported graph says it is: its first record, the meta, names it. */
+function graphSnapshot(file) {
+  const first = fs.readFileSync(file, 'utf8').split('\n', 1)[0];
+  try {
+    return JSON.parse(first).snapshot_name ?? '(none)';
+  } catch {
+    return '(none)';
+  }
+}
 
 /** The graph by default: this checkout's next, exporting the snapshot the build saved (the latest, and the only one). */
 export function nextGraph() {
@@ -128,7 +152,7 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
   let result;
   try {
     result = await (async () => {
-      for (const dir of ['.next', 'out', GRAPH_FILE, `${GRAPH_FILE}.part`]) fs.rmSync(at(dir), { recursive: true, force: true });
+      for (const dir of ['.next', 'out', GRAPH_FILE, `${GRAPH_FILE}.part`, GRAPH_STAMP]) fs.rmSync(at(dir), { recursive: true, force: true });
       for (const { to } of ASIDE) {
         if (fs.existsSync(at(to))) {
           log(`${to} already exists: a build was stopped before it could put it back. Nothing was moved. ${RECOVER}.`);
@@ -155,8 +179,18 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
         child.once('close', (code, signal) => resolve({ code, signal }));
       });
       // With a graph, the build saves its own: the one compile that writes out/ is the one the graph describes.
-      const built = await step('next build', graph ? { ...build, args: [...build.args, '--analyze'] } : build);
+      const ran = graph ? { ...build, args: [...build.args, '--analyze'] } : build;
+      const built = await step('next build', ran);
       if (!graph || built.code !== 0 || built.signal) return built;
+      // The graph is tied to out/ by construction, since it names the chunks before their final names: this
+      // build's snapshot, the only one, and the out/ it wrote, unchanged until the graph is out.
+      const history = fs.existsSync(at(SNAPSHOT_HISTORY)) ? JSON.parse(fs.readFileSync(at(SNAPSHOT_HISTORY), 'utf8')).snapshots ?? [] : [];
+      if (history.length !== 1) {
+        log(`next build --analyze left ${history.length} snapshots in ${SNAPSHOT_HISTORY}, not its own alone: no graph taken.`);
+        return { code: 1, signal: null };
+      }
+      const snapshot = history[0].name;
+      const out = exportDigest(at('out'));
       // Into a .part file, renamed once the export has passed: a partial graph is never left as the graph.
       fs.mkdirSync(path.dirname(at(GRAPH_FILE)), { recursive: true });
       const fd = fs.openSync(at(`${GRAPH_FILE}.part`), 'w');
@@ -166,11 +200,23 @@ export async function buildRenderer({ root = process.cwd(), build = nextBuild(),
       } finally {
         fs.closeSync(fd);
       }
-      if (exported.code !== 0 || exported.signal) {
+      const refused = message => {
+        log(message);
+        return { code: 1, signal: null };
+      };
+      const failed = (() => {
+        if (exported.code !== 0 || exported.signal) return exported;
+        if (exportDigest(at('out')) !== out) return refused('out/ changed while the graph was taken: no graph kept.');
+        const got = graphSnapshot(at(`${GRAPH_FILE}.part`));
+        if (got !== snapshot) return refused(`the graph exported is snapshot ${got}, not ${snapshot}, the build's: no graph kept.`);
+        return null;
+      })();
+      if (failed) {
         fs.rmSync(at(`${GRAPH_FILE}.part`), { force: true });
-        return exported;
+        return failed;
       }
       fs.renameSync(at(`${GRAPH_FILE}.part`), at(GRAPH_FILE));
+      fs.writeFileSync(at(GRAPH_STAMP), `${JSON.stringify({ build: ran.args.slice(1), snapshot, out })}\n`);
       return exported;
     })();
   } catch (err) {

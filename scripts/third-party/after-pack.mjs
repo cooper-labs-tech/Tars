@@ -3,8 +3,10 @@
  * (scripts/third-party/licences.mjs) into the packed app's resources folder, licenses/third-party.txt, before the app
  * is signed. It runs where what was packed can be read: the main process's packages are the ones app.asar holds.
  *
- * - The renderer: the graph scripts/build-renderer.mjs wrote with the export (build/third-party/renderer-graph.jsonl),
- *   checked against the chunks out/ ships. A pack of an export built without it is refused.
+ * - The renderer: every package the graph scripts/build-renderer.mjs wrote with the export names
+ *   (build/third-party/renderer-graph.jsonl), held to its stamp (renderer-graph.json): an out/ that is not the one the
+ *   graph was taken with, or an export built without them, is refused. Chunk counts and sizes that differ from out/'s
+ *   are printed as a warning.
  * - The MCP servers: each mcp-* bundle's esbuild metafile (dist/meta.json).
  * - The fonts: out/'s stylesheets and woff2 files.
  * - scripts/third-party/reviewed.json: the decisions taken on copyleft or unknown licences.
@@ -16,6 +18,7 @@ import asar from '@electron/asar';
 import * as tp from './licences.mjs';
 
 const RENDERER_GRAPH = path.join('build', 'third-party', 'renderer-graph.jsonl');
+const RENDERER_STAMP = path.join('build', 'third-party', 'renderer-graph.json');
 
 /** Every file app.asar (or an unpacked app folder) holds, as paths from its root. */
 function packedFiles(resources) {
@@ -39,11 +42,18 @@ export default async function afterPack(context) {
 
   const graphFile = path.join(root, RENDERER_GRAPH);
   if (!fs.existsSync(graphFile)) throw new tp.ThirdPartyRefused(`${RENDERER_GRAPH} is not there: the renderer was not built with its module graph (npm run build:renderer)`);
-  const chunks = path.join(root, 'out', '_next', 'static', 'chunks');
-  const shipped = fs.existsSync(chunks) ? fs.readdirSync(chunks).filter(f => f.endsWith('.js')).sort() : [];
+  const stampFile = path.join(root, RENDERER_STAMP);
+  const stamp = fs.existsSync(stampFile) ? JSON.parse(fs.readFileSync(stampFile, 'utf8')) : null;
+  const out = path.join(root, 'out');
+  const chunks = path.join(out, '_next', 'static', 'chunks');
+  const shipped = fs.existsSync(chunks)
+    ? fs.readdirSync(chunks).filter(f => f.endsWith('.js')).sort().map(name => ({ name, size: fs.statSync(path.join(chunks, name)).size }))
+    : [];
+  const renderer = tp.rendererPackages({ graph: fs.readFileSync(graphFile, 'utf8'), stamp, outDigest: fs.existsSync(out) ? tp.exportDigest(out) : null, shipped });
+  for (const w of renderer.warnings) console.log(`  • third-party list, warning: ${w}`);
 
   const parts = [
-    { label: 'the renderer', dirs: tp.packagesFromGraph(fs.readFileSync(graphFile, 'utf8'), shipped) },
+    { label: 'the renderer', dirs: renderer.dirs },
     { label: 'the main process', dirs: tp.packagesFromAsar(packedFiles(resources)) },
   ];
   for (const mcp of fs.readdirSync(root).filter(d => isBundledMcp(path.join(root, d))).sort()) {

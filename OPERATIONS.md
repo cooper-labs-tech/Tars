@@ -590,7 +590,12 @@ export build's own: `next build --analyze` saves Turbopack's graph of that very 
 `.next`, and after a build that passed, with the routes still aside, `next analyze export` writes
 it into `build/third-party/renderer-graph.jsonl` (through a `.part` file; a failed run fails the
 command and leaves none). Not a separate `next analyze`: it compiles a second time, and its chunks
-get other names (06/12: 1 of the 64 chunks `out/` shipped was in its graph). See "Full build" below.
+get other names (06/12: 1 of the 64 chunks `out/` shipped was in its graph). Even the build's own
+graph names the chunks before their final names, so it is tied to `out/` by construction, and the
+construction is checked: Next's snapshot history holds this build's snapshot alone, the export says
+it is that snapshot, and `out/` is byte for byte the same before and after it. Any of those failing
+fails the command and leaves no graph. `build/third-party/renderer-graph.json` then stamps the graph:
+next build's arguments, the snapshot, and `out/`'s digest. See "Full build" below.
 
 `next.config.ts` switches to `output: 'export'` when `ELECTRON_BUILD=1`, and a static export
 cannot contain route handlers or a dynamic `icon.tsx`: hence the move-and-restore dance. The
@@ -647,10 +652,14 @@ electron-builder config lives inline in `package.json` under `"build"`:
   resources folder before the app is signed, the npm packages and fonts the package ships, each
   with its licence's whole text and its copyright (`scripts/third-party/licences.mjs`). Generated
   from what each part bundled or packed, never by hand:
-  - the renderer: the modules of the chunks `out/` ships, from Turbopack's module graph, which
-    `build:renderer` saves with the export (`next build --analyze`, then `next analyze export`
-    into `build/third-party/renderer-graph.jsonl`). A chunk of `out/` the graph does not list
-    stops the pack: the graph is another build's;
+  - the renderer: every package Turbopack's module graph names, a superset of what `out/` ships
+    (every layer's modules, and each chunk's parts, since a chunk's own module list names only
+    the module the others were hoisted into). `build:renderer` saves the graph with the export
+    (`next build --analyze`, then `next analyze export` into
+    `build/third-party/renderer-graph.jsonl`) and stamps it. The pack stops when the stamp is
+    missing, its build ran without `--analyze`, the graph is another snapshot, or `out/` is not
+    the one the graph was taken with (its digest differs): run `npm run build:renderer` again. A
+    chunk count or total size that differs from `out/`'s is printed as a warning only;
   - each MCP server: its bundle's esbuild metafile, `mcp-*/dist/meta.json`;
   - the main process: the packages `app.asar` holds;
   - the fonts: the export's `@font-face` rules and their woff2 name tables (the copyright, and the
