@@ -3,6 +3,7 @@ import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { DATA_DIR } from '../constants';
 import { MAX_ATTACHMENT_BYTES, safeUploadName } from './hermes-client';
+import { answerError } from '../utils/answer-error';
 import type { BusAttachment } from '../types';
 
 /**
@@ -103,7 +104,7 @@ export function stageFiles(roomId: string, files: unknown): StagedFiles {
       fs.mkdirSync(dir, { mode: 0o700 });
       fs.writeFileSync(file_, f.data, { flag: 'wx' });
     } catch (err) {
-      errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+      errors.push(answerError('bus', err, `${name} was not staged.`).error);
       continue;
     }
     const mimeType = typeof f.mimeType === 'string' ? f.mimeType : '';

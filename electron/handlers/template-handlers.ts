@@ -7,6 +7,7 @@ import { BUILTIN_TEMPLATES } from '../constants/builtin-templates';
 import { isValidProvider } from '../providers';
 import { skillsProblem } from '../utils/skill-name';
 import { quoted } from '../utils/reveal';
+import { answerError } from '../utils/answer-error';
 import type {
   AgentTemplate,
   AgentTemplateInput,
@@ -180,10 +181,9 @@ export function registerTemplateHandlers(): void {
       const builtinsMerged = BUILTIN_TEMPLATES.map(b => applyOverride(b, store.overrides[b.id]));
       return { templates: [...builtinsMerged, ...store.user] };
     } catch (err) {
-      console.error('template:list error:', err);
       return {
         templates: BUILTIN_TEMPLATES.map(b => ({ ...b, overridden: false })),
-        error: err instanceof Error ? err.message : 'Failed to list templates',
+        ...answerError('templates', err, 'Tars could not read the templates.'),
       };
     }
   });
@@ -211,8 +211,7 @@ export function registerTemplateHandlers(): void {
       saveStore(store);
       return { success: true, template };
     } catch (err) {
-      console.error('template:create error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to create template' };
+      return { success: false, ...answerError('templates', err, 'Tars could not save the template.') };
     }
   });
 
@@ -246,8 +245,7 @@ export function registerTemplateHandlers(): void {
       saveStore(store);
       return { success: true, template: merged };
     } catch (err) {
-      console.error('template:update error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to update template' };
+      return { success: false, ...answerError('templates', err, 'Tars could not save the changes.') };
     }
   });
 
@@ -274,8 +272,7 @@ export function registerTemplateHandlers(): void {
       saveStore(store);
       return { success: true };
     } catch (err) {
-      console.error('template:delete error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete template' };
+      return { success: false, ...answerError('templates', err, 'Tars could not delete the template.') };
     }
   });
 
@@ -312,8 +309,7 @@ export function registerTemplateHandlers(): void {
       };
       return { success: true, payload };
     } catch (err) {
-      console.error('template:export error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to export templates' };
+      return { success: false, ...answerError('templates', err, 'Tars could not export the templates.') };
     }
   });
 
@@ -364,8 +360,7 @@ export function registerTemplateHandlers(): void {
         templates: created,
       };
     } catch (err) {
-      console.error('template:import error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to import templates' };
+      return { success: false, ...answerError('templates', err, 'Tars could not import the templates.') };
     }
   });
 
@@ -397,8 +392,7 @@ export function registerTemplateHandlers(): void {
       saveStore(store);
       return { success: true, template: copy };
     } catch (err) {
-      console.error('template:duplicate error:', err);
-      return { success: false, error: err instanceof Error ? err.message : 'Failed to duplicate template' };
+      return { success: false, ...answerError('templates', err, 'Tars could not duplicate the template.') };
     }
   });
 }

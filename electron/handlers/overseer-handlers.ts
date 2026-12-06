@@ -29,6 +29,7 @@ import {
   uploadHermesAttachment,
   MAX_ATTACHMENT_BYTES,
 } from '../services/hermes-client';
+import { answerError } from '../utils/answer-error';
 import {
   getReasoningEffort,
   setReasoningEffort,
@@ -116,7 +117,7 @@ export function registerOverseerHandlers(): void {
         if (uploaded.success) attachments.push(uploaded.attachment);
         else errors.push(`${name}: ${uploaded.error}`);
       } catch (err) {
-        errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+        errors.push(answerError('overseer', err, `${name} was not attached.`).error);
       }
     }
 
@@ -161,7 +162,7 @@ export function registerOverseerHandlers(): void {
         if (uploaded.success) attachments.push(uploaded.attachment);
         else errors.push(`${name}: ${uploaded.error}`);
       } catch (err) {
-        errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+        errors.push(answerError('overseer', err, `${name} was not attached.`).error);
       }
     }
     return {
