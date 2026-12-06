@@ -256,8 +256,9 @@ describe('cli-paths-handlers', () => {
         additionalPaths: [],
       }) as { success: boolean; error: string };
 
+      // Tars's sentence, not the error's own text (settings-errors-answered.test.ts says why).
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Settings broken');
+      expect(result.error).toBe('Tars could not save the CLI paths.');
     });
   });
 });
