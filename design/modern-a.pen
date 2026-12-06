@@ -208418,7 +208418,7 @@
                     {
                       "type": "frame",
                       "id": "OzX4u",
-                      "name": "terminal Main",
+                      "name": "chat Main",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -208878,7 +208878,7 @@
                     {
                       "type": "frame",
                       "id": "ENfwF",
-                      "name": "terminal Frontend",
+                      "name": "chat Frontend",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -209326,7 +209326,7 @@
                     {
                       "type": "frame",
                       "id": "n5JHt8",
-                      "name": "terminal Backend",
+                      "name": "chat Backend",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -209761,7 +209761,7 @@
                     {
                       "type": "frame",
                       "id": "yegGR",
-                      "name": "terminal QA",
+                      "name": "chat QA",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -211620,7 +211620,7 @@
                     {
                       "type": "frame",
                       "id": "eEtI6",
-                      "name": "terminal Main",
+                      "name": "chat Main",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -212080,7 +212080,7 @@
                     {
                       "type": "frame",
                       "id": "LZJlz",
-                      "name": "terminal Frontend",
+                      "name": "chat Frontend",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -212528,7 +212528,7 @@
                     {
                       "type": "frame",
                       "id": "p2cGd",
-                      "name": "terminal Backend",
+                      "name": "chat Backend",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -212963,7 +212963,7 @@
                     {
                       "type": "frame",
                       "id": "KcHte",
-                      "name": "terminal QA",
+                      "name": "chat QA",
                       "clip": true,
                       "width": "fill_container",
                       "height": "fill_container",
@@ -225433,7 +225433,7 @@
                     {
                       "type": "frame",
                       "id": "fmodc",
-                      "name": "state stopped: no terminal left",
+                      "name": "state stopped: no room left on this machine",
                       "gap": 6,
                       "alignItems": "center",
                       "children": [
@@ -241111,7 +241111,7 @@
                     {
                       "type": "frame",
                       "id": "oRV40",
-                      "name": "state stopped: no terminal left",
+                      "name": "state stopped: no room left on this machine",
                       "gap": 6,
                       "alignItems": "center",
                       "children": [
