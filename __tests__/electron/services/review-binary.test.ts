@@ -24,7 +24,10 @@ import { reviewDiff, fileDiff, resetReviewCache, countsFrom, type ReviewDiff } f
  *    and are lost;
  * 9. a name that holds " | Bin 9 -> 9 bytes", or a line break, moves the sizes onto other files or fakes its own;
  *    and should git's two lists ever disagree in length, a file is given another's size rather than none;
- * 10. a text file is said to be binary, or loses its counts.
+ * 10. a text file is said to be binary, or loses its counts;
+ * 11. (the orchestrator, on this PR's finding) in a repository whose configuration asks for colour, the patch of
+ *     the whole tree and of one file come back with escape codes around their lines: the pane shows them as text,
+ *     and reads no line as added or removed.
  *
  * Real git, real repositories in a temporary folder, the real reviewDiff and fileDiff; and, for the second half of
  * 9, the parser on an output git does not produce.
@@ -78,10 +81,15 @@ beforeAll(() => {
   git(coloured, 'init', '-q', '-b', 'main');
   git(coloured, 'config', 'color.ui', 'always');
   write(coloured, 'grown.bin', bytes(1024));
+  write(coloured, 'notes.txt', 'a\n');
   git(coloured, 'add', '-A');
   git(coloured, 'commit', '-qm', 'base');
   write(coloured, 'grown.bin', bytes(2048));
+  write(coloured, 'notes.txt', 'a\nb\n');
 });
+
+/** The escape character that starts a colour code. */
+const ESC = String.fromCharCode(27);
 
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 beforeEach(() => resetReviewCache());
@@ -179,5 +187,21 @@ describe('the pane of a binary', () => {
 
   it('8. a repository that asks for colour keeps the sizes', async () => {
     expect(await fileDiff(coloured, 'grown.bin')).toEqual({ patch: '', binary: { bytes: { before: 1024, after: 2048 } } });
+  });
+});
+
+describe('a patch in a repository that asks for colour', () => {
+  it('11. the patch of one file has no colour code, and its added line reads as one', async () => {
+    const { patch } = await fileDiff(coloured, 'notes.txt');
+
+    expect(patch).not.toContain(ESC);
+    expect(patch.split('\n')).toContain('+b');
+  });
+
+  it('11. the patch of the whole tree has no colour code, and its added line reads as one', async () => {
+    const { patch } = await reviewDiff(coloured);
+
+    expect(patch).not.toContain(ESC);
+    expect(patch.split('\n')).toContain('+b');
   });
 });
