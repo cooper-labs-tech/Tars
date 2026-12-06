@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AgentStatus } from './types';
+import type { ErrorCode } from './utils/answer-error';
 
 // Agent event types
 type AgentEventCallback = (event: {
@@ -511,7 +512,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // X API (posting)
   xApi: {
     test: () =>
-      ipcRenderer.invoke('xapi:test') as Promise<{ success: boolean; username?: string; error?: string }>,
+      ipcRenderer.invoke('xapi:test') as Promise<{ success: boolean; username?: string; error?: string; code?: ErrorCode }>,
   },
 
   // Google Workspace (gws CLI)

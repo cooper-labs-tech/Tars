@@ -1,3 +1,9 @@
+/**
+ * Why a failure happened, when main can name it (electron/utils/answer-error.ts). The `error` beside it is already
+ * the whole sentence to show; the code is for a window that wants to act on the cause (offer a retry when `busy`).
+ */
+export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error';
+
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
 export interface ErrorReportsLast {
@@ -1682,7 +1688,7 @@ export interface ElectronAPI {
     installKill: (params: { id: string }) => Promise<{ success: boolean }>;
     listInstalled: () => Promise<string[]>;
     listInstalledAll: () => Promise<Record<string, string[]>>;
-    linkToProvider: (params: { skillName: string; providerId: string }) => Promise<{ success: boolean; error?: string }>;
+    linkToProvider: (params: { skillName: string; providerId: string }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
     /** The last skills.sh listing, at once, refreshed behind it when older than an hour; only the first ever call waits on the network. `fetchedAt` is when it was fetched (ms). */
     fetchMarketplace: () => Promise<{ skills: Array<{ rank: number; name: string; repo: string; installs: string; installsNum: number }> | null; fetchedAt?: number }>;
     onPtyData: (callback: (event: { id: string; data: string }) => void) => () => void;
@@ -1800,7 +1806,7 @@ export interface ElectronAPI {
       hooks?: Record<string, unknown>;
       includeCoAuthoredBy?: boolean;
       permissions?: { allow: string[]; deny: string[] };
-    }) => Promise<{ success: boolean; error?: string }>;
+    }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
     getInfo: () => Promise<{
       claudeVersion: string;
       configPath: string;
@@ -1971,7 +1977,7 @@ export interface ElectronAPI {
    * is set. The CLIs' own keys go through cliKeys.
    */
   secrets?: {
-    set: (field: string, value: string | null) => Promise<{ success: boolean; error?: string; set?: boolean }>;
+    set: (field: string, value: string | null) => Promise<{ success: boolean; error?: string; code?: ErrorCode; set?: boolean }>;
   };
 
   appSettings?: {
@@ -2174,7 +2180,7 @@ export interface ElectronAPI {
         minimax: string;
         additionalPaths: string[];
       };
-    }) => Promise<{ success: boolean; error?: string }>;
+    }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
     onUpdated?: (callback: (settings: unknown) => void) => () => void;
   };
 
@@ -2186,14 +2192,14 @@ export interface ElectronAPI {
 
   // Slack bot
   slack?: {
-    test: () => Promise<{ success: boolean; botName?: string; error?: string }>;
-    sendTest: () => Promise<{ success: boolean; error?: string }>;
+    test: () => Promise<{ success: boolean; botName?: string; error?: string; code?: ErrorCode }>;
+    sendTest: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   // Discord bot
   discord?: {
     /** Asks Discord who the saved token is: the bot's name, and the link that invites it to a server. */
-    test: () => Promise<{ success: boolean; botName?: string; inviteUrl?: string; error?: string }>;
+    test: () => Promise<{ success: boolean; botName?: string; inviteUrl?: string; error?: string; code?: ErrorCode }>;
     /** Posts a test message to the channel the bot detected. */
     sendTest: () => Promise<{ success: boolean; error?: string }>;
     /** The link that invites the bot, made in main from a token as it is typed; null when it holds no bot id. */
@@ -2202,17 +2208,17 @@ export interface ElectronAPI {
 
   // JIRA
   jira?: {
-    test: () => Promise<{ success: boolean; displayName?: string; email?: string; error?: string }>;
+    test: () => Promise<{ success: boolean; displayName?: string; email?: string; error?: string; code?: ErrorCode }>;
   };
 
   // SocialData (Twitter/X)
   socialData?: {
-    test: () => Promise<{ success: boolean; error?: string }>;
+    test: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   // X API (posting)
   xApi?: {
-    test: () => Promise<{ success: boolean; username?: string; error?: string }>;
+    test: () => Promise<{ success: boolean; username?: string; error?: string; code?: ErrorCode }>;
   };
 
   // Google Workspace (gws CLI)
@@ -2227,9 +2233,9 @@ export interface ElectronAPI {
       authMethod: string;
       services: Record<string, 'none' | 'read' | 'write'>;
     }>;
-    setup: () => Promise<{ success: boolean; error?: string }>;
-    remove: () => Promise<{ success: boolean; error?: string }>;
-    getMcpStatus: () => Promise<{ configured: boolean; error?: string }>;
+    setup: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    remove: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    getMcpStatus: () => Promise<{ configured: boolean; error?: string; code?: ErrorCode }>;
     listSkills: () => Promise<string[]>;
   };
 
@@ -2245,6 +2251,7 @@ export interface ElectronAPI {
       endpoint: string | null;
       startedAt: number | null;
       error?: string;
+      code?: ErrorCode;
     }>;
     getModels: () => Promise<{
       models: Array<{
@@ -2258,12 +2265,13 @@ export interface ElectronAPI {
         architecture: string | null;
       }>;
       error?: string;
+      code?: ErrorCode;
     }>;
-    loadModel: (modelPath: string) => Promise<{ success: boolean; error?: string }>;
-    stopModel: () => Promise<{ success: boolean; error?: string }>;
-    getMcpStatus: () => Promise<{ configured: boolean; error?: string }>;
-    setup: () => Promise<{ success: boolean; error?: string }>;
-    remove: () => Promise<{ success: boolean; error?: string }>;
+    loadModel: (modelPath: string) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    stopModel: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    getMcpStatus: () => Promise<{ configured: boolean; error?: string; code?: ErrorCode }>;
+    setup: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    remove: () => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   // Dialogs
@@ -2285,7 +2293,7 @@ export interface ElectronAPI {
      */
     openTerminal: (params: { cwd: string }) => Promise<{ success: boolean; error?: string }>;
     /** A CLI's --version, run through execFile with an argv array. */
-    version: (binary: string) => Promise<{ success: boolean; output?: string; error?: string }>;
+    version: (binary: string) => Promise<{ success: boolean; output?: string; error?: string; code?: ErrorCode }>;
     /** The current branch of a repository. */
     branch: (cwd: string) => Promise<{ success: boolean; output?: string; error?: string }>;
     /** Reveal a path in Finder, through Electron's own shell API. */
@@ -2308,15 +2316,18 @@ export interface ElectronAPI {
       currentConfig?: unknown;
       reason?: string;
       error?: string;
+      code?: ErrorCode;
     }>;
     setup: () => Promise<{
       success: boolean;
       path?: string;
       error?: string;
+      code?: ErrorCode;
     }>;
     remove: () => Promise<{
       success: boolean;
       error?: string;
+      code?: ErrorCode;
     }>;
   };
 
@@ -2325,6 +2336,7 @@ export interface ElectronAPI {
     list: (params: { provider: string }) => Promise<{
       servers: Array<{ name: string; command: string; args: string[]; env: Record<string, string> }>;
       error?: string;
+      code?: ErrorCode;
     }>;
     update: (params: {
       provider: string;
@@ -2332,8 +2344,8 @@ export interface ElectronAPI {
       command: string;
       args: string[];
       env: Record<string, string>;
-    }) => Promise<{ success: boolean; error?: string }>;
-    delete: (params: { provider: string; name: string }) => Promise<{ success: boolean; error?: string }>;
+    }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
+    delete: (params: { provider: string; name: string }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   // CLI paths management
@@ -2385,7 +2397,7 @@ export interface ElectronAPI {
       node: string;
       minimax: string;
       additionalPaths: string[];
-    }) => Promise<{ success: boolean; error?: string }>;
+    }) => Promise<{ success: boolean; error?: string; code?: ErrorCode }>;
   };
 
   /**
