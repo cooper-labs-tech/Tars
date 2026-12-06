@@ -18,6 +18,18 @@ import { makeUnreadable } from '../../setup/file-access';
  *     save writes that partial fleet back, losing every agent after it.
  * E4. A backup restored over an unparseable agents.json: the boot save writes the backup's fleet over the file, and
  *     whatever it held since the backup is lost with no copy.
+ *
+ * And what the fix must not get wrong:
+ * F5. The copy: beside agents.json, 0600 (POSIX), named for the time only, never a word of the file in its name, and
+ *     never written over. A second failure with other bytes gets a copy of its own; a retry on the same unchanged file
+ *     makes no second one.
+ * F6. A save while the load has failed writes nothing, whatever the map holds: the boot save, the quit's, a status
+ *     change's and the autosave all go through saveAgents.
+ * F7. It says why: the reason, and where the copy is; a file it may not read has no copy, and says so.
+ * F8. Over-correction: no agents.json is a fresh fleet, saved; an empty list is no agent and no failure (deleting every
+ *     agent stays possible); a good file loads and sets nothing aside.
+ * F9. Retry: once agents.json is put right, the fleet loads, what the launch does for the agents it reads runs once,
+ *     and saves work again; still broken, the failure stays.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-agents-unreadable-'));
@@ -116,5 +128,122 @@ describe('the boot save after a load that failed', () => {
 
     expect([...manager.agents.keys()], 'the backup is still used').toEqual(['a']);
     expect(copies().map((name) => fs.readFileSync(path.join(tmp, name), 'utf-8'))).toEqual([broken]);
+  });
+});
+
+describe('the copy set aside', () => {
+  it('F5. beside agents.json, 0600, named for the time only, and never written over', () => {
+    const first = '{"version": 4, "agents": [{"id": "secret-name"';
+    fs.writeFileSync(AGENTS_FILE, first);
+    manager.loadAgents();
+    expect(copies()).toHaveLength(1);
+    const [name] = copies();
+    expect(name).toMatch(/^agents\.json\.unreadable-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(-\d+)?$/);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(tmp, name)).mode & 0o777).toBe(0o600);
+
+    // The same file read again: no second copy.
+    expect(manager.retryAgentsLoad()).not.toBeNull();
+    expect(copies()).toEqual([name]);
+
+    // Other bytes: a copy of their own, the first one as it was.
+    const second = 'not json either';
+    fs.writeFileSync(AGENTS_FILE, second);
+    expect(manager.retryAgentsLoad()).not.toBeNull();
+    expect(copies()).toHaveLength(2);
+    expect(copies().map((n) => fs.readFileSync(path.join(tmp, n), 'utf-8')).sort()).toEqual([first, second].sort());
+  });
+});
+
+describe('while the load has failed', () => {
+  it('F6. a save writes nothing, whatever the map holds', () => {
+    const broken = 'not json at all';
+    fs.writeFileSync(AGENTS_FILE, broken);
+    manager.loadAgents();
+    manager.agents.set('made-since', agent('made-since') as never);
+
+    manager.saveAgents();
+    manager.markAgentsDirty();
+    manager.saveAgents();
+
+    expect(fs.readFileSync(AGENTS_FILE, 'utf-8')).toBe(broken);
+    expect(fs.existsSync(`${AGENTS_FILE}.tmp`)).toBe(false);
+    expect(fs.existsSync(BACKUP_FILE)).toBe(false);
+  });
+
+  it('F7. says why, and where the copy is', () => {
+    fs.writeFileSync(AGENTS_FILE, 'not json at all');
+    manager.loadAgents();
+
+    const failure = manager.agentsLoadFailure();
+    expect(failure?.reason).toMatch(/agents\.json/);
+    expect(failure?.copy).toBe(path.join(tmp, copies()[0]));
+    expect(manager.agentsRefusal()).toMatch(/could not read your agents/);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('F7. a file it may not read has no copy, and says so', () => {
+    fs.writeFileSync(AGENTS_FILE, fleetOf('a'));
+    const restore = makeUnreadable(AGENTS_FILE);
+    try {
+      manager.loadAgents();
+    } finally {
+      restore();
+    }
+
+    expect(copies()).toEqual([]);
+    expect(manager.agentsLoadFailure()?.copy).toBeUndefined();
+    expect(manager.agentsLoadFailure()?.reason).toMatch(/could not be read/);
+  });
+});
+
+describe('a load that did not fail', () => {
+  it('F8. no agents.json is a fresh fleet, saved', () => {
+    manager.loadAgents();
+    manager.agents.set('a', agent('a') as never);
+    manager.saveAgents();
+
+    expect(manager.agentsLoadFailure()).toBeNull();
+    expect(JSON.parse(fs.readFileSync(AGENTS_FILE, 'utf-8')).agents.map((a: { id: string }) => a.id)).toEqual(['a']);
+  });
+
+  it('F8. an empty list is no agent and no failure, and saves', () => {
+    fs.writeFileSync(AGENTS_FILE, fleetOf());
+    manager.loadAgents();
+    manager.agents.set('a', agent('a') as never);
+    manager.saveAgents();
+
+    expect(manager.agentsLoadFailure()).toBeNull();
+    expect(JSON.parse(fs.readFileSync(AGENTS_FILE, 'utf-8')).agents).toHaveLength(1);
+  });
+
+  it('F8. a good file loads and sets nothing aside', () => {
+    fs.writeFileSync(AGENTS_FILE, fleetOf('a', 'b'));
+    manager.loadAgents();
+
+    expect([...manager.agents.keys()]).toEqual(['a', 'b']);
+    expect(manager.agentsLoadFailure()).toBeNull();
+    expect(copies()).toEqual([]);
+  });
+});
+
+describe('Retry', () => {
+  it('F9. loads the fleet once agents.json is put right, runs the launch\'s step for it once, and saves again', () => {
+    fs.writeFileSync(AGENTS_FILE, 'not json at all');
+    manager.loadAgents();
+    const late = vi.fn();
+    manager.onAgentsLoadedLate(late);
+
+    expect(manager.retryAgentsLoad(), 'still broken').not.toBeNull();
+    expect(late).not.toHaveBeenCalled();
+
+    fs.writeFileSync(AGENTS_FILE, fleetOf('a', 'b'));
+    expect(manager.retryAgentsLoad()).toBeNull();
+    expect([...manager.agents.keys()]).toEqual(['a', 'b']);
+    expect(late).toHaveBeenCalledTimes(1);
+
+    manager.agents.get('a')!.name = 'Renamed';
+    manager.saveAgents();
+    expect(JSON.parse(fs.readFileSync(AGENTS_FILE, 'utf-8')).agents[0].name).toBe('Renamed');
+    expect(manager.retryAgentsLoad(), 'nothing to retry').toBeNull();
+    expect(late).toHaveBeenCalledTimes(1);
   });
 });

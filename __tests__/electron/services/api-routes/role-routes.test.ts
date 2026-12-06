@@ -25,6 +25,9 @@ import * as path from 'node:path';
  * And written with their code (PR D, shown to bite by mutants):
  * 4. A runner is not told it is one chat among several, nor how its workers
  *    answer it; a worker is not told to answer "requester".
+ * And written before the code (2026-12-06, agents-file-unreadable.test.ts F10):
+ * 5. An agent created while Tars could not read agents.json is answered, then
+ *    gone at the next launch, since no save may write it. Refused with why.
  */
 
 const mockPtyProcess = { onData: vi.fn(), onExit: vi.fn(), kill: vi.fn(), write: vi.fn() };
@@ -324,5 +327,24 @@ describe('POST /api/agents', () => {
 
     expect(answer).toEqual({ body: { error: 'Invalid role: boss' }, status: 400 });
     expect(agents.size).toBe(1);
+  });
+
+  it('5. refuses with why while Tars could not read agents.json, and creates nothing', async () => {
+    const { AGENTS_FILE } = await import('../../../../electron/constants');
+    const { loadAgents, retryAgentsLoad } = await import('../../../../electron/core/agent-manager');
+    agent('caller');
+    fs.mkdirSync(path.dirname(AGENTS_FILE), { recursive: true });
+    fs.writeFileSync(AGENTS_FILE, 'not json at all');
+    loadAgents();
+    try {
+      const answer = await createAgent({ name: 'Made while unread' }, 'caller');
+
+      expect(answer!.status).toBe(409);
+      expect(String(answer!.body.error)).toMatch(/could not read your agents/);
+      expect([...agents.keys()]).toEqual(['caller']);
+    } finally {
+      fs.rmSync(AGENTS_FILE, { force: true });
+      expect(retryAgentsLoad(), 'no agents.json is a fresh fleet').toBeNull();
+    }
   });
 });

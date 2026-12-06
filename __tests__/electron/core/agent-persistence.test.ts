@@ -245,8 +245,10 @@ describe('loadAgents', () => {
     manager.loadAgents();
     manager.saveAgents();
 
-    expect(fs.existsSync(`${AGENTS_FILE}.corrupt`)).toBe(true);
-    expect(fs.readFileSync(`${AGENTS_FILE}.corrupt`, 'utf-8')).toBe('not json at all');
+    // Left as it is, a copy set aside under a name of its own (agents-file-unreadable.test.ts).
+    expect(fs.readFileSync(AGENTS_FILE, 'utf-8')).toBe('not json at all');
+    const aside = fs.readdirSync(tmp).filter((name) => name.startsWith('agents.json.unreadable-'));
+    expect(aside.map((name) => fs.readFileSync(path.join(tmp, name), 'utf-8'))).toEqual(['not json at all']);
   });
 
   it('infers the orchestrator role from the name once, then keeps it', () => {
