@@ -62,7 +62,12 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *     the account's name, into what the user reads on Telegram (a "non" whose task
  *     cannot be archived) or into the triage's reason. Both must carry Tars's
  *     sentence instead: Tars could not read the Hermes connection, save it again in
- *     Settings, Hermes.
+ *     Settings, Hermes;
+ * 12. a Hermes that does not answer a "non", or a list of go-aheads Tars cannot read
+ *     when the user replies, puts the error's own words into what the user reads on
+ *     Telegram: the gateway's address, or the private file's full path, which holds
+ *     the account's name. The user reads Tars's sentence, with the cause's reason
+ *     when Tars knows it, and the error goes to the log.
  *
  * Sentry is a real HTTP server on the loopback that answers what a case sets.
  * Hermes is the board as measured (fixtures/fake-hermes.ts).
