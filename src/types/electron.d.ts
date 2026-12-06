@@ -2799,7 +2799,8 @@ export interface ElectronAPI {
 
   // Native Claude memory (reads ~/.claude/projects/*/memory/)
   memory?: {
-    listProjects: (extraProjectPaths?: string[]) => Promise<{ projects: ProjectMemory[]; error: string | null }>;
+    /** `error` is a sentence to show; `unreadable` names the CLIs ('claude', 'codex', 'gemini', 'grok') whose memory folder could not be read, their rows missing. */
+    listProjects: (extraProjectPaths?: string[]) => Promise<{ projects: ProjectMemory[]; error: string | null; unreadable: string[] }>;
     readFile: (filePath: string) => Promise<{ content: string; error?: string }>;
     writeFile: (filePath: string, content: string) => Promise<{ success: boolean; error?: string }>;
     createFile: (memoryDir: string, fileName: string, content?: string) => Promise<{ success: boolean; file?: MemoryFile; error?: string }>;

@@ -76,13 +76,17 @@ export interface ProjectFolder {
   projectPath: string;
 }
 
-/** Every folder under `root` with the project path it stands for. None when `root` is missing. */
+/**
+ * Every folder under `root` with the project path it stands for. None when `root` is missing; a root that is there
+ * and cannot be read throws, so a caller never tells "no project" when it could not look.
+ */
 export async function projectFolders(root: string): Promise<ProjectFolder[]> {
   let entries: fs.Dirent[];
   try {
     entries = await fs.promises.readdir(root, { withFileTypes: true });
-  } catch {
-    return [];
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
   }
   const folders: Array<{ name: string; dir: string }> = [];
   for (const entry of entries) {

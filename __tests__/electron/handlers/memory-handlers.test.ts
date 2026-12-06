@@ -62,12 +62,12 @@ describe('memory-handlers', () => {
       expect(mockMemoryService.listProjectMemories).toHaveBeenCalled();
     });
 
-    it('returns error on service failure', async () => {
-      mockMemoryService.listProjectMemories.mockImplementationOnce(() => { throw new Error('Service down'); });
+    it('answers Tars\'s own sentence on a service failure, never the error\'s words (the Audit\'s M1 on #807)', async () => {
+      mockMemoryService.listProjectMemories.mockImplementationOnce(() => { throw new Error('EACCES: permission denied, scandir \'/Users/someone/.claude/projects\''); });
       await registerHandlers();
       const result = await invokeHandler('memory:list-projects') as { projects: unknown[]; error: string };
       expect(result.projects).toEqual([]);
-      expect(result.error).toBe('Service down');
+      expect(result.error).toBe('Tars could not read the projects\' memory folders.');
     });
   });
 
