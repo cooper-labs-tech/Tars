@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -322,9 +322,13 @@ describe('win32: typed failures, never a guess', () => {
     const shim = 'C:\\locked\\tool.cmd';
     const probing = fakeWinFs({ [shim]: CMD_SHIM_NODE('x.js') });
     probing.readFile = (p) => { throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: 'EACCES', errno: -13 }); };
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const out = resolveCliBinary(shim, env(''), 'win32', probing) as { detail: string };
     expect(out).toMatchObject({ ok: false, reason: 'unrecognised-shim', path: shim });
     expect(out.detail).toBe(`${shim} is not an npm shim Tars can read through: it could not be read (the system did not allow it).`);
+    // Written after the code, its witness a mutant that drops the error from the log: the error is there, whole.
+    expect(warned.mock.calls.flat().map(String).join('\n')).toContain('permission denied');
+    warned.mockRestore();
   });
 });
 
