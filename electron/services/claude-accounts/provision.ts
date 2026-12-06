@@ -4,6 +4,7 @@ import * as path from 'path';
 import { updateSharedJsonSync } from '../../utils/shared-file';
 import { writeSecretFileSync } from '../../utils/secret-file';
 import { accountsRoot } from './registry';
+import { Refusal } from '../../utils/answer-error';
 
 /**
  * Makes an account's configuration folder one Tars's agents can work in
@@ -176,7 +177,7 @@ function withoutCredentials(settings: Record<string, unknown>): Record<string, u
 function ensureOwnFolder(p: string, what: string): void {
   if (!lstatOrNull(p)) fs.mkdirSync(p, { mode: 0o700 });
   const problem = folderProblem(p, what);
-  if (problem) throw new Error(problem);
+  if (problem) throw new Refusal(problem);
 }
 
 function linkShared(configDir: string, claudeDir: string, conflicts: string[]): void {
@@ -270,7 +271,7 @@ function mirrorClaudeJson(configDir: string, home: string, projectPath: string |
 export function ensureAccountDir(configDir: string, home: string = os.homedir()): void {
   const root = path.join(fs.realpathSync(home), '.claude-accounts');
   if (!path.isAbsolute(configDir) || path.dirname(configDir) !== root || !ACCOUNT_ID.test(path.basename(configDir))) {
-    throw new Error('This is not an account folder under ~/.claude-accounts.');
+    throw new Refusal('This is not an account folder under ~/.claude-accounts.');
   }
   ensureOwnFolder(root, 'The accounts folder ~/.claude-accounts');
   ensureOwnFolder(configDir, 'This account folder');
