@@ -9,6 +9,7 @@ export { SlackIcon } from './SlackIcon';
 export { Toggle } from './Toggle';
 export { SettingsCard } from './SettingsCard';
 export { SettingsRow } from './SettingsRow';
+export { SettingsSubPage } from './SettingsSubPage';
 export { SettingsSidebar } from './SettingsSidebar';
 export { InstallTerminalModal } from './InstallTerminalModal';
 

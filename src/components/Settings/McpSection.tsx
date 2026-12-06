@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { BrandSpinner, Button, Input, PanelCaption, PasswordInput, StatusBadge } from '@/components/ui';
 import { SettingsRow } from './SettingsRow';
 
@@ -32,6 +32,8 @@ export function McpSection() {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [loading, setLoading] = useState(false);
   const [expandedServer, setExpandedServer] = useState<string | null>(null);
+  // One editor is open at a time, so one id names its command: the caption drawn above the field.
+  const commandCaptionId = `${useId()}-command`;
   const [editStates, setEditStates] = useState<Record<string, EditState>>({});
   const [savingServer, setSavingServer] = useState<string | null>(null);
   const [savedServer, setSavedServer] = useState<string | null>(null);
@@ -236,9 +238,10 @@ export function McpSection() {
             {isExpanded && (
               <div className="px-4 pb-4 space-y-4 border-t border-border pt-4">
                 <div className="space-y-2">
-                  <PanelCaption>Command</PanelCaption>
+                  <PanelCaption><span id={commandCaptionId}>Command</span></PanelCaption>
                   <Input
                     mono
+                    aria-labelledby={commandCaptionId}
                     value={state.command}
                     onChange={e => updateEditState(server.name, { command: e.target.value })}
                   />
@@ -257,8 +260,10 @@ export function McpSection() {
                   {state.args.map((arg, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <div className="min-w-0 flex-1">
+                        {/* Named by its place, which the placeholder only shows while it is empty. */}
                         <Input
                           mono
+                          aria-label={`Argument ${idx + 1}`}
                           value={arg}
                           onChange={e => updateArg(server.name, idx, e.target.value)}
                           placeholder={`arg ${idx}`}
@@ -293,6 +298,7 @@ export function McpSection() {
                       <div className="w-[40%] shrink-0">
                         <Input
                           mono
+                          aria-label={`Variable ${idx + 1} name`}
                           value={key}
                           onChange={e => updateEnvKey(server.name, key, e.target.value)}
                           placeholder="KEY"
@@ -300,6 +306,7 @@ export function McpSection() {
                       </div>
                       <PasswordInput
                         className="min-w-0 flex-1"
+                        aria-label={`Variable ${idx + 1} value`}
                         value={value}
                         onChange={e => updateEnvValue(server.name, key, e.target.value)}
                         placeholder="value"
