@@ -13,8 +13,13 @@
  * `is...()`, or any call whose answer is only tested), or the same value handed up (`throw err`, `return err`,
  * `reject(err)`, `callback(err)`, `Object.assign(err, ...)`). Anywhere else (a return, a throw, a stored property, a
  * call, the body of an arrow) is a use. So is a `new Refusal(...)` holding a tainted value or a path of Tars's own.
+ * gitRefusal (core/chat-slots.ts) is allowed too: git's reason, each path cut to its last segment, without credentials.
  *
- * Not read: the two boundaries that take an error whole, answer-error.ts and error-reports/ (which strips the words).
+ * A handler registered with ipcMain.handle itself is a use: what it throws reaches the window in its own words.
+ * Through handle() (core/ipc-handle.ts), a throw is answered by answerError, and the use is named by its channel.
+ *
+ * Not read: the boundaries that take an error whole, answer-error.ts, ipc-handle.ts and error-reports/ (which strips
+ * the words).
  *
  * As a command: `node scripts/raw-error-flow.mjs` prints every use under electron/ with its file, line, channel or
  * function. `--shrink <allow.json>` lowers that list's counts to what the tree holds, and never adds to it.
@@ -26,7 +31,9 @@ import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript';
 
 const LISTENS = new Set(['handle', 'handleOnce', 'on', 'once']);
-const ALLOWED = new Set(['errorCode', 'reportHandledError']);
+const ALLOWED = new Set(['errorCode', 'reportHandledError', 'gitRefusal']);
+/** What registers a handler whose throw rejects the window's call (ipcMain.on's listeners answer nothing). */
+const INVOKES = new Set(['handle', 'handleOnce']);
 const PREDICATES = new Set(['test', 'includes', 'startsWith', 'endsWith', 'has', 'some', 'every', 'indexOf', 'lastIndexOf', 'Boolean', 'Number']);
 const RETHROWS = new Set(['reject', 'callback', 'cb', 'done', 'next']);
 const PURE = new Set(['String', 'JSON.stringify', 'Array.from', 'Buffer.from', 'Object.assign']);
@@ -40,7 +47,7 @@ const TESTS_BOTH = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind
 /** A parameter named err or error typed as one of these carries an error; typed `string` or `ChatErrorCode`, it does not. */
 const ERROR_TYPE = /\b(?:Error|unknown|any)\b|Exception\b/;
 /** Where an error is meant to go whole: answered by the helper, or reported without its words. */
-export const BOUNDARIES = ['electron/utils/answer-error.ts', 'electron/services/error-reports/'];
+export const BOUNDARIES = ['electron/utils/answer-error.ts', 'electron/core/ipc-handle.ts', 'electron/services/error-reports/'];
 /** A path of Tars's own, which a Refusal must not hold: `AGENTS_FILE`, `DATA_DIR`, homedir(), app.getPath(). */
 const TARS_PATH = /^[A-Z][A-Z0-9_]*_(FILE|DIR|PATH)$/;
 const TARS_PATH_CALLS = new Set(['homedir', 'getPath']);
@@ -75,11 +82,17 @@ function isTested(node) {
   return ts.isBinaryExpression(p) && TESTS_BOTH.has(p.operatorToken.kind) && isTested(p);
 }
 
+/** Whether `call` is ipcMain's own registration, of one of `kinds`. */
+function isIpcMain(call, kinds) {
+  const callee = call.expression;
+  return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'ipcMain' && kinds.has(callee.name.text);
+}
+
 function channelOf(node) {
   for (let n = node; n; n = n.parent) {
-    if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) continue;
-    const callee = n.expression;
-    if (!ts.isIdentifier(callee.expression) || callee.expression.text !== 'ipcMain' || !LISTENS.has(callee.name.text)) continue;
+    if (!ts.isCallExpression(n)) continue;
+    const wrapped = ts.isIdentifier(n.expression) && n.expression.text === 'handle';
+    if (!wrapped && !isIpcMain(n, LISTENS)) continue;
     const [first] = n.arguments;
     if (first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) return first.text;
   }
@@ -204,6 +217,11 @@ export function rawErrorUses(text, fileName) {
   }
 
   function visitCall(node) {
+    if (isIpcMain(node, INVOKES) && quiet === 0) {
+      const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line;
+      const fn = functionOf(node);
+      uses.push({ file: fileName, line: line + 1, text: lines[line].trim(), where: channelOf(node) ?? (fn ? `fn:${fn}` : '(top)') });
+    }
     const { name, dotted } = calleeNames(node.expression);
     const callee = bare(node.expression);
     let receiver = false;

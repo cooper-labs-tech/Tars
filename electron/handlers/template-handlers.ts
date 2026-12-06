@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -174,7 +174,7 @@ function templateProblem(t: unknown, patch = false): string | undefined {
 }
 
 export function registerTemplateHandlers(): void {
-  ipcMain.handle('template:list', async () => {
+  handle('template:list', async () => {
     try {
       const store = loadStore();
       const builtinsMerged = BUILTIN_TEMPLATES.map(b => applyOverride(b, store.overrides[b.id]));
@@ -188,7 +188,7 @@ export function registerTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('template:get', async (_event, id: string) => {
+  handle('template:get', async (_event, id: string) => {
     const store = loadStore();
     const builtin = BUILTIN_TEMPLATES.find(t => t.id === id);
     if (builtin) {
@@ -198,7 +198,7 @@ export function registerTemplateHandlers(): void {
     return { template: userTemplate ?? null };
   });
 
-  ipcMain.handle('template:create', async (_event, input: AgentTemplateInput) => {
+  handle('template:create', async (_event, input: AgentTemplateInput) => {
     try {
       if (!input?.displayName?.trim()) {
         return { success: false, error: 'displayName is required' };
@@ -216,7 +216,7 @@ export function registerTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('template:update', async (_event, patch: AgentTemplatePatch) => {
+  handle('template:update', async (_event, patch: AgentTemplatePatch) => {
     try {
       const problem = templateProblem(patch, true);
       if (problem) return { success: false, error: `Not saved: ${problem}.` };
@@ -251,7 +251,7 @@ export function registerTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('template:delete', async (_event, id: string) => {
+  handle('template:delete', async (_event, id: string) => {
     try {
       const store = loadStore();
       const isBuiltin = BUILTIN_TEMPLATES.some(t => t.id === id);
@@ -279,7 +279,7 @@ export function registerTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('template:export', async (_event, ids: string[]) => {
+  handle('template:export', async (_event, ids: string[]) => {
     try {
       const store = loadStore();
       const all: AgentTemplate[] = [
@@ -317,7 +317,7 @@ export function registerTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('template:import', async (_event, payload: unknown) => {
+  handle('template:import', async (_event, payload: unknown) => {
     try {
       if (!payload || typeof payload !== 'object') {
         return { success: false, error: 'Invalid file: not an object' };
@@ -369,7 +369,7 @@ export function registerTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('template:duplicate', async (_event, id: string) => {
+  handle('template:duplicate', async (_event, id: string) => {
     try {
       const store = loadStore();
       const builtin = BUILTIN_TEMPLATES.find(t => t.id === id);

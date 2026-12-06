@@ -1,4 +1,5 @@
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
+import { handle } from '../core/ipc-handle';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
@@ -337,7 +338,7 @@ function postLocal(pathname: string, token: string, payload: unknown): Promise<{
 }
 
 export function registerHermesHandlers(): void {
-  ipcMain.handle('hermes:getConnectionInfo', async () => {
+  handle('hermes:getConnectionInfo', async () => {
     const [tailscale, token] = await Promise.all([detectTailscale(), Promise.resolve(provisionWebhookSecret())]);
     const tailnetUrl = tailscale.dnsName ? `https://${tailscale.dnsName}/api/webhooks/hermes` : undefined;
     return {
@@ -360,36 +361,36 @@ export function registerHermesHandlers(): void {
   // Settings, Hermes lists them. A gateway's secret never goes to the page (the
   // Audit's L3 on #469, as #466 hands every other secret): the main process
   // shows a new one once, in a dialog of its own, and copies it on request.
-  ipcMain.handle('hermes:gateways:list', async () => ({ success: true, gateways: listGateways().map(gatewayView) }));
-  ipcMain.handle('hermes:gateways:add', async (_event, params: { label: string }) =>
+  handle('hermes:gateways:list', async () => ({ success: true, gateways: listGateways().map(gatewayView) }));
+  handle('hermes:gateways:add', async (_event, params: { label: string }) =>
     refusing(() => {
       const gateway = addGateway(params?.label);
       showGatewaySecret(gateway.label, gatewaySecret(gateway.id));
       return { gateway: gatewayView(gateway), set: true as const };
     }));
-  ipcMain.handle('hermes:gateways:remove', async (_event, params: { id: string }) => ({ success: removeGateway(params?.id) }));
-  ipcMain.handle('hermes:gateways:copySecret', async (_event, params: { id: string }) => refusing(() => ({ copied: copySecret(gatewaySecret(params?.id)) })));
-  ipcMain.handle('hermes:gateways:rotate', async (_event, params: { id: string }) =>
+  handle('hermes:gateways:remove', async (_event, params: { id: string }) => ({ success: removeGateway(params?.id) }));
+  handle('hermes:gateways:copySecret', async (_event, params: { id: string }) => refusing(() => ({ copied: copySecret(gatewaySecret(params?.id)) })));
+  handle('hermes:gateways:rotate', async (_event, params: { id: string }) =>
     refusing(() => {
       const secret = rotateGatewaySecret(params?.id);
       showGatewaySecret(gatewayById(params.id)?.label ?? params.id, secret);
       return { set: true as const };
     }));
-  ipcMain.handle('hermes:gateways:setProjects', async (_event, params: { id: string; projects: string[] }) =>
+  handle('hermes:gateways:setProjects', async (_event, params: { id: string; projects: string[] }) =>
     refusing(() => ({ gateway: gatewayView(setGatewayProjects(params?.id, params?.projects)) })));
-  ipcMain.handle('hermes:webhookSecret:copy', async () => ({ copied: copySecret(provisionWebhookSecret()) }));
+  handle('hermes:webhookSecret:copy', async () => ({ copied: copySecret(provisionWebhookSecret()) }));
 
   // The relay to the user's Telegram through their Hermes, as Settings, Hermes
   // shows it (services/hermes-relay.ts). Its changes are pushed on the same
   // channel name; the switch is hermesRelayEnabled, saved with app:saveSettings.
-  ipcMain.handle('hermes:relay:status', async () => relayStatus());
+  handle('hermes:relay:status', async () => relayStatus());
 
   // Tars's Hermes session as the watch knows it (services/hermes-session-watch.ts):
   // signed out, unreachable, or on a version whose rules were not measured, with
   // the sentence to show. Its changes are pushed on the same channel name.
-  ipcMain.handle('hermes:session:state', async () => hermesSessionWatch()?.state() ?? { session: 'none', unmeasured: false });
+  handle('hermes:session:state', async () => hermesSessionWatch()?.state() ?? { session: 'none', unmeasured: false });
 
-  ipcMain.handle('hermes:connection:get', async () => {
+  handle('hermes:connection:get', async () => {
     const connection = readConnection();
     // The form shows the default, to be saved. The base URL is what Settings >
     // Hermes and the Chat probe as soon as they open (hermes:connection:test),
@@ -409,7 +410,7 @@ export function registerHermesHandlers(): void {
   // of them forgets it, and drops a session opened under the old one: nothing
   // did, and one refusal kept the Chat on the slower cron path until Tars
   // restarted.
-  ipcMain.handle('hermes:connection:save', async (_event, connection: HermesConnection) => {
+  handle('hermes:connection:save', async (_event, connection: HermesConnection) => {
     try {
       // Read only for the token the form was shown as the mask.
       writeConnection(keepToken(connection, readConnection().token));
@@ -420,7 +421,7 @@ export function registerHermesHandlers(): void {
     }
   });
 
-  ipcMain.handle('hermes:connection:import', async () => {
+  handle('hermes:connection:import', async () => {
     const imported = importDesktopConfig();
     if (!imported) return { success: false, error: 'No Hermes Desktop configuration found on this machine.' };
     writeConnection(imported.conn);
@@ -438,7 +439,7 @@ export function registerHermesHandlers(): void {
    * advertises the version plus which auth model is in force, so we can tell
    * "unreachable" from "reachable but you still need to sign in".
    */
-  ipcMain.handle('hermes:connection:test', async (_event, connection: HermesConnection) => {
+  handle('hermes:connection:test', async (_event, connection: HermesConnection) => {
     const probe = await probeHermes(connection);
     return {
       success: probe.reachable && (!probe.authRequired || probe.signedIn),
@@ -455,7 +456,7 @@ export function registerHermesHandlers(): void {
     };
   });
 
-  ipcMain.handle('hermes:signIn', async (_event, params: { connection: HermesConnection; username: string; password: string; provider?: string }) => {
+  handle('hermes:signIn', async (_event, params: { connection: HermesConnection; username: string; password: string; provider?: string }) => {
     const result = await signInHermes(params.connection, {
       username: params.username, password: params.password, provider: params.provider,
     });
@@ -467,48 +468,48 @@ export function registerHermesHandlers(): void {
     return { success: true, version: probe.version, gatewayState: probe.gatewayState };
   });
 
-  ipcMain.handle('hermes:signOut', async (_event, connection: HermesConnection) => {
+  handle('hermes:signOut', async (_event, connection: HermesConnection) => {
     clearHermesSession(resolveHermesBaseUrl(connection));
     resetLiveSession();
     return { success: true };
   });
 
   // ── Crons (schedules live in Hermes) ──
-  ipcMain.handle('hermes:crons:list', async () => viaGateway(fetchHermesCrons));
+  handle('hermes:crons:list', async () => viaGateway(fetchHermesCrons));
 
-  ipcMain.handle('hermes:crons:action', async (_event, params: { action: 'pause' | 'resume' | 'trigger'; jobId: string; profile?: string }) =>
+  handle('hermes:crons:action', async (_event, params: { action: 'pause' | 'resume' | 'trigger'; jobId: string; profile?: string }) =>
     viaGateway(conn => hermesCronAction(conn, params.action, params.jobId, params.profile)));
 
   // Editing a schedule. The page could only run/pause/delete before this
   // channel existed, so there was nothing behind an edit control to call.
-  ipcMain.handle('hermes:crons:update', async (_event, params: { jobId: string; updates: Record<string, unknown>; profile?: string }) =>
+  handle('hermes:crons:update', async (_event, params: { jobId: string; updates: Record<string, unknown>; profile?: string }) =>
     viaGateway(conn => updateHermesCron(conn, params.jobId, params.updates ?? {}, params.profile)));
 
-  ipcMain.handle('hermes:crons:delete', async (_event, params: { jobId: string; profile?: string }) =>
+  handle('hermes:crons:delete', async (_event, params: { jobId: string; profile?: string }) =>
     viaGateway(conn => deleteHermesCron(conn, params.jobId, params.profile)));
 
   // ── Kanban (the board lives in Hermes; Tars is a client) ──
-  ipcMain.handle('hermes:kanban:board', async (_event, params: { board?: string } = {}) => {
+  handle('hermes:kanban:board', async (_event, params: { board?: string } = {}) => {
     return viaGateway(conn => fetchHermesBoard(conn, params?.board));
   });
 
-  ipcMain.handle('hermes:kanban:createTask', async (_event, task: Record<string, unknown>) => {
+  handle('hermes:kanban:createTask', async (_event, task: Record<string, unknown>) => {
     return viaGateway(conn => createHermesTask(conn, task));
   });
 
-  ipcMain.handle('hermes:kanban:updateTask', async (_event, params: { taskId: string; patch: Record<string, unknown> }) => {
+  handle('hermes:kanban:updateTask', async (_event, params: { taskId: string; patch: Record<string, unknown> }) => {
     return viaGateway(conn => updateHermesTask(conn, params.taskId, params.patch));
   });
 
-  ipcMain.handle('hermes:kanban:getTask', async (_event, params: { taskId: string }) => {
+  handle('hermes:kanban:getTask', async (_event, params: { taskId: string }) => {
     return viaGateway(conn => getHermesTask(conn, params.taskId));
   });
 
-  ipcMain.handle('hermes:kanban:deleteTask', async (_event, params: { taskId: string }) => {
+  handle('hermes:kanban:deleteTask', async (_event, params: { taskId: string }) => {
     return viaGateway(conn => deleteHermesTask(conn, params.taskId));
   });
 
-  ipcMain.handle('hermes:kanban:addComment', async (_event, params: { taskId: string; body: string }) => {
+  handle('hermes:kanban:addComment', async (_event, params: { taskId: string; body: string }) => {
     return viaGateway(conn => addHermesTaskComment(conn, params.taskId, params.body));
   });
 
@@ -516,12 +517,12 @@ export function registerHermesHandlers(): void {
   // Distinct from Tars' own mcp-* fleet: this asks the gateway what it knows,
   // so Settings > Memory Backends can offer a found URL instead of an empty
   // field, and can say plainly when that URL is the gateway's own loopback.
-  ipcMain.handle('hermes:mcp:servers', async () => viaGateway(fetchHermesMcpServers));
+  handle('hermes:mcp:servers', async () => viaGateway(fetchHermesMcpServers));
 
   // ── Gateway's own pluggable memory provider (holographic, mem0, …) ──
-  ipcMain.handle('hermes:memory:providers', async () => viaGateway(fetchHermesMemoryProviders));
+  handle('hermes:memory:providers', async () => viaGateway(fetchHermesMemoryProviders));
 
-  ipcMain.handle('hermes:memory:setProvider', async (_event, params: { provider: string }) =>
+  handle('hermes:memory:setProvider', async (_event, params: { provider: string }) =>
     viaGateway(conn => setHermesMemoryProvider(conn, params.provider)));
 
   /**
@@ -538,7 +539,7 @@ export function registerHermesHandlers(): void {
    * meaning of "nothing more to do here", so an existing caller reading only
    * that gets a truthful answer without knowing about the third state.
    */
-  ipcMain.handle('hermes:testGateway', async (_event, url: string) => {
+  handle('hermes:testGateway', async (_event, url: string) => {
     if (typeof url !== 'string' || !/^https?:\/\//.test(url.trim())) {
       return { success: false, reachable: false, signedIn: false, error: 'Enter an http(s):// URL first' };
     }

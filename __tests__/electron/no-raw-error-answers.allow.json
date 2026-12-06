@@ -1,7 +1,6 @@
 {
   "electron/core/agent-asleep.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/core/agent-manager.ts | markNoTerminal(agent, err, saveAgentsCallback);": 1,
-  "electron/core/agent-remove.ts | const reason = gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''));": 1,
   "electron/core/agent-remove.ts | return { success: true, ...(savedTo ? { savedTo } : {}), ...(worktreeKept ? { worktreeKept } : {}), ...(processes ? { processes } : {}) };": 1,
   "electron/core/agent-restart.ts | ? `Tars restarted this agent to apply its new settings, and the restart failed: ${why}`": 1,
   "electron/core/agent-restart.ts | return { success: false, error: why };": 1,
@@ -37,7 +36,6 @@
   "electron/handlers/hermes-handlers.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 2,
   "electron/handlers/ipc-handlers.ts | const answer = noTerminalAnswer(err);": 1,
   "electron/handlers/ipc-handlers.ts | return { content: '', error: err instanceof Error ? err.message : String(err) };": 1,
-  "electron/handlers/ipc-handlers.ts | return { error: `The worktree could not be made: ${stderr ? gitRefusal(stderr) : (err as Error).message}` };": 2,
   "electron/handlers/ipc-handlers.ts | return { error: err instanceof Error ? err.message : String(err) };": 1,
   "electron/handlers/ipc-handlers.ts | return { success: false as const, error: err instanceof Error ? err.message : String(err) };": 3,
   "electron/handlers/ipc-handlers.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 3,
@@ -105,7 +103,6 @@
   "electron/services/bus-files.ts | errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);": 1,
   "electron/services/chat-runners.ts | ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),": 1,
   "electron/services/chat-runners.ts | (err: { code?: unknown; stdout?: string; stderr?: string }) => ({ code: typeof err.code === 'number' ? err.code : 1, stdout: String(err.stdout ?? ''), stderr: String(err.stderr ?? '') }),": 1,
-  "electron/services/chat-runners.ts | if (added.code !== 0) return failed(`Its worktree could not be made: ${gitRefusal(added.stderr)}.`);": 1,
   "electron/services/chats.ts | report({ kind: 'corrupt', detail: `chats.json was not a chats file, and could not be set aside (${describeSecretFileError(err)}): it is left as it is, and no chat can change` });": 1,
   "electron/services/chats.ts | report({ kind: 'repaired', dropped: read.dropped, detail: `chats.json held ${read.dropped} record(s) that do not hold, and could not be set aside (${describeSecretFileError(err)}): it is left as it is, and no chat can change` });": 1,
   "electron/services/chats.ts | report({ kind: 'unreadable', detail: `chats.json could not be read (${describeSecretFileError(err)}): it is left as it is, and no chat can change until it can be read` });": 1,

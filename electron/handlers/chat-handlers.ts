@@ -1,5 +1,5 @@
 import { hasClaudeHooks } from '../core/end-of-turn';
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as os from 'os';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';
@@ -153,7 +153,7 @@ export function registerChatHandlers(deps: {
     enabled: deps.chatsShown ?? (() => true),
   });
 
-  ipcMain.handle('chat:list', () => {
+  handle('chat:list', () => {
     // A project whose orchestrator was set since the launch gets its Main now.
     for (const made of store.ensureMains(orchestrators())) tellChat(made.id);
     followTheOrchestrators();
@@ -161,29 +161,29 @@ export function registerChatHandlers(deps: {
     // The seq of chat:events (services/chat-history.ts): this list is a snapshot at it.
     return { seq: chatSeq(), chats: chats.map(view), problem: store.problem() };
   });
-  ipcMain.handle('chat:create', (_e, raw: unknown) => {
+  handle('chat:create', (_e, raw: unknown) => {
     const args = argsOf(raw);
     return answer(store.create({ projectPath: args.projectPath, title: args.title }, orchestrators()));
   });
-  ipcMain.handle('chat:rename', (_e, raw: unknown) => {
+  handle('chat:rename', (_e, raw: unknown) => {
     const renamed = store.rename(argsOf(raw).chatId, argsOf(raw).title);
     if (!('error' in renamed)) renameRunner(renamed);
     return answer(renamed);
   });
-  ipcMain.handle('chat:pin', (_e, raw: unknown) => answer(store.pin(argsOf(raw).chatId, argsOf(raw).pinned)));
-  ipcMain.handle('chat:snooze', (_e, raw: unknown) => answer(store.snooze(argsOf(raw).chatId, argsOf(raw).until)));
-  ipcMain.handle('chat:settle', (_e, raw: unknown) => {
+  handle('chat:pin', (_e, raw: unknown) => answer(store.pin(argsOf(raw).chatId, argsOf(raw).pinned)));
+  handle('chat:snooze', (_e, raw: unknown) => answer(store.snooze(argsOf(raw).chatId, argsOf(raw).until)));
+  handle('chat:settle', (_e, raw: unknown) => {
     const settled = store.settle(argsOf(raw).chatId, argsOf(raw).settled);
     // Its runner sleeps at once, or as soon as the rule allows it; Main's never does.
     if (!('error' in settled) && settled.settledAt) settleRunner(settled);
     return answer(settled);
   });
-  ipcMain.handle('chat:setInbox', (_e, raw: unknown) => answer(store.setInbox(argsOf(raw).chatId)));
+  handle('chat:setInbox', (_e, raw: unknown) => answer(store.setInbox(argsOf(raw).chatId)));
   // Refused for the inbox and while the chat's runner has a request out at the
   // team (PR A's queue); then its own runner is stopped and removed with its
   // worktree, its work saved first, and the record goes. Main's runner, the
   // orchestrator, stays.
-  ipcMain.handle('chat:delete', async (_e, raw: unknown) => {
+  handle('chat:delete', async (_e, raw: unknown) => {
     const chatId = argsOf(raw).chatId;
     const workOut = (chat: Chat) => workOutOf(runnerOf(chat)?.id ?? null, agents.values());
     const refused = store.removalRefusal(chatId, workOut);
@@ -200,7 +200,7 @@ export function registerChatHandlers(deps: {
     return { ...removed, ...torn };
   });
   // A chat's conversation, from its runner's transcripts, and the seq it is a snapshot at.
-  ipcMain.handle('chat:history', async (_e, raw: unknown) => {
+  handle('chat:history', async (_e, raw: unknown) => {
     const args = argsOf(raw);
     const chat = store.get(args.chatId);
     if (!chat) return { error: 'not_found', reason: 'No chat has this id.', seq: chatSeq() };
@@ -209,7 +209,7 @@ export function registerChatHandlers(deps: {
     return historyOf(items, { before: args.before, limit: args.limit });
   });
   // A worker's work in hand and its queue (core/task-requests.ts).
-  ipcMain.handle('agent:queue', (_e, agentId: unknown) => {
+  handle('agent:queue', (_e, agentId: unknown) => {
     const agent = typeof agentId === 'string' ? agents.get(agentId) : undefined;
     return agent ? queueOf(agent, nameOf) : { error: 'not_found', reason: 'No agent has this id.' };
   });
@@ -217,7 +217,7 @@ export function registerChatHandlers(deps: {
   // clientRequestId and the send modes come with PR B's receipts.
   // What the window sends is the owner's own words, for the chat's project: recorded once it is taken, what its
   // orchestrator may relay under Tars's mark (services/owner-words.ts, SECURITY.md §8).
-  ipcMain.handle('chat:send', async (_e, raw: unknown) => {
+  handle('chat:send', async (_e, raw: unknown) => {
     const { chatId, text } = argsOf(raw);
     const answer = await sendToChat(chatId, text);
     const chat = store.get(chatId);
@@ -225,7 +225,7 @@ export function registerChatHandlers(deps: {
     return answer;
   });
 
-  ipcMain.handle('system:chatLimit', (): ChatLimit & { working: number } => (
+  handle('system:chatLimit', (): ChatLimit & { working: number } => (
     { ...chatLimitOf(os.totalmem(), process.env), working: chatsWorking() }
   ));
 

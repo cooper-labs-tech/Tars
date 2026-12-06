@@ -22,6 +22,7 @@ import { onRelayReply, onRelayStatus, relayEnabled, relaySend, relayWasSent, sta
 import { startRelayRouting } from './services/hermes-relay-routing';
 import { reportsOn } from './services/event-reports';
 import { app, dialog, ipcMain, Notification, powerSaveBlocker } from 'electron';
+import { handle } from './core/ipc-handle';
 import { endPermissionAsks } from './services/permission-asks';
 import { stopSharedMcp } from './services/mcp-shared';
 import * as fs from 'fs';
@@ -216,7 +217,7 @@ function startKeepAwake(): void {
   // Every status change the fleet announces, and every 30 s for a path that announces none.
   agentStatusEmitter.on('fleet-change', () => keepAwake.sync());
   setInterval(() => keepAwake.sync(), 30_000).unref?.();
-  ipcMain.handle('keepAwake:state', () => keepAwake.state());
+  handle('keepAwake:state', () => keepAwake.state());
   keepAwake.sync();
 }
 let stopTmpRetention: () => void = () => undefined;
@@ -816,9 +817,9 @@ app.whenReady().then(async () => {
     },
     broadcast: (channel, payload) => broadcastToAllWindows(channel, payload),
   });
-  ipcMain.handle('heavySlot:status', () => slotStatus());
+  handle('heavySlot:status', () => slotStatus());
   // The owner gives a lease back from the window (the Audit's M2 on #537); its holder and orchestrator are told.
-  ipcMain.handle('heavySlot:giveBack', (_e, id: unknown) => typeof id === 'string' && giveSlotBackForOwner(id));
+  handle('heavySlot:giveBack', (_e, id: unknown) => typeof id === 'string' && giveSlotBackForOwner(id));
   // codex's turns, read from its session log and posted as its terminal's hooks
   // would post them, with that terminal's own token (services/codex-sessions.ts).
   // What a CLI without Tars's hooks would have posted, posted as its terminal,

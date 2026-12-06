@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import { agents } from '../core/agent-manager';
 import { getOverseerHistory } from '../services/overseer';
 import { setBusDeliveredHook, setBusDroppedHook, setBusHeldHook } from '../services/agent-watch';
@@ -81,7 +81,7 @@ export function registerBusHandlers(): void {
     createdAt: m.timestamp,
   })));
 
-  ipcMain.handle('bus:listRooms', async () => {
+  handle('bus:listRooms', async () => {
     try {
       return { rooms: listRooms() };
     } catch (err) {
@@ -90,7 +90,7 @@ export function registerBusHandlers(): void {
     }
   });
 
-  ipcMain.handle('bus:getRoom', async (_event, roomId: string, params?: { limit?: number; before?: string }) => {
+  handle('bus:getRoom', async (_event, roomId: string, params?: { limit?: number; before?: string }) => {
     try {
       const snapshot = getRoomSnapshot(roomId, params);
       if (!snapshot) return { success: false, error: 'Room not found' };
@@ -101,7 +101,7 @@ export function registerBusHandlers(): void {
     }
   });
 
-  ipcMain.handle('bus:postMessage', async (_event, params: { roomId: string; text: string; mentions?: string[]; attachments?: string[] }) => {
+  handle('bus:postMessage', async (_event, params: { roomId: string; text: string; mentions?: string[]; attachments?: string[] }) => {
     try {
       const text = (params?.text ?? '').trim();
 
@@ -144,7 +144,7 @@ export function registerBusHandlers(): void {
 
   // Files for a room: the bytes the composer has, written where every agent
   // can read them, and handed back by id for the message to come.
-  ipcMain.handle('bus:stageFiles', async (_event, params: { roomId: string; files: unknown }) => {
+  handle('bus:stageFiles', async (_event, params: { roomId: string; files: unknown }) => {
     try {
       const room = listRooms().find(r => r.id === params?.roomId);
       if (!room) return { success: false, attachments: [], error: 'Room not found' };
@@ -165,7 +165,7 @@ export function registerBusHandlers(): void {
   });
 
   // Send now: interrupt a busy agent's turn, then type the message.
-  ipcMain.handle('bus:sendNow', async (_event, params: { roomId: string; agentId: string; text: string; attachments?: string[] }) => {
+  handle('bus:sendNow', async (_event, params: { roomId: string; agentId: string; text: string; attachments?: string[] }) => {
     try {
       return await sendNow(params ?? {});
     } catch (err) {
@@ -174,7 +174,7 @@ export function registerBusHandlers(): void {
     }
   });
 
-  ipcMain.handle('bus:stopThread', async (_event, threadId: string) => {
+  handle('bus:stopThread', async (_event, threadId: string) => {
     try {
       const thread = closeThread(threadId, 'stopped');
       if (!thread) return { success: false, error: 'Thread not found' };
@@ -194,7 +194,7 @@ export function registerBusHandlers(): void {
   // The way out of `not_sent`. A human decision, aimed at an agent Tars cannot
   // read the state of, so it is theirs to make and theirs alone: nothing here
   // is triggered by time, by silence, or by anything the agent did.
-  ipcMain.handle('bus:releaseNotSent', async (_event, agentId: string) => {
+  handle('bus:releaseNotSent', async (_event, agentId: string) => {
     try {
       if (!agents.has(agentId)) return { success: false, error: 'Agent not found' };
       const { released, reason } = await releaseNotSent(agentId);
@@ -206,7 +206,7 @@ export function registerBusHandlers(): void {
     }
   });
 
-  ipcMain.handle('bus:setMembers', async (_event, roomId: string, memberIds: string[]) => {
+  handle('bus:setMembers', async (_event, roomId: string, memberIds: string[]) => {
     try {
       const before = listRooms().find(r => r.id === roomId)?.memberIds ?? [];
       const result = setMembers(roomId, Array.isArray(memberIds) ? memberIds : []);

@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -172,17 +172,17 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
   const { getAppSettings, setAppSettings, saveAppSettings } = deps;
 
   // Detect gws binary
-  ipcMain.handle('gws:detect', async () => {
+  handle('gws:detect', async () => {
     return findGwsBinary();
   });
 
   // Detect gcloud binary
-  ipcMain.handle('gws:detectGcloud', async () => {
+  handle('gws:detectGcloud', async () => {
     return findGcloudBinary();
   });
 
   // Get auth status from gws CLI
-  ipcMain.handle('gws:authStatus', async () => {
+  handle('gws:authStatus', async () => {
     const result: GwsAuthStatus = {
       authenticated: false,
       user: null,
@@ -233,7 +233,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
   // Each service adds 10-80 tools; keep under client tool limits (~50-100)
   const DEFAULT_MCP_SERVICES = 'drive,gmail,calendar,sheets,docs';
 
-  ipcMain.handle('gws:setup', async (_event, services?: string) => {
+  handle('gws:setup', async (_event, services?: string) => {
     try {
       const gwsPath = await findGwsBinary();
       if (!gwsPath) {
@@ -263,7 +263,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
   });
 
   // Remove gws MCP from all providers
-  ipcMain.handle('gws:remove', async () => {
+  handle('gws:remove', async () => {
     try {
       const { getAllProviders } = await import('../providers');
       const providers = getAllProviders();
@@ -283,7 +283,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
   });
 
   // Check if gws MCP is registered with at least one provider
-  ipcMain.handle('gws:getMcpStatus', async () => {
+  handle('gws:getMcpStatus', async () => {
     try {
       const gwsPath = await findGwsBinary();
       const { getAllProviders } = await import('../providers');
@@ -312,7 +312,7 @@ export function registerGwsHandlers(deps: GwsHandlerDependencies): void {
   });
 
   // List installed gws skills across all providers
-  ipcMain.handle('gws:listSkills', async () => {
+  handle('gws:listSkills', async () => {
     try {
       const { getAllProviders } = await import('../providers');
       const providers = getAllProviders();

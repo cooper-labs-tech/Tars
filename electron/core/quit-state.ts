@@ -9,9 +9,11 @@
  * held the app for ten minutes. So every spawn site asks refuseWhileQuitting
  * first, and every exit handler asks agentStatusOnExit what the exit means.
  *
- * Its own module with no imports: the spawn sites include modules that tests
- * stub pty-manager out of, and the ACP client, which pty-manager imports.
+ * Its own module, importing only answer-error.ts, which imports nothing: the
+ * spawn sites include modules that tests stub pty-manager out of, and the ACP
+ * client, which pty-manager imports.
  */
+import { Refusal } from '../utils/answer-error';
 
 let quitting = false;
 
@@ -25,7 +27,7 @@ export function beginQuit(): void {
 
 /** Throws once the quit has begun: `what` is what was about to start. */
 export function refuseWhileQuitting(what: string): void {
-  if (quitting) throw new Error(`Tars is quitting: no new ${what} is started.`);
+  if (quitting) throw new Refusal(`Tars is quitting: no new ${what} is started.`);
 }
 
 /**

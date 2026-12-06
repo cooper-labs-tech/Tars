@@ -1,4 +1,5 @@
 import type { AgentRole, AgentStatus } from '../types';
+import { Refusal } from '../utils/answer-error';
 
 /**
  * The Orchestrator toggle is the role.
@@ -46,7 +47,7 @@ export function hasOrchestratorPowers(agent: { role?: string; kind?: string }): 
 export function requestedRole(params: { role?: unknown; orchestratorMode?: unknown }): AgentRole | undefined {
   if (params.role !== undefined && params.role !== null) {
     if (params.role === 'orchestrator' || params.role === 'worker') return params.role;
-    throw new Error(`Invalid role: ${String(params.role)}`);
+    throw new Refusal(`Invalid role: ${String(params.role)}`);
   }
   if (typeof params.orchestratorMode === 'boolean') {
     return params.orchestratorMode ? 'orchestrator' : 'worker';

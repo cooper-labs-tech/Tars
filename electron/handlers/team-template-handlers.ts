@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as fs from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
@@ -108,7 +108,7 @@ function normalizeMember(raw: Partial<TeamTemplateMember>): TeamTemplateMember |
 }
 
 export function registerTeamTemplateHandlers(): void {
-  ipcMain.handle('teamTemplate:list', async () => {
+  handle('teamTemplate:list', async () => {
     try {
       const store = loadStore();
       return { teams: [...BUILTIN_TEAM_TEMPLATES, ...store.user] };
@@ -121,7 +121,7 @@ export function registerTeamTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('teamTemplate:create', async (_event, input: TeamTemplateInput) => {
+  handle('teamTemplate:create', async (_event, input: TeamTemplateInput) => {
     try {
       if (!input?.name?.trim()) {
         return { success: false, error: 'name is required' };
@@ -153,7 +153,7 @@ export function registerTeamTemplateHandlers(): void {
     }
   });
 
-  ipcMain.handle('teamTemplate:delete', async (_event, id: string) => {
+  handle('teamTemplate:delete', async (_event, id: string) => {
     try {
       if (BUILTIN_TEAM_TEMPLATES.some(t => t.id === id)) {
         return { success: false, error: 'Built-in teams cannot be deleted.' };

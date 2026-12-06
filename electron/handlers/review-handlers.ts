@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { handle } from '../core/ipc-handle';
 import * as fs from 'fs';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';
@@ -100,7 +100,7 @@ export function registerReviewHandlers(): void {
    * when asked (`refresh`) or never scanned, a scan whose findings come as
    * `review:repositories:event` under the answered `scanId`.
    */
-  ipcMain.handle('review:repositories', async (_e, p: { projectPath?: unknown; refresh?: unknown } = {}) => {
+  handle('review:repositories', async (_e, p: { projectPath?: unknown; refresh?: unknown } = {}) => {
     const projectPath = typeof p.projectPath === 'string' ? p.projectPath : '';
     if (!knownProjects().includes(projectPath)) return { error: 'Not a project Tars knows.', code: 'unknown_project' };
     const last = kept.get(projectPath);
@@ -121,7 +121,7 @@ export function registerReviewHandlers(): void {
    * answered `searchId`, then `done` with the count. A project never scanned
    * is scanned first.
    */
-  ipcMain.handle('review:search', async (_e, p: { query?: unknown } = {}) => {
+  handle('review:search', async (_e, p: { query?: unknown } = {}) => {
     const query = typeof p.query === 'string' ? p.query : '';
     if (!query.trim()) return { error: 'Nothing to search for.', code: 'empty_query' };
     const searchId = `search-${nextId++}`;
@@ -142,7 +142,7 @@ export function registerReviewHandlers(): void {
   });
 
   /** Stops a scan or a search where it stands. */
-  ipcMain.handle('review:cancel', async (_e, p: { id?: unknown } = {}) => {
+  handle('review:cancel', async (_e, p: { id?: unknown } = {}) => {
     const controller = typeof p.id === 'string' ? running.get(p.id) : undefined;
     controller?.abort();
     return { cancelled: !!controller };
