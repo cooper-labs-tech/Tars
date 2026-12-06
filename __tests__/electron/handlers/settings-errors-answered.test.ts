@@ -20,6 +20,12 @@ import * as path from 'node:path';
  *    > MCP refusing Qwen Code must still say so.
  * 4. A refusal answered before the operation (a missing key, a missing channel) changes.
  * 5. Or, fixed for one, it stays raw for another: every channel of the batch is planted.
+ * 6. A config file Tars chose not to write loses its words, for each file and each way: an mcp.json on an add and on a
+ *    removal, a CLI's config.toml on a save (codex's, grok's), Claude Code's settings.json on a save; each either not
+ *    JSON (not TOML), or rewritten by another program while Tars wrote it. The answer then names the file with the home
+ *    it sits in, or not at all; or leaves out what was not done (the server not added, the server still in the file,
+ *    nothing written); or gives the wrong cause, or none: not JSON or not TOML is `malformed`, rewritten meanwhile is
+ *    `busy`, and neither is Tars's sentence for a failure it cannot name.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
