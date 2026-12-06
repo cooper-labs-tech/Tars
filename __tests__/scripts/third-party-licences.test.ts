@@ -63,6 +63,22 @@ import * as tp from '../../scripts/third-party/licences.mjs';
  *        size that differs from out/'s is a warning, given with the list, never a refusal;
  *     d. out/'s digest blind to a change: a file's bytes, a file added or removed, a file renamed; or different for
  *        the same tree, by the order its files were written in.
+ * 15. (06/12, the orchestrator's decision) Next's vendored packages lose their licences: next ships packages of others
+ *     inside its own folder (node_modules/next/dist/compiled/<name>, 153 in next 16.4.2; the renderer's graph names
+ *     20, and app.asar packs them all), which the last node_modules on the path takes for next itself. Ways it fails:
+ *     a. a vendored module's folder read as next's, a scoped one (@edge-runtime/cookies) cut short, a file of next
+ *        that sits beside them taken for one, or a vendored folder of app.asar with no package.json (next-server)
+ *        not listed;
+ *     b. its own licence files not carried, or its copyright not read from them;
+ *     c. one with no package.json, or a package.json that declares no licence (react's is "react-builtin"), refused
+ *        as unknown: the reviewed table (scripts/third-party/next-vendored.json: name, SPDX licence, copyright,
+ *        and where each came from) answers it; one the table does not answer is refused, named; a table that says
+ *        another licence than the package.json declares is refused;
+ *     d. one with no licence file: its licence's standard text from licenses/ and the table's copyright, said so;
+ *     e. the table used for another next than the one packed: it is reviewed for one exact version, so a next bump
+ *        refuses the pack, naming both versions, once, until the table is reviewed again;
+ *     f. not said to be next's: each is listed as "<name> (vendored by next <version>)", once per folder and version,
+ *        with the parts that ship it.
  */
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'third-party-'));
@@ -90,8 +106,8 @@ function tree(pkgs: Record<string, { json: Record<string, unknown>; files?: Reco
 const pkg = (name: string, version: string, license: unknown, files: Record<string, string> = { LICENSE: MIT(name) }, extra: Record<string, unknown> = {}) =>
   ({ json: { name, version, license, ...extra }, files });
 
-function list(root: string, parts: Array<{ label: string; dirs: string[] }>, opts: { fonts?: unknown[]; reviewed?: unknown[] } = {}): string {
-  return tp.thirdPartyList({ root, parts, fonts: opts.fonts ?? [], reviewed: opts.reviewed ?? [], licencesDir: LICENCES });
+function list(root: string, parts: Array<{ label: string; dirs: string[] }>, opts: { fonts?: unknown[]; reviewed?: unknown[]; vendored?: unknown } = {}): string {
+  return tp.thirdPartyList({ root, parts, fonts: opts.fonts ?? [], reviewed: opts.reviewed ?? [], licencesDir: LICENCES, vendored: opts.vendored });
 }
 
 describe('2. a package\'s folder, from a module\'s path', () => {
@@ -398,6 +414,111 @@ describe('8. the fonts the export serves', () => {
     expect(tp.sectionTitles(text)).toEqual(['Font: Geist']);
     expect(text).toContain(`Copyright: ${GEIST[0]}`);
     expect(text).toContain(fs.readFileSync(path.join(LICENCES, 'OFL-1.1.txt'), 'utf8'));
+  });
+});
+
+describe('15. the packages next vendors, under next', () => {
+  const V = 'node_modules/next/dist/compiled';
+  const META = 'MIT License\n\nCopyright (c) Meta Platforms, Inc. and affiliates.\n\nPermission is hereby granted.\n';
+  /** next 16.4.2 with what it vendors: react (a licence file, no declared licence), string-hash (CC0-1.0 declared, no
+   * licence file), next-server (no package.json at all), @edge-runtime/cookies (scoped, MIT declared, no file). */
+  const vendoredTree = (nextVersion = '16.4.2') => {
+    const root = tree({
+      'node_modules/next': pkg('next', nextVersion, 'MIT', { 'license.md': 'The MIT License (MIT)\n\nCopyright (c) 2025 Vercel, Inc.\n' }),
+      [`${V}/react`]: { json: { name: 'react-builtin' }, files: { LICENSE: META } },
+      [`${V}/string-hash`]: { json: { name: 'string-hash', license: 'CC0-1.0', author: 'The Dark Sky Company' } },
+      [`${V}/@edge-runtime/cookies`]: { json: { name: '@edge-runtime/cookies', version: '6.0.0', license: 'MIT' } },
+    });
+    fs.mkdirSync(path.join(root, V, 'next-server'), { recursive: true });
+    fs.writeFileSync(path.join(root, V, 'next-server', 'app-page.runtime.prod.js'), '// next\'s own\n');
+    return root;
+  };
+  const TABLE = {
+    next: '16.4.2',
+    packages: {
+      react: { licence: 'MIT', copyright: [], author: null, source: 'its LICENSE' },
+      'string-hash': { licence: 'CC0-1.0', copyright: [], author: 'The Dark Sky Company', source: 'its package.json' },
+      'next-server': { licence: 'MIT', copyright: ['Copyright (c) 2025 Vercel, Inc.'], author: null, source: 'next\'s own code' },
+      '@edge-runtime/cookies': { licence: 'MIT', copyright: [], author: null, source: 'its package.json' },
+    },
+  };
+  const all = [`${V}/react`, `${V}/string-hash`, `${V}/next-server`, `${V}/@edge-runtime/cookies`];
+  const section = (text: string, title: string) => text.split('='.repeat(72)).find(s => s.includes(`=== ${title} ===`)) ?? '';
+
+  it('a. reads a vendored module\'s folder as its own, scoped ones whole, never a file of next beside them', () => {
+    expect(tp.packageDir(`[project]/${V}/react/cjs/react.production.js`)).toBe(`${V}/react`);
+    expect(tp.packageDir(`[project]/${V}/@edge-runtime/cookies/index.js`)).toBe(`${V}/@edge-runtime/cookies`);
+    expect(tp.packageDir(`node_modules/a/${V}/scheduler/index.js`)).toBe(`node_modules/a/${V}/scheduler`);
+    expect(tp.packageDir(`${V}/x.js`)).toBe('node_modules/next');
+    expect(tp.packageDir('node_modules/next/dist/client/index.js')).toBe('node_modules/next');
+  });
+
+  it('a. lists app.asar\'s vendored folders, one with no package.json included', () => {
+    const files = ['/node_modules/next/package.json', `/${V}/react/package.json`, `/${V}/react/index.js`, `/${V}/next-server/app-page.runtime.prod.js`, `/${V}/x.js`];
+    expect(tp.packagesFromAsar(files)).toEqual(['node_modules/next', `${V}/next-server`, `${V}/react`]);
+  });
+
+  it('f. lists each as vendored by next, with the parts that ship it, next itself kept', () => {
+    const text = list(vendoredTree(), [{ label: 'the main process', dirs: ['node_modules/next', ...all] }, { label: 'the renderer', dirs: [`${V}/react`] }], { vendored: TABLE });
+    expect(tp.sectionTitles(text)).toEqual([
+      '@edge-runtime/cookies (vendored by next 16.4.2)', 'next 16.4.2', 'next-server (vendored by next 16.4.2)',
+      'react (vendored by next 16.4.2)', 'string-hash (vendored by next 16.4.2)',
+    ]);
+    expect(section(text, 'react (vendored by next 16.4.2)')).toMatch(/Shipped by: the main process, the renderer/);
+  });
+
+  it('b and c. carries a vendored licence file and its copyright, the licence the table gives when none is declared', () => {
+    const react = section(list(vendoredTree(), [{ label: 'the renderer', dirs: [`${V}/react`] }], { vendored: TABLE }), 'react (vendored by next 16.4.2)');
+    expect(react).toMatch(/Licence: MIT/);
+    expect(react).toMatch(/Copyright: Copyright \(c\) Meta Platforms, Inc\. and affiliates\./);
+    expect(react).toContain(META);
+  });
+
+  it('d. one with no licence file: its licence\'s standard text from licenses/, and the table\'s copyright or author', () => {
+    const text = list(vendoredTree(), [{ label: 'the main process', dirs: all }], { vendored: TABLE });
+    expect(section(text, 'next-server (vendored by next 16.4.2)')).toMatch(/Copyright: Copyright \(c\) 2025 Vercel, Inc\./);
+    expect(section(text, 'next-server (vendored by next 16.4.2)')).toContain(fs.readFileSync(path.join(LICENCES, 'MIT.txt'), 'utf8'));
+    const hash = section(text, 'string-hash (vendored by next 16.4.2)');
+    expect(hash).toContain(fs.readFileSync(path.join(LICENCES, 'CC0-1.0.txt'), 'utf8'));
+    expect(hash).toMatch(/The Dark Sky Company/);
+    expect(hash).toMatch(/next-vendored\.json/);
+  });
+
+  it('c. refuses a vendored package the table does not answer, and a table that contradicts the package.json', () => {
+    const { react, ...rest } = TABLE.packages;
+    expect(react).toBeTruthy();
+    expect(() => list(vendoredTree(), [{ label: 'the renderer', dirs: all }], { vendored: { ...TABLE, packages: rest } })).toThrow(/react \(vendored by next 16\.4\.2\)/);
+    const wrong = { ...TABLE, packages: { ...TABLE.packages, 'string-hash': { ...TABLE.packages['string-hash'], licence: 'MIT' } } };
+    expect(() => list(vendoredTree(), [{ label: 'the renderer', dirs: all }], { vendored: wrong })).toThrow(/string-hash.*CC0-1\.0.*MIT|string-hash.*MIT.*CC0-1\.0/);
+  });
+
+  it('e. refuses a table reviewed for another next, naming both versions, once', () => {
+    let message = '';
+    try { list(vendoredTree('16.5.0'), [{ label: 'the renderer', dirs: all }], { vendored: TABLE }); } catch (err) { message = (err as Error).message; }
+    expect(message).toMatch(/16\.4\.2/);
+    expect(message).toMatch(/16\.5\.0/);
+    expect(message.match(/next-vendored\.json was reviewed/g)).toHaveLength(1);
+  });
+
+  it('the table in the repo answers next 16.4.2 as installed: every vendored folder with no licence file or no declared licence', () => {
+    const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/third-party/next-vendored.json'), 'utf8'));
+    const installed = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/next/package.json'), 'utf8')).version;
+    expect(table.next).toBe(installed);
+    const base = path.join(ROOT, V);
+    const folders = fs.readdirSync(base, { withFileTypes: true }).filter(e => e.isDirectory())
+      .flatMap(e => (e.name.startsWith('@') ? fs.readdirSync(path.join(base, e.name)).map(s => `${e.name}/${s}`) : [e.name]));
+    const needs = folders.filter(f => {
+      const dir = path.join(base, f);
+      const pj = path.join(dir, 'package.json');
+      const declared = fs.existsSync(pj) && JSON.parse(fs.readFileSync(pj, 'utf8')).license;
+      const file = fs.readdirSync(dir).some(n => /^((un)?licen[cs]e|copying)([-._].*)?$/i.test(n));
+      return !declared || !file;
+    });
+    expect(needs.filter(f => !table.packages[f])).toEqual([]);
+    for (const [name, e] of Object.entries(table.packages) as Array<[string, { licence: string; source: string }]>) {
+      expect(tp.classify(e.licence).verdict, name).toBe('permissive');
+      expect(e.source, name).toBeTruthy();
+    }
   });
 });
 
