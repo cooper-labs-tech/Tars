@@ -28,6 +28,7 @@ import { withPath, type DirectLaunch, type Launch } from '../platform';
 import { buildFullPath } from '../utils/path-builder';
 import { cliPathDirs } from '../utils/cli-path-dirs';
 import { getProvider } from '../providers';
+import { notifiedName, waitingNotification } from '../services/waiting-notification';
 import { extractStatusLine } from '../utils/ansi';
 import { carriedByTrim } from '../utils/terminal-modes';
 import { updateSharedJsonSync } from '../utils/shared-file';
@@ -317,23 +318,21 @@ export function handleStatusChangeNotification(
     previousAgentStatus.set(agent.id, newStatus);
 
     const agentName = currentAgent.name || `Agent ${currentAgent.id.slice(0, 6)}`;
+    // On the desktop, named as the notification route names it (services/waiting-notification.ts).
+    const { called } = notifiedName(currentAgent);
     // Its project's orchestrator and a chat's runner converse with the user,
     // who reads their turns where they happen: no desktop notification for them.
     const conversing = hasOrchestratorPowers(currentAgent);
 
     if (newStatus === 'waiting') {
       if (!conversing && appSettings.notifyOnWaiting) {
-        sendNotification(
-          `${agentName} needs your attention`,
-          'The agent is waiting for your input.',
-          currentAgent.id,
-          appSettings
-        );
+        const { title, body } = waitingNotification(currentAgent, 'idle_prompt', undefined);
+        sendNotification(title, body, currentAgent.id, appSettings);
       }
     } else if (newStatus === 'completed' && appSettings.notifyOnComplete) {
       if (!conversing) {
         sendNotification(
-          `${agentName} completed`,
+          `${called} completed`,
           currentAgent.currentTask ? `Finished: ${currentAgent.currentTask.slice(0, 50)}...` : 'Task completed successfully.',
           currentAgent.id,
           appSettings
@@ -355,7 +354,7 @@ export function handleStatusChangeNotification(
     if (newStatus === 'error' && appSettings.notifyOnError) {
       if (!conversing) {
         sendNotification(
-          `${agentName} encountered an error`,
+          `${called} encountered an error`,
           currentAgent.error || 'An error occurred while running.',
           currentAgent.id,
           appSettings

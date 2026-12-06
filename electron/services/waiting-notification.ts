@@ -12,23 +12,32 @@ import { oneLine } from '../utils/waiting-on';
  * announced as Claude. Of that sentence only the tool's name is kept, and only
  * when it is nothing but a name.
  *
- * A nameless agent is called by its provider, else "An agent"; an agent whose
- * record names no provider the registry knows is given none. The titles keep
- * "permission" and "waiting": utils/index.ts chooses the notification's sound
- * by them.
+ * The titles keep "permission" and "waiting": utils/index.ts chooses the
+ * notification's sound by them.
  */
 export function waitingNotification(
   agent: Pick<AgentStatus, 'name' | 'provider'>,
   type: 'permission_prompt' | 'idle_prompt',
   cliMessage: unknown,
 ): { title: string; body: string } {
-  const name = oneLine(typeof agent.name === 'string' ? agent.name : '');
-  const provider = agent.provider && isValidProvider(agent.provider) ? getProvider(agent.provider).displayName : '';
-  const called = name || provider || 'An agent';
-  const who = name && provider ? `${name}, on ${provider},` : called;
+  const { called, who } = notifiedName(agent);
   if (type === 'idle_prompt') return { title: `${called} is waiting`, body: `${who} is waiting for you` };
   const tool = toolOf(cliMessage);
   return { title: `${called} needs permission`, body: tool ? `${who} asks permission to use ${tool}` : `${who} needs your permission to go on` };
+}
+
+/**
+ * How a desktop notification calls an agent, here and in core/agent-manager.ts's
+ * status notices: its name on one line (oneLine: no control, no bidi mark),
+ * else its provider's name, else "An agent". An agent whose record names no
+ * provider the registry knows is given none. `who` adds the provider to the
+ * name when both are known, for a notification's body.
+ */
+export function notifiedName(agent: Pick<AgentStatus, 'name' | 'provider'>): { called: string; who: string } {
+  const name = oneLine(typeof agent.name === 'string' ? agent.name : '');
+  const provider = agent.provider && isValidProvider(agent.provider) ? getProvider(agent.provider).displayName : '';
+  const called = name || provider || 'An agent';
+  return { called, who: name && provider ? `${name}, on ${provider},` : called };
 }
 
 /** The tool a permission prompt ends on ("... permission to use Bash"), when it is a tool's name and nothing more. */
