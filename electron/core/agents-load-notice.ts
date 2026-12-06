@@ -8,8 +8,14 @@ import { agentsLoadFailure, retryAgentsLoad, type AgentsLoadFailure } from './ag
  * it too, from agent:list's rejection. Nothing when the load did not fail.
  */
 export function watchAgentsLoad(win: BrowserWindow): void {
+  // One dialog at a time: a load while it is open (a reload after a crash, a dev reload) queues no second one.
+  let asking = false;
   win.webContents.on('did-finish-load', () => {
-    if (agentsLoadFailure()) void ask(win);
+    if (asking || !agentsLoadFailure()) return;
+    asking = true;
+    void ask(win)
+      .catch((err) => console.warn('[agents] the dialog could not be shown:', err))
+      .finally(() => { asking = false; });
   });
 }
 

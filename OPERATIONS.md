@@ -1033,9 +1033,15 @@ If Tars could not read your agents (a dialog at each load of the window, with Re
 - **What Tars did:** nothing over `agents.json`, and nothing until it reads it: no save, and no agent can be
   created, from the window or the API. The dialog names the copy it set aside beside it,
   `agents.json.unreadable-<time>` (`0600`), which holds the bytes it found.
+- **What waits for it:** the agents' kept queues (`~/.tars-private/agent-queues.json`) are left as they are and
+  come back at the Retry that reads the fleet. The disk janitor's scan and the folders no agent owns (Settings,
+  System) answer why instead of offering anything, and `scripts/worktree.mjs` `remove` and `prune` keep every
+  worktree: none of them can tell an agent's folder from nobody's.
 - **Put it right:** `jq . ~/.tars/agents.json` says where it breaks. Repair it, or put the backup in its
   place (`cp ~/.tars/agents.backup.json ~/.tars/agents.json`), then Retry: Tars reads it, the window reloads
-  with the fleet, and saves resume. No quit is needed.
+  with the fleet, and saves resume. No quit is needed. Once the fleet is back, remove the copy: Tars never does,
+  and it keeps what the file held then (each agent's last output, and on a file older than 2.0.4 the key
+  fragments a load masks).
 - **A file Tars may not read** (its permissions, `ls -l ~/.tars/agents.json`) gets no copy, and the dialog
   says so: fix the permissions, then Retry.
 - An unparseable `agents.json` with a backup that holds agents is not a failure: Tars sets the file aside the

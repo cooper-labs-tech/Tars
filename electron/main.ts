@@ -104,7 +104,7 @@ import {
 } from './services/claude-service';
 import { configureStatusHooks, removeLegacyHookLogs } from './services/hooks-manager';
 import { loadCatalog } from './services/model-catalog';
-import { startAgentAutosave, stopAgentAutosave, wireDialogProbe, stopStatusNotifications, onAgentsLoadedLate } from './core/agent-manager';
+import { startAgentAutosave, stopAgentAutosave, wireDialogProbe, stopStatusNotifications, onAgentsLoadedLate, whenAgentsRead } from './core/agent-manager';
 import { watchAgentsLoad } from './core/agents-load-notice';
 import {
   setupMcpOrchestrator,
@@ -770,10 +770,13 @@ app.whenReady().then(async () => {
     saveAgents();
   });
   // The agents' queues back, paused, each item waiting to be handed over again, and each project's orchestrator
-  // told what waits; kept from now on at each change.
-  const restoredQueues = restoreQueues(oneTaskQueue, replayQueuedItem);
-  keepQueue(oneTaskQueue);
-  tellQueuesKept(restoredQueues);
+  // told what waits; kept from now on at each change. Once the agents are read: while agents.json could not be, the
+  // queues' file is left as it is, and the Retry that reads them brings them back, before the step above.
+  whenAgentsRead(() => {
+    const restoredQueues = restoreQueues(oneTaskQueue, replayQueuedItem);
+    keepQueue(oneTaskQueue);
+    tellQueuesKept(restoredQueues);
+  });
   // And once the resume has run, the work in hand of each worker it did not
   // relaunch (deleted, stopped or whose folder is gone since, a launch that
   // failed) is ended and told: kept until then, it waited on an end that

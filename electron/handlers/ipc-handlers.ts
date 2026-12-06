@@ -1130,9 +1130,17 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     void measureFleetDisk().catch(err => console.warn('[resources] the disk could not be measured:', err));
     return { success: true };
   });
-  ipcMain.handle('system:orphanFolders', async () => listOrphanFolders(orphanScope()));
+  // What an agent owns is read from the fleet: while agents.json could not be read the fleet is empty and every
+  // agent's folder would look like nobody's, so the listing and the removal answer why instead.
+  ipcMain.handle('system:orphanFolders', async () => {
+    const refusal = agentsRefusal();
+    if (refusal) throw new Error(refusal);
+    return listOrphanFolders(orphanScope());
+  });
   // The rows the window showed and the person confirmed: nothing else goes.
   ipcMain.handle('system:removeOrphanFolders', async (_event, paths: unknown) => {
+    const refusal = agentsRefusal();
+    if (refusal) return { error: refusal };
     if (!Array.isArray(paths) || !paths.every(p => typeof p === 'string')) {
       return { error: 'the folders to remove must be the list of paths the window showed' };
     }

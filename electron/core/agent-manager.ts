@@ -606,6 +606,8 @@ export interface AgentsLoadFailure {
 }
 let loadFailure: AgentsLoadFailure | null = null;
 let onLateLoad: (() => void) | undefined;
+/** What waits for the agents to be read (whenAgentsRead), in the order it was handed. */
+const untilRead: Array<() => void> = [];
 
 export function agentsLoadFailure(): AgentsLoadFailure | null {
   return loadFailure;
@@ -623,11 +625,24 @@ export function onAgentsLoadedLate(step: () => void): void {
   onLateLoad = step;
 }
 
+/**
+ * A step that acts on the fleet as read: run now when the agents were read, else once, by the Retry that reads them,
+ * before the launch's late step. On the empty fleet of a load that failed it would act on no agent: the agents' kept
+ * queues, restored then, would each be cancelled as their agent removed and kept without them.
+ */
+export function whenAgentsRead(step: () => void): void {
+  if (loadFailure) untilRead.push(step);
+  else step();
+}
+
 /** agents.json read again after a load that failed: null once it is read, else why not. */
 export function retryAgentsLoad(): AgentsLoadFailure | null {
   if (!loadFailure) return null;
   loadAgents();
-  if (!loadFailure) onLateLoad?.();
+  if (!loadFailure) {
+    for (const step of untilRead.splice(0)) step();
+    onLateLoad?.();
+  }
   return loadFailure;
 }
 
