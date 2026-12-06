@@ -116,19 +116,35 @@ export function inWords(line: string): string {
   return line;
 }
 
-/** What only a machine writes. An errno code from Node's own set, so "EXPIRED" or "ERROR:" is not one. */
+/**
+ * What only a machine writes. An errno code from Node's own set, so "EXPIRED" or "ERROR:" is not one. The forms
+ * after the stack frame were measured on Node 22 (the Audit's S2 on #818): main answers them as `err.message`,
+ * without the class the third form knows.
+ */
 const MACHINE_FORMS: RegExp[] = [
   /\bE(CONN[A-Z]+|NO[A-Z]+|ACCES|PERM|ADDRINUSE|ADDRNOTAVAIL|TIMEDOUT|HOSTUNREACH|NETUNREACH|AI_AGAIN|PIPE|BUSY|EXIST|ISDIR|MFILE|ROFS|INVAL|XDEV|AGAIN|CANCELED|PROTO)\b/,
   /\[object Object\]/,
   /\b(TypeError|ReferenceError|SyntaxError|RangeError|SqliteError)\b/,
   /^\s*at .+\(.+:\d+:\d+\)/m, // a stack frame
+  // JSON.parse's own messages, which quote what they read. Main's own sentence puts a file's name before
+  // "is not valid JSON", not the quoted excerpt, and keeps its reason (#417).
+  /"(\.\.\.)?\s+is not valid JSON\b|\bJSON at position \d+|\bend of JSON input\b/,
+  /\bCommand failed: /, // a child's failure: its command line, what it was given, its stderr
+  /(^|\s)--[A-Za-z][\w-]*=\S/, // a flag with its value, a token's usual way into a command line
+  /\b[a-z][a-z\d+.-]*:\/\/([^\s/?#@]+@|[^\s?#]*\?[^\s#]*=)/i, // a URL with a userinfo, or with a query
+  /\bSQLITE_[A-Z_]+\b|database disk image is malformed|file is not a database|database is locked/,
+  /\bfetch failed\b/, // undici's, its class dropped
 ];
 
 const RAW_FORMS: RegExp[] = [
   /Error invoking remote method/,
   ...MACHINE_FORMS,
-  /(^|[\s'"(:=])(\/(Users|home|private|var|tmp|opt|Volumes|etc)\/|~\/)/, // a POSIX path
+  // An absolute path, under any root (two segments, so "/login" in a sentence is not one), or under the home.
+  /(^|[\s'"`(:=])(\/[\w.@-]+\/[^\s'"`/]|~\/)/,
   /\b[A-Za-z]:\\/, // a Windows path
+  // A child's stderr line. Raw for a screen, but not a machine's words for ipcReason: git's "error: pathspec ..."
+  // is a refusal it keeps (#417).
+  /(^|\n)\s*(error|fatal|warning|usage):\s/,
 ];
 
 /** Whether a text holds a failure's raw words, in any of the forms a screen must not show. */
