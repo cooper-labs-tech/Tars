@@ -8,7 +8,6 @@ import {
   CheckCircle,
   XCircle,
   Filter,
-  ChevronDown,
   Terminal as TerminalIcon,
   X,
   ExternalLink,
@@ -27,7 +26,7 @@ import { isElectron } from '@/hooks/useElectron';
 import { usePluginsDatabase, type Plugin, type Marketplace } from '@/lib/plugins-database';
 import { createXtermOptions, useTerminalTheme, TERMINAL_SURFACE_CLASS } from '@/lib/terminal-theme';
 import { disposeTerminalSafely, stopWheelTyping, stripTerminalReplies } from '@/lib/terminal';
-import { BrandSpinner, Button, DialogShell, ErrorState, LoadingPanel } from '@/components/ui';
+import { BrandSpinner, Button, DialogShell, ErrorState, LoadingPanel, MenuPicker, type MenuPickerOption } from '@/components/ui';
 // Import xterm CSS
 import 'xterm/css/xterm.css';
 
@@ -39,6 +38,12 @@ const CATEGORY_ICONS: Record<string, typeof Code2> = {
   'Security': Shield,
   'Productivity': Zap,
 };
+
+/** A filter's value when it filters nothing: no category, source or author is empty. */
+const ALL = '';
+const ALL_CATEGORIES = 'All Categories';
+const ALL_SOURCES = 'All Sources';
+const ALL_AUTHORS = 'All Authors';
 
 // The merged catalogue is ~700 plugins across the seven marketplaces, so the
 // unpaged grid used to commit tens of thousands of DOM nodes in one synchronous
@@ -189,9 +194,6 @@ export default function PluginsTab() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedMarketplace, setSelectedMarketplace] = useState<string | null>(null);
   const [selectedAuthor, setSelectedAuthor] = useState<string | null>(null);
-  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
-  const [showMarketplaceDropdown, setShowMarketplaceDropdown] = useState(false);
-  const [showAuthorDropdown, setShowAuthorDropdown] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [copiedPlugin, setCopiedPlugin] = useState<string | null>(null);
   const [showToast, setShowToast] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
@@ -310,7 +312,6 @@ export default function PluginsTab() {
         });
         setInstallingPlugin(null);
         setShowInstallTerminal(false);
-        setTimeout(() => setShowToast(null), 4000);
       }
     };
 
@@ -482,6 +483,27 @@ export default function PluginsTab() {
   );
   const remainingCount = Math.max(0, cardData.length - visibleCards.length);
 
+  // The filters' lists: "All ..." first, a rule, then each one the catalogue holds.
+  const categoryOptions = useMemo<MenuPickerOption[]>(() => [
+    { value: ALL, label: ALL_CATEGORIES },
+    ...PLUGIN_CATEGORIES.filter(Boolean).map((cat, i) => {
+      const Icon = CATEGORY_ICONS[cat] || Puzzle;
+      return { value: cat, label: cat, leading: <Icon className="w-3.5 h-3.5" />, dividerBefore: i === 0 };
+    }),
+  ], [PLUGIN_CATEGORIES]);
+  const sourceOptions = useMemo<MenuPickerOption[]>(() => [
+    { value: ALL, label: ALL_SOURCES },
+    // What a source holds ("12 plugins") at the row's right edge, where the old menu wrote it under the name.
+    ...MARKETPLACES.filter(m => m.id).map((m, i) => ({ value: m.id, label: m.name, state: m.description, dividerBefore: i === 0 })),
+  ], [MARKETPLACES]);
+  const authorOptions = useMemo<MenuPickerOption[]>(() => [
+    { value: ALL, label: ALL_AUTHORS },
+    ...AUTHORS.filter(Boolean).map((author, i) => ({ value: author, label: author, dividerBefore: i === 0 })),
+  ], [AUTHORS]);
+  const selectedMarketplaceName = selectedMarketplace
+    ? MARKETPLACES.find(m => m.id === selectedMarketplace)?.name ?? selectedMarketplace
+    : null;
+
   const getInstallCommand = useCallback((plugin: Plugin) => {
     // The catalogue command registers the marketplace first: installing by
     // name alone fails whenever that marketplace was never added.
@@ -496,16 +518,13 @@ export default function PluginsTab() {
         message: `Command copied! Run in Claude Code to install "${plugin.name}"`,
         type: 'success',
       });
-      setTimeout(() => {
-        setCopiedPlugin(null);
-        setShowToast(null);
-      }, 3000);
+      // The card's own "copied" turns back to "copy"; the message stays.
+      setTimeout(() => setCopiedPlugin(null), 3000);
     } catch {
       setShowToast({
         message: 'Failed to copy to clipboard',
         type: 'error',
       });
-      setTimeout(() => setShowToast(null), 3000);
     }
   }, [getInstallCommand]);
 
@@ -582,36 +601,40 @@ export default function PluginsTab() {
         </div>
       </div>
 
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {showToast && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className={`p-4 border flex items-center justify-between mt-4 ${showToast.type === 'success'
-              ? 'bg-primary/10 border-primary/30 text-primary'
-              : showToast.type === 'error'
-                ? 'bg-danger/10 border-danger/30 text-danger'
-                : 'bg-secondary border-border text-foreground'
-              }`}
-          >
-            <div className="flex items-center gap-3">
-              {showToast.type === 'error' ? (
-                <XCircle className="w-5 h-5" />
-              ) : showToast.type === 'success' ? (
-                <CheckCircle className="w-5 h-5" />
-              ) : (
-                <TerminalIcon className="w-5 h-5" />
-              )}
-              <p className="text-sm">{showToast.message}</p>
-            </div>
-            <button onClick={() => setShowToast(null)} className="p-1 hover:opacity-70">
-              <X className="w-4 h-4" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Toast Notification. Read out: the region is on the page before a message arrives in it, or a screen
+          reader misses its arrival. A message stays until it is closed, replaced, or the page is left: it went
+          after 3 s, before an eye or an ear had caught it (board 17 of the design review, item 5). */}
+      <div role="status" data-plugins-message>
+        <AnimatePresence>
+          {showToast && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className={`p-4 border flex items-center justify-between mt-4 ${showToast.type === 'success'
+                ? 'bg-primary/10 border-primary/30 text-primary'
+                : showToast.type === 'error'
+                  ? 'bg-danger/10 border-danger/30 text-danger'
+                  : 'bg-secondary border-border text-foreground'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                {showToast.type === 'error' ? (
+                  <XCircle className="w-5 h-5" />
+                ) : showToast.type === 'success' ? (
+                  <CheckCircle className="w-5 h-5" />
+                ) : (
+                  <TerminalIcon className="w-5 h-5" />
+                )}
+                <p className="text-sm">{showToast.message}</p>
+              </div>
+              <button onClick={() => setShowToast(null)} aria-label="Dismiss" className="p-1 hover:opacity-70">
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Search & Filters */}
       <div className="flex flex-col sm:flex-row gap-3 mt-4 shrink-0">
@@ -626,150 +649,34 @@ export default function PluginsTab() {
           />
         </div>
 
-        {/* Category Filter */}
-        <div className="relative">
-          <button
-            onClick={() => {
-              setShowCategoryDropdown(!showCategoryDropdown);
-              setShowMarketplaceDropdown(false);
-              setShowAuthorDropdown(false);
-            }}
-            className="flex h-8 items-center gap-2 px-3 bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors w-full sm:w-auto sm:min-w-[160px] text-sm"
-          >
-            <Filter className="w-4 h-4" />
-            {selectedCategory || 'All Categories'}
-            <ChevronDown className="w-4 h-4 ml-auto" />
-          </button>
-
-          {showCategoryDropdown && <div className="fixed inset-0 z-10" onClick={() => setShowCategoryDropdown(false)} />}
-          <AnimatePresence>
-            {showCategoryDropdown && (
-              <motion.div
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 5 }}
-                className="absolute top-full mt-2 right-0 w-48 bg-card border border-border rounded-none z-20 py-2 max-h-80 overflow-y-auto"
-              >
-                <button
-                  onClick={() => {
-                    setSelectedCategory(null);
-                    setShowCategoryDropdown(false);
-                  }}
-                  className={`w-full text-left px-4 py-2 text-sm hover:bg-secondary ${!selectedCategory ? 'text-foreground' : 'text-muted-foreground'
-                    }`}
-                >
-                  All Categories
-                </button>
-                {PLUGIN_CATEGORIES.map((cat) => {
-                  const Icon = CATEGORY_ICONS[cat] || Puzzle;
-                  return (
-                    <button
-                      key={cat}
-                      onClick={() => {
-                        setSelectedCategory(cat);
-                        setShowCategoryDropdown(false);
-                      }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-secondary flex items-center gap-2 ${selectedCategory === cat ? 'text-foreground' : 'text-muted-foreground'
-                        }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {cat}
-                    </button>
-                  );
-                })}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Marketplace Filter */}
-        <div className="relative">
-          <button
-            onClick={() => {
-              setShowMarketplaceDropdown(!showMarketplaceDropdown);
-              setShowCategoryDropdown(false);
-              setShowAuthorDropdown(false);
-            }}
-            className="flex h-8 items-center gap-2 px-3 bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors w-full sm:w-auto sm:min-w-[160px] text-sm"
-          >
-            <Puzzle className="w-4 h-4" />
-            {selectedMarketplace ? MARKETPLACES.find(m => m.id === selectedMarketplace)?.name : 'All Sources'}
-            <ChevronDown className="w-4 h-4 ml-auto" />
-          </button>
-
-          {showMarketplaceDropdown && <div className="fixed inset-0 z-10" onClick={() => setShowMarketplaceDropdown(false)} />}
-          <AnimatePresence>
-            {showMarketplaceDropdown && (
-              <motion.div
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 5 }}
-                className="absolute top-full mt-2 right-0 w-56 bg-card border border-border rounded-none z-20 py-2"
-              >
-                <button
-                  onClick={() => { setSelectedMarketplace(null); setShowMarketplaceDropdown(false); }}
-                  className={`w-full text-left px-4 py-2 text-sm hover:bg-secondary ${!selectedMarketplace ? 'text-foreground' : 'text-muted-foreground'}`}
-                >
-                  All Sources
-                </button>
-                {MARKETPLACES.map((marketplace) => (
-                  <button
-                    key={marketplace.id}
-                    onClick={() => { setSelectedMarketplace(marketplace.id); setShowMarketplaceDropdown(false); }}
-                    className={`w-full text-left px-4 py-2.5 text-sm hover:bg-secondary ${selectedMarketplace === marketplace.id ? 'text-foreground' : 'text-muted-foreground'}`}
-                  >
-                    <div className="font-medium">{marketplace.name}</div>
-                    <div className="text-xs text-muted-foreground">{marketplace.description}</div>
-                  </button>
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Author Filter */}
-        <div className="relative">
-          <button
-            onClick={() => {
-              setShowAuthorDropdown(!showAuthorDropdown);
-              setShowCategoryDropdown(false);
-              setShowMarketplaceDropdown(false);
-            }}
-            className="flex h-8 items-center gap-2 px-3 bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors w-full sm:w-auto sm:min-w-[160px] text-sm"
-          >
-            <User className="w-4 h-4" />
-            {selectedAuthor || 'All Authors'}
-            <ChevronDown className="w-4 h-4 ml-auto" />
-          </button>
-
-          {showAuthorDropdown && <div className="fixed inset-0 z-10" onClick={() => setShowAuthorDropdown(false)} />}
-          <AnimatePresence>
-            {showAuthorDropdown && (
-              <motion.div
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 5 }}
-                className="absolute top-full mt-2 right-0 w-56 bg-card border border-border rounded-none z-20 py-2 max-h-80 overflow-y-auto"
-              >
-                <button
-                  onClick={() => { setSelectedAuthor(null); setShowAuthorDropdown(false); }}
-                  className={`w-full text-left px-4 py-2 text-sm hover:bg-secondary ${!selectedAuthor ? 'text-foreground' : 'text-muted-foreground'}`}
-                >
-                  All Authors
-                </button>
-                {AUTHORS.map((author) => (
-                  <button
-                    key={author}
-                    onClick={() => { setSelectedAuthor(author); setShowAuthorDropdown(false); }}
-                    className={`w-full text-left px-4 py-2 text-sm hover:bg-secondary truncate ${selectedAuthor === author ? 'text-foreground' : 'text-muted-foreground'}`}
-                  >
-                    {author}
-                  </button>
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+        {/* The three filters are ui's picker: a listbox with its keys (arrows, Enter, Escape, Home, End), which
+            takes the focus and gives it back. They were menus made by hand, with no ARIA and no key, closed only by
+            a click on an invisible layer (board 17 of the design review, item 1). Each is named by its filter and
+            its value, which the trigger alone would not say: its aria-label replaces its words. */}
+        <MenuPicker
+          ariaLabel={`Category: ${selectedCategory ?? ALL_CATEGORIES}`}
+          value={selectedCategory ?? ALL}
+          options={categoryOptions}
+          onChange={(v) => setSelectedCategory(v || null)}
+          leading={<Filter className="w-3.5 h-3.5" />}
+          placement="bottom-end"
+        />
+        <MenuPicker
+          ariaLabel={`Source: ${selectedMarketplaceName ?? ALL_SOURCES}`}
+          value={selectedMarketplace ?? ALL}
+          options={sourceOptions}
+          onChange={(v) => setSelectedMarketplace(v || null)}
+          leading={<Puzzle className="w-3.5 h-3.5" />}
+          placement="bottom-end"
+        />
+        <MenuPicker
+          ariaLabel={`Author: ${selectedAuthor ?? ALL_AUTHORS}`}
+          value={selectedAuthor ?? ALL}
+          options={authorOptions}
+          onChange={(v) => setSelectedAuthor(v || null)}
+          leading={<User className="w-3.5 h-3.5" />}
+          placement="bottom-end"
+        />
       </div>
 
       {/* Plugins Grid */}
