@@ -12,7 +12,7 @@ import { ptyProcesses } from '../core/pty-manager';
 import { projectName } from '../platform';
 import { getMainWindow } from '../core/window-manager';
 import { getClaudeStats } from './claude-service';
-import { answerError, type ErrorCode } from '../utils/answer-error';
+import { answerError, answerStatus, type ErrorCode } from '../utils/answer-error';
 import {
   findAgent, forwardToOrchestrator, listedAgents, priceUsage, projectsReport, startWithTask, statusDot, statusReport, stopNow,
   type BotFleet, type ClaudeUsageStats, type StatusGroup,
@@ -448,7 +448,7 @@ export async function testDiscordToken(token: string | undefined): Promise<Disco
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 401) return { success: false, error: 'Discord refused the token: reset it in the Developer Portal and paste the new one.' };
-    if (!res.ok) return { success: false, error: `Discord answered HTTP ${res.status}.` };
+    if (!res.ok) return { success: false, ...answerStatus('discord', res.status, await res.text(), 'The Discord test failed.') };
     const me = await res.json() as { id?: string; username?: string };
     if (!me.id) return { success: false, error: 'Discord answered without the bot\'s id.' };
     return { success: true, botName: me.username || 'the bot', inviteUrl: discordInviteUrl(me.id) };
