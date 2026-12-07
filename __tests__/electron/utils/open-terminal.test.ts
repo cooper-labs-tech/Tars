@@ -43,6 +43,20 @@ import { openTerminal, LINUX_TERMINALS, type OpenTerminalDeps } from '../../../e
  *     of a Tars started from PowerShell 7: it finds pwsh 7's modules first and
  *     loses core cmdlets (platform/child-env.ts). pwsh keeps it, and so does
  *     wt.exe, which is started as it was.
+ *
+ * What it answers when a start fails (batch 9, 2026-12-07), written before
+ * the code. The window does not show it today; it is held to Tars's words all
+ * the same (__tests__/electron/no-raw-error-answers.test.ts):
+ * 15. macOS: osascript failed, and the answer is its error's own text: the
+ *     command line with the directory in it (so the home folder), and what
+ *     osascript wrote. It must be Tars's sentence, with the cause in words when
+ *     one fits, and the error must reach the log.
+ * 16. Linux: a terminal that is installed but would not start answers its
+ *     error's text after its name. The same.
+ * 17. Windows: each start that failed adds its error's text to what was tried,
+ *     after wt.exe's full path, which is under the home folder. Each must name
+ *     its program alone and say the cause in words, or that it did not start,
+ *     and each error must reach the log.
  */
 
 type Spawned = { file: string; args: string[]; options: Record<string, unknown> };
@@ -152,6 +166,9 @@ describe('opening a terminal in a directory', () => {
     expect(deps.spawned).toEqual([]);
     expect(deps.executed).toEqual([]);
   });
+
+  it.todo('15. macOS: osascript failed: Tars\'s sentence and the cause in words, nothing of the error, the error in the log');
+  it.todo('16. Linux: a terminal that would not start: the same, after its name');
 });
 
 const SYS = 'C:\\Windows\\System32';
@@ -218,6 +235,8 @@ describe('opening a terminal on Windows', () => {
     expect(r.error).toContain('wt.exe');
     expect(r.error).toContain('conhost.exe');
   });
+
+  it.todo('17. each start that failed: its program by name and the cause in words, nothing of the error, each error in the log');
 
   it('14. the console gives Windows PowerShell no PSModulePath, and pwsh and wt the parent\'s', async () => {
     const modules = 'C:\\Users\\n\\Documents\\PowerShell\\Modules;C:\\Program Files\\PowerShell\\7\\Modules';

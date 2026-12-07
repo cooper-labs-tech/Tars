@@ -445,5 +445,13 @@ describe('update-checker', () => {
       quitAndInstall();
       expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalled();
     });
+
+    /*
+     * Batch 9 (2026-12-07), written before the code: a handover the updater refused answers its error's own text (on
+     * macOS, an unsigned build's code signature, with the app's path). The window shows that the restart failed, not
+     * the text, but the answer must be Tars's sentence all the same, with the cause in words when one fits, and the
+     * error must reach the log.
+     */
+    it.todo('a refused handover answers Tars\'s sentence, nothing of the error, and logs the error');
   });
 });

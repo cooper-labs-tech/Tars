@@ -42,6 +42,11 @@ import * as path from 'node:path';
  *    either. It must say the server is missing and that reinstalling Tars puts it back, with its code, and log the path.
  * 10. (Batch 8, 2026-12-07.) A CLI's version in Settings (shell:version) is what the CLI wrote on stderr when it wrote
  *    nothing on stdout: its error, a stack, a path under the home. The version is read from stdout alone.
+ * 11. (Batch 9, 2026-12-07.) A project added to the list or removed from it (fs:add-custom-project,
+ *    fs:remove-custom-project) whose list could not be saved answers the error's own text: Node's message, with the
+ *    list's path under the home, and an errno. It must be Tars's sentence and the cause in words, with its code, and
+ *    the error must reach the log. Tars's own refusals (a folder that does not exist, one of credentials or of Tars's
+ *    own) keep their words.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
@@ -539,4 +544,10 @@ describe('Settings > CLI paths, Claude Code\'s settings, a program\'s version, a
     expect(answer).toEqual({ success: false, error: 'Tars could not link the skill: it was not found.', code: 'missing' });
     clean(answer);
   });
+});
+
+describe('Projects: the list of projects added by hand', () => {
+  it.todo('11. an addition whose list could not be saved: the sentence and the cause, nothing of the error, the error in the log');
+  it.todo('11. the same for a removal');
+  it.todo('11. a folder that does not exist, and one of Tars\'s own: their words, as before');
 });

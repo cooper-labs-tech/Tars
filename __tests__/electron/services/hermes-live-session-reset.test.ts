@@ -31,6 +31,9 @@ afterAll(() => restoreProfile());
  * 3. importing Hermes Desktop's connection leaves it there;
  * 4. signing out leaves the socket opened before it in use, open;
  * 5. the attempt is made again on every turn, which an install with no live transport pays each time.
+ * 6. (Batch 9, 2026-12-07, written before the code.) A check-in whose live conversation could not be opened answers
+ *    the opening error's own text inside its sentence: a host and its port, a path. It must say the cause in words
+ *    when Tars can name one, or that the conversation could not be opened, and the error must reach the log.
  *
  * The overseer and the Hermes handlers are the real ones; the live transport
  * and the gateway calls are fakes that count what is asked of them.
@@ -120,6 +123,10 @@ describe('after the live session was refused', () => {
       expect(live.attempts).toBe(2);
     });
   }
+});
+
+describe('a check-in whose live conversation could not be opened', () => {
+  it.todo('6. says why in words, nothing of the error, and logs the error');
 });
 
 describe('a live session opened before a sign-out', () => {
