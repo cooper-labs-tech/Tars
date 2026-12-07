@@ -71,6 +71,13 @@ transcribing, the microphone denied). They replace the Kanban frames with Hermes
 and the composer's strips. Dictation is a new section of Settings, Integrations: it goes into
 `e2e/surfaces.mjs` with the code that builds it.
 
+Under them, from y 30100, the four animations JeanBrasse picked on 2026-12-08, each at one
+moment, dark and light, 28 frames named `B · Anim`: the fast startup S1b (the mark forming,
+"Tars" set in at 0.8 s, the app taking over), the sidebar's mark M2a (0, 1 and 3 agents, an
+agent asking), the loading of six pages L2 (Home, Chats, Kanban, Usage, Vault, Settings), and
+composer 9b listening, its line carrying the voice (D3). The motion itself is not drawn: these
+are still moments of surfaces listed above, and add none.
+
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
 custom dashboard boards, the sidebar collapse) is deliberately absent.
