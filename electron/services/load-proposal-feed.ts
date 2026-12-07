@@ -110,6 +110,8 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
   // Read as kept; matched to the install when it is asked for (sync), never at creation, which asks nothing.
   let st = load();
   let running = false;
+  /** The proposals held taken out of `st.held` to be checked again, until each check answers (due). */
+  let checking: FeedState['held'] = [];
   /** Another install than the one this state is of (registered again): its own feed, from its start. */
   const sync = (inst: { installId: string } | null): void => {
     if (inst && st.installId !== inst.installId) st = fresh(inst.installId);
@@ -288,12 +290,19 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
     return read;
   }
 
-  /** The proposals held whose start has come, checked again. */
+  /**
+   * The proposals held whose start has come, checked again. Each is still said held (held()) until its check answers,
+   * so the window that shows why it waits does not drop it meanwhile; then it is taken, refused or held again.
+   */
   async function due(): Promise<void> {
     const now = deps.now();
     const ready = st.held.filter(h => h.at <= now);
     st.held = st.held.filter(h => h.at > now);
-    for (const h of ready) await decide(h.proposal, String(h.proposal.proposalId));
+    checking = ready;
+    for (const h of ready) {
+      await decide(h.proposal, String(h.proposal.proposalId));
+      checking = checking.filter(x => x !== h);
+    }
   }
 
   return {
@@ -346,9 +355,10 @@ export function createProposalFeed(deps: ProposalFeedDeps) {
       st.held = [];
       save();
     },
+    /** The proposals held, those being checked again included (due). */
     held: (): Array<{ proposalId: string; at: number }> => {
       sync(deps.install());
-      return st.held.map(h => ({ proposalId: String(h.proposal.proposalId), at: h.at }));
+      return [...st.held, ...checking].map(h => ({ proposalId: String(h.proposal.proposalId), at: h.at }));
     },
   };
 }
