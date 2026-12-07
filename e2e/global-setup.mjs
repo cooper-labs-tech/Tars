@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { removeHome } from './fixture.mjs';
+// Not from fixture.mjs: a module this file imports fails to load in every spec that imports it (homes.cjs says why).
+import { removeHome } from './homes.cjs';
 
 /**
  * Makes the directory this run's surfaces write their tolerated page errors
