@@ -133,6 +133,16 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      credential a load session could read (load-git-credentials.ts finds the keys) still shows allowed, holds its
  *      switch, is approved, or has its next proposal taken; or one whose config cannot be read is; or the refusal
  *      names no key, or a value; or the check is made at the approval only, so a credential added since is let through.
+ *  S19. (The owner's decision of 07/12, written before the code.) A window starts while an
+ *      agent holding a key of Tars's settings runs (its terminal open, core/key-holders.ts). It must wait: the proposal
+ *      held, never refused (the back office's list has no code for it, and a refused proposal is lost), and checked
+ *      again a minute later, until no such agent runs or its notAfter passes (then `too_late`). It fails if the
+ *      window starts anyway, or the proposal is refused, or held with no check a minute on; if an agent holding a key
+ *      that starts while the pool is planned (the last wait) lets the window start beside it; if a refusal of the
+ *      proposal's own (past the approval, a window running, the disk, too late) is held instead of refused; if the
+ *      window does not say why it waits, in Tars's words, naming the agents, or names one holding none; or if that
+ *      line stays once the proposal is taken, refused, withdrawn by the back office, after the owner's Stop, or once
+ *      the feed no longer holds it.
  */
 
 let dir: string;
@@ -995,6 +1005,117 @@ describe('the standing approval (part 4)', () => {
       const next = await w.accept(proposal(shown, { proposalId: 'prop-2' })) as { runId: string };
       expect(next).toMatchObject({ ok: true });
       expect(readRun(path.join(dir, 'runs'), next.runId)!.tasks.map(t => t.taskId)).toEqual(['pub-1']);
+    });
+  });
+
+  describe('S19: no window starts while an agent holding a key runs', () => {
+    /** The names of the agents holding a key whose terminal runs, as the handlers read them (core/key-holders.ts). */
+    let holders: string[];
+    /** The proposals the feed holds, or every one when the feed is not asked. */
+    let heldByFeed: string[] | undefined;
+    const keyed = (over: Partial<LoadWindowDeps> = {}) => createLoadWindow(sdeps({
+      keyHolders: () => holders, heldProposals: () => heldByFeed ?? [], minuteMs: 60_000, ...over,
+    }));
+    const WAITS = 'The window starts once no agent holding a key runs.';
+    beforeEach(() => {
+      holders = [];
+      heldByFeed = undefined;
+    });
+
+    it('held, never refused, while one runs, the agents named; checked again a minute on, and taken once none runs', async () => {
+      const shown = nightly();
+      const w = keyed({ heldProposals: () => heldByFeed ?? ['prop-1'] });
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      holders = ['Alpha', 'Beta'];
+      expect(await w.accept(proposal(shown))).toEqual({ ok: 'later', id: 'prop-1', at: now + 60_000 });
+      expect(started).toEqual([]);
+      expect(notified).toEqual([]);
+      expect(fs.existsSync(path.join(dir, 'private', 'load-approved.json'))).toBe(false);
+      const waiting = await w.windows();
+      expect(waiting.running).toEqual([]);
+      expect(waiting.refused).toEqual([]);
+      expect(waiting.waiting).toEqual([{ proposalId: 'prop-1', since: now, detail: `Alpha and Beta hold a provider key and are running. ${WAITS}` }]);
+      // A minute on, one of them still runs: still held, the line naming it alone, since the first hold.
+      const first = now;
+      now += 60_000;
+      holders = ['Beta'];
+      expect(await w.accept(proposal(shown))).toEqual({ ok: 'later', id: 'prop-1', at: now + 60_000 });
+      expect((await w.windows()).waiting).toEqual([{ proposalId: 'prop-1', since: first, detail: `Beta holds a provider key and is running. ${WAITS}` }]);
+      // None runs: taken, and nothing waits.
+      now += 60_000;
+      holders = [];
+      expect(await w.accept(proposal(shown))).toMatchObject({ ok: true, id: 'prop-1' });
+      expect(started).toHaveLength(1);
+      expect((await w.windows()).waiting).toEqual([]);
+    });
+
+    it('many agents: the first five named, and how many more', async () => {
+      const shown = nightly();
+      const w = keyed({ heldProposals: () => ['prop-1'] });
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      holders = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'];
+      await w.accept(proposal(shown));
+      expect((await w.windows()).waiting[0]?.detail).toBe(`A1, A2, A3, A4, A5 and 2 more hold a provider key and are running. ${WAITS}`);
+    });
+
+    it('one that starts while the pool is planned, the last wait before the window: no window', async () => {
+      const shown = nightly();
+      const plain = deps();
+      let reached!: () => void;
+      let open!: () => void;
+      const there = new Promise<void>(r => { reached = r; });
+      const gate = new Promise<void>(r => { open = r; });
+      let gating = false;
+      const w = keyed({
+        git: async (cwd, args) => { if (gating && args[0] === 'cat-file') { reached(); await gate; } return plain.git(cwd, args); },
+      });
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      gating = true;
+      const deciding = w.accept(proposal(shown));
+      await there;
+      holders = ['Alpha'];
+      open();
+      expect(await deciding).toEqual({ ok: 'later', id: 'prop-1', at: now + 60_000 });
+      expect(started).toEqual([]);
+    });
+
+    it('the proposal\'s own refusals come first: refused, never held', async () => {
+      const shown = nightly();
+      const w = keyed();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      holders = ['Alpha'];
+      expect(await w.accept(proposal(shown, { proposalId: 'p-long', lengthMinutes: 500 }))).toMatchObject({ ok: false, code: 'window_too_long' });
+      expect(await w.accept(proposal(shown, { proposalId: 'p-late', notBefore: now - 7_200_000, notAfter: now - 1 }))).toMatchObject({ ok: false, code: 'too_late' });
+      disk = 3;
+      expect(await w.accept(proposal(shown, { proposalId: 'p-disk' }))).toMatchObject({ ok: false, code: 'disk_floor' });
+      disk = 120;
+      // One not open yet is held until it opens, as before: not yet waiting on anyone.
+      expect(await w.accept(proposal(shown, { proposalId: 'p-soon', notBefore: now + 600_000 }))).toEqual({ ok: 'later', id: 'p-soon', at: now + 600_000 });
+      holders = [];
+      expect(await w.accept(proposal(shown, { proposalId: 'p-run' }))).toMatchObject({ ok: true });
+      holders = ['Alpha'];
+      expect(await w.accept(proposal(shown, { proposalId: 'p-second' }))).toMatchObject({ ok: false, code: 'window_running' });
+      heldByFeed = ['p-long', 'p-late', 'p-disk', 'p-soon', 'p-run', 'p-second'];
+      expect((await w.windows()).waiting).toEqual([]);
+    });
+
+    it('the line goes once the proposal is refused, withdrawn by the back office, after the owner\'s Stop, or once the feed holds it no more', async () => {
+      const shown = nightly();
+      const w = keyed();
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      holders = ['Alpha'];
+      heldByFeed = ['w-1', 'w-2', 'w-3', 'w-4'];
+      for (const id of heldByFeed) expect(await w.accept(proposal(shown, { proposalId: id }))).toMatchObject({ ok: 'later', id });
+      expect((await w.windows()).waiting.map(x => x.proposalId)).toEqual(['w-1', 'w-2', 'w-3', 'w-4']);
+      // The back office withdraws w-1; the feed lets w-2 go (no longer held there); w-3 passes its notAfter.
+      w.proposalWithdrawn('w-1');
+      heldByFeed = ['w-1', 'w-3', 'w-4'];
+      now += 3_600_000;
+      expect(await w.accept(proposal(shown, { proposalId: 'w-3', notAfter: now - 1 }))).toMatchObject({ ok: false, code: 'too_late' });
+      expect((await w.windows()).waiting.map(x => x.proposalId)).toEqual(['w-4']);
+      // The owner's Stop: every proposal held is refused (the feed), and nothing waits.
+      w.stopAll();
+      expect((await w.windows()).waiting).toEqual([]);
     });
   });
 });
