@@ -66,7 +66,8 @@ function migrated(file: string): boolean {
  * Once, at the version's first launch: every reviewer of the fleet is bound to its project's correctors, and the
  * record of it written, which no later launch runs past. When the correctors file cannot be read, nothing is bound and
  * the migration still counts as run: the reviewers are then suggested, never bound by a later launch, when agents may
- * have taken names in between.
+ * have taken names in between. A binding that cannot be saved is the same: said in the log, left out of the record,
+ * the reviewer suggested, and the migration goes on. Nothing here throws: main.ts runs it before the window opens.
  */
 export function migrateDefaultCorrectors(fleet: Iterable<Named>, opts: { file?: string; now?: number } = {}): { ran: boolean; bound: Record<string, BoundAgent[]> } {
   const file = opts.file ?? DEFAULT_CORRECTORS_FILE;

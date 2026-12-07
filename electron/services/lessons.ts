@@ -458,6 +458,9 @@ export function createLessons(deps: LessonsDeps) {
      * by an agent: true when the agent is one of the project's correctors afterwards. Nothing is bound in a project
      * whose list the owner emptied, nor an agent he removed, nor while the file cannot be read; and no project is ever
      * written as an empty list here, which would turn its defaults off.
+     * It never throws: the window's create and rename call it once the agent is saved, and the migration before the
+     * window opens. A binding that cannot be saved (a full disk) is none: said in the log, false, the file as it was
+     * (the write replaces it whole or not at all), and the agent is offered to the owner instead.
      */
     bindDefaultCorrector(projectPath: string, id: string): boolean {
       const r = loadCorrectors(deps.correctorsFile, now());
@@ -465,7 +468,13 @@ export function createLessons(deps: LessonsDeps) {
       const list = r.projects[projectPath];
       if (list?.includes(id)) return true;
       if ((list && list.length === 0) || (r.removed[projectPath] ?? []).includes(id)) return false;
-      writeCorrectors({ ...r.projects, [projectPath]: [...(list ?? []), id] }, r.removed);
+      try {
+        writeCorrectors({ ...r.projects, [projectPath]: [...(list ?? []), id] }, r.removed);
+      } catch (err) {
+        const why = (err as NodeJS.ErrnoException).code ?? (err as Error).message;
+        console.error(`[lessons] ${id} was not made a corrector of ${projectPath}: ${deps.correctorsFile} could not be written (${why}); it is offered to the owner instead`);
+        return false;
+      }
       return true;
     },
     flush,

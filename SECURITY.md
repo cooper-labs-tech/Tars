@@ -1268,6 +1268,9 @@ power. That migration runs after the agents are loaded and before the API server
 answers, records that it ran in `~/.tars-private/lesson-default-correctors.json`
 (it never runs again, and counts as run when the correctors file could not be
 read), and tells the owner whom it bound in each project's inbox thread. A
+binding that cannot be saved (a full disk) is none, there and in the window: it
+is said in the log, the reviewer is offered instead, and the window's create or
+rename, or Tars's start, goes on. A
 reviewer an agent named is only offered, for the owner's "Make it a corrector".
 An agent the owner removed is never bound again, and a list he emptied takes no
 default.
