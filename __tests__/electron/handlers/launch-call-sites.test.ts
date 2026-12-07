@@ -81,6 +81,22 @@ import { promisify } from 'node:util';
  * 18. The wait has no end: a CLI that runs but whose session never registers
  *    is starting for up to CLI_UP_MS, and the start must answer by
  *    CLI_BOOT_MS that the agent is starting, having typed nothing.
+ *
+ * Added on 2026-12-06, before the code, for the Audit's S1 on #843: the wake
+ * asks whether a launch is on its way, then waits for its slot, and does not
+ * ask again.
+ * 19. A wake of an asleep chat's runner (the window's `wake`, a key typed into
+ *    its pane) waits for its slot (services/chat-runners.ts) after it found no
+ *    launch on its way; a window start of the runner whose slot came first
+ *    begins one meanwhile, and the wake then launches over it: a second
+ *    `cd '<dir>' && <cmd>` typed into the CLI coming up on darwin and linux, a
+ *    second CLI opened on win32.
+ * 20. That wake, having launched nothing, answers a failure, or a wake of its
+ *    own: it must answer `alreadyWaking`, as a wake that finds a launch on its
+ *    way at its first check does.
+ * 21. Over-correction: the wake does not launch when the launch it waited on
+ *    was given up on, or answers `alreadyWaking` when its slot was refused,
+ *    which must say why.
  */
 
 /** PSModulePath as a process started from PowerShell 7 has it: pwsh 7's modules first. */
@@ -273,7 +289,8 @@ import { agentForToken } from '../../../electron/core/agent-tokens';
 import { API_PORT } from '../../../electron/constants';
 import { agents, initAgentPty } from '../../../electron/core/agent-manager';
 import { ptyProcesses, createQuickPty } from '../../../electron/core/pty-manager';
-import { launchAgent, resetLaunches, CLI_BOOT_MS } from '../../../electron/core/agent-launch';
+import { launchAgent, resetLaunches, setSlotGate, CLI_BOOT_MS } from '../../../electron/core/agent-launch';
+import { fallAsleep, wakeAgent } from '../../../electron/core/agent-asleep';
 import { startWithTask, type BotFleet } from '../../../electron/services/bot-core';
 import { performDispatch, registerAgentRoutes } from '../../../electron/services/api-routes/agent-routes';
 import type { RouteApp, RouteContext, RouteRequest } from '../../../electron/services/api-routes/types';
@@ -893,7 +910,7 @@ async function apiCall<T>(fields: Partial<AgentStatus>, before: (agent: AgentSta
  * 14 to 18, on each platform. No CLI comes up in these terminals by itself (a fake's foreground stays its shell, and
  * no session registers), so a launch stays on its way until `up` brings its CLI up.
  */
-describe.each(['darwin', 'linux', 'win32'] as const)('14-18. on %s, a start while another launch is on its way', (platform) => {
+describe.each(['darwin', 'linux', 'win32'] as const)('14-21. on %s, a start or a wake while another launch is on its way', (platform) => {
   const envBefore = { ...process.env };
   beforeEach(() => {
     pin(platform);
@@ -906,6 +923,7 @@ describe.each(['darwin', 'linux', 'win32'] as const)('14-18. on %s, a start whil
   afterEach(() => {
     clock?.mockRestore();
     clock = undefined;
+    setSlotGate(undefined);
     for (const key of Object.keys(process.env)) if (!(key in envBefore)) delete process.env[key];
     Object.assign(process.env, envBefore);
   });
@@ -948,6 +966,27 @@ describe.each(['darwin', 'linux', 'win32'] as const)('14-18. on %s, a start whil
     Object.assign(agent, { ptyId: undefined, status: 'stopped', stoppedBy: 'you', stoppedAt: new Date(at).toISOString() });
   };
   const fields = (agent: AgentStatus) => ({ status: agent.status, currentTask: agent.currentTask, savedPrompt: agent.savedPrompt });
+  /** A chat's runner put to sleep, as services/agent-sleep.ts leaves it: its terminal ended, `asleep` (core/agent-asleep.ts). */
+  const asleepRunner = async () => {
+    const agent = await createAgent();
+    agent.kind = 'chat';
+    ptyProcesses.delete(agent.ptyId!);
+    fallAsleep(agent, undefined, Date.now());
+    return agent;
+  };
+  /**
+   * Every start waits for its slot until `grant`, then gets it, in the order they asked: the slot a runner's first start
+   * waits for (freeSlot, services/chat-runners.ts), which a second start of it then passes (`reserved`).
+   */
+  const holdSlots = () => {
+    let grant!: () => void;
+    const held = new Promise<void>(resolve => { grant = resolve; });
+    setSlotGate(async () => {
+      await held;
+      return { ok: true as const, release: () => undefined };
+    });
+    return grant;
+  };
 
   it('14. the second of two starts, one after the other, launches nothing while the first CLI comes up, then says a CLI runs', async () => {
     const agent = await createAgent();
@@ -1075,5 +1114,67 @@ describe.each(['darwin', 'linux', 'win32'] as const)('14-18. on %s, a start whil
     expect(answer.error).toMatch(/already starting/);
     expect(answer.error).toMatch(/Nothing was typed/);
     expect(launches()).toBe(1);
+  });
+
+  it("19-20. a wake whose slot comes after a window start's launches nothing over it, and says the runner is already waking", async () => {
+    const agent = await asleepRunner();
+    const grant = holdSlots();
+    const started = start(agent.id);
+    const woken = wakeAgent(agent, 'you', 'key');
+    await pause(20);
+    grant();
+    await quiet();
+    expect(launches(), "the wake launched over the start's launch").toBe(1);
+    up(agent);
+
+    expect(await started).toMatchObject({ success: true });
+    expect(await woken).toEqual({ success: true, alreadyWaking: true });
+    await pause(50);
+    expect(launches()).toBe(1);
+  });
+
+  it('19. a wake whose slot comes first launches once, and the window start after it waits for that launch', async () => {
+    const agent = await asleepRunner();
+    const grant = holdSlots();
+    const woken = wakeAgent(agent, 'you', 'key');
+    const started = start(agent.id);
+    await pause(20);
+    grant();
+    await quiet();
+    expect(launches(), "the start launched over the wake's launch").toBe(1);
+    up(agent);
+
+    expect(await woken).toEqual({ success: true });
+    expect(await started).toMatchObject({ success: false, cliRunning: true });
+    expect(launches()).toBe(1);
+  });
+
+  it('21. a wake whose waited-for launch is given up on goes ahead and wakes the runner', async () => {
+    const agent = await asleepRunner();
+    const grant = holdSlots();
+    const started = start(agent.id);
+    const woken = wakeAgent(agent, 'you', 'key');
+    await pause(20);
+    grant();
+    await quiet();
+    expect(launches()).toBe(1);
+    expect(await started).toMatchObject({ success: true });
+
+    // Not coming: no CLI ran (darwin, linux), or the one opened has exited (win32), and CLI_BOOT_MS has gone by.
+    if (platform === 'win32') (ptyProcesses.get(agent.ptyId!) as unknown as FakePty).exit(1);
+    later(CLI_BOOT_MS + 1_000);
+
+    expect(await woken).toEqual({ success: true });
+    await pause(50);
+    expect(launches()).toBe(2);
+  });
+
+  it('21. a wake whose slot is refused says why, launches nothing, and leaves the runner asleep', async () => {
+    const agent = await asleepRunner();
+    setSlotGate(async () => ({ ok: false as const, error: 'The limit of runners is reached.' }));
+
+    expect(await wakeAgent(agent, 'you', 'key')).toEqual({ success: false, error: 'The limit of runners is reached.' });
+    expect(agent.status).toBe('asleep');
+    expect(launches()).toBe(0);
   });
 });

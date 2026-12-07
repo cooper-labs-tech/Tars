@@ -141,9 +141,14 @@ export async function wakeAgent(agent: AgentStatus, by: string, via: AgentWakeVi
   if (sessionStarting(agent)) return { success: true, alreadyWaking: true };
   noteWaker(agent.id, by, via);
   try {
-    const result = await launchAgent(agent.id, '');
+    // Asked again by the launcher, after the slot a chat's runner waits for:
+    // a start whose slot came first may have begun a launch meanwhile, and a
+    // wake launched over it (the Audit's S1 on #843).
+    const result = await launchAgent(agent.id, '', { waitForLaunch: true });
     if (result.success) return { success: true };
     wakers.delete(agent.id);
+    // That launch is up, or still on its way: nothing was typed, and the one launch is enough.
+    if (result.cliRunning) return { success: true, alreadyWaking: true };
     return { success: false, error: result.error };
   } catch (err) {
     wakers.delete(agent.id);
