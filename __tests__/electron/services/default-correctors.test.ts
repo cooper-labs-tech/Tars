@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -28,6 +28,11 @@ import {
  * S5. While the correctors file cannot be read, a binding answers true or writes over it.
  * S6. The file with its removals is refused by its own reader, every project's correctors lost; or a removals section
  *     in another shape is taken.
+ * S7. A correctors write that fails (a full disk, a private folder that refuses writes) throws out of a binding, which
+ *     the window's create and rename call once the agent is saved: the window would be told of a failure for an agent
+ *     it made, and what follows would be skipped (a new orchestrator's handover, the runners' restart). Or the binding
+ *     answers true though nothing was kept, or changes the file, or says nothing in the log, or the agent is not offered
+ *     instead. The owner's own naming must still fail aloud there: the window says what failed.
  * M1. The migration binds an agent whose name is not a reviewer's, or a chat's runner; or misses one whose name is, in
  *     any project.
  * M2. It runs twice: a second launch binds an agent named since (a hand edit of agents.json), or records a second
@@ -39,6 +44,11 @@ import {
  *     have taken names in between: it must count as run (the reviewers are then suggested, never bound).
  * M6. main.ts runs it anywhere but between the agents' load and the API server's start: a rename sent over the API in
  *     the first second of the first launch would be read as an old name.
+ * M7. A correctors write that fails throws out of the migration, which main.ts runs before the window opens: Tars quits
+ *     at every launch, its record never written. Or the migration then does not count as run, and a later launch binds
+ *     names given since; or the reviewers it could not bind are not offered to the owner.
+ * M8. It stops at the first write that fails: the reviewers after one that passed are not bound; or its record, the
+ *     owner's notice, names an agent it could not bind.
  * G1. The suggestions list an agent already a corrector, one the owner removed, another project's, a chat's runner, or
  *     a name that is not a reviewer's; or miss an agent-named QA; or suggest anything while the file cannot be read.
  */
@@ -59,6 +69,26 @@ const fresh = () => {
 type Fleet = Array<{ id: string; name?: string; projectPath: string; kind?: string }>;
 const a = (id: string, name: string, projectPath = A, kind?: string) => ({ id, name, projectPath, ...(kind ? { kind } : {}) });
 const migrate = (fleet: Fleet, at = Date.UTC(2026, 11, 7, 9)) => migrateDefaultCorrectors(fleet, { file: markerFile(), now: at });
+/**
+ * Every write of the correctors file fails from now on, as on a full disk, on every system and under any account: a
+ * folder stands where the write puts its temporary file. The file itself still reads.
+ */
+const unwritable = () => fs.mkdirSync(`${correctorsFile()}.tmp`);
+/** The errors logged while `run` runs, kept from the test's output. */
+function loggedErrors<T>(run: () => T, onFirst?: () => void): { result?: T; thrown?: unknown; errors: string[] } {
+  const errors: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    errors.push(args.map(String).join(' '));
+    if (errors.length === 1) onFirst?.();
+  });
+  try {
+    return { result: run(), errors };
+  } catch (thrown) {
+    return { thrown, errors };
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-default-correctors-'));
@@ -85,7 +115,7 @@ describe('N1, N2. the name rule', () => {
   });
 });
 
-describe('S1 to S6. the window binds into the store', () => {
+describe('S1 to S7. the window binds into the store', () => {
   it('S1: a reviewer the window names is bound by id in its own project only; another name binds nothing', () => {
     const s = fresh();
     expect(bindOnWindowName(a('qa', 'Tars-QA'), undefined)).toBe(true);
@@ -158,9 +188,29 @@ describe('S1 to S6. the window binds into the store', () => {
       expect(fs.readFileSync(correctorsFile(), 'utf8'), removed).toBe(text);
     }
   });
+
+  it('S7: a correctors write that fails binds no one and throws nothing; the owner\'s own naming still fails aloud', () => {
+    const s = fresh();
+    s.setCorrectors(B, ['b1']);
+    const text = fs.readFileSync(correctorsFile(), 'utf8');
+    unwritable();
+    const bind = loggedErrors(() => bindOnWindowName(a('qa', 'Tars-QA'), undefined));
+    expect(bind.thrown, String(bind.thrown)).toBeUndefined();
+    expect(bind.result).toBe(false);
+    expect(fs.readFileSync(correctorsFile(), 'utf8')).toBe(text);
+    expect(s.correctorsOf(A)).toEqual([]);
+    expect(suggestedCorrectors(A, [a('qa', 'Tars-QA')])).toEqual(['qa']);
+    // One sentence, naming the agent and its project.
+    expect(bind.errors).toHaveLength(1);
+    expect(bind.errors[0]).toContain('qa');
+    expect(bind.errors[0]).toContain(A);
+    // The owner's click is his: it is not swallowed, and the window is told.
+    expect(() => s.setCorrectors(A, ['qa'])).toThrow();
+    expect(fs.readFileSync(correctorsFile(), 'utf8')).toBe(text);
+  });
 });
 
-describe('M1 to M6. the migration at the version\'s first launch', () => {
+describe('M1 to M8. the migration at the version\'s first launch', () => {
   const fleet: Fleet = [
     a('lead', 'Tars-Orchestrator'), a('qa', 'Tars-QA'), a('au', 'Tars - Audit Engineer'), a('dr', 'Tars - Design Reviewer'),
     a('room', 'Auditorium'), a('runner', 'QA', A, 'chat'), a('bqa', 'QA', B), a('bw', 'Builder', B), a('cw', 'Coder', '/projects/gamma'),
@@ -224,6 +274,40 @@ describe('M1 to M6. the migration at the version\'s first launch', () => {
     expect(run).toBeLessThan(api);
     // Nothing between them waits: the API cannot be reached before the migration has written.
     expect(main.slice(run, run + main.slice(run).indexOf('\n', 1))).not.toMatch(/await|then\(|setTimeout|setImmediate/);
+  });
+
+  it('M7: a correctors write that fails throws nothing; the migration records it ran, binds no one, and offers them', () => {
+    const s = fresh();
+    unwritable();
+    const run = loggedErrors(() => migrate(fleet));
+    expect(run.thrown, String(run.thrown)).toBeUndefined();
+    expect(run.result).toEqual({ ran: true, bound: {} });
+    // Each reviewer it could not bind is said, one sentence each: it went on after the first.
+    expect(run.errors).toHaveLength(4);
+    expect(fs.existsSync(markerFile())).toBe(true);
+    expect(defaultsBoundIn(A, markerFile())).toBeUndefined();
+    expect(suggestedCorrectors(A, fleet)).toEqual(['qa', 'au', 'dr']);
+    expect(suggestedCorrectors(B, fleet)).toEqual(['bqa']);
+    // The disk has room again: a later launch runs nothing, even for a name given since; the reviewers stay offered.
+    fs.rmdirSync(`${correctorsFile()}.tmp`);
+    expect(migrate([...fleet, a('late', 'QA')], Date.UTC(2026, 11, 8, 9))).toEqual({ ran: false, bound: {} });
+    expect([s.correctorsOf(A), s.correctorsOf(B)]).toEqual([[], []]);
+  });
+
+  it('M8: after a write that fails it goes on; its record names only whom it bound', () => {
+    const s = fresh();
+    unwritable();
+    // The first failure is said, and the disk has room again: the reviewers after it are bound.
+    const run = loggedErrors(() => migrate(fleet), () => fs.rmdirSync(`${correctorsFile()}.tmp`));
+    expect(run.thrown, String(run.thrown)).toBeUndefined();
+    expect(run.errors).toHaveLength(1);
+    expect(run.result).toEqual({
+      ran: true,
+      bound: { [A]: [{ id: 'au', name: 'Tars - Audit Engineer' }, { id: 'dr', name: 'Tars - Design Reviewer' }], [B]: [{ id: 'bqa', name: 'QA' }] },
+    });
+    expect([s.correctorsOf(A), s.correctorsOf(B)]).toEqual([['au', 'dr'], ['bqa']]);
+    expect(defaultsBoundIn(A, markerFile())?.agents).toEqual(run.result?.bound[A]);
+    expect(suggestedCorrectors(A, fleet)).toEqual(['qa']);
   });
 });
 

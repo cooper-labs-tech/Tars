@@ -19,6 +19,10 @@ import * as path from 'node:path';
  *     corrector (lessons:correctors:set) does not take one.
  * W5. lessons:thread does not show the project the migration's record of the agents it bound, or shows it another
  *     project's.
+ * W6. A correctors write that fails (a full disk, a private folder that refuses writes) makes agent:create or
+ *     agent:update fail for an agent the window did create or rename, skipping what follows the binding; or binds it
+ *     anyway; or the agent is not offered instead. Make it a corrector there must fail aloud: the window says what
+ *     failed.
  */
 
 const { tmpHome } = vi.hoisted(() => ({
@@ -65,6 +69,7 @@ import { resetAgentWatch } from '../../../electron/services/agent-watch';
 import { lessonsStore, resetLessonsStore } from '../../../electron/services/lessons-runtime';
 import { migrateDefaultCorrectors } from '../../../electron/services/default-correctors';
 import { isSuperAgent } from '../../../electron/utils';
+import { privatePath } from '../../../electron/constants';
 import type { AgentStatus, AppSettings } from '../../../electron/types';
 
 const hostPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -197,5 +202,27 @@ describe("W5. the migration's notice", () => {
       agents: [{ id: 'qa', name: 'Tars-QA' }, { id: 'au', name: 'Tars - Audit Engineer' }],
     });
     expect((await invoke('lessons:thread', otherProject) as { defaultsBound?: unknown }).defaultsBound).toBeUndefined();
+  });
+});
+
+describe('W6. a correctors write that fails', () => {
+  it('the window still creates and renames, binds no one, offers them, and its own naming fails aloud', async () => {
+    // A folder where the write puts its temporary file: every write of the list fails, as on a full disk.
+    fs.mkdirSync(`${privatePath('lesson-correctors.json')}.tmp`, { recursive: true });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      record('w', { name: 'Tars-Frontend' });
+      const qa = await create({ name: 'Tars-QA' });
+      expect(qa.name).toBe('Tars-QA');
+      expect(agents.get(qa.id)?.name).toBe('Tars-QA');
+      const renamed = await update({ id: 'w', name: 'QA Lead' });
+      expect(renamed).toMatchObject({ success: true });
+      expect(agents.get('w')!.name).toBe('QA Lead');
+      expect(await invoke('lessons:correctors', project)).toEqual({ correctors: [], suggested: ['w', qa.id] });
+      await expect(invoke('lessons:correctors:set', project, [qa.id])).rejects.toThrow();
+      expect(correctorsOf()).toEqual([]);
+    } finally {
+      quiet.mockRestore();
+    }
   });
 });

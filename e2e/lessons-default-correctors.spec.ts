@@ -31,6 +31,15 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    notice.
  * Red on #801's head (b415a55cf9): nothing is bound at the first launch, and the correctors view offers nothing.
  * The artefact: values.json (the correctors and suggestions at each step, the tool answers, the notices).
+ *
+ * The second test: the correctors file cannot be written at the version's first launch (as on a full disk), with a
+ * reviewer to bind. Asserted:
+ * 1. Tars starts: the migration binds no one, records that it ran, and offers the reviewer;
+ * 2. the window creating a "Design Reviewer" makes the agent, binds nothing, and offers it;
+ * 3. the owner's Make it a corrector fails aloud: the window is told;
+ * 4. the disk has room again: a second launch runs no migration, and the owner's click then takes.
+ * Red on d776bb8e9a (the Audit's B1 of 07/12): the failed write throws out of the migration in app.whenReady, and Tars
+ * quits before its window opens, at every launch.
  */
 
 const RECORDER = (file: string) => [
@@ -272,6 +281,87 @@ test("the window's names and the version's migration make the default correctors
     expect(relaunched.alphaThread).toEqual(first.alphaThread);
   } finally {
     for (const s of servers) s.kill();
+    await app.close().catch(() => {});
+    await removeHome(home);
+  }
+});
+
+test('a correctors file that cannot be written: Tars still starts, binds no one, offers its reviewers, and migrates once', async () => {
+  test.setTimeout(180_000);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-default-correctors-unwritable-'));
+  const alpha = path.join(home, 'projects', 'alpha');
+  const dir = path.join(home, '.tars');
+  const privateDir = path.join(home, '.tars-private');
+  for (const d of [alpha, dir]) fs.mkdirSync(d, { recursive: true });
+  // A folder where the correctors' write puts its temporary file: every write of the list fails, as on a full disk,
+  // on every system and under any account. The list itself reads: there is none yet.
+  const blocker = path.join(privateDir, 'lesson-correctors.json.tmp');
+  fs.mkdirSync(blocker, { recursive: true, mode: 0o700 });
+  const list = path.join(privateDir, 'lesson-correctors.json');
+  const record = path.join(privateDir, 'lesson-default-correctors.json');
+  const at = '2026-12-07T08:00:00.000Z';
+  const agent = (id: string, name: string, role: string) => ({
+    id, name, character: 'robot', provider: 'claude', status: 'idle', role, projectPath: alpha, skills: [], permissionMode: 'auto',
+    createdAt: at, lastActivity: at,
+  });
+  fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([agent('lead', 'Lead', 'orchestrator'), agent('qa', 'Tars-QA', 'worker')], null, 2));
+  fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([alpha]));
+  fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', newInterface: true }));
+  const port = apiPort(31382);
+  const values: Record<string, unknown> = {};
+  const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
+  const launch = () => launchSandboxed(electron, home, {
+    env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_LESSONS_KEY: '5a'.repeat(32) },
+  });
+  const opened = async (app: ElectronApplication) => {
+    const page = await app.firstWindow();
+    await page.goto(`${DEV_URL}/agents`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!(window as unknown as { electronAPI?: unknown }).electronAPI);
+    return page;
+  };
+
+  let app: ElectronApplication = await launch();
+  try {
+    let page = await opened(app);
+    const correctors = () => call(page, 'lessons', 'correctors', alpha) as Promise<Correctors>;
+    /** The owner's Make it a corrector: what the window gets back, or the failure it is told of. */
+    const name = (ids: string[]) => call(page, 'lessons', 'setCorrectors', alpha, ids).then((answer) => ({ answer }), (err: unknown) => ({ failed: String(err) }));
+
+    // 1. Tars started: the migration ran, bound no one, and offers the reviewer.
+    const first = {
+      alpha: await correctors(), thread: (await call(page, 'lessons', 'thread', alpha) as Thread).defaultsBound,
+      record: fs.existsSync(record), list: fs.existsSync(list),
+    };
+    keep({ '1-started': first });
+    expect(first).toEqual({ alpha: { correctors: [], suggested: ['qa'] }, thread: undefined, record: true, list: false });
+    const ran = fs.readFileSync(record, 'utf8');
+
+    // 2. The window creates a Design Reviewer: made, not bound, offered.
+    const created = await call(page, 'agent', 'create', { name: 'Design Reviewer', projectPath: alpha, skills: [], provider: 'claude' }) as { id: string; name: string };
+    const afterCreate = await correctors();
+    keep({ '2-window-create': { created: { id: created.id, name: created.name }, afterCreate } });
+    expect(created.name).toBe('Design Reviewer');
+    expect(afterCreate).toEqual({ correctors: [], suggested: ['qa', created.id] });
+
+    // 3. The owner's click fails aloud.
+    const click = await name(['qa']);
+    keep({ '3-owner-click': click });
+    expect(click).toEqual({ failed: expect.stringContaining('lessons:correctors:set') });
+    expect((await correctors()).correctors).toEqual([]);
+
+    // 4. The disk has room again: no second migration, and the owner's click takes.
+    await app.close();
+    fs.rmdirSync(blocker);
+    app = await launch();
+    page = await opened(app);
+    const relaunched = { alpha: await correctors(), recordKept: fs.readFileSync(record, 'utf8') === ran };
+    const clickAgain = await name(['qa']);
+    const afterClick = await correctors();
+    keep({ '4-second-launch': { relaunched, clickAgain, afterClick } });
+    expect(relaunched).toEqual({ alpha: { correctors: [], suggested: ['qa', created.id] }, recordKept: true });
+    expect(clickAgain).toEqual({ answer: true });
+    expect(afterClick).toEqual({ correctors: ['qa'], suggested: [created.id] });
+  } finally {
     await app.close().catch(() => {});
     await removeHome(home);
   }
