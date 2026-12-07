@@ -14,7 +14,7 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *
  * 1. Two agents are created from the window, each with its terminal open: Keyed, on a key provider whose key is set
  *    (its terminal is handed it), and Plain, on Claude Code, handed none. The owner approves the pool.
- * 2. The back office proposes a window within the approval: it is held, never answered, through four of the feed's
+ * 2. The back office proposes a window within the approval: it is held, never answered, through five more of the feed's
  *    minutes (a second each here), and the window says why, naming Keyed and not Plain. No run starts.
  * 3. Keyed is stopped (its terminal ends) while Plain's stays open: the proposal is taken at the next check, and its
  *    window starts after the stop.
@@ -116,15 +116,17 @@ process.exit(1);
     keep({ granted, poolSha: pool.sha256 ?? null, set });
     expect(set, 'the approval').toEqual({ ok: true });
 
-    // 2. The proposal, while Keyed runs: held through four of the feed's minutes, the window naming Keyed alone.
+    // 2. The proposal, while Keyed runs: held through five more of the feed's minutes, the window naming Keyed alone.
     const now = Date.now();
     bo.propose('w-wait', { model: 'open-coder-1', endpointId: EP, ratePerHour: 6, maxConcurrent: 1, lengthMinutes: 30, poolSha256: sha(fs.readFileSync(tasksFile)), notBefore: now - 60_000, notAfter: now + 3_600_000 });
-    // The proposal read (one of the feed's minutes), then four more.
-    await expect.poll(() => fs.readFileSync(test.info().outputPath('back-office.jsonl'), 'utf8').includes('"method":"GET"'), { timeout: 30_000 }).toBe(true);
+    // The proposal read (one of the feed's minutes), then five more. The stand-in writes its log at its first request:
+    // none yet is no read yet.
+    const boLog = test.info().outputPath('back-office.jsonl');
+    await expect.poll(() => fs.existsSync(boLog) && fs.readFileSync(boLog, 'utf8').includes('"method":"GET"'), { timeout: 30_000 }).toBe(true);
     await page.waitForTimeout(5000);
     const whileKeyed = await api<{ running: Row[]; refused: Row[]; waiting?: Array<Row & { detail?: string }> }>('load', 'windows');
     save('windows-1-waiting.json', whileKeyed);
-    keep({ stateWhileKeyed: bo.stateOf('w-wait')?.state ?? null, waiting: whileKeyed.waiting ?? null, runningWhileKeyed: whileKeyed.running });
+    keep({ feedReadsWhileKeyed: fs.readFileSync(boLog, 'utf8').split('\n').filter(l => l.includes('"method":"GET"')).length, stateWhileKeyed: bo.stateOf('w-wait')?.state ?? null, waiting: whileKeyed.waiting ?? null, runningWhileKeyed: whileKeyed.running });
     expect.soft(values.stateWhileKeyed, 'the proposal while Keyed runs').toBe('proposed');
     expect.soft(whileKeyed.running, 'no window beside Keyed').toEqual([]);
     expect.soft(whileKeyed.waiting, 'the window says why it waits').toEqual([expect.objectContaining({
