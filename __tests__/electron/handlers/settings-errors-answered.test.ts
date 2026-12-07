@@ -54,7 +54,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; versionAnswer?: { stdout: string; stderr: string }; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; versionAnswer?: { stdout: string; stderr: string }; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string }; atomic?: unknown },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -99,6 +99,11 @@ vi.mock('../../../electron/utils/shared-file', async (importOriginal) => {
 vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../electron/providers/cli-exec')>();
   return { ...actual, execCli: (...args: Parameters<typeof actual.execCli>) => (plant.cli ? Promise.reject(plant.cli) : actual.execCli(...args)) };
+});
+/** The list of projects added by hand, saved through writeAtomicSync: a write that fails. */
+vi.mock('../../../electron/utils/secret-file', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../electron/utils/secret-file')>();
+  return { ...actual, writeAtomicSync: (...args: Parameters<typeof actual.writeAtomicSync>) => { if (plant.atomic) throw plant.atomic; return actual.writeAtomicSync(...args); } };
 });
 vi.mock('../../../electron/core/version-probe', () => ({
   probeVersion: async () => { if (plant.version) throw plant.version; return plant.versionAnswer ?? { stdout: 'v1.0.0', stderr: '' }; },
@@ -547,7 +552,29 @@ describe('Settings > CLI paths, Claude Code\'s settings, a program\'s version, a
 });
 
 describe('Projects: the list of projects added by hand', () => {
-  it.todo('11. an addition whose list could not be saved: the sentence and the cause, nothing of the error, the error in the log');
-  it.todo('11. the same for a removal');
-  it.todo('11. a folder that does not exist, and one of Tars\'s own: their words, as before');
+  const listRefused = () => errno('EACCES', `EACCES: permission denied, open '${home()}/.tars/projects.json.tmp-4242'`, { errno: -13, syscall: 'open', path: `${home()}/.tars/projects.json.tmp-4242` });
+
+  it('11. an addition whose list could not be saved: the sentence and the cause, nothing of the error, the error in the log', async () => {
+    const folder = fs.mkdtempSync(path.join(home(), 'planted-project-'));
+    plant.atomic = listRefused();
+    const answer = await call('fs:add-custom-project', folder);
+    expect(answer).toEqual({ success: false, error: 'Tars could not add this project to the list: the system did not allow it.', code: 'denied' });
+    clean(answer);
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), plant.atomic);
+  });
+
+  it('11. the same for a removal', async () => {
+    plant.atomic = listRefused();
+    const answer = await call('fs:remove-custom-project', path.join(home(), 'planted-project'));
+    expect(answer).toEqual({ success: false, error: 'Tars could not take this project off the list: the system did not allow it.', code: 'denied' });
+    clean(answer);
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), plant.atomic);
+  });
+
+  it('11. a folder that does not exist, and one of Tars\'s own: their words, as before', async () => {
+    expect(await call('fs:add-custom-project', path.join(home(), 'no-such-folder'))).toEqual({ success: false, error: 'Folder not found' });
+    fs.mkdirSync(path.join(home(), '.tars'), { recursive: true });
+    expect(await call('fs:add-custom-project', path.join(home(), '.tars'))).toEqual({ success: false, error: 'A folder of credentials or of Tars\'s own cannot be a project' });
+    expect(console.error).not.toHaveBeenCalled();
+  });
 });

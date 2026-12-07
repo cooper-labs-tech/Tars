@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -167,8 +167,37 @@ describe('opening a terminal in a directory', () => {
     expect(deps.executed).toEqual([]);
   });
 
-  it.todo('15. macOS: osascript failed: Tars\'s sentence and the cause in words, nothing of the error, the error in the log');
-  it.todo('16. Linux: a terminal that would not start: the same, after its name');
+  it('15. macOS: osascript failed: Tars\'s sentence and the cause in words, nothing of the error, the error in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // What osascript's failure says: the command line, the directory in it, and what osascript wrote.
+      const refused = Object.assign(new Error(`Command failed: osascript -e tell application "Terminal" to do script "cd '${dir}'"\n${os.homedir()}/x: execution error: Not authorized to send Apple events to Terminal. (-1743)`), { code: 1 });
+      const deps = { ...fakeDeps('darwin', []), execFile: async () => { throw refused; } };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not open Terminal.' });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), refused);
+
+      const gone = Object.assign(new Error(`spawn osascript ENOENT`), { code: 'ENOENT', syscall: 'spawn osascript', path: 'osascript' });
+      deps.execFile = async () => { throw gone; };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not open Terminal: the program is not installed.', code: 'not-installed' });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('16. Linux: a terminal that would not start: the same, after its name', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const refused = Object.assign(new Error(`spawn x-terminal-emulator EACCES: ${os.homedir()}/.local/bin/x-terminal-emulator`), { code: 'EACCES', syscall: 'spawn x-terminal-emulator' });
+      const deps = { ...fakeDeps('linux', ['x-terminal-emulator']), launch: async () => { throw refused; } };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not start x-terminal-emulator: the system did not allow it.', code: 'denied' });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), refused);
+
+      deps.launch = async () => { throw new Error(`${os.homedir()}/.local/bin/x-terminal-emulator: exec format error`); };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not start x-terminal-emulator.' });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });
 
 const SYS = 'C:\\Windows\\System32';
@@ -236,7 +265,19 @@ describe('opening a terminal on Windows', () => {
     expect(r.error).toContain('conhost.exe');
   });
 
-  it.todo('17. each start that failed: its program by name and the cause in words, nothing of the error, each error in the log');
+  it('17. each start that failed: its program by name and the cause in words, nothing of the error, each error in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const refused = Object.assign(new Error(`spawn ${WT} EACCES`), { code: 'EACCES', syscall: `spawn ${WT}`, path: WT });
+      const broken = new Error(`${CONHOST}: the console could not attach (0xc0000142)`);
+      const deps = { ...winDeps([]), launch: async (file: string) => { throw file === WT ? refused : broken; } };
+      expect(await openTerminal(winDir, deps)).toEqual({ success: false, error: 'No terminal could be started: wt.exe: the system did not allow it; conhost.exe: it did not start.' });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), refused);
+      expect(logged).toHaveBeenCalledWith(expect.any(String), broken);
+    } finally {
+      logged.mockRestore();
+    }
+  });
 
   it('14. the console gives Windows PowerShell no PSModulePath, and pwsh and wt the parent\'s', async () => {
     const modules = 'C:\\Users\\n\\Documents\\PowerShell\\Modules;C:\\Program Files\\PowerShell\\7\\Modules';

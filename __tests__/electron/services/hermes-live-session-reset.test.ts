@@ -47,6 +47,8 @@ vi.mock('../../../electron/core/agent-manager', () => ({ agents: new Map() }));
 vi.mock('../../../electron/services/git-review', () => ({ repoSummary: async () => ({ branch: 'main', status: [] }) }));
 
 const live = vi.hoisted(() => ({
+  /** An opening that failed for another reason than a refused socket: tried again on the next turn. */
+  fail: undefined as unknown,
   refuse: true,
   attempts: 0,
   closed: 0,
@@ -56,6 +58,7 @@ vi.mock('../../../electron/services/hermes-session', () => ({
   conversationRefused: (err: unknown) => (err as { refused?: unknown })?.refused === true,
   openConversation: async () => {
     live.attempts++;
+    if (live.fail) throw live.fail;
     if (live.refuse) throw Object.assign(new Error('the gateway refused the socket'), { refused: true });
     const id = `s${live.attempts}`;
     return {
@@ -95,6 +98,7 @@ beforeAll(async () => {
 beforeEach(() => {
   // A session the last test left open is closed here, before the count starts.
   overseer.resetLiveSession();
+  live.fail = undefined;
   live.refuse = true;
   live.attempts = 0;
   live.closed = 0;
@@ -126,7 +130,22 @@ describe('after the live session was refused', () => {
 });
 
 describe('a check-in whose live conversation could not be opened', () => {
-  it.todo('6. says why in words, nothing of the error, and logs the error');
+  it('6. says why in words, nothing of the error, and logs the error', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const checkIn = () => overseer.askOverseer('Fleet change since the last check: planted.', { isBriefing: true });
+      const tail = ', and an automatic check-in never runs the cron job: each run would be a Hermes session of its own.';
+      const gone = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED', address: '127.0.0.1', port: 8642 });
+      live.fail = gone;
+      expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (the server could not be reached)${tail}` });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), gone);
+
+      live.fail = new Error(`${os.homedir()}/.hermes/gateway.sock: handshake failed`);
+      expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (it could not be opened)${tail}` });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });
 
 describe('a live session opened before a sign-out', () => {
