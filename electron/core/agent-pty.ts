@@ -21,6 +21,7 @@ import { ensureCodexProjectTrusted } from '../providers/codex-cli';
 import { slotEnv } from '../services/heavy-slot-cli';
 import { loadSandboxWrap } from './load-sandbox-env';
 import { LoadSandboxRefused, NO_SANDBOX } from '../services/load-sandbox';
+import { forgetTerminalKeys, noteTerminalKeys } from './key-holders';
 
 export { setAccountEnvResolver } from './account-env';
 /** Moved to electron/platform/shell.ts; re-exported for the callers that import it from here. */
@@ -166,63 +167,66 @@ export function spawnAgentPty(opts: {
   delete env.CLAUDE_PID;
 
   const spawnedAt = Date.now();
+  // Windows PowerShell, which an agent's terminal waits in there, gets no
+  // PSModulePath (platform/child-env.ts); any other program all of it.
+  const terminalEnv = childEnv(opts.shell, {
+    ...env,
+    // Which Tars this CLI answers to: its hooks, its bundled MCP servers and
+    // anything else that calls back. It is set here, after the caller's env,
+    // for the reason this module exists. initAgentPty set it and
+    // spawnAgentSession never did, so every agent started through the API,
+    // which is /start, /dispatch, /message and delegation, ran with no port
+    // at all and fell back to 31415. A sandbox on 31499 therefore wrote its
+    // statuses into whichever Tars owned 31415, which is the live one.
+    //
+    // After opts.env on purpose: an agent spawned by an agent inherits the
+    // parent's value, and the app that spawns a CLI is the app that CLI must
+    // report to.
+    // A load arrival's terminal reaches Tars through its arrival's gate alone (services/load-gate.ts): its sandbox
+    // opens the gate's port, not the API's.
+    CLAUDE_MGR_API_URL: sandbox ? sandbox.apiUrl : `http://127.0.0.1:${API_PORT}`,
+    // The heavy-run slot's command line, `tars-slot`, for its git hooks and scripts (services/heavy-slot-cli.ts):
+    // ~/.tars/bin first on its PATH, and what the shim there runs.
+    ...slotEnv(env),
+    // On Windows, the CLI looks git and rg up by name in the project it runs
+    // in: nothing out of that folder (platform/git-command.ts). After the
+    // caller's env, which cannot take it back.
+    ...currentFolderLookupsOff(),
+    // What this CLI is, provably. CLAUDE_AGENT_ID travels in the same
+    // environment and says who the agent is, but anything that can read an
+    // environment can repeat it, so it was a claim and not a proof. This
+    // cannot be guessed, and the API resolves the caller from it.
+    //
+    // Here for the same reason as the address above: five spawn sites, and
+    // a secret that has to reach every agent process cannot depend on each
+    // of them remembering. Minted per spawn, so a restart invalidates the
+    // token the previous process ran with.
+    ...(token ? { CLAUDE_MGR_API_TOKEN: token } : {}),
+    // What a hook checks the port with before it sends that token (#11).
+    TARS_INSTANCE_ID: tarsInstanceId(),
+    // Its own temporary folder, which a boot does not empty (services/agent-tmp.ts):
+    // here because every agent terminal is spawned here.
+    ...(agentId ? agentTmpEnvOrNone(agentId) : {}),
+    // A chat's orchestrator, with the reading option on: chat_list and chat_read (PR F).
+    ...(agentId ? chatsReadEnv(agentId) : {}),
+    ...managedCliEnv(opts.binaryName),
+    // The state mod (services/state-mod.ts), for a claude new enough to load
+    // it: its hooks report this terminal's state from inside the CLI.
+    ...stateModLaunchEnv(opts.binaryName, env),
+    // Last, so a key the user set for the harness's own provider (OPENAI_API_KEY for qwen-code) is replaced by the
+    // proxy token on an endpoint: the harness talks to Tars's proxy, which holds the real key.
+    ...endpointSession.env,
+  }) as { [key: string]: string };
   const spawned = spawnPty(run.file, run.args, {
     name: TERMINAL_NAME,
     cols: size.cols,
     rows: size.rows,
     cwd: opts.cwd,
-    // Windows PowerShell, which an agent's terminal waits in there, gets no
-    // PSModulePath (platform/child-env.ts); any other program all of it.
-    env: childEnv(opts.shell, {
-      ...env,
-      // Which Tars this CLI answers to: its hooks, its bundled MCP servers and
-      // anything else that calls back. It is set here, after the caller's env,
-      // for the reason this module exists. initAgentPty set it and
-      // spawnAgentSession never did, so every agent started through the API,
-      // which is /start, /dispatch, /message and delegation, ran with no port
-      // at all and fell back to 31415. A sandbox on 31499 therefore wrote its
-      // statuses into whichever Tars owned 31415, which is the live one.
-      //
-      // After opts.env on purpose: an agent spawned by an agent inherits the
-      // parent's value, and the app that spawns a CLI is the app that CLI must
-      // report to.
-      // A load arrival's terminal reaches Tars through its arrival's gate alone (services/load-gate.ts): its sandbox
-      // opens the gate's port, not the API's.
-      CLAUDE_MGR_API_URL: sandbox ? sandbox.apiUrl : `http://127.0.0.1:${API_PORT}`,
-      // The heavy-run slot's command line, `tars-slot`, for its git hooks and scripts (services/heavy-slot-cli.ts):
-      // ~/.tars/bin first on its PATH, and what the shim there runs.
-      ...slotEnv(env),
-      // On Windows, the CLI looks git and rg up by name in the project it runs
-      // in: nothing out of that folder (platform/git-command.ts). After the
-      // caller's env, which cannot take it back.
-      ...currentFolderLookupsOff(),
-      // What this CLI is, provably. CLAUDE_AGENT_ID travels in the same
-      // environment and says who the agent is, but anything that can read an
-      // environment can repeat it, so it was a claim and not a proof. This
-      // cannot be guessed, and the API resolves the caller from it.
-      //
-      // Here for the same reason as the address above: five spawn sites, and
-      // a secret that has to reach every agent process cannot depend on each
-      // of them remembering. Minted per spawn, so a restart invalidates the
-      // token the previous process ran with.
-      ...(token ? { CLAUDE_MGR_API_TOKEN: token } : {}),
-      // What a hook checks the port with before it sends that token (#11).
-      TARS_INSTANCE_ID: tarsInstanceId(),
-      // Its own temporary folder, which a boot does not empty (services/agent-tmp.ts):
-      // here because every agent terminal is spawned here.
-      ...(agentId ? agentTmpEnvOrNone(agentId) : {}),
-      // A chat's orchestrator, with the reading option on: chat_list and chat_read (PR F).
-      ...(agentId ? chatsReadEnv(agentId) : {}),
-      ...managedCliEnv(opts.binaryName),
-      // The state mod (services/state-mod.ts), for a claude new enough to load
-      // it: its hooks report this terminal's state from inside the CLI.
-      ...stateModLaunchEnv(opts.binaryName, env),
-      // Last, so a key the user set for the harness's own provider (OPENAI_API_KEY for qwen-code) is replaced by the
-      // proxy token on an endpoint: the harness talks to Tars's proxy, which holds the real key.
-      ...endpointSession.env,
-    }) as { [key: string]: string },
+    env: terminalEnv,
   });
   spawnedAs.set(spawned, { shell: opts.shell, runsCommand: opts.runsCommand, env: opts.env });
+  // Whether it holds a key of the settings, from what it got (core/key-holders.ts): a load window waits while it runs.
+  if (agentId) noteTerminalKeys(spawned, agentId, terminalEnv);
   // Whose terminal this is, so a message that has to wait for a draft in it
   // can name the agent whose panel should say so. Here because this is the
   // one function that spawns an agent's terminal, and a caller that has to
@@ -245,6 +249,8 @@ export function spawnAgentPty(opts: {
     // And what it was spawned as: gone, node-pty on Linux still names the
     // shell it spawned, and a terminal handed a command read as a running CLI.
     spawnedAs.delete(spawned);
+    // And the key it held.
+    forgetTerminalKeys(spawned);
     // And its token: a stopped CLI's stayed valid until the agent's next launch.
     if (agentId && token) revokeTerminalToken(agentId, token);
     // And its endpoint token, with the trace it recorded.

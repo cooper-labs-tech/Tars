@@ -416,7 +416,11 @@ refusal is posted back (`PUT /v1/installs/me/proposals/:id`) with the back offic
 `invalid` (one this install cannot read as its own, another install's included), `no_approval`, `withdrawn` and
 `stopped` (the owner's withdrawal and Stop, for the proposals held then), `pool_changed`, `project_not_ready`,
 `model_not_allowed`, `endpoint_not_allowed`, `rate_over`, `concurrent_over`, `window_too_long`, `windows_per_day`,
-`window_running`, `disk_floor`, `too_late`. One before its notBefore is held, and checked again then. Taken, it
+`window_running`, `disk_floor`, `too_late`. One before its notBefore is held, and checked again then. A load window
+waits until no agent holding a key runs (the owner's decision of 07/12): a proposal that passes every check while
+the terminal of an agent holding a key of Tars's settings is open (`core/key-holders.ts`, noted by `spawnAgentPty`)
+is held, never refused, and checked again a minute on, until none runs or it is too late; the windows' view says
+which agents it waits on (`waiting`). Taken, it
 starts a window and is answered `taken` with `startedAt`, the window's start by Tars's clock: the approved pool's
 runnable tasks of its projects, at its rate and size, for its length, its seed from its id (`seedOf`: the same
 proposal plans the same arrivals). Each session of the window has its trace marked, when it starts, with the

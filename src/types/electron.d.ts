@@ -3266,6 +3266,11 @@ export interface LoadWindowsView {
   ended: LoadRunView[];
   /** The last twenty proposals refused, newest first: `detail` says why in a line. */
   refused: Array<{ proposalId: string; at: number; code: LoadRefusalCode; detail: string }>;
+  /**
+   * The proposals waiting because an agent holding a key runs: a window waits until no agent holding a key runs.
+   * `since` its first check that found one, `detail` why in a line naming the agents the last check found.
+   */
+  waiting: Array<{ proposalId: string; since: number; detail: string }>;
   /** Windows started in the last 24 hours, and the approval's limit. */
   today: { windows: number; max: number };
 }

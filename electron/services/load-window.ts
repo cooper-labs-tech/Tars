@@ -88,6 +88,25 @@ export interface LoadWindowDeps {
   ended?(proposalId: string, reason: LoadStopReason): void;
   /** Part 4: the owner is told a window started, with a way to stop it (load-handlers.ts: a notification, load:windowStarted). */
   notify?(w: { runId: string; proposalId: string; tasks: number; projects: string[]; endsAt: number }): void;
+  /**
+   * The names of the agents holding a key of Tars's settings whose terminal runs (core/key-holders.ts): no window
+   * starts while one does (the owner's decision of 07/12).
+   */
+  keyHolders?(): string[];
+  /** The proposals the feed holds (load-proposal-feed.ts held): a proposal's wait is shown while it is held. */
+  heldProposals?(): string[];
+  /** A minute of the load clocks (60 000; a test build's DOROTHY_E2E_LOAD_MINUTE_MS): a waiting proposal's next check. */
+  minuteMs?: number;
+}
+
+/** Why a window waits, in Tars's words: the agents holding a key that run, five named at most, then how many more. */
+export function keyWaitLine(names: string[]): string {
+  const shown = names.slice(0, 5);
+  const more = names.length - shown.length;
+  const listed = more > 0 ? `${shown.join(', ')} and ${more} more`
+    : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown.join('');
+  const one = names.length === 1;
+  return `${listed} ${one ? 'holds' : 'hold'} a provider key and ${one ? 'is' : 'are'} running. The window starts once no agent holding a key runs.`;
 }
 
 export type Visibility = 'public' | 'allowed_by_name' | 'refused';
@@ -204,6 +223,11 @@ export interface LoadWindowsView {
   ended: LoadRunView[];
   /** The last twenty refused, newest first. */
   refused: LoadRefusal[];
+  /**
+   * The proposals held while an agent holding a key runs, since their first check that found one, and why in a line
+   * naming the agents the last check found.
+   */
+  waiting: Array<{ proposalId: string; since: number; detail: string }>;
   today: { windows: number; max: number };
 }
 
@@ -231,6 +255,8 @@ function regularFile(p: string): fs.Stats | undefined {
 
 export function createLoadWindow(deps: LoadWindowDeps) {
   const ghSeen = new Map<string, { at: number; visibility?: string; error?: string }>();
+  /** The proposals held because an agent holding a key ran at their last check: since when, and the agents then. */
+  const keyWaits = new Map<string, { since: number; names: string[] }>();
 
   /** The pools, newest written first: real folders, each with a tasks.jsonl that is a regular file. */
   function pools(): Array<{ name: string; writtenAt: number }> {
@@ -527,6 +553,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
 
   /** The back office withdrew a proposal: the window running it, if one does, stops where it is. */
   function proposalWithdrawn(proposalId: string): { stopped: boolean } {
+    keyWaits.delete(proposalId);
     const a = approvals().find(x => x.proposalId === proposalId && !x.stop);
     if (!a) return { stopped: false };
     setStop(a.runId, { reason: 'withdrawn', at: deps.now() });
@@ -766,6 +793,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     })) : [];
     const now = deps.now();
     const refuse = (code: LoadRefusalCode, detail: string, id?: string) => {
+      if (id) keyWaits.delete(id);
       noteRefused({ proposalId: id ?? '', at: now, code, detail });
       deps.emit();
       return { ok: false as const, code, detail, ...(id ? { id } : {}) };
@@ -780,7 +808,10 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     let acted = actedSince(before);
     if (acted) return refuse(acted.code, acted.detail, checked.id);
     // Held until it may start: not refused, and nothing kept.
-    if (checked.ok === 'later') return checked;
+    if (checked.ok === 'later') {
+      keyWaits.delete(checked.id);
+      return checked;
+    }
     // The pool as it runs now, its load agents at most the proposal's max_concurrent a project.
     const plan = await planPool(live!, checked.window.max_concurrent);
     const tasks = runnableOf(live!, plan).filter(t => checked.projects.includes(t.project));
@@ -789,6 +820,18 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     // Again after the plan's wait; nothing is awaited from here to the window's start.
     acted = actedSince(before);
     if (acted) return refuse(acted.code, acted.detail, checked.id);
+    // No window starts while an agent holding a key runs (the owner's decision of 07/12): held, never refused, and
+    // checked again a minute on, until none runs or the proposal is too late. After the last wait, so one started
+    // while the pool was planned is seen.
+    const holding = deps.keyHolders?.() ?? [];
+    if (holding.length > 0) {
+      const at = deps.now();
+      keyWaits.set(checked.id, { since: keyWaits.get(checked.id)?.since ?? at, names: holding });
+      console.log(`[load] proposal ${checked.id} waits: ${holding.length} agent${holding.length === 1 ? '' : 's'} holding a key run${holding.length === 1 ? 's' : ''}`);
+      deps.emit();
+      return { ok: 'later', id: checked.id, at: at + (deps.minuteMs ?? 60_000) };
+    }
+    keyWaits.delete(checked.id);
     const record = startWindow(live!, plan, checked.window, tasks, agents, { approvedBy: 'standing', proposalId: checked.id });
     deps.notify?.({ runId: record.runId, proposalId: checked.id, tasks: tasks.length, projects: [...new Set(tasks.map(t => path.basename(t.project)))], endsAt: record.endsAt });
     // When the window started, by Tars's clock: the taken answer says it (API.md § 9.5).
@@ -801,6 +844,8 @@ export function createLoadWindow(deps: LoadWindowDeps) {
    */
   function stopAll(reason: 'switch' | 'approval_withdrawn' = 'switch'): { ok: true } {
     ownerActs.stopped++;
+    // Every proposal held is refused with it (load-handlers.ts stopEverything): none waits any more.
+    keyWaits.clear();
     current();
     const at = deps.now();
     for (const x of approvals().filter(y => !y.stop)) {
@@ -821,7 +866,14 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return { ok: true };
   }
 
-  /** The windows: the one running, the last ended, the proposals refused, and the day's count. */
+  /** The proposals waiting on agents holding a key, those the feed still holds (else gone with it), oldest first. */
+  function waitingNow(): LoadWindowsView['waiting'] {
+    const held = deps.heldProposals ? new Set(deps.heldProposals()) : undefined;
+    return [...keyWaits].filter(([id]) => !held || held.has(id)).sort((a, b) => a[1].since - b[1].since)
+      .map(([proposalId, w]) => ({ proposalId, since: w.since, detail: keyWaitLine(w.names) }));
+  }
+
+  /** The windows: the one running, the last ended, the proposals refused, the ones waiting, and the day's count. */
   async function windows(): Promise<LoadWindowsView> {
     const running = current();
     const now = deps.now();
@@ -829,6 +881,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
       running: running ? [runView(running)] : [],
       ended: approvedRuns().map(x => x.run).filter(r => r.stop).slice(0, 10).map(runView),
       refused: refusedList().slice(-20).reverse(),
+      waiting: waitingNow(),
       today: { windows: windowsInLastDay(now), max: standingNow()?.limits.maxWindowsPerDay ?? 0 },
     };
   }
