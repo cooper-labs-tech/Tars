@@ -147,7 +147,8 @@ export async function repositoryState(repoPath: string, agents: Array<{ id: stri
     path: repoPath, branch: '', changed: [], base: null, ahead: null,
     agents: agents.filter((a) => a.path && within(path.resolve(a.path), repoPath)).map((a) => ({ id: a.id, name: a.name })),
   };
-  const run = async (args: string[]) => (await safeGit(repoPath, args, { timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })).stdout;
+  // In the C locale: gitRefusal reads git's "fatal:" and "error:", which a translated git would not write.
+  const run = async (args: string[]) => (await safeGit(repoPath, args, { env: { LC_ALL: 'C' }, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })).stdout;
   try {
     state.branch = (await run(['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
     const status = await run(['status', '--porcelain=v1', '-z', '--untracked-files=all']);
