@@ -8,8 +8,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
 import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
 
 /**
- * A load window waits until no agent holding a key runs (the owner's decision of 07/12): the real app, one small git project whose remote names a public repository, a stand-in gh, and the stand-in back
- * office of e2e/load-window-approval.spec.ts. The keys are Tars's settings' own, in ~/.tars-private.
+ * A load window waits until no agent holding a key runs (the owner's decision of 07/12): the real app, one small git
+ * project whose remote names a public repository, a stand-in gh, and the stand-in back office of
+ * e2e/load-window-approval.spec.ts. The keys are Tars's settings' own, in ~/.tars-private.
  *
  * 1. Two agents are created from the window, each with its terminal open: Keyed, on a key provider whose key is set
  *    (its terminal is handed it), and Plain, on Claude Code, handed none. The owner approves the pool.
@@ -20,6 +21,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  * Red on #742's head (085826fc7c): the proposal is taken at once, beside Keyed, and the window shows no wait.
  * The artefact: values.json (each view as the window got it, the proposal's state at each step, when Keyed stopped and
  * when the window started), the back office's log, the app's log, and a screenshot.
+ *
+ * Reproduce: `E2E_PORT_OFFSET=90 npx playwright test e2e/load-window-keyed-agents.spec.ts` (after
+ * `npx tsc -p electron/tsconfig.json`).
  */
 
 type Row = Record<string, unknown>;
@@ -79,8 +83,8 @@ process.exit(1);
     test_cmd: 'echo test', time_cap_min: 20, harnesses: null, weight: 1, max_runs: 1, split: 'train', train_ok: true,
   })}\n`);
   const LIMITS = { maxRatePerHour: 12, maxConcurrent: 2, maxWindowsPerDay: 3, maxWindowMin: 90 };
-  const port = apiPort(31977);
-  const values: Row = { platform: process.platform };
+  const port = apiPort(31984);
+  const values: Row = { platform: process.platform, command: 'E2E_PORT_OFFSET=90 npx playwright test e2e/load-window-keyed-agents.spec.ts' };
   const keep = (more: Row) => { Object.assign(values, more); recordValues(values); };
   const save = (name: string, v: unknown) => fs.writeFileSync(test.info().outputPath(name), JSON.stringify(v, null, 2));
   let app: ElectronApplication | undefined;
