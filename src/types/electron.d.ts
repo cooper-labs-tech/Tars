@@ -2809,16 +2809,28 @@ export interface ElectronAPI {
     promote: (id: string) => Promise<boolean>;
     /** No longer given; named as withdrawn for 30 days, and to every running agent given it, at once. */
     withdraw: (id: string) => Promise<boolean>;
-    /** `loadFailure`: the correctors file could not be read (none listed, none can be named), read again at each call. */
-    correctors: (projectPath: string) => Promise<{ correctors: string[]; loadFailure?: LessonsLoadFailure }>;
+    /**
+     * `suggested`: the project's agents whose name is a reviewer's (Audit, QA, Design Reviewer) that the owner has
+     * neither made correctors nor removed: an agent named them, so only his "Make it a corrector" (setCorrectors) binds
+     * one. `loadFailure`: the correctors file could not be read (none listed or suggested, none can be named), read again
+     * at each call.
+     */
+    correctors: (projectPath: string) => Promise<{ correctors: string[]; suggested: string[]; loadFailure?: LessonsLoadFailure }>;
     /**
      * The agents whose direct corrections teach in that project. False, and nothing changed, when an id is no agent of
      * that project (one named before its agent left may stay or go), or while the correctors file cannot be read: the
      * list is to be read again.
      */
     setCorrectors: (projectPath: string, ids: string[]) => Promise<boolean>;
-    /** What the window shows in the project's inbox chat (no agent receives it): the notices of refusals, the weekly summaries. */
-    thread: (projectPath: string) => Promise<{ notices: LessonRefusal[]; summaries: LessonSummary[] }>;
+    /**
+     * What the window shows in the project's inbox chat (no agent receives it): the notices of refusals, the weekly
+     * summaries, and `defaultsBound`, once the version's first launch made some of the project's agents correctors
+     * (Audit, QA, Design Reviewer, named before it): whom and when, each with the owner's Remove (setCorrectors).
+     */
+    thread: (projectPath: string) => Promise<{
+      notices: LessonRefusal[]; summaries: LessonSummary[];
+      defaultsBound?: { at: string; agents: Array<{ id: string; name: string }> };
+    }>;
     onNotice: (callback: (notice: LessonNotice) => void) => () => void;
     onSummary: (callback: (summary: LessonSummary) => void) => () => void;
     /** A project's thread changed since it was told (the phone's answer came): read it again. */

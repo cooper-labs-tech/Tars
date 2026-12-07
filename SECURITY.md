@@ -1255,9 +1255,22 @@ channel; delivered within 24 hours; used for no other lesson; and quoted, one
 sentence of 20 to 500 characters found in Tars's copy, which is the quote kept.
 A message an orchestrator relays is the orchestrator's correction, and teaches
 only if the owner named the orchestrator a corrector: Tars cannot tell a relay
-was faithful. The correctors list (`~/.tars-private/lesson-correctors.json`) is
-empty until the owner fills it from the window: until then only the owner's own
-corrections teach.
+was faithful. The correctors list (`~/.tars-private/lesson-correctors.json`)
+holds, besides whom the owner names from the window, the project's Audit, QA and
+Design Reviewer, without his confirmation (his answer of 2026-12-07): an agent
+whose name holds "Audit" or "QA" as a whole word, or "Design Reviewer", in any
+case. Such a name gives a power, and any agent can give one (create_agent and
+update_agent, in another project with allowCrossProject; agents.json is in every
+agent's `--add-dir`), so it binds on who set it, never on a name read
+(`services/default-correctors.ts`): the window's own create and rename, and once,
+at this version's first launch, the agents named before it, when a name gave no
+power. That migration runs after the agents are loaded and before the API server
+answers, records that it ran in `~/.tars-private/lesson-default-correctors.json`
+(it never runs again, and counts as run when the correctors file could not be
+read), and tells the owner whom it bound in each project's inbox thread. A
+reviewer an agent named is only offered, for the owner's "Make it a corrector".
+An agent the owner removed is never bound again, and a list he emptied takes no
+default.
 
 **What these checks prove, and what they do not.** They prove a real
 correction from a real corrector reached the agent, recently, and that the

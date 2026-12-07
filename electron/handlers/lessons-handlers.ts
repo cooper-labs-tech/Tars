@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { agents } from '../core/agent-manager';
 import { lessonsStore } from '../services/lessons-runtime';
+import { defaultsBoundIn, suggestedCorrectors } from '../services/default-correctors';
 import { maskForWindow } from '../services/lesson-text';
 
 /**
@@ -17,8 +18,12 @@ import { maskForWindow } from '../services/lesson-text';
  *   an agent that is not one of the project is refused whole, and nothing changes (the window says "Not named").
  *   While the correctors file cannot be read, none is named and naming answers false: lessons:correctors and
  *   lessons:list say why (`loadFailure`, `correctorsLoadFailure`), by the copy's name, and read it again at each call.
+ *   lessons:correctors also answers `suggested`: the project's agents whose name is a reviewer's (Audit, QA, Design
+ *   Reviewer) that the owner has neither bound nor removed, which a name an agent gave leaves to his click
+ *   (services/default-correctors.ts); none while the file cannot be read.
  * - lessons:thread: what the window shows in a project's inbox chat: the refusals the owner was told of at once, and the
- *   weekly summaries (services/lessons-runtime.ts). No agent receives them.
+ *   weekly summaries (services/lessons-runtime.ts). No agent receives them. With `defaultsBound` once the version's
+ *   migration made some of the project's agents correctors: whom, and when, each with the owner's Remove.
  */
 export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text: string) => boolean | Promise<boolean> }): void {
   ipcMain.handle('lessons:list', () => {
@@ -62,15 +67,23 @@ export function registerLessonsHandlers(deps: { typeNote: (agentId: string, text
   });
 
   ipcMain.handle('lessons:correctors', (_e, projectPath: unknown) => {
-    if (typeof projectPath !== 'string') return { correctors: [] };
+    if (typeof projectPath !== 'string') return { correctors: [], suggested: [] };
     const store = lessonsStore();
     const failure = store.correctorsLoadFailure();
-    return { correctors: store.correctorsOf(projectPath), ...(failure ? { loadFailure: failure } : {}) };
+    return {
+      correctors: store.correctorsOf(projectPath),
+      // Its reviewers an agent named, offered for the owner's click, never bound (services/default-correctors.ts).
+      suggested: suggestedCorrectors(projectPath, agents.values()),
+      ...(failure ? { loadFailure: failure } : {}),
+    };
   });
 
-  ipcMain.handle('lessons:thread', (_e, projectPath: unknown) => (
-    typeof projectPath === 'string' ? lessonsStore().thread(projectPath) : { notices: [], summaries: [] }
-  ));
+  ipcMain.handle('lessons:thread', (_e, projectPath: unknown) => {
+    if (typeof projectPath !== 'string') return { notices: [], summaries: [] };
+    // The version's migration told the owner, once, whom it made a corrector here (services/default-correctors.ts).
+    const defaultsBound = defaultsBoundIn(projectPath);
+    return { ...lessonsStore().thread(projectPath), ...(defaultsBound ? { defaultsBound } : {}) };
+  });
 
   ipcMain.handle('lessons:correctors:set', (_e, projectPath: unknown, ids: unknown) => {
     if (typeof projectPath !== 'string' || !Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) return false;

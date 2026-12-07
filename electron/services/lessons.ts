@@ -207,6 +207,12 @@ export function createLessons(deps: LessonsDeps) {
     const r = loadCorrectors(deps.correctorsFile, now());
     return r.ok ? r.projects : {};
   }
+  /** The whole file, every project's list and the owner's removals, written by the window's acts only. */
+  function writeCorrectors(projects: Record<string, string[]>, removed: Record<string, string[]>): void {
+    const kept = Object.fromEntries(Object.entries(removed).filter(([, ids]) => ids.length > 0));
+    const file = { version: 1, projects, ...(Object.keys(kept).length ? { removed: kept } : {}) };
+    writeSecretFileSync(deps.correctorsFile, `${JSON.stringify(file, null, 2)}\n`);
+  }
 
   return {
     /** Keeps a lesson whose provenance and text were checked (api-routes/lessons-routes.ts), within the store's own rules. */
@@ -435,8 +441,31 @@ export function createLessons(deps: LessonsDeps) {
     setCorrectors(projectPath: string, ids: string[]): boolean {
       const r = loadCorrectors(deps.correctorsFile, now());
       if (!r.ok) return false;
-      const all = { ...r.projects, [projectPath]: [...new Set(ids.filter(x => typeof x === 'string' && x))] };
-      writeSecretFileSync(deps.correctorsFile, `${JSON.stringify({ version: 1, projects: all }, null, 2)}\n`);
+      const next = [...new Set(ids.filter(x => typeof x === 'string' && x))];
+      // Whom the owner took off stays off the defaults (default-correctors.ts); whom he names is his again.
+      const gone = (r.projects[projectPath] ?? []).filter(id => !next.includes(id));
+      const removed = [...new Set([...(r.removed[projectPath] ?? []), ...gone])].filter(id => !next.includes(id));
+      writeCorrectors({ ...r.projects, [projectPath]: next }, { ...r.removed, [projectPath]: removed });
+      return true;
+    },
+    /** The agents the owner took off this project's correctors: a default never binds them again. */
+    removedOf(projectPath: string): string[] {
+      const r = loadCorrectors(deps.correctorsFile, now());
+      return r.ok ? [...(r.removed[projectPath] ?? [])] : [];
+    },
+    /**
+     * A default corrector, bound by the window's own naming or the version's migration (default-correctors.ts), never
+     * by an agent: true when the agent is one of the project's correctors afterwards. Nothing is bound in a project
+     * whose list the owner emptied, nor an agent he removed, nor while the file cannot be read; and no project is ever
+     * written as an empty list here, which would turn its defaults off.
+     */
+    bindDefaultCorrector(projectPath: string, id: string): boolean {
+      const r = loadCorrectors(deps.correctorsFile, now());
+      if (!r.ok) return false;
+      const list = r.projects[projectPath];
+      if (list?.includes(id)) return true;
+      if ((list && list.length === 0) || (r.removed[projectPath] ?? []).includes(id)) return false;
+      writeCorrectors({ ...r.projects, [projectPath]: [...(list ?? []), id] }, r.removed);
       return true;
     },
     flush,
@@ -508,31 +537,35 @@ function parse(text: string): Loaded | undefined {
 }
 
 /** The correctors file: none at all is no corrector yet; one Tars may not read, or not the list whole, a failure. */
-function loadCorrectors(file: string, now: number): { ok: true; projects: Record<string, string[]> } | { ok: false; failure: LessonsLoadFailure } {
+function loadCorrectors(file: string, now: number): { ok: true; projects: Record<string, string[]>; removed: Record<string, string[]> } | { ok: false; failure: LessonsLoadFailure } {
   let raw: Buffer;
   try {
     raw = fs.readFileSync(file);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return { ok: true, projects: {} };
+    if (code === 'ENOENT') return { ok: true, projects: {}, removed: {} };
     return { ok: false, failure: { reason: 'unreadable', error: code ?? 'EUNKNOWN' } };
   }
-  const projects = parseCorrectors(raw.toString('utf8'));
-  if (projects) return { ok: true, projects };
+  const parsed = parseCorrectors(raw.toString('utf8'));
+  if (parsed) return { ok: true, ...parsed };
   const setAside = keepCopy(file, raw, now);
   return { ok: false, failure: { reason: 'unparsable', ...(setAside ? { setAside } : {}) } };
 }
 
-/** `{ version: 1, projects: { <project path>: [agent ids] } }`, whole, or undefined. */
-function parseCorrectors(text: string): Record<string, string[]> | undefined {
+/**
+ * `{ version: 1, projects: { <project path>: [agent ids] }, removed?: { <project path>: [agent ids] } }`, whole, or
+ * undefined. `removed` holds whom the owner took off each list, which a default never binds again.
+ */
+function parseCorrectors(text: string): { projects: Record<string, string[]>; removed: Record<string, string[]> } | undefined {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return undefined; }
   if (!isRecord(value) || (value.version !== undefined && value.version !== 1)) return undefined;
-  if (Object.keys(value).some(k => k !== 'version' && k !== 'projects')) return undefined;
-  const { projects } = value;
-  if (!isRecord(projects)) return undefined;
-  if (!Object.values(projects).every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string'))) return undefined;
-  return projects as Record<string, string[]>;
+  if (Object.keys(value).some(k => k !== 'version' && k !== 'projects' && k !== 'removed')) return undefined;
+  const lists = (v: unknown): v is Record<string, string[]> =>
+    isRecord(v) && Object.values(v).every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string'));
+  const { projects, removed = {} } = value;
+  if (!lists(projects) || !lists(removed)) return undefined;
+  return { projects, removed };
 }
 
 /**

@@ -89,6 +89,7 @@ import { keepSecrets, secretStates, setSecret, settingsForWindow, type SecretFie
 import { isSecretFile, mayBeProject, windowMayRead, windowMayWrite } from '../utils/window-file-access';
 import { mcpConfigPathFor } from '../services/mcp-roles';
 import { registerFirstRunHandlers } from './first-run-handlers';
+import { bindOnWindowName } from '../services/default-correctors';
 import { setFirstTask, spendFirstTask, withFirstTask } from '../core/first-task';
 import { agentInbox } from '../services/agent-inbox';
 import { registerChromeSwitchHandlers } from '../services/chrome-without-asking';
@@ -496,6 +497,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
 
     // Save agents to disk
     saveAgents();
+    // The window named it: a reviewer's name makes it a corrector of its project (services/default-correctors.ts).
+    bindOnWindowName(status, undefined);
     // A new orchestrator: its project's Main follows it (core/chat-identity.ts).
     orchestratorMoved();
     for (const other of demoted) restartForSettings(other.id, ['orchestrator']);
@@ -1086,8 +1089,12 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
   // shares. The window ends the terminal a new provider, CLI path, project or worktree needs, whatever runs in
   // it: the user who saves sees what that cuts.
   ipcMain.handle('agent:update', async (_event, params: AgentUpdate) => {
+    const before = agents.get(params?.id)?.name;
     const result = await updateAgent(params, { makeWorktree: makeAgentWorktree });
     if (!result.success) return { success: false, error: result.error };
+    // A name the window changes to a reviewer's makes a corrector; an edit keeping an agent-given one does not
+    // (services/default-correctors.ts). update_agent's route shares updateAgent and binds nothing.
+    bindOnWindowName(result.agent, before);
     // An orchestrator's chats run on its configuration: each runner takes it,
     // and a live one restarts on what changed (services/chat-runners.ts).
     restartRunnersOf(result.agent.id, result.changedAtLaunch);
