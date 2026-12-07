@@ -12,6 +12,7 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-04',
     updates: [
       'Tars now carries a NOTICE file that names the code it takes from other projects and their licences: the macOS sandbox policy taken from OpenAI Codex (Apache License 2.0), with Codex\'s own notice, and the terminal status parser ported from Orca (MIT). It sits in the app\'s resources folder with Tars\'s licence and the Apache License\'s text.',
+      'Settings, System says so under Tars\'s version: Tars includes code from other projects under their own licences, and NOTICE opens the NOTICE of the version you run, on GitHub.',
     ],
   },
   {
