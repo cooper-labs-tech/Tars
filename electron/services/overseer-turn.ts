@@ -19,6 +19,7 @@ import { keepHermesSession, keptHermesSession, loadState, rememberHermesSessions
 import { buildFleetSnapshot } from './overseer-fleet';
 import { composeTurn } from './overseer-prompt';
 import { finishTurn } from './overseer-gate';
+import { answerError, because } from '../utils/answer-error';
 
 // ── Talking to Hermes ────────────────────────────────────────────────────
 
@@ -322,11 +323,14 @@ async function askViaLiveSession(
       // Its turns are JeanBrasse's conversation: memory_search leaves them out.
       rememberHermesSessions(conversation.session.sessionId, stored);
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      console.error('[overseer] no live conversation:', why);
-      // Only a refused socket is remembered: anything else is tried again next turn.
-      if (conversationRefused(err)) liveUnavailable = true;
-      return { unavailable: why };
+      // Why, in words: the error's own text (a host and its port, a path) goes to the log.
+      const { code } = answerError('overseer', err, 'No live conversation with Hermes.');
+      // Only a refused socket is remembered, and said as the next turns say it: anything else is tried again next turn.
+      if (conversationRefused(err)) {
+        liveUnavailable = true;
+        return { unavailable: 'the gateway refused the conversation socket' };
+      }
+      return { unavailable: code ? because(code) : 'it could not be opened' };
     }
   }
 

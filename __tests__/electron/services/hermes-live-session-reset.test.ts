@@ -142,6 +142,10 @@ describe('a check-in whose live conversation could not be opened', () => {
 
       live.fail = new Error(`${os.homedir()}/.hermes/gateway.sock: handshake failed`);
       expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (it could not be opened)${tail}` });
+
+      // A socket the gateway refused is said on its first turn as the next turns say it.
+      live.fail = undefined;
+      expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (the gateway refused the conversation socket)${tail}` });
     } finally {
       logged.mockRestore();
     }

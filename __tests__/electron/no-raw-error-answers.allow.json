@@ -6,7 +6,6 @@
   "electron/core/uncaught-guard.ts | say(`[uncaught] ${what} in main: ${detail}`);": 1,
   "electron/core/version-probe.ts | child.on('error', err => settle(err));": 1,
   "electron/core/version-probe.ts | else settle(new Error(`${binary} --version ${signal ? `was ended by ${signal}` : `exited with ${code}`}${stderr ? `: ${stderr.trim()}` : ''}`));": 1,
-  "electron/handlers/ipc-handlers.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 2,
   "electron/platform/kill-tree.ts | throw new KillTreeError('taskkill-failed', `taskkill /PID ${pid} /T /F failed: ${err instanceof Error ? err.message : String(err)}`, err);": 1,
   "electron/platform/owner-only.ts | (deps.warn ?? ((m: string) => console.warn(m)))(`[secret-acl] ${target} ${what}: ${why(err)}`);": 1,
   "electron/platform/owner-only.ts | if (!(err instanceof Error)) return String(err);": 1,
@@ -49,17 +48,9 @@
   "electron/services/kanban-board.ts | out.errors.push(`${t.id}: ${err instanceof Error ? err.message : String(err)}`);": 1,
   "electron/services/kanban-board.ts | out.errors.push(`cannot read ${file}: ${err instanceof Error ? err.message : String(err)}`);": 1,
   "electron/services/mcp-orchestrator.ts | reportUnrunnable(err);": 3,
-  "electron/services/obsidian-service.ts | return { error: err instanceof Error ? err.message : 'Failed to read file' };": 1,
   "electron/services/orphan-folders.ts | (err: { code?: unknown; stdout?: string; stderr?: string; message?: string }) => ({ code: typeof err.code === 'number' ? err.code : 1, stdout: String(err.stdout ?? ''), stderr: String(err.stderr || err.message || '') }),": 1,
-  "electron/services/overseer-turn.ts | return { unavailable: why };": 1,
-  "electron/services/update-checker.ts | return { started: false, error: message };": 1,
   "electron/services/worktree-deps.ts | if (err) { resolve(`mount could not be read: ${err.message}`); return; }": 1,
   "electron/services/worktree-deps.ts | if (err) reject(new Error(String(stderr || err.message).trim().slice(0, 300)));": 1,
   "electron/services/worktree-deps.ts | resolve(e instanceof Error ? e.message : String(e));": 1,
-  "electron/services/worktree-deps.ts | result.skipped.push({ dir, why: `the clone failed: ${err instanceof Error ? err.message : String(err)}` });": 1,
-  "electron/utils/open-terminal.ts | const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));": 2,
-  "electron/utils/open-terminal.ts | return { success: false, error: `${terminal.file}: ${err instanceof Error ? err.message : String(err)}` };": 1,
-  "electron/utils/open-terminal.ts | return { success: false, error: err instanceof Error ? err.message : String(err) };": 1,
-  "electron/utils/open-terminal.ts | tried.push(`${conhost}: ${reason(err)}`);": 1,
-  "electron/utils/open-terminal.ts | tried.push(`${wt}: ${reason(err)}`);": 1
+  "electron/services/worktree-deps.ts | result.skipped.push({ dir, why: `the clone failed: ${err instanceof Error ? err.message : String(err)}` });": 1
 }
