@@ -37,6 +37,11 @@ import { execFileSync } from 'node:child_process';
  *      Review page shows: an absolute path, the home folder included. It must
  *      say git's reason with each path cut to its last part, or the cause in
  *      words (gitRefusal, core/chat-slots.ts).
+ *  R8. A translated git writes its refusal in its own language, which
+ *      gitRefusal does not read ("fatal : ..."): the Review page then says git
+ *      refused without saying why. Review must ask git in the C locale, as
+ *      every other caller of gitRefusal does. Written on the Audit's S1 on
+ *      #847, before the fix.
  */
 
 import { scanProject, repositoryState, searchRepositories, mayReview } from '../../../electron/services/review-repositories';
@@ -115,6 +120,38 @@ describe('R4. a repository\'s state', () => {
     const state = await repositoryState(r, []);
     expect(state.error).toBe('invalid gitfile format: .git');
     expect(state.error).not.toContain(home());
+  });
+
+  it.skipIf(process.platform === 'win32')('R8. a repository a translated git cannot read: git\'s reason all the same, asked in the C locale', async () => {
+    // As e2e/agent-update-worktree-reason.spec.ts: this Mac's git has no translations, so a stand-in first on the PATH
+    // answers in French unless the locale says otherwise. Windows starts no #! script as git.
+    const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-french-git-'));
+    fs.writeFileSync(path.join(bin, 'git'), [
+      '#!/bin/sh',
+      'case "${LC_ALL:-$LANG}" in fr*) ;; *) exec "' + real + '" "$@" ;; esac',
+      'err=$(mktemp) || exit 1',
+      '"' + real + '" "$@" 2>"$err"',
+      'code=$?',
+      "sed -e 's/^fatal: /fatal : /' -e 's/invalid gitfile format/format de fichier git invalide/' \"$err\" >&2",
+      'rm -f "$err"',
+      'exit $code',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    const saved = { PATH: process.env.PATH, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL };
+    process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ''}`;
+    process.env.LANG = 'fr_FR.UTF-8';
+    delete process.env.LC_ALL;
+    try {
+      const r = path.join(project, 'broken-fr');
+      put(path.join(r, '.git'), 'not a gitdir line\n');
+      expect(() => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: r, stdio: 'pipe' }), 'the stand-in speaks French').toThrow(/fatal : format de fichier git invalide/);
+      const state = await repositoryState(r, []);
+      expect(state.error).toBe('invalid gitfile format: .git');
+    } finally {
+      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   it('its branch, changed files with their lines, commits ahead of main, and the agents working there; no program of its own runs', async () => {
