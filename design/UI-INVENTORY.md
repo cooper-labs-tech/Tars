@@ -57,6 +57,20 @@ and 8600); on the phone the chats, a thread at work, an approval and the pairing
 and 10650); then its pieces, dark and light, and its notes. They describe no surface the
 app renders until the tokens change in `src/`.
 
+Under them, from y 18400, the boards JeanBrasse validated on 2026-12-07, frozen from the
+option boards, each page dark and light (the light one a row below), 110 frames in five
+bands: the Kanban with its teams column on Linear (the board, the list, two issues,
+the filters, a cycle, a project, a new issue, empty, loading, an error, not connected), the
+same on Plane (two work items, a module and a new work item), all projects at once (the board, the list,
+a work item, empty, loading, Plane not read, Plane not connected), Settings, Integrations,
+Dictation in its nine states (a model active, nothing installed, downloading, installed and
+not active, a failed download, not enough space, Hex not running, a cloud key active, the
+microphone denied), and composer 9b in its fifteen (writing, empty, at work, the plus, the
+microphone, the model, the effort, the permission mode, the kind, @, /, a drop, listening,
+transcribing, the microphone denied). They replace the Kanban frames with Hermes's columns
+and the composer's strips. Dictation is a new section of Settings, Integrations: it goes into
+`e2e/surfaces.mjs` with the code that builds it.
+
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
 custom dashboard boards, the sidebar collapse) is deliberately absent.
