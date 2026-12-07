@@ -33,7 +33,7 @@ import { gitConfigIncludes, gitCredentialKeys } from '../services/load-git-crede
 import { checkGrant, readGrants, writeGrant, LOAD_GRANTS_FILE } from '../services/load-grants';
 import { readStanding } from '../services/load-standing';
 import { createProposalFeed } from '../services/load-proposal-feed';
-import { agentsHoldingKeys } from '../core/key-holders';
+import { agentsHoldingKeys, onKeyHolderStarted } from '../core/key-holders';
 
 /**
  * The load windows' IPC (trace feature C3; part 4, the owner's decision of 01/12), and the only way into the owner's
@@ -302,6 +302,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     minuteMs: loadMinuteMs(),
   };
   const window = createLoadWindow(windowDeps);
+  // A window ends when an agent holding a key starts: told as its terminal opens (core/key-holders.ts), by name.
+  onKeyHolderStarted(id => { window.keyHolderStarted(deps.agents.get(id)?.name || id); });
   // The back office's proposals, read with this Tars's install (never pushed to it), each checked by the window.
   const feed = createProposalFeed({
     install: () => traceUploader().proposalInstall(),

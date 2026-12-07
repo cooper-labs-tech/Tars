@@ -3,7 +3,7 @@ import type { AppSettings } from '../types';
 
 /**
  * Which agents hold a key of Tars's settings: those whose terminal, open now, was handed one in its environment. A
- * load window waits until none runs (the owner's decision of 07/12, services/load-window.ts).
+ * load window waits until none runs, and ends when one starts (the owner's decision of 07/12, services/load-window.ts).
  *
  * Decided as the terminal opens (spawnAgentPty, the one function that opens an agent's terminal), on the environment
  * it got (an endpoint proxy's token in place of a key is no key) against the settings' secrets then: a key changed or
@@ -32,12 +32,32 @@ export function secretValuesOf(settings: Partial<AppSettings>): string[] {
 /** The open terminals that hold a key, with their agent's id, in the order they opened. */
 const holders = new Map<object, string>();
 
-/** A terminal of an agent just opened, with the environment it got. */
+/** Told as each terminal holding a key opens, with its agent's id: a window running then ends (load-handlers.ts). */
+const listeners = new Set<(agentId: string) => void>();
+
+/** Tells `fn` of each terminal holding a key as it opens; returns the way to stop. */
+export function onKeyHolderStarted(fn: (agentId: string) => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+/**
+ * A terminal of an agent just opened, with the environment it got. Never throws: spawnAgentPty registers the
+ * terminal's exit handler after it, and a terminal without one would be named for good.
+ */
 export function noteTerminalKeys(terminal: object, agentId: string, env: Record<string, string | undefined>): void {
   const secrets = secretValuesOf(loadSettingsWithSecrets());
   if (secrets.length === 0) return;
   const values = Object.values(env).filter((v): v is string => typeof v === 'string' && v.length >= MIN_KEY);
-  if (values.some(v => secrets.some(s => v.includes(s)))) holders.set(terminal, agentId);
+  if (!values.some(v => secrets.some(s => v.includes(s)))) return;
+  holders.set(terminal, agentId);
+  for (const fn of [...listeners]) {
+    try {
+      fn(agentId);
+    } catch (err) {
+      console.error(`[keys] a listener of an agent holding a key failed: ${(err as Error).message}`);
+    }
+  }
 }
 
 /** A terminal exited. */

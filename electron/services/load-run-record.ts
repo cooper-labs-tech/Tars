@@ -13,9 +13,10 @@ import type { LoadHarness, LoadSplit, LoadWindowParams, PlannedArrival, RefusedL
 
 /**
  * Why a run stopped: its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the
- * owner's withdrawal of the standing approval, or the back office's withdrawal of the proposal it ran (part 4).
+ * owner's withdrawal of the standing approval, the back office's withdrawal of the proposal it ran (part 4), or an
+ * agent holding a key that started while it ran (core/key-holders.ts).
  */
-export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'restarted', 'approval_withdrawn', 'withdrawn'] as const;
+export const LOAD_STOP_REASONS = ['window_end', 'switch', 'disk_floor', 'error', 'restarted', 'approval_withdrawn', 'withdrawn', 'key_holder'] as const;
 export type LoadStopReason = typeof LOAD_STOP_REASONS[number];
 
 /**

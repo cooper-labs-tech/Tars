@@ -420,7 +420,8 @@ refusal is posted back (`PUT /v1/installs/me/proposals/:id`) with the back offic
 waits until no agent holding a key runs (the owner's decision of 07/12): a proposal that passes every check while
 the terminal of an agent holding a key of Tars's settings is open (`core/key-holders.ts`, noted by `spawnAgentPty`)
 is held, never refused, and checked again a minute on, until none runs or it is too late; the windows' view says
-which agents it waits on (`waiting`). Taken, it
+which agents it waits on (`waiting`). A window ends when an agent holding a key starts: its sessions are stopped as
+at the disk floor, and its stop (`key_holder`) is answered `stopped`. Taken, it
 starts a window and is answered `taken` with `startedAt`, the window's start by Tars's clock: the approved pool's
 runnable tasks of its projects, at its rate and size, for its length, its seed from its id (`seedOf`: the same
 proposal plans the same arrivals). Each session of the window has its trace marked, when it starts, with the

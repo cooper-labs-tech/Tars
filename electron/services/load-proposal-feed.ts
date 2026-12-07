@@ -54,10 +54,12 @@ const REPORT_WAIT_MS = 10 * 60_000;
 /**
  * A window's stop as the back office's closed list says it (API.md § 9.5: ended, stopped, withdrawn, disk_floor,
  * restarted, error): the owner's Stop is `stopped`, the owner's withdrawal of the approval `withdrawn`. The back
- * office's own withdrawal of the proposal is its state, never answered.
+ * office's own withdrawal of the proposal is its state, never answered. A window ended because an agent holding a
+ * key started is `stopped` too: the list has no code of its own for it.
  */
 export const STOP_CODES: Record<LoadStopReason, string | null> = {
   window_end: 'ended', switch: 'stopped', disk_floor: 'disk_floor', error: 'error', approval_withdrawn: 'withdrawn', restarted: 'restarted', withdrawn: null,
+  key_holder: 'stopped',
 };
 
 interface FeedState {

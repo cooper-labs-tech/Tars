@@ -856,6 +856,22 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return { ok: true };
   }
 
+  /**
+   * An agent holding a key started (core/key-holders.ts, a terminal of its opened with one): the window, if one runs,
+   * ends `key_holder` (the owner's decision of 07/12), its sessions stopped and every step in flight killed, as at the
+   * disk floor (stopRun, the engine's stop). A window past its time whose sessions still finish is still the window
+   * (current), and ends with them. The back office is told `stopped` (load-proposal-feed.ts STOP_CODES).
+   */
+  function keyHolderStarted(name: string): { ended?: string } {
+    const run = current();
+    if (!run) return {};
+    setStop(run.runId, { reason: 'key_holder', at: deps.now(), detail: `${name} holds a provider key and started.` });
+    deps.stopRun?.(run.runId);
+    console.log(`[load] ${run.runId} ends: an agent holding a key started`);
+    deps.emit();
+    return { ended: run.runId };
+  }
+
   /** The owner withdraws the standing approval: every window ends, and nothing runs until a new approval. */
   function withdraw(): { ok: true } {
     ownerActs.withdrawn++;
@@ -932,7 +948,7 @@ export function createLoadWindow(deps: LoadWindowDeps) {
     return { final: !(deps.busy?.(a.runId) ?? false), report: loadReportOf({ ...run, ...(a.stop ? { stop: a.stop } : {}) }) };
   }
 
-  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, withdraw, windows, proposalWithdrawn, notTaken, reportOf };
+  return { projects, project, settle, pool, runPlan, isRunning, endRun, unstoppedRunIds, standing, setStanding, accept, stopAll, keyHolderStarted, withdraw, windows, proposalWithdrawn, notTaken, reportOf };
 }
 
 export type LoadWindow = ReturnType<typeof createLoadWindow>;

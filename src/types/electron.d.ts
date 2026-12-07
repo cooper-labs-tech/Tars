@@ -3102,8 +3102,8 @@ export type LoadHarness = 'codex' | 'pi' | 'qwen-code' | 'opencode';
 export type LoadSplit = 'train' | 'heldout' | 'eval';
 export type LoadBlockReason = 'max_concurrent' | 'busy_cap' | 'heavy_slot' | 'no_harness';
 /** Its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the owner's withdrawal of
- *  the approval, or the back office's withdrawal of the proposal it ran. */
-export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'restarted' | 'approval_withdrawn' | 'withdrawn';
+ *  the approval, the back office's withdrawal of the proposal it ran, or an agent holding a key that started. */
+export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'restarted' | 'approval_withdrawn' | 'withdrawn' | 'key_holder';
 
 /** A project's load window settings (~/.tars-private/load-grants.json): the switch, and what it runs on. */
 export interface LoadGrant {
