@@ -21,6 +21,13 @@ import * as os from 'node:os';
  *      matched against every value; or a terminal that holds none named.
  *  K6. A terminal of no agent (the quick terminal, a skill's runner) named; an agent with two terminals open (a
  *      restart's old one still exiting) named twice, or no longer named while one of them lives.
+ * (The owner's decision of 07/12 for a window's whole length: a window ends when an agent holding a key starts.
+ * Written before the code.)
+ *  K7. A terminal holding a key opens and nobody is told, so a window running then runs on beside it: each one that
+ *      opens must tell every listener (onKeyHolderStarted), with its agent, as it opens. It fails if a listener is not
+ *      told, or is told of a terminal holding none or of no agent; if a listener that throws keeps the terminal from
+ *      its exit handler (never forgotten), or the listeners after it from being told; or if one that stopped
+ *      listening is still told.
  * Each through spawnAgentPty on darwin, linux and win32 (where the terminal is the CLI itself).
  */
 
@@ -45,7 +52,7 @@ vi.mock('../../../electron/services/traces-runtime', () => ({
 }));
 
 import { spawnAgentPty } from '../../../electron/core/agent-pty';
-import { agentsHoldingKeys } from '../../../electron/core/key-holders';
+import { agentsHoldingKeys, onKeyHolderStarted } from '../../../electron/core/key-holders';
 import { saveSettingsSplit } from '../../../electron/services/settings-secrets';
 import type { AppSettings } from '../../../electron/types';
 
@@ -135,5 +142,34 @@ describe.each(['darwin', 'linux', 'win32'] as const)('on %s', (platform) => {
     expect(agentsHoldingKeys()).toEqual(['a-provider']);
     second();
     expect(agentsHoldingKeys()).toEqual([]);
+  });
+
+  it('K7: each terminal holding a key that opens tells every listener, with its agent; a listener that throws keeps nothing back', () => {
+    const told: string[] = [];
+    const after: string[] = [];
+    const stops = [
+      onKeyHolderStarted((id) => { told.push(id); }),
+      onKeyHolderStarted(() => { throw new Error('a listener failed'); }),
+      onKeyHolderStarted((id) => { after.push(id); }),
+    ];
+    try {
+      opened('a-plain', { TERM: 'xterm-256color' });
+      opened(undefined, { ANTHROPIC_AUTH_TOKEN: DS });
+      expect(told).toEqual([]);
+      const exit = opened('a-provider', { ANTHROPIC_AUTH_TOKEN: DS });
+      opened('a-codex', { CODEX_API_KEY: CX });
+      expect(told).toEqual(['a-provider', 'a-codex']);
+      expect(after).toEqual(['a-provider', 'a-codex']);
+      // The throw kept the terminal from nothing: its exit still forgets it.
+      exit();
+      expect(agentsHoldingKeys()).toEqual(['a-codex']);
+      // One that stopped listening is told nothing more; the others are.
+      stops[0]();
+      opened('a-named', { MY_PI_KEY: NAMED });
+      expect(told).toEqual(['a-provider', 'a-codex']);
+      expect(after).toEqual(['a-provider', 'a-codex', 'a-named']);
+    } finally {
+      for (const stop of stops) stop();
+    }
   });
 });

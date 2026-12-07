@@ -143,6 +143,14 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      window does not say why it waits, in Tars's words, naming the agents, or names one holding none; or if that
  *      line stays once the proposal is taken, refused, withdrawn by the back office, after the owner's Stop, or once
  *      the feed no longer holds it.
+ *  S20. (The owner's decision of 07/12 for a window's whole length, written before the code.) S19 holds a window's
+ *      start only: an agent holding a key that starts while a window runs (woken, started by an orchestrator or a
+ *      bot, the owner's click, a restart, or a start still in flight at the check) runs beside it for up to 1440
+ *      minutes. A window ends when an agent holding a key starts, as the disk floor ends it: its stop recorded
+ *      (`key_holder`, saying which agent), the back office told, its sessions stopped and every step in flight killed
+ *      (stopRun, the engine's stop). It fails if the window runs on; if a window past its time whose sessions still
+ *      finish (still the window) runs on; if a window already ended is stopped again or its reason rewritten; if
+ *      something is stopped or recorded while no window runs; or if the stop does not say why, naming the agent.
  */
 
 let dir: string;
@@ -1116,6 +1124,60 @@ describe('the standing approval (part 4)', () => {
       // The owner's Stop: every proposal held is refused (the feed), and nothing waits.
       w.stopAll();
       expect((await w.windows()).waiting).toEqual([]);
+    });
+  });
+
+  describe('S20: a window ends when an agent holding a key starts', () => {
+    const WHY = 'Keyed holds a provider key and started.';
+
+    it('the window running ends: its stop recorded with the agent named, the back office told, its sessions stopped', async () => {
+      const ended: Array<[string, string]> = [];
+      const shown = nightly();
+      const w = createLoadWindow(sdeps({ ended: (id, reason) => { ended.push([id, reason]); } }));
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      const r = await w.accept(proposal(shown)) as { runId: string };
+      now += 5 * 60_000;
+      expect(w.keyHolderStarted('Keyed')).toEqual({ ended: r.runId });
+      expect(w.isRunning(r.runId)).toBe(false);
+      expect(stopped).toEqual([r.runId]);
+      expect(ended).toEqual([['prop-1', 'key_holder']]);
+      const view = await w.windows();
+      expect(view.running).toEqual([]);
+      expect(view.ended.find(x => x.runId === r.runId)?.stop).toEqual({ reason: 'key_holder', at: now, detail: WHY });
+      // The run's own record says so too.
+      expect(readRun(path.join(dir, 'runs'), r.runId)!.stop).toEqual({ reason: 'key_holder', at: now, detail: WHY });
+    });
+
+    it('a window past its time whose sessions still finish is still the window, and ends with them', async () => {
+      const ended: Array<[string, string]> = [];
+      const shown = nightly();
+      const w = createLoadWindow(sdeps({ busy: () => true, ended: (id, reason) => { ended.push([id, reason]); } }));
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      const r = await w.accept(proposal(shown)) as { runId: string };
+      now += 61 * 60_000;
+      expect((await w.windows()).running.map(x => x.runId)).toEqual([r.runId]);
+      expect(w.keyHolderStarted('Keyed')).toEqual({ ended: r.runId });
+      expect(stopped).toEqual([r.runId]);
+      expect(ended).toEqual([['prop-1', 'key_holder']]);
+      expect((await w.windows()).running).toEqual([]);
+    });
+
+    it('no window running: nothing stopped, nothing recorded; a window already ended keeps its own reason', async () => {
+      const ended: Array<[string, string]> = [];
+      const shown = nightly();
+      const w = createLoadWindow(sdeps({ ended: (id, reason) => { ended.push([id, reason]); } }));
+      expect(w.keyHolderStarted('Keyed')).toEqual({});
+      await w.setStanding({ projects: [projects.pub, projects.fresh], limits: LIMITS, pool: 'nightly', sha256: shown });
+      expect(w.keyHolderStarted('Keyed')).toEqual({});
+      const r = await w.accept(proposal(shown)) as { runId: string };
+      w.stopAll();
+      expect(stopped).toEqual([r.runId]);
+      expect(ended).toEqual([['prop-1', 'switch']]);
+      now += 60_000;
+      expect(w.keyHolderStarted('Keyed')).toEqual({});
+      expect(stopped).toEqual([r.runId]);
+      expect(ended).toEqual([['prop-1', 'switch']]);
+      expect((await w.windows()).ended.find(x => x.runId === r.runId)?.stop).toMatchObject({ reason: 'switch' });
     });
   });
 });

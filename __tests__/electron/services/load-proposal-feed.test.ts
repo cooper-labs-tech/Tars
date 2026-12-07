@@ -36,6 +36,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  * (The contract as the back office implements it, API.md § 9.5, 01/12, written before the code.)
  *  F6b. A window's end is answered with a code outside the back office's stop list (`switch`, `approval_withdrawn`),
  *      which it answers 422, or a window cut by a restart of Tars is answered `error` rather than `restarted`.
+ *  F6c. (The owner's decision of 07/12, written before the code.) A window that ended because an agent holding a key
+ *      started is not answered, or answered with a code outside the back office's stop list (`key_holder`, which it
+ *      answers 422): it is `stopped`, as the owner's Stop, and API.md § 9.6 does not change.
  *  F14. A page that says there is no more (`more: false`) is followed by another request in the same pass.
  * (The Audit's #700 I-1 as the orchestrator passed it on, 01/12: never show raw text. Written before the code.)
  *  F15. An item whose proposalId is not of the contract's shape (a control or bidi character, any length) is
@@ -269,6 +272,8 @@ describe('the proposal feed', () => {
     // restarted, error).
     const reasons: Array<[string, string]> = [
       ['window_end', 'ended'], ['switch', 'stopped'], ['disk_floor', 'disk_floor'], ['error', 'error'], ['approval_withdrawn', 'withdrawn'], ['restarted', 'restarted'],
+      // F6c: an agent holding a key started while the window ran.
+      ['key_holder', 'stopped'],
     ];
     for (const [i] of reasons.entries()) bo.propose(`w-${i}`);
     const f = feed();

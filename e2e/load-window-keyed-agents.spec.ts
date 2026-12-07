@@ -18,9 +18,13 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    minutes (a second each here), and the window says why, naming Keyed and not Plain. No run starts.
  * 3. Keyed is stopped (its terminal ends) while Plain's stays open: the proposal is taken at the next check, and its
  *    window starts after the stop.
- * Red on #742's head (085826fc7c): the proposal is taken at once, beside Keyed, and the window shows no wait.
- * The artefact: values.json (each view as the window got it, the proposal's state at each step, when Keyed stopped and
- * when the window started), the back office's log, the app's log, and a screenshot.
+ * 4. Keyed starts again while the window runs (its terminal opens with the key): the window ends at once
+ *    (`key_holder`, naming Keyed), and the back office is told `stopped`.
+ * Red on #742's head (085826fc7c): the proposal is taken at once, beside Keyed, and the window shows no wait. Red at
+ * 4c2087e431 (steps 1 to 3 green): the window runs on beside Keyed once it started again.
+ * The artefact: values.json (each view as the window got it, the proposal's state at each step, when Keyed stopped, when
+ * the window started, when Keyed started again and why the window ended), windows-1 to 3, the back office's log, the
+ * app's log, and the screenshots.
  *
  * Reproduce: `E2E_PORT_OFFSET=90 npx playwright test e2e/load-window-keyed-agents.spec.ts` (after
  * `npx tsc -p electron/tsconfig.json`).
@@ -31,7 +35,7 @@ type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Pro
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const KEY = 'ds-e2e-keyed-agent-5c1d7a90b3e2';
 
-test('a load window waits until no agent holding a key runs, and says which', async () => {
+test('a load window waits until no agent holding a key runs, says which, and ends when one starts', async () => {
   test.setTimeout(3 * 60_000);
   // The stand-in gh is a script with a shebang, which execFile cannot run on Windows; no load window runs there.
   test.skip(process.platform === 'win32', 'the stand-in gh is a script with a shebang');
@@ -68,6 +72,9 @@ process.exit(1);
   fs.writeFileSync(path.join(dir, 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({
     autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', deepSeekEnabled: true,
+    // The disk floor at 1 GB: this spec is about keys, and a machine near its floor (15 GB by default) would end the
+    // window first (`disk_floor`).
+    heavySlotMinDiskGb: 1,
     inferenceEndpoints: [{ id: EP, name: 'Remote host', baseUrl: 'http://127.0.0.1:9/v1', allowTraces: true, models: ['open-coder-1'], approved: true, approvedBaseUrl: 'http://127.0.0.1:9/v1' }],
     traces: { projects: [p], capBytes: 1024 ** 3, retentionDays: 30, pairs: [{ harness: '*', models: '*' }], ...share },
   }, null, 2));
@@ -149,10 +156,34 @@ process.exit(1);
     expect.soft(after.waiting, 'nothing waits').toEqual([]);
     expect.soft(after.running.map(r => r.proposalId), 'the window running').toEqual(['w-wait']);
     expect.soft(values.plainTerminal, 'Plain\'s terminal, open throughout').toBe(true);
+    await page.screenshot({ path: test.info().outputPath('window-after.png') });
+
+    // 4. Keyed starts again while the window runs (its terminal opens with the key): the window ends at once, its
+    //    sessions stopped, and the back office is told `stopped`.
+    const restartedAt = Date.now();
+    const restarted = await api<Row>('agent', 'start', { id: keyed.id, prompt: '' });
+    // Up to 15 s for the answer, then every value kept: a window that runs on is the failure, and its values say so.
+    const until = Date.now() + 15_000;
+    while (bo.stateOf('w-wait')?.state !== 'stopped' && Date.now() < until) await page.waitForTimeout(250);
+    const ended = await api<{ running: Row[]; ended: Array<Row & { stop?: Row }> }>('load', 'windows');
+    save('windows-3-ended.json', ended);
+    const keyedNow = await api<Row>('agent', 'get', keyed.id);
+    keep({
+      restarted, restartedAt, keyedTerminal: !!keyedNow.ptyId, stateAfterKeyed: bo.stateOf('w-wait')?.state ?? null,
+      answeredReason: bo.stateOf('w-wait')?.reason ?? null, runningAfterKeyed: ended.running.map(r => r.proposalId),
+      endedStop: ended.ended.find(r => r.proposalId === 'w-wait')?.stop ?? null,
+    });
+    expect.soft(values.keyedTerminal, 'Keyed\'s terminal, open again').toBe(true);
+    expect.soft(values.stateAfterKeyed, 'the proposal\'s window, once Keyed started').toBe('stopped');
+    expect.soft(values.runningAfterKeyed, 'no window beside Keyed').toEqual([]);
+    expect.soft(values.answeredReason, 'the back office told').toBe('stopped');
+    expect.soft(values.endedStop, 'why the window ended').toEqual(expect.objectContaining({ reason: 'key_holder', detail: 'Keyed holds a provider key and started.' }));
+    expect.soft((values.endedStop as { at?: number } | null)?.at ?? 0, 'ended after Keyed started').toBeGreaterThanOrEqual(restartedAt);
     // The key itself is nowhere the window, the back office or the log could show it.
     expect.soft(JSON.stringify([values, bo.answers(), fs.existsSync(appLog) ? fs.readFileSync(appLog, 'utf8') : '']), 'the key').not.toContain(KEY);
+    await page.screenshot({ path: test.info().outputPath('window-ended.png') });
+    // Whatever still runs (a window that ran on) stops before the app closes.
     await api<Row>('load', 'stop');
-    await page.screenshot({ path: test.info().outputPath('window-after.png') });
   } finally {
     await app?.close();
     await bo.close();
