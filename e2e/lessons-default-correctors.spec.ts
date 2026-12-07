@@ -259,8 +259,10 @@ test("the window's names and the version's migration make the default correctors
     // 8. A second launch, after a hand edit of agents.json: nothing new is bound, the one notice stays.
     for (const s of servers.splice(0)) s.kill();
     await app.close();
-    const fleet = JSON.parse(fs.readFileSync(path.join(dir, 'agents.json'), 'utf8')) as unknown[];
-    fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([...fleet, agent('late', 'QA', 'worker', alpha)], null, 2));
+    // As Tars saved it, `{ version, agents }`, one agent added by hand.
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'agents.json'), 'utf8')) as { agents: unknown[] };
+    expect(Array.isArray(saved.agents), 'agents.json as Tars saves it').toBe(true);
+    fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify({ ...saved, agents: [...saved.agents, agent('late', 'QA', 'worker', alpha)] }, null, 2));
     app = await launch();
     page = await opened(app);
     const relaunched = { alpha: await correctors(alpha), alphaThread: (await thread(alpha)).defaultsBound };
