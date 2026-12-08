@@ -54,7 +54,6 @@ export function parseMacNetstat(out: string, port: number): PortHolder | null {
     if (cols[5] !== 'LISTEN') continue;
     const local = cols[3];
     if (!local.endsWith(`.${port}`) || !/^(\*|[\d.]+|[0-9a-f:%.]+)\.\d+$/i.test(local)) continue;
-    if (local.slice(local.lastIndexOf('.') + 1) !== String(port)) continue;
     const owner = cols.find((c, i) => i > 5 && /^.+:\d+$/.test(c));
     if (!owner) return { pid: null, name: null, user: null };
     const at = owner.lastIndexOf(':');

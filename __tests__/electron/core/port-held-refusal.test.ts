@@ -19,7 +19,8 @@ import type { AgentStatus } from '../../../electron/types';
  * R4. Once Tars holds its port and a terminal opened, the reason stays on the agent; or an error of another cause
  *     is cleared with it.
  * R5. The holder is kept after Tars listens: a later refusal (there is none while listening, but a stop and a new
- *     failure) names a process that no longer holds anything.
+ *     failure) names a process that no longer holds anything. Listening forgets it, whatever the caller passes
+ *     (sharpened after the mutation bench: M4 survived while the test passed null itself).
  */
 
 const agentAt = (status: AgentStatus['status']): AgentStatus => ({ id: 'a1', name: 'Harbor Worker', status, projectPath: '/p' } as AgentStatus);
@@ -75,8 +76,8 @@ describe('a start refused because another process holds the port', () => {
 
   it('R5. once Tars listens the holder is forgotten', () => {
     noteApiPhase('failed', { pid: 4242, name: 'node', user: null });
-    noteApiPhase('listening', null);
-    noteApiPhase('failed', null);
+    noteApiPhase('listening');
+    noteApiPhase('failed');
     expect(notListening().message).not.toContain('4242');
   });
 });
