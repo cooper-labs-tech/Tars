@@ -31,6 +31,10 @@ import * as path from 'node:path';
  *    files set. Where they differ, codex asked "Trust this folder?" for good, and Tars's servers had no identity. The
  *    codex Tars starts is handed Tars's own: on macOS and Linux in its command line, which no rc file can change; on
  *    Windows, where nothing is sourced and the first word of the line is the binary itself, in its environment.
+ * 9. codex's update menu in an agent's terminal (measured on 0.163, 2026-12-08: 2 starts of 3 with a newer version
+ *    out, "1. Update now (runs `npm install -g @openai/codex`)" selected, before the session): the task waits behind
+ *    it, and a message's Enter starts a global install. Every interactive start turns the check off for its run,
+ *    `-c check_for_update_on_startup=false`, a session resumed or forked too; e2e/codex-update-menu.spec.ts drives it.
  */
 
 import { CodexProvider } from '../../../electron/providers/codex-provider';
@@ -89,6 +93,22 @@ describe("an agent's terminal", () => {
     const older = argvOf(provider.buildInteractiveCommand({ binaryPath: nowhere, prompt: PROMPT, permissionMode: 'auto' }));
     expect(older).toEqual(expect.arrayContaining(['--ask-for-approval', 'never', '--sandbox', 'workspace-write']));
     for (const argv of [auto, bypass, older]) expect(argv).not.toContain('--full-auto');
+  });
+
+  it('9. never its update menu: the check off for the run, fresh, resumed or forked, in every mode', () => {
+    const SESSION = '019a5f3c-1d2e-7f00-8a9b-0c1d2e3f4a5b';
+    for (const params of [
+      { permissionMode: 'normal' }, { permissionMode: 'bypass' }, { permissionMode: 'auto' },
+      { permissionMode: 'normal', resumeSessionId: SESSION }, { permissionMode: 'normal', resumeSessionId: SESSION, forkSession: true },
+    ]) {
+      const argv = argvOf(provider.buildInteractiveCommand({ binaryPath: codex016, prompt: PROMPT, ...params }));
+      const at = argv.indexOf('check_for_update_on_startup=false');
+      expect(at, JSON.stringify(params)).toBeGreaterThan(0);
+      expect(argv[at - 1]).toBe('-c');
+      // After the subcommand, so it applies to the session resumed, and before the prompt, which stays last.
+      if (params.resumeSessionId) expect(at).toBeGreaterThan(argv.indexOf(params.forkSession ? 'fork' : 'resume'));
+      expect(argv[argv.length - 1]).toBe(PROMPT);
+    }
   });
 
   it('the model and the effort, the prompt last and whole', () => {
