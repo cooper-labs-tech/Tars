@@ -28,6 +28,11 @@
  *   .claude.json into the home after the quit. The quit's first pass ends it
  *   and whatever it started (endAuthCommands), the check fails rather than
  *   reading as signed out, and one asked for during the quit is not started.
+ * - a failed logout's reason, Claude Code's own stderr line, thrown inside the
+ *   sentence: it reaches the Settings page, and can name a path. The page reads
+ *   Tars's sentence, thrown as one (a Refusal), and the line goes to the log;
+ * - a command that could not run thrown without its cause: the page cannot say
+ *   why (the program is not installed) without quoting spawn's message.
  */
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
@@ -39,6 +44,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { accountEnv, claudeAuthStatus, claudeAuthLogout, loginCommand, endAuthCommands } from '../../../electron/services/claude-accounts/auth';
 import { makeFakeClaude, signIn, type FakeClaude } from './fake-claude';
+import { errorCode, Refusal } from '../../../electron/utils/answer-error';
 
 let fake: FakeClaude;
 let dirA: string;
@@ -126,7 +132,30 @@ describe.skipIf(claudeAccountsNotPorted())('claude auth logout', () => {
   it('throws when the logout fails', async () => {
     signIn(dirA, 'two@example.com');
     fs.writeFileSync(path.join(dirA, '.fake-logout-fails'), '');
-    await expect(claudeAuthLogout(fake.bin, dirA)).rejects.toThrow(/log out/i);
+    await expect(claudeAuthLogout(fake.bin, dirA)).rejects.toThrow(/did not log this account out/);
+  });
+
+  it("throws Tars's sentence as one when the logout fails, and logs Claude Code's line", async () => {
+    signIn(dirA, 'two@example.com');
+    const line = `Error: EACCES: permission denied, open '${path.join(os.homedir(), 'Library', 'Keychains', 'login.keychain-db')}'`;
+    fs.writeFileSync(path.join(dirA, '.fake-logout-fails'), line);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const err = await claudeAuthLogout(fake.bin, dirA).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(Refusal);
+      expect((err as Error).message).toBe('Claude Code did not log this account out.');
+      expect(warned.mock.calls.flat().map(String).join('\n')).toContain(line);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it('keeps the cause of a command that could not run, so the page can say why without quoting it', async () => {
+    const missing = path.join(os.tmpdir(), 'no-such-claude');
+    const status = await claudeAuthStatus(missing, dirA).then(() => null, (e: unknown) => e);
+    expect(errorCode(status)).toBe('not-installed');
+    const logout = await claudeAuthLogout(missing, dirA).then(() => null, (e: unknown) => e);
+    expect(errorCode(logout)).toBe('not-installed');
   });
 });
 

@@ -49,6 +49,29 @@
  *   and concurrent asks share one run;
  * - with the option off, the window coming to the front runs `claude auth
  *   status` all the same, though no row shows an address.
+ *
+ * And what the page reads when something fails. An error's own words name a
+ * path (the home, the account's folder, the binary), and Claude Code's stderr
+ * names whatever it read; they go to the log, never to the page:
+ * - a logout that fails answers the removal with Claude Code's stderr line;
+ * - the sign-out after a second login of the same account answers with that
+ *   line too, stored as the row's error;
+ * - a Trash that fails answers with the system's message, which names the
+ *   folder and the Trash: Tars's sentence, with the cause's clause, and the
+ *   rest of the sentence kept;
+ * - a status check that cannot run stores spawn's message, which names the
+ *   binary's path, as the row's error;
+ * - a write the system refuses (a folder of a new account) answers with fs's
+ *   message and its path: the channel's sentence, with the cause's clause;
+ * - the same for the folder of an account deleted by hand, made again at its
+ *   removal: Tars's sentence and the clause, then that nothing was done;
+ * - and over-correction: a sentence Tars throws on purpose (a label, a sixth
+ *   account, a folder that fails the checks, a registry that does not parse,
+ *   a credential for every folder, a chat's runner, an unknown id) swallowed
+ *   into the channel's sentence. Each reaches the page word for word.
+ * - a machine with no terminal left answers the sign-in with "Tars could not
+ *   open the sign-in terminal.", losing how many terminals are in use and what
+ *   frees one, which it must say word for word, with no terminal opened.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { claudeAccountsNotPorted } from '../../setup/platform-limits';
@@ -62,7 +85,8 @@ import * as path from 'path';
 import { makeFakeClaude, signIn, type FakeClaude } from '../claude-accounts/fake-claude';
 
 const { handlers, broadcasts, spawned, trashed, trash } = vi.hoisted(() => ({
-  trash: { fails: false },
+  /** `error`: what the system's Trash throws, planted by a test. */
+  trash: { fails: false, error: null as Error | null },
   handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
   broadcasts: [] as { channel: string; payload: unknown }[],
   spawned: [] as {
@@ -74,7 +98,7 @@ const { handlers, broadcasts, spawned, trashed, trash } = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn((channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); }) },
-  shell: { trashItem: vi.fn(async (p: string) => { if (trash.fails) throw new Error('no trash here'); trashed.push(p); }) },
+  shell: { trashItem: vi.fn(async (p: string) => { if (trash.error) throw trash.error; if (trash.fails) throw new Error('no trash here'); trashed.push(p); }) },
 }));
 
 vi.mock('node-pty', () => ({
@@ -99,6 +123,7 @@ vi.mock('../../../electron/utils/broadcast', () => ({
 import { registerClaudeAccountsHandlers, CLAUDE_ACCOUNTS_CHANNELS } from '../../../electron/handlers/claude-accounts-handlers';
 import { accountsFile } from '../../../electron/services/claude-accounts/registry';
 import { resetAccountState } from '../../../electron/services/claude-accounts/state';
+import { useTestPtyMax } from '../../../electron/core/pty-spawn';
 import type { ClaudeAccountsView, ClaudeAccountState } from '../../../electron/types';
 
 let fake: FakeClaude;
@@ -146,6 +171,7 @@ beforeEach(() => {
   spawned.length = 0;
   trashed.length = 0;
   trash.fails = false;
+  trash.error = null;
   if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
   // What Claude Code said about the sign-ins is kept in memory, across registrations.
   resetAccountState();
@@ -285,6 +311,22 @@ describe.skipIf(claudeAccountsNotPorted())('adding and signing in', () => {
     expect(await call('claude-accounts:login-kill', { ptyId: 'nope' })).toMatchObject({ success: false });
     expect(await call('claude-accounts:login-start', { id: 'acct-ffffff' })).toMatchObject({ success: false });
   });
+
+  it('says a machine with no terminal left word for word, and opens none', async () => {
+    const a = await add('Max two');
+    const before = spawned.length;
+    // The pool of a spec: full once Tars's own terminals reach 0, so spawnPty throws a real NoTerminalLeft.
+    useTestPtyMax(0);
+    try {
+      const r = await call<{ success: boolean; error?: string; code?: string }>('claude-accounts:login-start', { id: a.id });
+      // The count is the fake terminals this file's earlier cases left open.
+      expect(r).toEqual({ success: false, error: expect.stringMatching(/^No terminal can be opened on this machine: \d+ of 0 are in use/) });
+      expect(r.error).not.toMatch(/sign-in terminal|NoTerminalLeft/);
+      expect(spawned.length).toBe(before);
+    } finally {
+      useTestPtyMax(null);
+    }
+  });
 });
 
 describe.skipIf(claudeAccountsNotPorted())('removing', () => {
@@ -308,7 +350,7 @@ describe.skipIf(claudeAccountsNotPorted())('removing', () => {
     fs.writeFileSync(path.join(a.configDir!, '.fake-logout-fails'), '');
     await call('claude-accounts:refresh', a.id);
     const r = await call('claude-accounts:remove', a.id);
-    expect(r).toMatchObject({ success: false, error: expect.stringMatching(/log out/i) });
+    expect(r).toMatchObject({ success: false, error: expect.stringMatching(/did not log this account out/) });
     expect(trashed).toEqual([]);
     expect((await view()).accounts.map(x => x.id)).toContain(a.id);
   });
@@ -656,6 +698,166 @@ describe.skipIf(claudeAccountsNotPorted())('an answer Claude Code gave a while a
     whenShown();
     await settle();
     expect(statusRuns()).toBe(after);
+  });
+});
+
+describe.skipIf(claudeAccountsNotPorted())('what the page reads when something fails', () => {
+  const realHome = () => fs.realpathSync(os.homedir());
+  let warned: ReturnType<typeof vi.spyOn>;
+  let errored: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warned.mockRestore();
+    errored.mockRestore();
+  });
+  /** Everything Tars logged, as text. */
+  const logged = () => [...warned.mock.calls, ...errored.mock.calls].flat().map(String).join('\n');
+  /** No path of the home, and no word of what was planted. */
+  function holdsNone(text: string | null | undefined, ...planted: string[]): void {
+    expect(text).toBeTruthy();
+    expect(text).not.toContain(os.homedir());
+    expect(text).not.toContain(realHome());
+    for (const p of planted) expect(text).not.toContain(p);
+  }
+
+  it("a logout that fails: the removal says Tars's sentence, and Claude Code's line goes to the log", async () => {
+    const a = await add('Max two');
+    signIn(a.configDir!, 'two@example.com');
+    const line = `Error: EACCES: permission denied, open '${path.join(realHome(), 'Library', 'Keychains', 'login.keychain-db')}'`;
+    fs.writeFileSync(path.join(a.configDir!, '.fake-logout-fails'), line);
+    await call('claude-accounts:refresh', a.id);
+    const r = await call<{ success: boolean; error?: string }>('claude-accounts:remove', a.id);
+    expect(r).toMatchObject({ success: false, error: 'Claude Code did not log this account out.' });
+    holdsNone(r.error, 'EACCES', 'Keychains');
+    expect(logged()).toContain(line);
+    expect(trashed).toEqual([]);
+    expect((await view()).accounts.map(x => x.id)).toContain(a.id);
+  });
+
+  it('the sign-out after a second login of the same account: the row says who has it, without the line', async () => {
+    signIn(path.join(os.homedir(), '.claude'), 'one@example.com');
+    await call('claude-accounts:refresh');
+    const a = await add('Max two');
+    await call('claude-accounts:login-start', { id: a.id });
+    signIn(a.configDir!, 'ONE@example.com');
+    const line = `error: could not remove ${path.join(a.configDir!, '.credentials.json')}`;
+    fs.writeFileSync(path.join(a.configDir!, '.fake-logout-fails'), line);
+    spawned.at(-1)!.exit.forEach(cb => cb({ exitCode: 0 }));
+    await settle();
+    const row = lastChanged().accounts.find(x => x.id === a.id)!;
+    expect(row.error).toBe('This Claude account is already added as "Account 1". Claude Code did not log this account out.');
+    holdsNone(row.error, '.credentials', a.id);
+    expect(logged()).toContain(line);
+  });
+
+  it("a Trash that fails: Tars's sentence with the cause's clause, the rest kept, the system's message in the log", async () => {
+    const a = await add('Max two');
+    const message = `EACCES: permission denied, rename '${a.configDir}' -> '${path.join(realHome(), '.Trash', a.id)}'`;
+    trash.error = Object.assign(new Error(message), { code: 'EACCES', errno: -13, syscall: 'rename' });
+    const r = await call<{ success: boolean; error?: string }>('claude-accounts:remove', a.id);
+    expect(r).toMatchObject({
+      success: false,
+      error: 'Signed out, but its folder could not go to the Trash: the system did not allow it. Nothing was deleted, and the account stays until its folder can be moved.',
+    });
+    holdsNone(r.error, 'EACCES', 'rename', a.id);
+    expect(logged()).toContain(message);
+    expect((await view()).accounts.map(x => x.id)).toContain(a.id);
+  });
+
+  it("a status check that cannot run: the row says Tars's sentence and why, never the binary's path", async () => {
+    const a = await add('Max two');
+    const missing = path.join(realHome(), 'no-such-bin', 'claude');
+    fake = { ...fake, bin: missing };
+    await call('claude-accounts:refresh', a.id);
+    const row = lastChanged().accounts.find(x => x.id === a.id)!;
+    expect(row.error).toBe('Claude Code could not say whether this account is signed in: the program is not installed.');
+    holdsNone(row.error, 'no-such-bin', 'ENOENT', 'spawn');
+    expect(logged()).toContain(missing);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("a folder the system will not make: the channel's sentence and why, never fs's path", async () => {
+    await add('Max two');
+    const root = path.join(realHome(), '.claude-accounts');
+    fs.chmodSync(root, 0o500);
+    try {
+      const r = await call<{ success: boolean; error?: string }>('claude-accounts:add', { label: 'Max three' });
+      expect(r).toMatchObject({ success: false, error: 'Tars could not add this account: the system did not allow it.' });
+      holdsNone(r.error, 'EACCES', 'mkdir', '.claude-accounts');
+      expect(logged()).toMatch(/EACCES/);
+    } finally {
+      fs.chmodSync(root, 0o700);
+    }
+    expect((await view()).accounts.map(x => x.label)).toEqual(['Account 1', 'Max two']);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("a folder deleted by hand the system will not make again: the removal says why, never fs's path", async () => {
+    const a = await add('Max two');
+    const root = path.join(realHome(), '.claude-accounts');
+    fs.rmSync(a.configDir!, { recursive: true, force: true });
+    fs.chmodSync(root, 0o500);
+    try {
+      const r = await call<{ success: boolean; error?: string }>('claude-accounts:remove', a.id);
+      expect(r).toMatchObject({
+        success: false,
+        error: "Tars could not check this account's folder: the system did not allow it. Nothing was signed out or moved.",
+      });
+      holdsNone(r.error, 'EACCES', 'mkdir', a.id);
+      expect(logged()).toMatch(/EACCES/);
+      expect(fake.calls().filter(c => c.endsWith('auth logout'))).toEqual([]);
+    } finally {
+      fs.chmodSync(root, 0o700);
+    }
+    expect((await view()).accounts.map(x => x.id)).toContain(a.id);
+  });
+
+  it('every sentence Tars throws on purpose reaches the page word for word', async () => {
+    const said = async (channel: string, arg?: unknown) => (await call<{ error?: string }>(channel, arg)).error;
+    expect(await said('claude-accounts:add', { label: '' })).toBe('An account needs a label.');
+    const a = await add('Max two');
+    expect(await said('claude-accounts:rename', { id: a.id, label: 'account 1' })).toBe('Another account already has the label "account 1".');
+    expect(await said('claude-accounts:set-account-enabled', { id: a.id, enabled: 'yes' })).toBe('Enabled is on or off.');
+    expect(await said('claude-accounts:reorder', [a.id])).toBe('A new order names every account once.');
+    expect(await said('claude-accounts:set-thresholds', { fiveHour: 1, weekly: 90 })).toBe('A threshold is a whole percentage from 50 to 100.');
+    expect(await said('claude-accounts:set-enabled', 'yes')).toBe('The option is on or off.');
+    expect(await said('claude-accounts:remove', 'default')).toBe('Account 1 is the Claude Code account this Mac already uses, and stays.');
+    expect(await said('claude-accounts:refresh', 5)).toBe('An account id is a string.');
+    expect(await said('claude-accounts:login-start', { id: 'acct-ffffff' })).toBe('There is no such account.');
+    expect(await said('claude-accounts:set-agent-account', { agentId: 'nope', accountId: null })).toBe('There is no such agent.');
+    agents.set('ag1', { id: 'ag1' });
+    expect(await said('claude-accounts:set-agent-account', { agentId: 'ag1', accountId: 'acct-ffffff' })).toBe('There is no such account.');
+    agents.set('runner', { id: 'runner', name: 'Lead', kind: 'chat', chatId: 'c-2' } as never);
+    expect(await said('claude-accounts:set-agent-account', { agentId: 'runner', accountId: a.id }))
+      .toBe("Lead runs a chat: its account is the project's orchestrator's. Change it there.");
+
+    fs.chmodSync(a.configDir!, 0o755);
+    expect(await said('claude-accounts:remove', a.id)).toBe('This account folder is open to other users. Nothing was signed out or moved.');
+    fs.chmodSync(a.configDir!, 0o700);
+    // A folder deleted by hand is made again first, and its root checked as it is.
+    const root = path.join(realHome(), '.claude-accounts');
+    fs.rmSync(a.configDir!, { recursive: true, force: true });
+    fs.chmodSync(root, 0o755);
+    try {
+      expect(await said('claude-accounts:remove', a.id)).toBe('The accounts folder ~/.claude-accounts is open to other users. Nothing was signed out or moved.');
+    } finally {
+      fs.chmodSync(root, 0o700);
+    }
+
+    for (let i = 3; i <= 5; i++) await add(`Max ${i}`);
+    expect(await said('claude-accounts:add', { label: 'Six' })).toBe('Tars manages 5 Claude accounts at most.');
+
+    const claudeDir = path.join(os.homedir(), '.claude');
+    fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'sk-ant-never-shown' } }));
+    expect(await said('claude-accounts:set-enabled', true)).toBe(
+      'Claude Code is set to sign in with ANTHROPIC_API_KEY in the env of ~/.claude/settings.json, so every account would run on that one credential. Remove it to use several accounts.',
+    );
+
+    fs.writeFileSync(accountsFile(), '{ "accounts": [ broken');
+    const unreadable = '~/.tars-private/claude-accounts.json does not read as a list of accounts. Nothing is changed until it is fixed or removed.';
+    expect(await said('claude-accounts:add', { label: 'Seven' })).toBe(unreadable);
+    expect(await said('claude-accounts:set-thresholds', { fiveHour: 80, weekly: 90 })).toBe(unreadable);
   });
 });
 

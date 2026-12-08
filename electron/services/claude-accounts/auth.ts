@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import { buildFullPath } from '../../utils/path-builder';
 import { refuseWhileQuitting } from '../../core/quit-state';
 import { endProbe } from '../../core/version-probe';
+import { Refusal } from '../../utils/answer-error';
 
 /**
  * Asking Claude Code about an account, never its credential.
@@ -119,7 +120,7 @@ function stringOrNull(v: unknown): string | null {
 /** Whether the directory is signed in, and as whom. Exit 1 is "not signed in", an answer. */
 export async function claudeAuthStatus(binary: string, configDir: string | null): Promise<ClaudeAuthInfo> {
   const r = await run(binary, ['auth', 'status'], configDir);
-  if (r.spawnError) throw new Error(`claude auth status could not run: ${r.spawnError.message}`);
+  if (r.spawnError) throw new Error(`claude auth status could not run: ${r.spawnError.message}`, { cause: r.spawnError });
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(r.stdout);
@@ -141,10 +142,12 @@ export async function claudeAuthStatus(binary: string, configDir: string | null)
 /** Signs the directory out, through Claude Code. Throws when it did not. */
 export async function claudeAuthLogout(binary: string, configDir: string | null): Promise<void> {
   const r = await run(binary, ['auth', 'logout'], configDir);
-  if (r.spawnError) throw new Error(`claude auth logout could not run: ${r.spawnError.message}`);
+  if (r.spawnError) throw new Error(`claude auth logout could not run: ${r.spawnError.message}`, { cause: r.spawnError });
   if (r.code !== 0) {
+    // Its own line can name a path: the log has it, the page reads Tars's sentence.
     const why = (r.stderr || r.stdout).trim().split('\n')[0] || `exit ${r.code}`;
-    throw new Error(`Claude Code did not log this account out: ${why}`);
+    console.warn(`[claude-accounts] claude auth logout ended with exit ${r.code}: ${why}`);
+    throw new Refusal('Claude Code did not log this account out.');
   }
 }
 
