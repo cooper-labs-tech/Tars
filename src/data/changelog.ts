@@ -7,6 +7,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'Tars for Mac is now signed with a Developer ID and notarized by Apple: macOS opens it without warning that it comes from an unidentified developer.',
+      'On a Mac running 2.0.6 or older, this update cannot install from inside the app, since those versions were not signed: download the .dmg once and replace Tars in Applications. From this version on, updates install from inside the app.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
