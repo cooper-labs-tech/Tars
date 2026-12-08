@@ -56,6 +56,10 @@ on its own, and Tars refuses it for a worker in bypass. It asks its orchestrator
 An orchestrator asks the user with AskUserQuestion when the user is at its terminal, and otherwise
 with `ask_user`.
 
+When an orchestrator opens a document, a board or a review page for the user, it asks the questions
+that page is for in the same turn, each naming the section or the code to look at, and never stops
+at "tell me when you have looked".
+
 ## Where your files go
 
 A file goes where whoever needs it will look for it, and nowhere else.
