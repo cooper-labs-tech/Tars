@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'Every agent Tars starts is now told where its files go: what a person reads (decisions, plans, verdicts, reports meant for you, design notes) goes in the Vault, under one folder named after the project, and only the documents it chose; its working files go in the project\'s own folder; nothing goes under ~/Documents or in a temporary folder; and each task sorts its own files when it ends.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

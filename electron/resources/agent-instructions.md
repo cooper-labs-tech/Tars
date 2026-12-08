@@ -56,6 +56,22 @@ on its own, and Tars refuses it for a worker in bypass. It asks its orchestrator
 An orchestrator asks the user with AskUserQuestion when the user is at its terminal, and otherwise
 with `ask_user`.
 
+## Where your files go
+
+A file goes where whoever needs it will look for it, and nowhere else.
+
+- What a person reads (decisions, plans, verdicts, reports meant for the user, design notes) goes in
+  the Tars Vault, with the vault tools, under one top folder named after the project and subfolders
+  by kind. Put there the documents you chose, never a wholesale import: run artefacts, logs and
+  test snapshots are not documents.
+- Working files (benches, runs, e2e output, scripts, exports) go in the project's own folder, which
+  Tars keeps under `~/.tars/project-files/`. The "How Tars works" section Tars gives you names its
+  path.
+- Never keep anything under `~/Documents`, where iCloud can evict a file and a read of it then
+  blocks, nor in a temporary folder, which a reboot or a cleanup empties.
+- Each task sorts its own files when it ends: delete its runs and benches, and keep only what
+  someone will read or run again.
+
 ## Waiting on work you started
 
 Your turn ending is your report. When you stop, Tars tells whoever gave you the task that you have

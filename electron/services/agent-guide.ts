@@ -101,8 +101,10 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     roles: ['orchestrator', 'worker'],
     text: [
       'Tars keeps a folder for your project, outside the repository: {folder}',
-      'tools/ for scripts and benches worth running again, reports/ for what you hand over and what the next session should know. The user reads and edits both in Tars\'s Vault. Every agent of the project shares it, and Tars never deletes it.',
+      'tools/ for scripts and benches worth running again, reports/ for working notes and what the next session should know. The user reads and edits both in Tars\'s Vault. Every agent of the project shares it, and Tars never deletes it.',
       'Durable files go there: never create folders at the top of your home folder. Keep nothing there that belongs in the repository, and nothing secret.',
+      'What a person reads (decisions, plans, verdicts, reports meant for the user, design notes) goes in the Tars Vault instead, with the vault tools (the topic memory-and-vault), under one folder named after the project with subfolders by kind: the documents you chose, never run artefacts, logs or test snapshots.',
+      'Each task sorts its own files when it ends: delete its runs and benches, and keep what someone will read or run again.',
       'Your temporary folder ($TMPDIR) is scratch: a session or a cleanup can empty it. Do not keep work under ~/Documents either: it can be evicted to the cloud and a read then blocks.',
     ].join('\n'),
   },
@@ -266,8 +268,8 @@ export function guideTopic(id: string, version: string, folder: string | null, w
  */
 export function identitySection(role: GuideRole, folder: string | null, why?: string): string[] {
   const where = folder
-    ? `- Your project folder, kept by Tars outside the repository: ${folder} (tools/, reports/). Keep scripts and reports worth keeping there, never in a temporary folder, under ~/Documents or in a folder you create at the top of your home folder.`
-    : `- Your project has no folder kept by Tars (${why ?? NOT_ABSOLUTE}): keep what must last in the repository or ask your requester.`;
+    ? `- Your project folder, kept by Tars outside the repository: ${folder} (tools/, reports/). Keep scripts and working files worth keeping there, never in a temporary folder, under ~/Documents or in a folder you create at the top of your home folder. What a person reads (plans, verdicts, reports for the user) goes in the Tars Vault instead, with the vault tools.`
+    : `- Your project has no folder kept by Tars (${why ?? NOT_ABSOLUTE}): keep what must last in the repository or ask your requester. What a person reads (plans, verdicts, reports for the user) goes in the Tars Vault, with the vault tools.`;
   const lines = [`## How Tars works`];
   if (role === 'orchestrator') {
     lines.push(
