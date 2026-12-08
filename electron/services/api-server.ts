@@ -63,7 +63,8 @@ const DEFAULT_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000, 30000];
 
 /**
  * The delays between bind attempts. A test build (DOROTHY_E2E) may set them all to DOROTHY_API_RETRY_MS, 200 ms at
- * least, so an E2E of a held port gives up in seconds (e2e/api-port-held.spec.ts); a packaged build never reads it.
+ * least, so an E2E of a held port gives up in seconds (e2e/api-port-held.spec.ts). It is read only with DOROTHY_E2E,
+ * whatever the build, and can only make the retries shorter.
  */
 export function retryDelaysMs(env: NodeJS.ProcessEnv = process.env): number[] {
   const asked = env.DOROTHY_E2E ? Number(env.DOROTHY_API_RETRY_MS) : NaN;
@@ -549,6 +550,8 @@ export function startApiServer(
     console.error('[api] No agent starts or resumes until Tars holds its port: quit that process, then restart Tars.');
 
     void holderLookup.then(() => {
+      // Only for the server that gave up, while it still has: a stop or a Retry in between makes this news stale.
+      if (apiServer !== server || apiServerState.phase !== 'failed') return;
       const holder = apiServerState.holder;
       console.error(`[api] Held by ${holderWords(holder)}.`);
       const settings = resolveSettings();
