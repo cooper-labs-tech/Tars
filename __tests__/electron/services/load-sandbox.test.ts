@@ -6,6 +6,7 @@ import * as net from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { arrivalProfile, sandboxedCommand, toolchainReads, testOpenOf, LoadSandboxRefused, type LoadArrival } from '../../../electron/services/load-sandbox';
 import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-base';
+import { loadStepEnv } from '../../../electron/services/load-session';
 
 /**
  * A load arrival's sandbox (the load-window sandbox plan's C1 and C5, PLAN.md's full list with the Audit's items on
@@ -45,6 +46,12 @@ import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-bas
  *      (DOROTHY_E2E_LOAD_SANDBOX_OPEN) are taken by a packaged build or outside DOROTHY_E2E; or they open more than
  *      the exact folders named: a relative one, `/`, the owner's home or a parent of it must refuse the arrival, and an
  *      opened folder must not open its sibling or let its parent be listed.
+ *  B15. (QA's F1 on #741, written before the code.) From inside, git runs xcodebuild at every call: /usr/bin/git is
+ *      xcrun's shim, and xcrun's cache, in the account's temporary folder, is neither read nor written there, so each
+ *      call says "couldn't create cache file" and looks git up again (4.6 to 6.2 s a call, measured on 08/12; B10's
+ *      three took 15 to 30 s under load, against their 30 s). The arrival's environment (load-session.ts) gives xcrun a
+ *      cache in the arrival's home, which the sandbox writes: the first lookup still runs xcodebuild twice (3.3 to
+ *      4.5 s), the next ones 0.04 s. B10 runs in that environment, the product's, never one made for the test.
  */
 
 // ---- A tiny reader of the profile's S-expressions, to check its rules as sandbox-exec reads them.
@@ -373,17 +380,17 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  /** A step's environment as the product makes it (load-session.ts), with this arrival's PATH and TMPDIR. */
+  const envOf = () => loadStepEnv({ PATH: `${nodeBin}:/usr/bin:/bin:/sbin`, TMPDIR: `${arrival.tmp}/` }, arrival.home, 'darwin');
   /** A command run from the worktree, sandboxed or not; stdout through a pipe (node checks its stdio at start). */
   const run = (sandboxed: boolean, file: string, args: string[]) => {
     const c = sandboxed ? sandboxedCommand(arrival, file, args, { platform: 'darwin' }) : { file, args };
-    const r = spawnSync(c.file, c.args, { cwd: arrival.worktree, env: { PATH: `${nodeBin}:/usr/bin:/bin:/sbin`, HOME: arrival.home, TMPDIR: `${arrival.tmp}/`, GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8', timeout: 30_000 });
-    return { code: r.status, out: r.stdout ?? '' };
+    const r = spawnSync(c.file, c.args, { cwd: arrival.worktree, env: envOf(), encoding: 'utf8', timeout: 30_000 });
+    return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
   };
   const probe = (sandboxed: boolean) => JSON.parse(run(sandboxed, process.execPath, [path.join(arrival.home, 'probe.js'), String(ports[0]), String(ports[3]), usock]).out.trim());
-  const sh = (sandboxed: boolean, script: string) => {
-    const r = run(sandboxed, '/bin/sh', ['-c', script]);
-    return Object.fromEntries(r.out.trim().split('\n').filter(l => l.includes('=')).map(l => l.split('=') as [string, string]));
-  };
+  const lines = (out: string) => Object.fromEntries(out.trim().split('\n').filter(l => l.includes('=')).map(l => l.split('=') as [string, string]));
+  const sh = (sandboxed: boolean, script: string) => lines(run(sandboxed, '/bin/sh', ['-c', script]).out);
 
   it('the network: the allowed port only, no UDP, no listening, no Unix socket (each goes through unsandboxed)', () => {
     const outside = probe(false);
@@ -405,18 +412,22 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
       ...markers.map((m, i) => `cat '${common}/${m}' >/dev/null 2>&1; echo m${i}=$?`),
       `cat '${project}/a.txt' >/dev/null 2>&1; echo projectFile=$?`,
       `cat '${root}/other-wt/a.txt' >/dev/null 2>&1; echo otherWorktree=$?`,
-      'git status --short >/dev/null 2>&1; echo gitStatus=$?',
-      'git log --oneline -1 >/dev/null 2>&1; echo gitLog=$?',
-      'git diff --stat >/dev/null 2>&1; echo gitDiff=$?',
+      // git's own errors kept: xcrun's, when it cannot keep its cache, are on them (B15).
+      'git status --short >/dev/null; echo gitStatus=$?',
+      'git log --oneline -1 >/dev/null; echo gitLog=$?',
+      'git diff --stat >/dev/null; echo gitDiff=$?',
       'node -e 0; echo node=$?',
     ].join('\n');
+    // Inside first: its xcrun finds no cache yet, so the sandbox itself must let it write one (B15).
+    const ran = run(true, '/bin/sh', ['-c', script]);
+    const inside = lines(ran.out);
     const outside = sh(false, script);
     for (let i = 0; i < markers.length; i++) expect(outside[`m${i}`], `unsandboxed, ${markers[i]} reads`).toBe('0');
-    const inside = sh(true, script);
     for (let i = 0; i < markers.length; i++) expect(inside[`m${i}`], markers[i]).not.toBe('0');
     expect(inside.projectFile).not.toBe('0');
     expect(inside.otherWorktree).not.toBe('0');
     expect({ gitStatus: inside.gitStatus, gitLog: inside.gitLog, gitDiff: inside.gitDiff, node: inside.node }).toEqual({ gitStatus: '0', gitLog: '0', gitDiff: '0', node: '0' });
+    expect(ran.err, 'B15: xcrun kept its cache from inside').not.toMatch(/xcrun: error/);
   }, 30_000);
 
   it('B14: a test build\'s opened folder is read and written; its sibling is not, nor is its parent listed', () => {
