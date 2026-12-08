@@ -113,6 +113,13 @@ import type { StepResult } from '../../../electron/services/load-steps';
  *      (an empty one for a task with none), its port is not given to each of its steps and to its session's agent
  *      (prepare), or it is left open once the arrival ended (its test included), or ended before its session. A proxy
  *      that does not start lets the arrival run without one: it must end in error, nothing run.
+ *  E28. (The sandbox plan's C1 and gap 3 on #733, written before the code.) The sandbox of an arrival's steps and
+ *      session reads its project's `.git` from what the worktree's `.git` says, which the session or a setup line can
+ *      rewrite: each step and the agent's preparation must name the admin folder and the common dir Tars recorded at
+ *      `worktree add`, and the arrival's branch, whatever the worktree's `.git` says later.
+ *  E29. (The sandbox plan's C5, written before the code.) A step its sandbox refuses (no sandbox on this machine) is
+ *      read as a step that ran, or leaves its arrival open: a setup line refused ends the arrival in error, saying it
+ *      could not start in its sandbox, and no session starts; a test refused is not run (`no_sandbox`).
  */
 
 let dir: string;
@@ -998,7 +1005,7 @@ describe('the trace and the stops (part 3)', () => {
     // None left: prepared with them off, checked before the setup and at launch, the session started.
     files = [];
     await run({ instruction_files: false });
-    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number) }]);
+    expect(prepared).toEqual([{ instructionFiles: false, egressPort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
     expect(left.length).toBe(2);
     expect(f.steps.map(s => s.command)).toEqual(['echo one']);
     expect(f.launches).toHaveLength(1);
@@ -1030,7 +1037,7 @@ describe('the trace and the stops (part 3)', () => {
     f.step = async () => ok();
     await run({});
     expect(left).toEqual([]);
-    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number) }]);
+    expect(prepared).toEqual([{ instructionFiles: true, egressPort: expect.any(Number), git: expect.objectContaining({ branch: `load/${RUN}/fix-retry-1` }) }]);
     expect(f.launches).toHaveLength(1);
   });
 
@@ -1227,5 +1234,57 @@ describe('the arrival\'s home (the Audit\'s I-1 on #697)', () => {
     await after.recover([RUN]);
     expect(worktrees()).toEqual([]);
     expect(() => fs.lstatSync(HOME_OF())).toThrow();
+  });
+});
+
+describe('the sandbox of an arrival (E28, E29)', () => {
+  it('E28: its steps and its agent name the git dirs recorded at worktree add, whatever the worktree\'s .git says later', async () => {
+    const prepared: Array<Record<string, unknown>> = [];
+    const gits: unknown[] = [];
+    let recorded: { adminDir: string; commonDir: string } | undefined;
+    const p = plan([task({ setup: ['rewrite the gitfile', 'second line'] })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    f.step = async (o) => {
+      if (o.command === 'rewrite the gitfile') {
+        const adminDir = fs.readFileSync(path.join(o.cwd, '.git'), 'utf8').replace(/^gitdir: /, '').trim();
+        recorded = { adminDir, commonDir: path.resolve(adminDir, fs.readFileSync(path.join(adminDir, 'commondir'), 'utf8').trim()) };
+        fs.writeFileSync(path.join(o.cwd, '.git'), `gitdir: ${path.join(dir, 'elsewhere')}\n`);
+      }
+      return ok();
+    };
+    const e = createLoadEngine(deps(p, {
+      prepare: (agentId, worktreePath, o) => { prepared.push(o as unknown as Record<string, unknown>); f.agents.find(a => a.id === agentId)!.worktreePath = worktreePath; },
+      runStep: async (o) => { gits.push((o as { git?: unknown }).git); f.steps.push({ command: o.command, cwd: o.cwd, capMs: o.capMs }); return f.step(o); },
+    }));
+    e.start(RUN);
+    await c.advance(T0 + 1000);
+    expect(f.steps.map(s => s.command)).toEqual(['rewrite the gitfile', 'second line']);
+    const want = { ...recorded!, branch: `load/${RUN}/fix-retry-1` };
+    expect(gits).toEqual([want, want]);
+    expect(prepared.map(o => o.git)).toEqual([want]);
+    await e.stop(RUN);
+  });
+
+  it('E29: a setup line its sandbox refuses ends the arrival in error, no session; a test refused is not run', async () => {
+    const refused = (): StepResult => ({ exitCode: null, atCap: false, aborted: false, durationMs: 0, refused: 'Load windows run in a sandbox, which Tars has on macOS' } as StepResult);
+    let p = plan([task({ setup: ['npm ci'] })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    f.step = async () => refused();
+    let e = createLoadEngine(deps(p));
+    e.start(RUN);
+    await c.advance(T0 + 1000);
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ end: 'error' }));
+    expect(String(last(1)?.endDetail)).toContain('sandbox');
+    expect(f.launches).toEqual([]);
+    await e.stop(RUN);
+    // A test refused: not run, `no_sandbox`.
+    f.log = []; f.launches = []; f.running = true;
+    p = plan([task({ test_cmd: 'npm test' })], [{ n: 1, taskId: 'fix-retry', offsetMs: 0 }]);
+    e = createLoadEngine(deps(p));
+    e.start(RUN);
+    // The clock is past T0 + 1 s already: the arrival is due at once.
+    await c.advance(T0 + 2000);
+    setStatus('a1', 'running');
+    setStatus('a1', 'waiting');
+    await vi.waitFor(() => expect(last(1)).toMatchObject({ test: { result: 'not_run', reason: 'no_sandbox' } }));
+    await e.stop(RUN);
   });
 });

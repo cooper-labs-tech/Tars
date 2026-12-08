@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { pushBlockEnv, loadBranchOf, loadHomeOf, makeLoadHome, loadTerminalEnv, loadSessionHome, loadStartPlaces, piFoldersOf } from '../../../electron/services/load-session';
+import { pushBlockEnv, loadBranchOf, loadHomeOf, makeLoadHome, loadTerminalEnv, loadStepEnv, loadSessionHome, loadStartPlaces, piFoldersOf } from '../../../electron/services/load-session';
 import { shortIdOf } from '../../../electron/services/agent-tmp';
 import { stepEnv } from '../../../electron/services/load-steps';
 import { hasPosixModes } from '../../setup/platform-limits';
@@ -50,6 +50,16 @@ import { isValidBranchName, resolveWorktreePath } from '../../../electron/utils/
  *     http://127.0.0.1:<its port>) when its arrival has one, keeps the owner's own proxy (with or without a password)
  *     in either case, or sends Tars's API and the endpoint proxy, on 127.0.0.1, through it (NO_PROXY). (The Audit's I-3
  *     on #739, written before the code:) or Node's own fetch is not told to take it (NODE_USE_ENV_PROXY=1).
+ *  8. (The sandbox plan's C5, written before the code.) A load terminal's environment does not say it is a load
+ *     session's (TARS_LOAD_SESSION=1, core/load-sandbox-env.ts), so a caller that builds it for an agent the fleet
+ *     does not know as a load agent opens it unsandboxed; or a step's says it (a step is no terminal).
+ *  9. (QA's F1 on #741, written before the code.) On macOS, /usr/bin's git, make, clang and python3 are xcrun's
+ *     shims, and xcrun keeps its lookups' cache in the account's temporary folder (confstr's DARWIN_USER_TEMP_DIR,
+ *     never TMPDIR), which the arrival's sandbox neither reads nor writes: each call of a shim, in a step or a
+ *     session, runs xcodebuild again (4.6 to 6.2 s a git call, measured on 08/12). A step's or a session's environment
+ *     names no cache xcrun can keep (xcrun_db, an absolute file), or one outside the arrival's home, or the owner's it
+ *     inherited, or a step's differs from its session's (the session would look every tool up again); or it is named
+ *     on Linux or Windows, where there is no xcrun.
  */
 
 let dir: string | undefined;
@@ -130,7 +140,12 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
       DOROTHY_AGENT_ID: 'a-1', CLAUDE_AGENT_ID: 'a-1', CLAUDE_PROJECT_PATH: '/work/atlas', CLAUDE_PROVIDER: 'qwen-code',
       QWEN_CODE_SYSTEM_SETTINGS_PATH: '/home/someone/.tars/qwen-code/a-1.json', OPENAI_BASE_URL: 'http://127.0.0.1:31417/v1', OPENAI_MODEL: 'open-coder-1',
       HOME: home, GH_CONFIG_DIR: path.join(home, '.config', 'gh'), ...git,
+      // 9: xcrun's cache, where the sandbox lets it write.
+      xcrun_db: path.join(home, '.xcrun_db'),
+      // 8: it says it is a load session's: it opens in its arrival's sandbox or not at all.
+      TARS_LOAD_SESSION: '1',
     });
+    expect(stepEnv(OWNER, home).TARS_LOAD_SESSION).toBeUndefined();
   });
 
   it('3: the same git, gh and home rules as a step\'s; a step gets nothing of a provider and CI=1', () => {
@@ -173,6 +188,20 @@ describe('the environment of a load session (the Audit\'s I-1 on #697)', () => {
     expect(stepEnv(owners, home, 41234)).toMatchObject({ ...proxied, CI: '1' });
     for (const env of [loadTerminalEnv('qwen-code', { inherited: owners, providerEnv: QWEN, home, platform: 'darwin' }), stepEnv(owners, home)]) {
       expect(Object.keys(env).filter(k => /proxy/i.test(k))).toEqual([]);
+    }
+  });
+
+  it('9: on macOS, xcrun keeps its cache in the arrival\'s home, the same file for a step and its session; none elsewhere', () => {
+    const owners = { ...OWNER, xcrun_db: '/var/folders/xy/someone/T/xcrun_db' };
+    const session = loadTerminalEnv('claude', { inherited: owners, providerEnv: {}, home, platform: 'darwin' });
+    const step = loadStepEnv(owners, home, 'darwin');
+    const db = session.xcrun_db ?? '';
+    expect(path.isAbsolute(db), 'xcrun ignores a relative xcrun_db').toBe(true);
+    expect(path.dirname(db)).toBe(home);
+    expect(step.xcrun_db).toBe(session.xcrun_db);
+    for (const platform of ['linux', 'win32'] as const) {
+      expect(loadStepEnv(owners, home, platform).xcrun_db, platform).toBeUndefined();
+      expect(loadTerminalEnv('codex', { inherited: owners, providerEnv: {}, home, platform }).xcrun_db, platform).toBeUndefined();
     }
   });
 

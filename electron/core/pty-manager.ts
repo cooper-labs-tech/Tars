@@ -1304,18 +1304,38 @@ function stillOurs(dir: string): boolean {
   }
 }
 
-function shellLine(command: string): string {
+/**
+ * A terminal's own launch folder, set at its spawn: a load arrival's, its
+ * temporary folder, the one its sandbox reads (core/agent-pty.ts). Its launch
+ * file goes there, never into the shared folder above, which its sandbox
+ * cannot read and which holds the other agents' launches.
+ */
+const launchFolders = new WeakMap<pty.IPty, string>();
+
+export function setLaunchFolder(ptyProcess: pty.IPty, dir: string): void {
+  launchFolders.set(ptyProcess, dir);
+}
+
+function shellLine(command: string, own?: string): string {
   if (!/[\t\n]/.test(command)) return command;
   const quote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
   try {
-    if (!launchDir || !stillOurs(launchDir)) {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-launch-'));
-      launchDir = dir;
-      // Removed at quit only if it is still ours: a folder somebody else put
-      // in its place is not Tars's to empty.
-      process.once('exit', () => { try { if (stillOurs(dir)) fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } });
+    let dir: string;
+    if (own !== undefined) {
+      // Its own, or none: a link put in its place is not followed.
+      if (!stillOurs(own)) throw new Error('the terminal\'s own launch folder is not a folder of its own');
+      dir = own;
+    } else {
+      if (!launchDir || !stillOurs(launchDir)) {
+        const made = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-launch-'));
+        launchDir = made;
+        // Removed at quit only if it is still ours: a folder somebody else put
+        // in its place is not Tars's to empty.
+        process.once('exit', () => { try { if (stillOurs(made)) fs.rmSync(made, { recursive: true, force: true }); } catch { /* gone */ } });
+      }
+      dir = launchDir;
     }
-    const file = path.join(launchDir, `${randomBytes(8).toString('hex')}.sh`);
+    const file = path.join(dir, `${randomBytes(8).toString('hex')}.sh`);
     fs.writeFileSync(file, `rm -f -- ${quote(file)}\n${command}\n`, { mode: 0o600, flag: 'wx' });
     return `. ${quote(file)}`;
   } catch (err) {
@@ -1342,7 +1362,7 @@ export function writeProgrammaticInput(
     // is queued here. The field is a shell line, not the Claude Code field
     // the draft model was measured against, and the shell is replaced by the
     // command a moment later, so there would be nothing to give back.
-    ptyProcess.write(shellLine(data) + '\r');
+    ptyProcess.write(shellLine(data, launchFolders.get(ptyProcess)) + '\r');
     return 'written';
   }
   const state = inputOf(ptyProcess);

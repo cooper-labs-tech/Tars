@@ -29,9 +29,20 @@ import { makeLoadHome } from '../../../electron/services/load-session';
  *      fails, `gh pr create` stops at "gh auth login"), GH_TOKEN and SSH_AUTH_SOCK must be unset, HOME must not be the
  *      owner's, and git must give no credential, from the owner's config, the system's (Xcode's names the keychain's
  *      helper) or one planted in the environment.
+ *  S8. (The sandbox plan's C1 and C5, written before the code.) A step runs as its line alone, not as its arrival's
+ *      sandbox says (load-sandbox.ts: sandbox-exec and the arrival's profile): what the wrap it is given names must be
+ *      what runs, the line inside it.
+ *  S9. A step given no wrap runs anyway, unsandboxed: it must not start at all, and say why.
+ *
+ * S7's time (QA's F1 on #741): on macOS a step's xcrun keeps its cache in the arrival's home (load-session.test.ts 9),
+ * new with the arrival, so the step's first git looks git up with xcodebuild, twice: 2.4 to 3.9 s for S7 alone, against
+ * 0.4 to 1.1 s on the account's own cache before (08/12), and past vitest's 5 s under the whole suite's load. Each
+ * arrival pays that once; S7 has 30 s, its step's cap.
  */
 
 const NODE = JSON.stringify(process.execPath);
+/** The cases below test the step itself: its wrap runs it as it is (S8 and S9 test the wrap). */
+const asIs = (file: string, args: string[]) => ({ file, args });
 const node = (code: string) => `${NODE} -e ${JSON.stringify(code)}`;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -45,13 +56,13 @@ afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe('a load task\'s step', () => {
   it('S1. gives its exit code; non-zero is not zero', async () => {
-    expect(await runStep({ command: node('process.exit(0)'), cwd: dir, env: stepEnv(process.env, home), capMs: 20_000 })).toMatchObject({ exitCode: 0, atCap: false, aborted: false });
-    expect(await runStep({ command: node('process.exit(3)'), cwd: dir, env: stepEnv(process.env, home), capMs: 20_000 })).toMatchObject({ exitCode: 3, atCap: false });
+    expect(await runStep({ command: node('process.exit(0)'), cwd: dir, env: stepEnv(process.env, home), wrap: asIs,capMs: 20_000 })).toMatchObject({ exitCode: 0, atCap: false, aborted: false });
+    expect(await runStep({ command: node('process.exit(3)'), cwd: dir, env: stepEnv(process.env, home), wrap: asIs,capMs: 20_000 })).toMatchObject({ exitCode: 3, atCap: false });
   });
 
   it('S2. runs with its standard input closed: a step reading it gets its end at once', async () => {
     const started = Date.now();
-    const r = await runStep({ command: node("process.stdin.on('data',()=>{}).on('end',()=>process.exit(7))"), cwd: dir, env: stepEnv(process.env, home), capMs: 20_000 });
+    const r = await runStep({ command: node("process.stdin.on('data',()=>{}).on('end',()=>process.exit(7))"), cwd: dir, env: stepEnv(process.env, home), wrap: asIs,capMs: 20_000 });
     expect(r).toMatchObject({ exitCode: 7, atCap: false });
     expect(Date.now() - started).toBeLessThan(10_000);
   });
@@ -59,7 +70,7 @@ describe('a load task\'s step', () => {
   it.skipIf(process.platform === 'win32')('S3. at its cap, its whole tree goes, what it started too', async () => {
     const child = "require('fs').writeFileSync('grandchild.pid', String(process.pid)); setInterval(()=>{}, 1000)";
     const parent = `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: 'ignore' }); setInterval(()=>{}, 1000)`;
-    const r = await runStep({ command: node(parent), cwd: dir, env: stepEnv(process.env, home), capMs: 1500 });
+    const r = await runStep({ command: node(parent), cwd: dir, env: stepEnv(process.env, home), wrap: asIs,capMs: 1500 });
     expect(r).toMatchObject({ atCap: true, aborted: false });
     const grandchild = Number(fs.readFileSync(path.join(dir, 'grandchild.pid'), 'utf8'));
     expect(grandchild).toBeGreaterThan(0);
@@ -83,13 +94,15 @@ describe('a load task\'s step', () => {
       HOME: home, GH_CONFIG_DIR: path.join(home, '.config', 'gh'), CI: '1',
       GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'url.tars-load-push-blocked://.pushInsteadOf', GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: 'credential.helper', GIT_CONFIG_VALUE_1: '',
+      // On macOS, xcrun's cache in the home (load-session.test.ts 9).
+      ...(process.platform === 'darwin' ? { xcrun_db: path.join(home, '.xcrun_db') } : {}),
     });
   });
 
   it('S4. a step sees that environment', async () => {
     const r = await runStep({
       command: node("require('fs').writeFileSync('env.json', JSON.stringify(process.env))"), cwd: dir,
-      env: stepEnv({ ...process.env, CLAUDE_MGR_API_TOKEN: 'planted-token' }, home), capMs: 20_000,
+      env: stepEnv({ ...process.env, CLAUDE_MGR_API_TOKEN: 'planted-token' }, home), capMs: 20_000, wrap: asIs,
     });
     expect(r.exitCode).toBe(0);
     const seen = fs.readFileSync(path.join(dir, 'env.json'), 'utf8');
@@ -100,13 +113,13 @@ describe('a load task\'s step', () => {
   it('S5. runs in the worktree it is given', async () => {
     const work = path.join(dir, 'work');
     fs.mkdirSync(work);
-    await runStep({ command: node("require('fs').writeFileSync('here.txt', process.cwd())"), cwd: work, env: stepEnv(process.env, home), capMs: 20_000 });
+    await runStep({ command: node("require('fs').writeFileSync('here.txt', process.cwd())"), cwd: work, env: stepEnv(process.env, home), wrap: asIs,capMs: 20_000 });
     expect(fs.realpathSync(fs.readFileSync(path.join(work, 'here.txt'), 'utf8'))).toBe(fs.realpathSync(work));
   });
 
   it.skipIf(process.platform === 'win32')('S6. a stop ends it, its tree too', async () => {
     const ac = new AbortController();
-    const running = runStep({ command: node("require('fs').writeFileSync('me.pid', String(process.pid)); setInterval(()=>{}, 1000)"), cwd: dir, env: stepEnv(process.env, home), capMs: 60_000, signal: ac.signal });
+    const running = runStep({ command: node("require('fs').writeFileSync('me.pid', String(process.pid)); setInterval(()=>{}, 1000)"), cwd: dir, env: stepEnv(process.env, home), wrap: asIs,capMs: 60_000, signal: ac.signal });
     await expect.poll(() => fs.existsSync(path.join(dir, 'me.pid')), { timeout: 5000 }).toBe(true);
     ac.abort();
     expect(await running).toMatchObject({ aborted: true, atCap: false });
@@ -149,6 +162,7 @@ describe('a load task\'s step', () => {
     const r = await runStep({
       command: `sh ${JSON.stringify(script)} ${JSON.stringify(probe)}`, cwd: work, capMs: 30_000,
       env: stepEnv({ ...process.env, HOME: owner, GH_TOKEN: 'gh-planted', GITHUB_TOKEN: 'gh-planted-2', SSH_AUTH_SOCK: path.join(dir, 'agent.sock'), GIT_CONFIG_SYSTEM: path.join(dir, 'system-gitconfig') }, home),
+      wrap: asIs,
     });
     expect(r.exitCode).toBe(0);
     const lines = fs.readFileSync(probe, 'utf8').split('\n');
@@ -163,5 +177,20 @@ describe('a load task\'s step', () => {
       expect(seen['gh-pr-create']).toBe('4');
       expect(seen['gh-pr-create-says']).toBe('login');
     }
+  }, 30_000);
+
+  it.skipIf(process.platform === 'win32')('S8. runs what its wrap names, the line inside it', async () => {
+    const wrap = (file: string, args: string[]) => ({ file: '/usr/bin/env', args: ['TARS_WRAPPED=1', file, ...args] });
+    const r = await runStep({ command: node("require('fs').writeFileSync('wrapped.txt', process.env.TARS_WRAPPED || 'no')"), cwd: dir, env: stepEnv(process.env, home), capMs: 20_000, wrap });
+    expect(r.exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(dir, 'wrapped.txt'), 'utf8')).toBe('1');
+  });
+
+  it('S9. given no wrap, or a wrap that refuses, does not start, and its result says why', async () => {
+    const o = { command: node("require('fs').writeFileSync('ran.txt', 'yes')"), cwd: dir, env: stepEnv(process.env, home), capMs: 20_000 };
+    expect(await runStep(o as Parameters<typeof runStep>[0])).toMatchObject({ exitCode: null, refused: expect.stringMatching(/sandbox/) });
+    const refusing = () => { throw new Error('Load windows run in a sandbox, which Tars has on macOS'); };
+    expect(await runStep({ ...o, wrap: refusing })).toMatchObject({ exitCode: null, atCap: false, aborted: false, refused: expect.stringContaining('which Tars has on macOS') });
+    expect(fs.existsSync(path.join(dir, 'ran.txt'))).toBe(false);
   });
 });

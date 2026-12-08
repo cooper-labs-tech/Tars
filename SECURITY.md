@@ -1286,8 +1286,8 @@ proposes the windows, each checked against that approval before it runs.
     refused, by design. An allowed host is a channel both ways: a package registry takes uploads too. The proxy checks
     the TLS name, not what goes inside TLS: a front that routes by an inner Host header, a server that answers for
     other names on the same connection (HTTP/2 coalescing), or a name changed after a HelloRetryRequest can reach
-    another site, always at the checked address of a listed host. Until the sandbox is in, a process that ignores the
-    proxy variables still reaches the network on its own: the variables are the arrival's route, not yet its wall.
+    another site, always at the checked address of a listed host. The variables are the arrival's route; its sandbox
+    (below) is its wall: a process that ignores them reaches nothing.
   - Its `HOME` is the arrival's own folder beside its worktree, made fresh before its setup and removed with it (a link
     put in its place is removed, never followed). The owner's dotfiles, gh's stored login, `~/.npmrc`, `~/.aws`,
     `~/.docker`, `~/.netrc`, `~/.gitconfig` and the login shell's profile are not read. Windows' profile folders are in
@@ -1302,15 +1302,46 @@ proposes the windows, each checked against that approval before it runs.
   - git reads no system config (Xcode's names the keychain's credential helper), uses no credential helper, prompts
     for nothing, and every push goes to a helper that does not exist (`GIT_CONFIG_*`, an empty `pushInsteadOf`), never
     through a git config or a hook.
-  - It is a guard against the use of a login by default, not a sandbox. A process of the owner's user can still, on
-    purpose: read the account's files (the owner's home is known to it, and `ssh` finds its keys from the account, not
-    from `HOME`), read its login keychain (`security`, where gh may keep its token), reach the network, and drop its
-    own environment. Nothing here stops a deploy a session makes that way. The no-memory rule has the
-  same limit: Tars and each CLI hand a load session nothing an earlier session wrote (no memory block, none of Tars's
-  MCP servers, no room, the CLI's own memory switched off), but a load agent in bypass can still read or write any
-  file its user can on purpose (`~/.tars`, `~/.claude`, a global `AGENTS.md`). The hash of its starting context in
-  its trace (the prompt and the instruction files its CLI loads at every start) shows such a file changed between two
-  sessions; it stops nothing. The worktrees Tars removes are only those its private state
+  - On macOS, `/usr/bin`'s git, make, clang and python3 are shims of xcrun, which keeps its lookups' cache in the home
+    (`xcrun_db`). The account's own cache, in its temporary folder, is neither read nor written from inside: an arrival
+    cannot point the owner's `git` at a program of its own. Without a cache it can write, each call looked its tool up
+    again with xcodebuild (4.6 to 6.2 s a git call, measured on 08/12).
+  - The environment is a guard against the use of a login by default; the sandbox is what holds against a process that
+    drops it on purpose. Every process of an arrival runs in a sandbox made for that arrival alone
+    (`services/load-sandbox.ts`, the sandbox plan's C1 and C5): each setup line and its test, and its load agent's
+    terminal, so its CLI, its tools and its hooks. On macOS it is `sandbox-exec` with a profile passed on its command
+    line, Codex's base policy (deny by default; `services/load-sandbox-base.ts`, Apache License 2.0) less the owner's
+    preferences, audio, power management, trustd and notifyd, then the arrival's own rules:
+    - it reads its worktree, its home, its temporary folder, its toolchain (the folders on its PATH, its CLI's package,
+      node's, the hooks), and of the project's `.git` only what its git needs: the config and the files it includes,
+      the objects and refs, its own worktree's index and HEAD, and its branch's log. The owner's home, the project's own
+      checkout, another worktree and another project are not readable, nor is a path's existence beyond the way to
+      those;
+    - it writes its worktree, its home, its temporary folder and its git index: `git status`, `log` and `diff` answer,
+      `git add` and `commit` do not (Tars reads the change from the worktree);
+    - it reaches TCP on three loopback ports, one rule each: its own egress proxy, the endpoint proxy and Tars's API.
+      Nothing else: not another arrival's proxy, not a host's address directly, no UDP (no DNS of its own: its
+      clients name hosts to the proxy), no ICMP, no listening socket, no Unix socket (an SSH agent, Docker's), no
+      socket of the system's or routing's;
+    - LaunchServices, Apple Events, job creation, signals outside the sandbox, the system's resolver, nsurlsessiond and
+      distributed notifications are refused.
+    Measured on macOS 26.6.1 (reports' `measure4`, and `__tests__/electron/services/load-sandbox.test.ts` and
+    `e2e/load-window-sandbox.spec.ts` from inside a session and a setup line): each of those escapes refused, each
+    going through unsandboxed; node, git, `npm install` and `npm test` through the egress proxy, and a full session of
+    codex, qwen-code, pi and opencode, working. What it does not hold: the project's whole history, every branch, is
+    readable (its objects and refs); an allowed host is a channel both ways; `sandbox-exec` is deprecated by Apple,
+    and a Mac without it, or that refuses the profile, runs no arrival. A load session runs as the owner's macOS user,
+    so it shares that user's view of the machine's running processes: the profile limits what it can reach, not what
+    it can see of them. On Windows and Linux no load window runs: a
+    step or a terminal of an arrival is refused there, never started unsandboxed. A load agent opens no terminal at
+    its creation: its first is its arrival's, at its launch. Tars decides it in `spawnAgentPty`, the one function
+    that starts an agent's terminal, from the agent's record and from the environment Tars built for it
+    (`core/load-sandbox-env.ts`): either says load, and there is no arrival's sandbox, and nothing opens.
+  - The no-memory rule: Tars and each CLI hand a load session nothing an earlier session wrote (no memory block, none
+  of Tars's MCP servers, no room, the CLI's own memory switched off), and its sandbox keeps it from `~/.tars` (but its
+  own temporary folder, emptied before its setup, and the settings Tars writes there for its CLI), `~/.claude` and a
+  global `AGENTS.md`. The hash of its starting context in its trace (the prompt and the instruction
+  files its CLI loads at every start) shows such a file changed between two sessions. The worktrees Tars removes are only those its private state
   (`~/.tars-private/load-run-state.json`) names, never one a record or a name pattern points at, and never through a
   link: a link a session put in its worktree's place is removed as a link, and a path that reaches elsewhere through a
   link above it is not handed to git, which would follow it.

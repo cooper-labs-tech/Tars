@@ -374,6 +374,12 @@ export interface AgentStatus {
    * with it: its terminal's network (services/load-session.ts egressEnv). Main process only.
    */
   loadEgressPort?: number;
+  /**
+   * A load agent's arrival's git, from the record Tars took at `worktree add` (services/load-engine.ts), set with its
+   * worktree and removed with it: what its terminal's sandbox reads of the project's `.git`
+   * (services/load-sandbox.ts). Main process only.
+   */
+  loadGit?: { adminDir: string; commonDir: string; branch: string };
 }
 
 /**

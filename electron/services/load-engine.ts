@@ -8,6 +8,7 @@ import { LOAD_HARNESSES, type LoadHarness, type LoadTask } from './load-pool';
 import { windowBoundAt, type LoadArrival, type LoadBlockReason, type LoadRunAgent, type LoadTestResult } from './load-run-record';
 import { loadBranchOf, loadHomeOf, makeLoadHome } from './load-session';
 import type { StepResult } from './load-steps';
+import type { ArrivalGit } from './load-sandbox';
 
 /**
  * The load window's engine (trace feature C3, part 2): an approved run's arrivals at their time, each admitted or
@@ -86,7 +87,7 @@ export interface LoadEngineDeps {
    * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts); its terminal's network is
    * the arrival's egress proxy, on `egressPort`.
    */
-  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean; egressPort: number }): void;
+  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean; egressPort: number; git: ArrivalGit }): void;
   /** An egress proxy for one arrival, letting its task's hosts through and no other (egress-proxy.ts). */
   startEgress(allow: string[]): Promise<{ port: number; close(): void }>;
   /**
@@ -118,9 +119,10 @@ export interface LoadEngineDeps {
   };
   /**
    * Runs one step of a task, a setup line or its test_cmd (load-steps.ts, in a step's environment, `home` its HOME,
-   * its network the arrival's egress proxy on `egressPort`).
+   * its network the arrival's egress proxy on `egressPort`), in the arrival's sandbox (load-sandbox.ts: `git` the git
+   * dirs Tars recorded, the agent's own temporary folder its TMPDIR); `refused` when it could not start there.
    */
-  runStep(o: { command: string; cwd: string; home: string; capMs: number; signal: AbortSignal; egressPort?: number }): Promise<StepResult>;
+  runStep(o: { command: string; cwd: string; home: string; capMs: number; signal: AbortSignal; egressPort?: number; agentId: string; git: ArrivalGit }): Promise<StepResult>;
   /** The free disk, in GB (health/machine.ts), and the floor under which the run stops (the heavy runs' floor). */
   freeDiskGb(): number | null;
   diskFloorGb(): number;
@@ -165,6 +167,15 @@ function gitRecordOf(worktree: string): GitRecord | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The arrival's git as its sandbox reads it (load-sandbox.ts): the admin folder and the common dir from the record
+ * taken at `worktree add`, never from the worktree's `.git`, which a setup line or the session can rewrite.
+ */
+function gitOf(m: Made): ArrivalGit | undefined {
+  if (!m.git) return undefined;
+  return { adminDir: m.git.dir, commonDir: path.resolve(m.git.dir, m.git.commondir.trim()), branch: m.branch };
 }
 
 /** Whether a worktree's git still reads as recorded: its gitfile, its admin folder (a real one), its two files. */
@@ -312,6 +323,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     if (!intact(s.made)) return { result: 'not_run', reason: 'worktree_moved' };
     const home = stepHome(s.made);
     if (!home) return { result: 'not_run', reason: 'no_home' };
+    const git = gitOf(s.made);
+    if (!git) return { result: 'not_run', reason: 'no_sandbox' };
     const capMs = s.task.time_cap_min * deps.minuteMs;
     const ac = new AbortController();
     const untrack = track(s.runId, ac);
@@ -320,7 +333,12 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       if (ac.signal.aborted) { got.lease?.release(); return { result: 'not_run', reason: 'stopped', slotWaitMs: got.waitedMs }; }
       if (!got.lease) return { result: 'not_run', reason: 'heavy_slot', slotWaitMs: got.waitedMs };
       try {
-        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, home, capMs, signal: ac.signal, egressPort: s.egress?.port });
+        const r = await deps.runStep({ command: s.task.test_cmd, cwd: s.made.path, home, capMs, signal: ac.signal, egressPort: s.egress?.port, agentId: s.made.agentId, git });
+        // Its sandbox refused it (load-sandbox.ts): it never ran.
+        if (r.refused) {
+          console.error(`[load] the test of ${s.made.branch} did not start: ${r.refused}`);
+          return { result: 'not_run', reason: 'no_sandbox', slotWaitMs: got.waitedMs };
+        }
         const timed = { slotWaitMs: got.waitedMs, durationMs: r.durationMs };
         if (r.aborted) return { result: 'not_run', reason: 'stopped', ...timed };
         if (r.atCap) return { result: 'failed', atCap: true, ...timed };
@@ -620,7 +638,8 @@ export function createLoadEngine(deps: LoadEngineDeps) {
     }
     try {
       makeLoadHome(loadHomeOf(where), { fresh: true });
-      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false, egressPort: s.egress.port });
+      // Its sandbox's git from the record just taken (gitOf), not from the worktree's .git.
+      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false, egressPort: s.egress.port, git: gitOf(made)! });
     } catch (err) {
       lease?.release();
       console.error(`[load] arrival ${planned.n} of ${runId}: ${agent.id} not prepared: ${(err as Error).message}`);
@@ -650,9 +669,15 @@ export function createLoadEngine(deps: LoadEngineDeps) {
             await end(s, 'error', `no home for setup line ${i + 1}`);
             return;
           }
-          const r = await deps.runStep({ command: task.setup[i], cwd: where, home, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal, egressPort: s.egress.port });
+          const r = await deps.runStep({ command: task.setup[i], cwd: where, home, capMs: Math.max(0, deadline - deps.now()), signal: s.ac.signal, egressPort: s.egress.port, agentId: agent.id, git: gitOf(made)! });
           // A stop of the run ended the task meanwhile (end() records the line it was at).
           if (r.aborted || open.get(agent.id) !== s) return;
+          // Its sandbox refused it (load-sandbox.ts): nothing ran, and nothing of the arrival will.
+          if (r.refused) {
+            s.arrival = { ...s.arrival, setup: { result: 'failed', lines, line: i + 1, durationMs: deps.now() - startedAt } };
+            await end(s, 'error', `setup line ${i + 1} could not start in its sandbox: ${r.refused}`);
+            return;
+          }
           if (r.atCap || r.exitCode !== 0) {
             s.arrival = { ...s.arrival, setup: { result: r.atCap ? 'at_cap' : 'failed', lines, line: i + 1, ...(r.exitCode !== null && !r.atCap ? { exitCode: r.exitCode } : {}), durationMs: deps.now() - startedAt } };
             await end(s, 'error', r.atCap ? `setup line ${i + 1} reached the ${SETUP_CAP_MIN}-minute cap` : `setup line ${i + 1} exited ${r.exitCode ?? 'without a code'}`);

@@ -168,6 +168,9 @@ process.exit(1);
         NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: port, DOROTHY_E2E: '1', DOROTHY_E2E_GH: gh, DOROTHY_E2E_LOAD_MINUTE_MS: '5000',
         // What the owner's own shell hands Tars: no load session may see them (8).
         GH_TOKEN: 'planted-gh-token', GITHUB_TOKEN: 'planted-github-token', NPM_TOKEN: 'planted-npm-token', SSH_AUTH_SOCK: path.join(home, 'planted-agent.sock'),
+        // The spec's own files, opened to the arrival's sandbox (a test build's only): the probe and what it writes, the
+        // fake CLI, its module and its log. Everything the probe tries is outside them.
+        DOROTHY_E2E_LOAD_SANDBOX_OPEN: [probe, probeOut, `${probeOut}.pr`, path.join(home, 'bin'), fakeLog, path.resolve('e2e')].join(path.delimiter),
       },
     });
     const appLog = test.info().outputPath('app.log');

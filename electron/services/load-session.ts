@@ -8,6 +8,7 @@ import { tarsMcpServerNames } from './mcp-roles';
 import { TMP_ROOT, shortIdOf } from './agent-tmp';
 import { piSessionDir } from './pi-sessions';
 import { DATA_DIR } from '../constants';
+import { LOAD_SESSION_MARK } from '../core/load-sandbox-env';
 
 /**
  * What a load task's session is given (trace feature C3, part 2): the branch of its worktree, the environment that
@@ -302,9 +303,11 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
  * - git reads no system config (GIT_CONFIG_NOSYSTEM: Xcode's names the keychain's helper, osxkeychain, measured on
  *   01/12), uses no credential helper (an empty `credential.helper` after any other: a `.gitconfig` a session writes
  *   in its home included), prompts for nothing, and pushes nothing (the push block above).
- * It is a guard against the use of a login by default, not a sandbox: a process of the owner's user can still read
- * the account's files, ssh's keys (ssh finds its folder from the account, not from HOME) and its login keychain on
- * purpose (SECURITY.md).
+ * - On macOS, xcrun keeps its cache in the home (xcrun_db), which the arrival's sandbox writes, and not in the
+ *   account's temporary folder, which it does not.
+ * It is a guard against the use of a login by default: what holds against a process that drops it on purpose (reads
+ * the account's files, ssh's keys, which ssh finds from the account and not from HOME, or its login keychain) is the
+ * arrival's sandbox (load-sandbox.ts, SECURITY.md).
  */
 const KEPT = new Set(['PATH', 'LANG', 'LANGUAGE', 'TERM', 'COLORTERM', 'TZ', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']);
 /** Windows' own, which its programs need to run (compared in capitals: Windows' names are in any case). */
@@ -343,6 +346,10 @@ function imposedEnv(home: string, platform: NodeJS.Platform): Record<string, str
     GIT_CONFIG_VALUE_0: '',
     GIT_CONFIG_KEY_1: 'credential.helper',
     GIT_CONFIG_VALUE_1: '',
+    // xcrun's cache in the home, where the arrival's sandbox writes: /usr/bin's git, make, clang and python3 are its
+    // shims, and it keeps the cache in the account's temporary folder (DARWIN_USER_TEMP_DIR, never TMPDIR), which the
+    // sandbox neither reads nor writes, so each call ran xcodebuild again (4.6 to 6.2 s a git call, measured on 08/12).
+    ...(platform === 'darwin' ? { xcrun_db: join(home, '.xcrun_db') } : {}),
   };
 }
 
@@ -421,6 +428,8 @@ export function loadTerminalEnv(provider: string, o: {
     ...keptOf(o.inherited, platform), ...fromProvider, ...pinned, ...imposedEnv(o.home, platform),
     ...opencodeLoadEnv(provider, fromProvider, { instructionFiles: o.instructionFiles }),
     ...egressEnv(o.egressPort),
+    // A load session's: it opens in its arrival's sandbox or not at all, whoever spawns it (core/load-sandbox-env.ts).
+    [LOAD_SESSION_MARK]: '1',
   };
 }
 

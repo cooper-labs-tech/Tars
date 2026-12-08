@@ -32,7 +32,9 @@ import * as path from 'node:path';
  * L1. (Trace feature C3, part 2, 27/11, written before its code.) A load agent is made by the window's form (its
  *     `load` taken from the window), or the load window makes its agents another way than the window's own creation.
  *     The creation is one function (core/agent-create.ts): the window's handler drops `load`, the registered creation
- *     keeps it, and both make the same record and terminal.
+ *     keeps it, and both make the same record and terminal. (The sandbox plan's C5, sandbox slice 6, after its code: the
+ *     suite found this case still expecting the old terminal.) A load agent's creation opens no terminal: its first is
+ *     its arrival's, opened in its sandbox at its launch (core/load-sandbox-env.ts).
  */
 
 const { tmpHome } = vi.hoisted(() => ({
@@ -341,14 +343,16 @@ describe('one orchestrator per project', () => {
 });
 
 describe('a load agent (L1)', () => {
-  it('is never made by the window\'s form; the one creation makes it for the load window, the same record and terminal', async () => {
+  it('is never made by the window\'s form; the one creation makes it for the load window, the same record, and no terminal', async () => {
     const before = spawned.length;
     const fromForm = await create({ name: 'Load 1', load: true });
     expect(agents.get(fromForm.id)!.load).toBeUndefined();
+    expect(spawned.length).toBe(before + 1);
     const { createAgent } = await import('../../../electron/core/agent-create');
     const made = await createAgent({ projectPath: project, skills: [], name: 'Load 2', load: true });
     expect(agents.get(made.id)).toMatchObject({ load: true, name: 'Load 2', role: 'worker', projectPath: project });
-    expect(spawned.length).toBe(before + 2);
+    expect(agents.get(made.id)!.ptyId).toBeUndefined();
+    expect(spawned.length).toBe(before + 1);
   });
 });
 

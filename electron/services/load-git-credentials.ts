@@ -150,6 +150,37 @@ export function includeTarget(value: string, file: string, o: { platform?: NodeJ
   return p.resolve(p.dirname(file), value);
 }
 
+/** An include's key, as git lists it: include.path, or includeIf.<condition>.path whatever its condition. */
+const isInclude = (key: string) => key === 'include.path' || (key.startsWith('includeif.') && key.endsWith('.path'));
+
+/**
+ * The files git applies as includes of `files` (an arrival's `config` and its worktree's `config.worktree`), followed
+ * in turn, a missing one listed too (git looks it up, so an arrival's sandbox must let it see the file is not there;
+ * load-sandbox.ts): what that sandbox reads besides `config`. The window's start has already refused a project whose
+ * files hold a credential (gitCredentialKeys). `run` is git, synchronous (`config --file <f> --no-includes`); one
+ * include Tars cannot resolve as git does throws (includeTarget), and so does a list longer than any repository's.
+ */
+export function gitConfigIncludes(files: string[], run: (args: string[]) => string, o: { home?: string; user?: string } = {}): string[] {
+  const queue = [...files];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < queue.length; i++) {
+    const file = queue[i];
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (seen.size > MAX_FILES) throw new Error('more config files than Tars reads');
+    if (!there(file)) continue;
+    for (const entry of run(['config', '--file', file, '--no-includes', '--null', '--list']).split('\0')) {
+      const cut = entry.indexOf('\n');
+      if (cut < 0 || !isInclude(entry.slice(0, cut))) continue;
+      const target = includeTarget(entry.slice(cut + 1), file, o);
+      if (!out.includes(target)) out.push(target);
+      queue.push(target);
+    }
+  }
+  return out;
+}
+
 export async function gitCredentialKeys(project: string, git: GitRun): Promise<string[]> {
   // The common dir: a linked worktree's own folder is under its worktrees, read with the rest.
   const said = (await git(project, ['rev-parse', '--git-common-dir'])).trim();

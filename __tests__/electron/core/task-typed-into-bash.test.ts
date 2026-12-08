@@ -20,7 +20,7 @@ vi.mock('fs', async importOriginal => {
 vi.setConfig({ testTimeout: 20_000 });
 vi.mock('electron', () => ({ BrowserWindow: vi.fn() }));
 
-import { writeProgrammaticInput } from '../../../electron/core/pty-manager';
+import { writeProgrammaticInput, setLaunchFolder } from '../../../electron/core/pty-manager';
 import type { IPty } from 'node-pty';
 
 /**
@@ -56,6 +56,12 @@ import type { IPty } from 'node-pty';
  *    the shell reads it (reproduced). Before each reuse, the folder must be a
  *    directory and not a link, owned by this user, and closed to others;
  *    otherwise a new one is made, and the one found is left untouched.
+ * 8. (The load-window sandbox plan's C5, written before the code.) A terminal
+ *    opened in a load arrival's sandbox is handed its launch file in Tars's
+ *    shared launch folder, which its sandbox cannot read (and which holds the
+ *    other agents' launches): its CLI never runs. Given a folder of its own
+ *    (setLaunchFolder, its temporary folder), the file must go there and
+ *    nowhere else; and a folder of its own replaced by a link is not followed.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-task-bash-'));
@@ -197,5 +203,35 @@ describe.skipIf(skipOnWindows(NO_TYPED_LAUNCH))('the launch folder, before it is
   it('7. is used again when it is still ours', () => {
     const first = folderOf(typedFor("cd '/tmp' && cli 'a\tb'"));
     expect(folderOf(typedFor("cd '/tmp' && cli 'c\td'"))).toBe(first);
+  });
+});
+
+describe.skipIf(skipOnWindows(NO_TYPED_LAUNCH))('a sandboxed terminal\'s launch (8)', () => {
+  const typedInto = (own: string, command: string) => {
+    const writes: string[] = [];
+    const pty = { write: (data: string) => { writes.push(data); } } as unknown as IPty;
+    setLaunchFolder(pty, own);
+    writeProgrammaticInput(pty, command);
+    return writes.join('');
+  };
+
+  it('8. its launch file goes in the folder it was given, and only there', () => {
+    const own = fs.mkdtempSync(path.join(tmp, 'own-'));
+    const shared = path.dirname(typedFor("cd '/tmp' && cli 'x\ty'").match(/'([^']+)'/)![1]);
+    const sharedBefore = fs.readdirSync(shared).length;
+    const typed = typedInto(own, "cd '/tmp' && cli 'a\nb'");
+    const file = typed.match(/'([^']+)'/)![1];
+    expect(path.dirname(file)).toBe(own);
+    expect(fs.readFileSync(file, 'utf8')).toContain("cli 'a\nb'");
+    expect(fs.readdirSync(shared).length).toBe(sharedBefore);
+  });
+
+  it('8. a folder of its own replaced by a link is not followed', () => {
+    const own = fs.mkdtempSync(path.join(tmp, 'own-'));
+    const elsewhere = fs.mkdtempSync(path.join(tmp, 'elsewhere-'));
+    fs.rmSync(own, { recursive: true, force: true });
+    fs.symlinkSync(elsewhere, own);
+    typedInto(own, "cd '/tmp' && cli 'c\nd'");
+    expect(fs.readdirSync(elsewhere)).toEqual([]);
   });
 });
