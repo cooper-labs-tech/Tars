@@ -13,6 +13,13 @@
  * the anchor, the manifest and every file before its first window (electron/core/packaged-integrity.ts), and the
  * release gate reads the anchor back (scripts/packaged-hardening.mjs).
  *
+ * On macOS the manifest leaves out Mach-O files (the native modules, spawn-helper, the dylibs), told by their magic
+ * bytes: the Developer ID signing rewrites each of them after afterPack (measured by the Audit on #864: re-signing
+ * pty.node changes its SHA-256), so a hash taken here would never match a signed build. Their own signatures cover
+ * them: the app's signature seals the nested code, and library validation checks each at load (allow-jit alone, so it
+ * is on). On Windows and Linux they stay in the manifest; a Windows build signed later with Authenticode would rewrite
+ * its .node and .dll files the same way, and would have to leave them out too (SECURITY.md says so).
+ *
  * A first version wrote the manifest before packing, from the project's files; the first pack refused it, rightly:
  * electron-builder's smart unpack takes out every package with a native binary (here @img/sharp-*), decided from the
  * packed file set. Hashing what was packed cannot miss one. Its failures: __tests__/scripts/packaged-hardening.test.ts.
@@ -37,7 +44,7 @@ function walk(dir, out, rel = '') {
 
 /** What was packed outside the archive, keyed by its path in the resources folder: app.asar.unpacked/... and each
  * extraResources' "to". */
-function packedFiles(resources, build) {
+function packedFiles(resources, build, platform = process.platform) {
   const packed = new Map();
   const files = [];
   walk(path.join(resources, 'app.asar.unpacked'), files);
@@ -54,10 +61,25 @@ function packedFiles(resources, build) {
       packed.set(to, dest);
     }
   }
+  if (platform === 'darwin' || platform === 'mas') {
+    for (const [key, file] of [...packed]) if (isMachO(file)) packed.delete(key);
+  }
   return packed;
 }
 
 const sha256 = (body) => createHash('sha256').update(body).digest('hex');
+
+/** Mach-O, thin (32 or 64 bit, either byte order) or universal: what codesign signs in place. */
+const MACHO = new Set(['feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe', 'bebafeca']);
+function isMachO(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(4);
+    return fs.readSync(fd, head, 0, 4, 0) === 4 && MACHO.has(head.toString('hex'));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 /** The manifest's JSON, keys sorted, so the same files always give the same bytes. */
 function manifestText(packed) {
@@ -76,7 +98,7 @@ function resourcesDir(context) {
 /** electron-builder's afterPack, before the fuses and the signature: writes the manifest, and on macOS its anchor. */
 async function afterPack(context, run = execFileSync) {
   const resources = resourcesDir(context);
-  const packed = packedFiles(resources, context.packager.config);
+  const packed = packedFiles(resources, context.packager.config, context.electronPlatformName);
   const text = manifestText(packed);
   fs.writeFileSync(path.join(resources, MANIFEST), text);
   if (context.electronPlatformName === 'darwin' || context.electronPlatformName === 'mas') {
@@ -85,4 +107,4 @@ async function afterPack(context, run = execFileSync) {
   console.log(`  • unpacked-manifest: ${packed.size} files outside the archive hashed into ${MANIFEST}`);
 }
 
-module.exports = { MANIFEST, ANCHOR_KEY, packedFiles, manifestText, resourcesDir, afterPack, sha256 };
+module.exports = { MANIFEST, ANCHOR_KEY, packedFiles, manifestText, resourcesDir, afterPack, sha256, isMachO };

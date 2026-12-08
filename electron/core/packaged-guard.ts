@@ -9,6 +9,7 @@ import { anchoredManifest, enforcePackagedIntegrity } from './packaged-integrity
  * the archive, in the resources folder, and on macOS Info.plist names its hash (scripts/unpacked-manifest.cjs).
  */
 const read = (file: string) => fs.readFileSync(file);
+const t0 = Date.now();
 const loaded = app.isPackaged ? anchoredManifest(process.platform, process.resourcesPath, read) : { manifest: null };
 
 enforcePackagedIntegrity({
@@ -23,3 +24,9 @@ enforcePackagedIntegrity({
   // Written to stderr first: the box waits for a click, and whoever started Tars from a terminal reads why there.
   showError: (title, body) => { console.error(`[packaged-guard] ${title}: ${body}`); dialog.showErrorBox(title, body); },
 });
+
+// What the check cost, said once (the Audit's N1 on #864): every file outside the archive is read and hashed.
+if (app.isPackaged && loaded.manifest && typeof loaded.manifest === 'object') {
+  const files = Object.keys((loaded.manifest as { files?: Record<string, string> }).files ?? {}).length;
+  console.log(`[packaged-guard] checked ${files} files in ${Date.now() - t0} ms`);
+}

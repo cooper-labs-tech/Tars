@@ -91,7 +91,26 @@ release (the Audit's H1 to H8 on #591):
   hash goes into `Info.plist` (`TarsUnpackedManifestSHA256`) before signing, beside
   `ElectronAsarIntegrity`, so the signature seals both. A packaged build checks that
   hash, then every file, before its first window, and quits naming what differs
-  (`core/packaged-integrity.ts`).
+  (`core/packaged-integrity.ts`). It logs how many files it checked and how long it
+  took.
+  - **On macOS the Mach-O files are left out of the manifest** (the native modules,
+    `spawn-helper`, sharp's dylibs): the Developer ID signing rewrites each of them
+    after the manifest is written. Their own signatures cover them: the app's
+    signature seals the nested code, and library validation checks each one when it
+    loads (`allow-jit` alone, so library validation is on).
+  - **On Windows and Linux they stay in the manifest.** A Windows build signed later
+    with Authenticode would rewrite its `.node` and `.dll` files the same way, and
+    would have to leave them out too.
+- **No compiled-code cache in a packaged build:** Node's compile cache
+  (`core/compile-cache.ts`) and Chromium's Code Cache for `app://` both live in
+  userData, which any process of the account writes, with entries keyed by checks
+  anyone can recompute. An entry planted there would run in Tars's main process, or in
+  the window that holds the whole `electronAPI`, at the next start, past the archive
+  check. Both are off in a packaged build; a development build keeps the compile
+  cache.
+- **The release gate starts the app as itself** (step 3c), on a throwaway HOME, and
+  waits for its API, so the app's own start check runs on the signed files before
+  anything is published.
 - **The debugging switches:** started with `--remote-debugging-port`,
   `--remote-debugging-pipe`, `--inspect` or their kin, a packaged build quits
   before its first window, saying why.

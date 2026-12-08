@@ -1,13 +1,19 @@
 /**
  * The release gate reads back what makes a packaged Tars run only its own code (the Audit's H4 on #591): the
  * Electron fuses of the built binary, the archive's integrity hash in Info.plist, and beside it the hash of the
- * manifest of the unpacked files (scripts/unpacked-manifest.cjs). A release whose fuses or
+ * manifest of the unpacked files (scripts/unpacked-manifest.cjs); then it starts the app as itself, as a user does, on a
+ * throwaway HOME, and waits for its API: the app's own start check (core/packaged-guard.ts) then runs on the signed
+ * files, which a start as Node never does (the Audit's M1 on #864). A release whose fuses or
  * integrity differ from what Tars ships is refused (scripts/release.mjs, step 3c). A check that cannot run is a
  * failure, never a pass. Its failures: __tests__/scripts/packaged-hardening.test.ts.
  *
  * usage: node scripts/packaged-hardening.mjs verify <Tars.app>
  */
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { request } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
@@ -63,6 +69,53 @@ export function anchorProblems(plistText, manifestBytes) {
   return [];
 }
 
+const freePort = () => new Promise((resolve, reject) => {
+  const s = createServer();
+  s.once('error', reject);
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+
+const healthy = (port) => new Promise((resolve) => {
+  const req = request({ host: '127.0.0.1', port, path: '/api/health', timeout: 400 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+  req.on('error', () => resolve(false));
+  req.on('timeout', () => { req.destroy(); resolve(false); });
+  req.end();
+});
+
+/**
+ * Starts the app as a user does, on a throwaway HOME and userData, and waits for its API to answer, at most `withinMs`.
+ * Ended by its PID, whatever happened. `why` says what stopped it: its exit and the last lines it wrote on stderr.
+ */
+export async function startAsItself(app, { withinMs = 90_000 } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'tars-gate-start-'));
+  const port = await freePort();
+  const t0 = Date.now();
+  let stderr = '';
+  let exit = null;
+  const child = spawn(binaryOf(app), [`--user-data-dir=${join(home, 'userData')}`], {
+    env: { PATH: process.env.PATH ?? '', HOME: home, CFFIXED_USER_HOME: home, TMPDIR: tmpdir(), DOROTHY_API_PORT: String(port) },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  child.stderr.on('data', (d) => { stderr += String(d); });
+  child.on('exit', (code, signal) => { exit = signal ?? code; });
+  child.on('error', (err) => { exit = `could not run: ${err.message}`; });
+  try {
+    while (Date.now() - t0 < withinMs) {
+      if (await healthy(port)) return { reachedApi: true, ms: Date.now() - t0 };
+      if (exit !== null) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const last = stderr.split('\n').filter((l) => l.trim()).slice(-4).join(' | ');
+    return { reachedApi: false, why: `${exit !== null ? `it quit (${exit})` : `no answer in ${withinMs / 1000} s`}${last ? `: ${last}` : ''}` };
+  } finally {
+    if (exit === null && child.pid) {
+      child.kill('SIGTERM');
+      await new Promise((r) => { const t = setTimeout(() => { if (exit === null) child.kill('SIGKILL'); r(); }, 8_000); child.once('exit', () => { clearTimeout(t); r(); }); });
+    }
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 const require = createRequire(import.meta.url);
 
 function binaryOf(app) {
@@ -75,6 +128,7 @@ export async function verifyHardening({
   readFuses = async (binary) => require('@electron/fuses').getCurrentFuseWire(binary),
   readPlist = (file) => readFileSync(file, 'utf8'),
   readManifest = (file) => readFileSync(file),
+  startApp = (path) => startAsItself(path),
   log = () => {},
 }) {
   const failures = [];
@@ -98,6 +152,13 @@ export async function verifyHardening({
     else passed.push('Info.plist names the manifest of the unpacked files');
   } catch (err) {
     failures.push(`could not read Info.plist: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const started = await startApp(app);
+    if (started.reachedApi) passed.push(`started as itself, it reached its API in ${started.ms} ms`);
+    else failures.push(`the app did not reach its API when started as itself: ${started.why}`);
+  } catch (err) {
+    failures.push(`could not start the app: ${err instanceof Error ? err.message : String(err)}`);
   }
   for (const line of passed) log(line);
   return { ok: failures.length === 0, failures, passed };
