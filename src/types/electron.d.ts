@@ -3102,8 +3102,8 @@ export type LoadHarness = 'codex' | 'pi' | 'qwen-code' | 'opencode';
 export type LoadSplit = 'train' | 'heldout' | 'eval';
 export type LoadBlockReason = 'max_concurrent' | 'busy_cap' | 'heavy_slot' | 'no_harness';
 /** Its window's end, the owner's Stop, the disk floor, an error, Tars restarted during it, the owner's withdrawal of
- *  the approval, or the back office's withdrawal of the proposal it ran. */
-export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'restarted' | 'approval_withdrawn' | 'withdrawn';
+ *  the approval, the back office's withdrawal of the proposal it ran, or an agent holding a key that started. */
+export type LoadStopReason = 'window_end' | 'switch' | 'disk_floor' | 'error' | 'restarted' | 'approval_withdrawn' | 'withdrawn' | 'key_holder';
 
 /** A project's load window settings (~/.tars-private/load-grants.json): the switch, and what it runs on. */
 export interface LoadGrant {
@@ -3266,6 +3266,11 @@ export interface LoadWindowsView {
   ended: LoadRunView[];
   /** The last twenty proposals refused, newest first: `detail` says why in a line. */
   refused: Array<{ proposalId: string; at: number; code: LoadRefusalCode; detail: string }>;
+  /**
+   * The proposals waiting because an agent holding a key runs: a window waits until no agent holding a key runs.
+   * `since` its first check that found one, `detail` why in a line naming the agents the last check found.
+   */
+  waiting: Array<{ proposalId: string; since: number; detail: string }>;
   /** Windows started in the last 24 hours, and the approval's limit. */
   today: { windows: number; max: number };
 }

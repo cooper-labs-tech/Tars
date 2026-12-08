@@ -1250,8 +1250,10 @@ proposes the windows, each checked against that approval before it runs.
   against the approval and the machine (`services/load-proposals.ts`): a rate, a size, a length or a day's count past
   the approval's limits, an endpoint or model no approved project's grant runs, a project no longer allowed, a pool
   changed since the approval, a window already running, the disk under its floor. Each refusal is posted back with
-  its code. The owner is told when a window starts, with a Stop. The Stop and the withdrawal end every window at once
-  and refuse what is held.
+  its code. A load window waits until no agent holding a key runs (`core/key-holders.ts`): a proposal is held, never
+  refused, while one does, and the window names the agents. A window ends when an agent holding a key starts. The
+  owner is told when a window starts, with a Stop. The Stop and the withdrawal end every window at once and refuse
+  what is held.
 - **Kept where agents are not handed.** The grants (`~/.tars-private/load-grants.json`, 0600), the standing approval
   (`load-standing.json`, 0600), the windows' approvals (`load-approved.json`, 0600), the proposals refused
   (`load-refused.json`, 0600) and the feed's state (`load-proposal-feed.json`, 0600: its cursor, the proposals held,

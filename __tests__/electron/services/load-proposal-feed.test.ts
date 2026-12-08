@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -36,6 +36,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  * (The contract as the back office implements it, API.md § 9.5, 01/12, written before the code.)
  *  F6b. A window's end is answered with a code outside the back office's stop list (`switch`, `approval_withdrawn`),
  *      which it answers 422, or a window cut by a restart of Tars is answered `error` rather than `restarted`.
+ *  F6c. (The owner's decision of 07/12, written before the code.) A window that ended because an agent holding a key
+ *      started is not answered, or answered with a code outside the back office's stop list (`key_holder`, which it
+ *      answers 422): it is `stopped`, as the owner's Stop, and API.md § 9.6 does not change.
  *  F14. A page that says there is no more (`more: false`) is followed by another request in the same pass.
  * (The Audit's #700 I-1 as the orchestrator passed it on, 01/12: never show raw text. Written before the code.)
  *  F15. An item whose proposalId is not of the contract's shape (a control or bidi character, any length) is
@@ -64,6 +67,10 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *      never final give none.
  *  F24. A state file kept before this (no list of reports owed) is not read, and the feed starts over: its held
  *      proposals and its answers owed are lost.
+ * (Found by #850's own spec, 07/12: its window's wait was gone from the view for one read. Written before the code.)
+ *  F25. A proposal held is no longer said held (held()) while it is checked again, so the window that shows why it
+ *      waits (load-window.ts waitingNow) drops it for as long as the check takes; or one taken at that check is still
+ *      said held once it is, or one held again is said held twice.
  */
 
 const INSTALL = { url: 'https://bo.example', installId: '0b6f4c2e-8f3a-4d7b-9c1e-2a5d6e7f8a9b', token: 'tbi_install-token' };
@@ -250,6 +257,38 @@ describe('the proposal feed', () => {
     expect(f.held()).toEqual([]);
   });
 
+  it('F25. one checked again is still held while it is checked, no longer once taken, and held again once', async () => {
+    bo.propose('w-1', { notBefore: now + 600_000 });
+    bo.propose('w-2', { notBefore: now + 600_000 });
+    decide = (p) => (now < Number(p.notBefore) ? { ok: 'later', id: String(p.proposalId), at: Number(p.notBefore) }
+      : p.proposalId === 'w-1' ? taken(p) : { ok: 'later', id: 'w-2', at: now + 60_000 });
+    // Each check again waits until the test lets it go, as accept waits for the pool's plan.
+    const gates = new Map<string, () => void>();
+    const f = feed({
+      accept: async (p) => {
+        const id = String((p as { proposalId?: unknown }).proposalId);
+        checked.push(id);
+        if (now >= Number((p as { notBefore?: unknown }).notBefore)) await new Promise<void>(r => { gates.set(id, r); });
+        return decide(p as Record<string, unknown>);
+      },
+    });
+    await f.runOnce();
+    expect(f.held().map(h => h.proposalId)).toEqual(['w-1', 'w-2']);
+    now += 600_000;
+    const pass = f.runOnce();
+    await vi.waitFor(() => expect(gates.has('w-1')).toBe(true));
+    // w-1 checked again, w-2 next: both still held, so the window still says why they wait.
+    expect(f.held().map(h => h.proposalId)).toEqual(['w-1', 'w-2']);
+    gates.get('w-1')!();
+    await vi.waitFor(() => expect(gates.has('w-2')).toBe(true));
+    // w-1 taken: no longer held. w-2 checked again: still held.
+    expect(f.held().map(h => h.proposalId)).toEqual(['w-2']);
+    gates.get('w-2')!();
+    await pass;
+    expect(f.held()).toEqual([{ proposalId: 'w-2', at: now + 60_000 }]);
+    expect(bo.answers).toEqual([{ id: 'w-1', state: 'taken' }]);
+  });
+
   it('F5. the back office\'s withdrawal stops the window, and is not answered', async () => {
     bo.propose('w-1');
     const f = feed();
@@ -269,6 +308,8 @@ describe('the proposal feed', () => {
     // restarted, error).
     const reasons: Array<[string, string]> = [
       ['window_end', 'ended'], ['switch', 'stopped'], ['disk_floor', 'disk_floor'], ['error', 'error'], ['approval_withdrawn', 'withdrawn'], ['restarted', 'restarted'],
+      // F6c: an agent holding a key started while the window ran.
+      ['key_holder', 'stopped'],
     ];
     for (const [i] of reasons.entries()) bo.propose(`w-${i}`);
     const f = feed();
