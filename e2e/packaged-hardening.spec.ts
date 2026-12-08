@@ -27,6 +27,14 @@ const asar = require('@electron/asar') as { getRawHeader(a: string): { headerSiz
  * K6. A byte changed in an unpacked hook, and it starts; or it quits without naming the file.
  * K7. An MCP bundle no longer runs on ELECTRON_RUN_AS_NODE (RunAsNode must stay on).
  * K8. The manifest beside the archive changed, and it starts (macOS: Info.plist names another hash).
+ * And from the Audit's NO-MERGE on #864 at 0cb65501c6:
+ * K9 (M1). A native module re-signed after packing, as the Developer ID signing does to every Mach-O, and it refuses to
+ *     start: the signed build would never start.
+ * K1 (M2). A packaged build keeps a compiled-code cache in userData (Node's compile-cache, Chromium's Code Cache for
+ *     app://), which any process of the account could plant code in for the next start.
+ * K3 (S1). An option NODE_OPTIONS carries that a packaged Electron would otherwise honour (--title) takes effect: the
+ *     fuse is off only if it does not. (--require could not tell: Electron refuses it in a packaged app anyway.)
+ * N1. What the start check costs is not said (the guard logs its count and time; values.json keeps it).
  * Red on the build of #591's head 9f67b84e7e (no fuses, no guard). The artefact: values.json (each case's ports,
  * exit, stderr lines).
  */
@@ -116,10 +124,19 @@ test('K1. as built, it starts and serves its window from the archive', async () 
   const { run, started } = await startsWithApi(APP, []);
   // The window's code, served on app:// from inside the archive (main.ts logs where it serves from).
   const basePath = /Registering app:\/\/ protocol with basePath: (.*)/.exec(run.stdout())?.[1] ?? null;
-  keep('K1', { started, basePath, exit: run.exited(), stderr: run.stderr().split('\n').filter((l) => /packaged-guard|FATAL|Error/.test(l)).slice(0, 10) });
+  await new Promise((r) => setTimeout(r, 6_000));
+  const userData = path.join(run.home, 'userData');
+  const caches = {
+    compileCache: fs.existsSync(path.join(userData, 'compile-cache')),
+    codeCacheJs: fs.existsSync(path.join(userData, 'Code Cache', 'js')) ? fs.readdirSync(path.join(userData, 'Code Cache', 'js')).filter((f) => f !== 'index' && f !== 'index-dir').length : 0,
+  };
+  const guard = /\[packaged-guard\] checked (\d+) files in (\d+) ms/.exec(run.stdout());
+  keep('K1', { started, basePath, caches, guard: guard ? { files: Number(guard[1]), ms: Number(guard[2]) } : null, exit: run.exited(), stderr: run.stderr().split('\n').filter((l) => /packaged-guard|FATAL|Error/.test(l)).slice(0, 10) });
   await stop(run);
   expect(started).toBe(true);
   expect(basePath).toMatch(/app\.asar[\\/]out$/);
+  expect(caches).toEqual({ compileCache: false, codeCacheJs: 0 });
+  expect(guard, 'the guard says what it checked and how long it took').not.toBeNull();
 });
 
 test('K2. --inspect opens no inspector', async () => {
@@ -133,19 +150,15 @@ test('K2. --inspect opens no inspector', async () => {
   expect(started).toBe(false);
 });
 
-test('K3. NODE_OPTIONS=--require loads nothing', async () => {
+test('K3. NODE_OPTIONS is ignored: an option a packaged Electron would honour takes no effect', async () => {
   test.setTimeout(120_000);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-node-options-'));
-  const marker = path.join(dir, 'loaded');
-  const payload = path.join(dir, 'payload.js');
-  fs.writeFileSync(payload, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'loaded');`);
-  const { run, started } = await startsWithApi(APP, [], { NODE_OPTIONS: `--require ${payload}` });
-  const loaded = fs.existsSync(marker);
-  keep('K3', { started, loaded });
+  const word = `tarsk3probe${process.pid}`;
+  const { run, started } = await startsWithApi(APP, [], { NODE_OPTIONS: `--title=${word}` });
+  const ps = run.child.pid ? spawnSync('ps', ['-o', 'command=', '-p', String(run.child.pid)], { encoding: 'utf8' }).stdout : '';
+  keep('K3', { started, word, ps: ps.trim().slice(0, 200) });
   await stop(run);
-  fs.rmSync(dir, { recursive: true, force: true });
-  expect(loaded).toBe(false);
   expect(started).toBe(true);
+  expect(ps).not.toContain(word);
 });
 
 test('K4. a byte changed in app.asar stops the start', async () => {
@@ -217,4 +230,20 @@ test('K8. a changed manifest is refused: Info.plist names another hash', async (
   fs.rmSync(copy.dir, { recursive: true, force: true });
   expect(started).toBe(false);
   expect(run.stderr()).toMatch(/not the one this build was signed with/);
+});
+
+test('K9. a native module re-signed after packing still starts', async () => {
+  test.setTimeout(120_000);
+  const copy = copyOf(APP);
+  const pty = path.join(resourcesOf(copy.app), 'app.asar.unpacked', 'node_modules', 'node-pty', 'build', 'Release', 'pty.node');
+  const before = fs.readFileSync(pty);
+  // What the Developer ID signing does to every Mach-O of the bundle, here with an ad hoc identity.
+  const signed = spawnSync('codesign', ['--force', '--sign', '-', pty], { encoding: 'utf8' });
+  const changed = !before.equals(fs.readFileSync(pty));
+  const { run, started } = await startsWithApi(copy.app, [], {}, 60_000);
+  keep('K9', { signed: signed.status, changed, started, stderr: run.stderr().split('\n').filter((l) => /packaged-guard|changed:/.test(l)).slice(0, 5) });
+  await stop(run);
+  fs.rmSync(copy.dir, { recursive: true, force: true });
+  expect(changed, 're-signing rewrote the file').toBe(true);
+  expect(started).toBe(true);
 });

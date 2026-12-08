@@ -6,7 +6,7 @@ import { createHash } from 'crypto';
 import { EXPECTED_FUSES, anchorProblems, fusesProblems, integrityProblems, verifyHardening } from '../../scripts/packaged-hardening.mjs';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const manifestTools = require('../../scripts/unpacked-manifest.cjs') as {
-  packedFiles: (resources: string, build: Record<string, unknown>) => Map<string, string>;
+  packedFiles: (resources: string, build: Record<string, unknown>, platform?: string) => Map<string, string>;
   manifestText: (packed: Map<string, string>) => string;
   afterPack: (context: Record<string, unknown>, run?: (file: string, args: string[]) => unknown) => Promise<void>;
 };
@@ -29,6 +29,12 @@ const manifestTools = require('../../scripts/unpacked-manifest.cjs') as {
  * G6. On macOS, Info.plist does not name the manifest's hash (TarsUnpackedManifestSHA256) after packing, or names
  *     another; on Windows and Linux plutil is asked anyway.
  * G7. The release gate passes an app whose Info.plist names no manifest, names another, or that has none.
+ * And from the Audit's NO-MERGE on #864 at 0cb65501c6 (M1), written before the fix:
+ * G8. On macOS the manifest hashes Mach-O files (the native modules and their dylibs), which signing rewrites after
+ *     afterPack: a signed build would find them changed and refuse to start. Their own signatures cover them there
+ *     (sealed by the app's, checked at load by library validation). On Windows and Linux they stay in the manifest.
+ * G9. The release gate never starts the signed app as itself (only as Node, where the guard does not run), so an app
+ *     that would quit at start is published; or a start that cannot be tried passes.
  * (A first version hashed the project's files before packing; the first pack refused it: smart unpack had taken out
  * @img/sharp-*, which no rule of the project names. G4 to G6 replace its cases.)
  */
@@ -91,11 +97,11 @@ describe('G3. a tool that cannot run fails the gate', () => {
   it('all as shipped: passes', async () => {
     const manifest = Buffer.from('{"version":1,"files":{}}\n');
     const anchor = `<key>TarsUnpackedManifestSHA256</key><string>${createHash('sha256').update(manifest).digest('hex')}</string>`;
-    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest });
+    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest, startApp: async () => ({ reachedApi: true, ms: 1 }) });
     expect(r).toMatchObject({ ok: true, failures: [] });
   });
   it('a manifest Info.plist does not name fails the gate (sharpened after the mutation bench: h7 survived)', async () => {
-    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64))), readManifest: () => Buffer.from('{}') });
+    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64))), readManifest: () => Buffer.from('{}'), startApp: async () => ({ reachedApi: true, ms: 1 }) });
     expect(r.ok).toBe(false);
     expect(r.failures).toEqual(['Info.plist names no manifest of the unpacked files']);
   });
@@ -156,5 +162,44 @@ describe('G4 to G6. the manifest of what was packed outside the archive', () => 
     await manifestTools.afterPack({ appOutDir: linuxOut, electronPlatformName: 'linux', packager: { appInfo: { productFilename: 'tars' }, config: {} } }, (...a) => { none.push(a); return ''; });
     expect(none).toEqual([]);
     expect(fs.existsSync(path.join(linuxOut, 'resources', 'unpacked-manifest.json'))).toBe(true);
+  });
+});
+
+describe('G8. Mach-O files on macOS', () => {
+  const build = { extraResources: [] };
+  const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-macho-'));
+  const put = (rel: string, body: Buffer) => { const p = path.join(resources, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body); };
+  put('app.asar.unpacked/node_modules/node-pty/build/Release/pty.node', Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 1, 2, 3]));
+  put('app.asar.unpacked/node_modules/@img/sharp-libvips-darwin-arm64/lib/libvips.dylib', Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]));
+  put('app.asar.unpacked/node_modules/node-pty/lib/index.js', Buffer.from('module.exports = 1;'));
+  put('app.asar.unpacked/hooks/on-stop.sh', Buffer.from('#!/bin/sh\n'));
+  it('macOS: left out, their signatures cover them; the rest kept', () => {
+    expect([...manifestTools.packedFiles(resources, build, 'darwin').keys()].sort()).toEqual([
+      'app.asar.unpacked/hooks/on-stop.sh', 'app.asar.unpacked/node_modules/node-pty/lib/index.js',
+    ]);
+  });
+  it('Windows and Linux: kept, nothing signs them in place', () => {
+    for (const platform of ['win32', 'linux']) expect(manifestTools.packedFiles(resources, build, platform).size).toBe(4);
+  });
+});
+
+describe('G9. the gate starts the app as itself', () => {
+  const manifest = Buffer.from('{"version":1,"files":{}}\n');
+  const anchor = `<key>TarsUnpackedManifestSHA256</key><string>${createHash('sha256').update(manifest).digest('hex')}</string>`;
+  const shipped = { app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest };
+  it('an app that quits at start fails the gate, saying why', async () => {
+    const r = await verifyHardening({ ...shipped, startApp: async () => ({ reachedApi: false, why: 'it quit: changed: app.asar.unpacked/hooks/a.sh' }) });
+    expect(r.ok).toBe(false);
+    expect(r.failures).toEqual(['the app did not reach its API when started as itself: it quit: changed: app.asar.unpacked/hooks/a.sh']);
+  });
+  it('a start that cannot be tried fails the gate', async () => {
+    const r = await verifyHardening({ ...shipped, startApp: async () => { throw new Error('spawn ENOENT'); } });
+    expect(r.ok).toBe(false);
+    expect(r.failures.join(' ')).toMatch(/could not start the app: spawn ENOENT/);
+  });
+  it('an app that reaches its API passes', async () => {
+    const r = await verifyHardening({ ...shipped, startApp: async () => ({ reachedApi: true, ms: 4200 }) });
+    expect(r).toMatchObject({ ok: true, failures: [] });
+    expect(r.passed.join(' ')).toMatch(/reached its API/);
   });
 });
