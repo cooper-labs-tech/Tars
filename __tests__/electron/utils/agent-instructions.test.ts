@@ -171,7 +171,22 @@ describe('the instructions Tars publishes for its agents', () => {
     expect(section).toMatch(/temporary folder/i);
     // And each task sorts its own files when it ends.
     expect(section).toMatch(/each task sorts its own files when it ends/i);
-    expect(section).not.toMatch(/[–—]/);
+    // U+2013 and U+2014, built from their code points so that no tool decodes them into the source.
+    expect(section).not.toMatch(new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`));
+  });
+
+  it('tell an orchestrator to ask a page\'s questions in the turn it opens the page (the maintainer, 2026-12-08)', () => {
+    // How this fails, written before the line: an orchestrator opens a document, a board or a review page
+    // for the user and asks nothing with it, or only to be told when the user has looked, so the user must
+    // find what is asked of them in the page, in every project.
+    utils.ensureAgentInstructions();
+    const flat = fs.readFileSync(dest(), 'utf-8').replace(/\s+/g, ' ');
+
+    const line = flat.match(/When an orchestrator opens a document, a board or a review page for the user[^.]*\./)?.[0] ?? '';
+    expect(line, 'no line on the pages an orchestrator opens for the user').not.toBe('');
+    expect(line).toMatch(/asks the questions that page is for in the same turn/);
+    expect(line).toMatch(/each naming the section or the code to look at/);
+    expect(line).toMatch(/never[^.]*"tell me when you have looked"/);
   });
 
   it('do not stop the app starting when the resource is not there', async () => {
