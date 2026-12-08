@@ -116,7 +116,8 @@ const create = (config: Record<string, unknown>) =>
   handlers.get('agent:create')!({}, { projectPath: project, skills: [], ...config }) as Promise<AgentStatus>;
 const update = (params: Record<string, unknown>) =>
   handlers.get('agent:update')!({}, params) as Promise<{ success: boolean; error?: string; agent?: AgentStatus }>;
-const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!({}, ...args);
+// Async as Electron's ipcMain.handle is: a handler that throws rejects the window's invoke.
+const invoke = async (channel: string, ...args: unknown[]) => handlers.get(channel)!({}, ...args);
 const correctorsOf = (p = project) => lessonsStore().correctorsOf(p);
 
 beforeEach(() => {
