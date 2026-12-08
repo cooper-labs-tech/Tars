@@ -78,7 +78,8 @@ describe('what the server reads', () => {
 
   it('6. refuses a symbolic link, as the path or inside the folder', () => {
     fs.symlinkSync(path.join(home, 'site', 'index.html'), path.join(home, 'link.html'));
-    expect(() => gather({ path: path.join(home, 'link.html') })).toThrow(/link/);
+    // Said as a link, not only as neither a file nor a folder (the mutation bench of 2026-12-08).
+    expect(() => gather({ path: path.join(home, 'link.html') })).toThrow(/symbolic link/);
     fs.symlinkSync(path.join(home, '.tars-private'), path.join(home, 'site', 'secrets'));
     expect(() => gather({ path: path.join(home, 'site') })).toThrow(/secrets/);
   });
