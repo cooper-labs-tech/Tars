@@ -1,8 +1,10 @@
 import { hasClaudeHooks } from './end-of-turn';
 import type { AgentPermissionMode, AgentProvider } from '../types';
 import { ptyProcesses, type MessageSender } from './pty-manager';
-import { cliRunningIn } from './agent-pty';
-import { dialogOnScreen } from './terminal-mirror';
+import { cliRunningIn, lastOutputAt } from './agent-pty';
+import { dialogOnScreen, screenRows } from './terminal-mirror';
+import { TUI_SETTLE_MS, launchTaskPending } from './typed-task';
+import { getProvider } from '../providers';
 import { lastInterruptAt } from '../services/agent-truth';
 
 /**
@@ -119,7 +121,13 @@ export const SENDER_WAIT_MS = 20_000;
  * Launches under way, by agent: when each began, and whether it carries a
  * task for the CLI to start on. One per agent, the latest.
  */
-const launchesUnderWay = new Map<string, { since: number; withTask: boolean }>();
+const launchesUnderWay = new Map<string, Launch>();
+
+/**
+ * For a CLI whose screen is given a settle (sessionUp): `runningSince`, when its CLI was first seen running, and the
+ * terminal's last output then (`heardAtRunning`); `drawnAt`, when output after that was first seen, its first drawing.
+ */
+type Launch = { since: number; withTask: boolean; runningSince?: number; heardAtRunning?: number; drawnAt?: number };
 
 /**
  * Told when a launch begins or is abandoned, so the page can say `starting`
@@ -146,7 +154,7 @@ export function launchesPending(): string[] {
  * launchAbandoned.
  */
 export function launchBegins(agentId: string, opts: { withTask?: boolean } = {}): object {
-  const launch = { since: Date.now(), withTask: !!opts.withTask };
+  const launch: Launch = { since: Date.now(), withTask: !!opts.withTask };
   launchesUnderWay.set(agentId, launch);
   launchListener?.();
   return launch;
@@ -225,13 +233,70 @@ type StartingAgent = {
  * that moment was lost (measured in the app, /start then /dispatch at 0.3 s,
  * once in five after the SessionStart wait). Typed once the turn runs, claude
  * queues it and takes it after the turn.
+ *
+ * Every other CLI, by when its screen takes keys (CLIProvider.takesKeys, the
+ * owner's "any harness, not only claude cli" of 2026-12-08), each measured on
+ * this Mac that day with keys typed and no Enter:
+ * - Qwen Code 0.25.2 drops what is typed before its SessionStart hooks have
+ *   ended, and its field is drawn about 80 ms after they end. Its session
+ *   registers at the hooks' first post, while they still run: a message typed
+ *   then was lost. So its session, then its field among the last rows of its
+ *   screen. Gemini CLI, Qwen Code's base, the same, assumed: not installed.
+ * - codex 0.163 keeps what is typed from 0 ms: up once it runs.
+ * - opencode, pi, grok and amp give no sign (not installed, not measured):
+ *   their screen is given TUI_SETTLE_MS from their first drawing once they
+ *   run, as amp's typed task was given it from the process, and amp's launch
+ *   is up only once that task is typed, so a message never goes in before it
+ *   (core/typed-task.ts).
  */
-function sessionUp(agent: StartingAgent, launch: { since: number; withTask: boolean }): boolean {
+function sessionUp(agent: StartingAgent, launch: Launch): boolean {
   const terminal = agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
   if (!terminal || !cliRunningIn(terminal)) return false;
-  if (!hasClaudeHooks(agent)) return true;
+  const takesKeys = takesKeysOf(agent);
+  if (takesKeys === 'running') return true;
+  if (takesKeys === 'settle') {
+    // Counted from its first drawing once it runs, not from the process: a CLI
+    // that takes long to load (a loaded machine, this PR's E2E: 2 to 4 s for
+    // node to load the stand-in) draws late, and its screen is ready later too.
+    // The window is looked at every second while a launch is open
+    // (agents-tick.ts), so a CLI is seen running before it draws. One that drew
+    // before it was seen running, and draws nothing more, is up CLI_BOOT_MS
+    // after its launch began, under a sender's whole wait.
+    const now = Date.now();
+    if (launch.runningSince === undefined) {
+      launch.runningSince = now;
+      launch.heardAtRunning = lastOutputAt(terminal) ?? 0;
+    }
+    if (launch.drawnAt === undefined && (lastOutputAt(terminal) ?? 0) > (launch.heardAtRunning ?? 0)) launch.drawnAt = now;
+    const settled = launch.drawnAt !== undefined ? now - launch.drawnAt >= TUI_SETTLE_MS : now - launch.since >= CLI_BOOT_MS;
+    return settled && !launchTaskPending(terminal);
+  }
   const at = launch.withTask ? agent.lastTurnStartedAt : agent.sessionRegisteredAt;
-  return !!at && Date.parse(at) >= launch.since;
+  if (!at || Date.parse(at) < launch.since) return false;
+  if (takesKeys === 'session' || launch.withTask) return true;
+  // Its field, drawn once its SessionStart hooks have ended; never waited on
+  // past FIELD_WAIT_MS after the session registered, a field that reads
+  // otherwise than expected costing that wait and no more.
+  const rows = screenRows(terminal);
+  const drawn = !!rows && rows.map(r => r.trim()).filter(Boolean).slice(-FIELD_ROWS).some(r => takesKeys.field.test(r));
+  return drawn || Date.now() - Date.parse(at) >= FIELD_WAIT_MS;
+}
+
+/** Among how many of the last rows of its screen a CLI's field is looked for: its field, its hints and status lines. */
+const FIELD_ROWS = 6;
+/** The longest a launch waits on a field once its session registered: under SENDER_WAIT_MS, a sender's whole wait. */
+export const FIELD_WAIT_MS = 10_000;
+
+/** When an agent's CLI takes keys: its SessionStart (the claude binary), its field, its process running, or a settle. */
+function takesKeysOf(agent: StartingAgent): 'session' | 'running' | 'settle' | { field: RegExp } {
+  let provider: ReturnType<typeof getProvider> | undefined;
+  try {
+    provider = getProvider(agent.provider);
+  } catch {
+    return hasClaudeHooks(agent) ? 'session' : 'settle';
+  }
+  if (provider.takesKeys) return provider.takesKeys;
+  return hasClaudeHooks(agent) ? 'session' : 'settle';
 }
 
 /**

@@ -51,7 +51,20 @@ export function typeLaunchTask(
   if (!provider.taskTypedAfterLaunch) return;
   const text = provider.typedTask?.(params) ?? '';
   if (!text) return;
+  typedTaskPending.add(ptyProcess);
   void typeTaskWhenUp(ptyProcess, text).then((outcome) => {
     if (outcome === 'never-up' || outcome === 'refused') console.warn(`[launch] ${provider.id}: the task was not typed in (${outcome})`);
-  });
+  }).finally(() => typedTaskPending.delete(ptyProcess));
+}
+
+/** The terminals whose launch task is still to be typed in (typeLaunchTask). */
+const typedTaskPending = new WeakSet<object>();
+
+/**
+ * Whether the launch in this terminal still has its task to type: its launch is
+ * not up until it is (agent-launch.ts sessionUp), so a message sent meanwhile
+ * goes in after the task, never before it.
+ */
+export function launchTaskPending(ptyProcess: object): boolean {
+  return typedTaskPending.has(ptyProcess);
 }

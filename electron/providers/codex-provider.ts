@@ -39,6 +39,8 @@ export class CodexProvider implements CLIProvider {
   readonly displayName = 'Codex CLI';
   readonly binaryName = 'codex';
   readonly configDir = codexHome();
+  /** Measured on 0.163 (2026-12-08): what is typed 0 ms after its start is in its composer. */
+  readonly takesKeys = 'running' as const;
 
   /** The account's models from codex's own list, else the floor above. */
   getModels(): ProviderModel[] {
@@ -99,6 +101,12 @@ export class CodexProvider implements CLIProvider {
     }
 
     command += this.modelAndEffort(params.model, params.effort);
+
+    // No update check, this run only: measured on 0.163 (2026-12-08), codex draws its update menu before the session
+    // when a newer version is out (2 starts of 3), "1. Update now (runs `npm install -g @openai/codex`)" selected and
+    // the task waiting behind it, and the Enter of a message Tars types there starts that install. With this, it draws
+    // no update at all (measured). Updating codex stays the user's, from their own terminal.
+    command += ' -c check_for_update_on_startup=false';
 
     // The mode in flags the installed codex has: 0.163 refuses --full-auto, and
     // every agent in auto or bypass died at launch on it (codex-cli.ts).

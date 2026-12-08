@@ -41,6 +41,11 @@ const TERMINAL_NAME = 'xterm-256color';
 
 /** When each agent PTY last printed something, and whether it has at all. */
 const heardFrom = new WeakMap<pty.IPty, { lastAt: number }>();
+
+/** When an agent PTY last printed something (ms), or undefined when it has not: a launch's settle counts from its CLI's first drawing (agent-launch.ts). */
+export function lastOutputAt(ptyProcess: pty.IPty): number | undefined {
+  return heardFrom.get(ptyProcess)?.lastAt;
+}
 /** The agent PTYs whose output is listened to for that. */
 const listening = new WeakSet<pty.IPty>();
 
