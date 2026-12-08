@@ -142,6 +142,38 @@ describe('the instructions Tars publishes for its agents', () => {
     expect(fs.readFileSync(dest(), 'utf-8')).toMatch(/take precedence/i);
   });
 
+  it('tell every agent where its files go (the maintainer, 2026-12-08)', () => {
+    // How this fails, written before the section: no agent is told where its files go, so it keeps a
+    // report nobody can find in the app, files run output as documents, keeps work under ~/Documents
+    // (which iCloud evicts) or in a temporary folder a reboot wipes, and never sorts what a task left.
+    utils.ensureAgentInstructions();
+    const written = fs.readFileSync(dest(), 'utf-8');
+
+    // One section under its own heading, read up to the next one.
+    const start = written.indexOf('\n## Where your files go\n');
+    expect(start, 'no "## Where your files go" section').toBeGreaterThan(-1);
+    const rest = written.slice(start + 1);
+    const next = rest.indexOf('\n## ');
+    // The file is wrapped at about 100 columns: a phrase may break across lines.
+    const section = (next === -1 ? rest : rest.slice(0, next)).replace(/\s+/g, ' ');
+
+    // What a person reads: the Tars Vault, one top folder named after the project, subfolders by kind,
+    // chosen documents only.
+    expect(section).toContain('Tars Vault');
+    expect(section).toMatch(/one top folder named after the project/i);
+    expect(section).toMatch(/subfolders by kind/i);
+    expect(section).toMatch(/never a wholesale import/i);
+    for (const notADocument of ['run artefacts', 'logs', 'test snapshots']) expect(section).toContain(notADocument);
+    // Working files: the project's own folder, which Tars keeps under ~/.tars/project-files/.
+    expect(section).toContain('~/.tars/project-files/');
+    // Never under ~/Documents, nor in a temporary folder.
+    expect(section).toMatch(/never[^.]*~\/Documents/i);
+    expect(section).toMatch(/temporary folder/i);
+    // And each task sorts its own files when it ends.
+    expect(section).toMatch(/each task sorts its own files when it ends/i);
+    expect(section).not.toMatch(/[–—]/);
+  });
+
   it('do not stop the app starting when the resource is not there', async () => {
     // A broken install: the bundle has no resources directory at all. This
     // runs at startup, so it has to warn and carry on, never throw.
