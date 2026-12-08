@@ -21,11 +21,6 @@
 // - it holds its rollout open from its first line to its end, as 0.163 does (measured with lsof: at the file's first
 //   sight, through the turn and at rest), which is how Tars knows a session nobody named is its agent's;
 // - `--help` answers after FAKE_CODEX_HELP_MS, a codex slow to answer as under a heavy load (0 unless set);
-// - with a newer version in its home's version.json, none dismissed, it first draws its update menu (measured on 0.163
-//   on 2026-12-08, 2 starts of 3): "1. Update now (runs `npm install -g @openai/codex`)" selected, "enter continue ·
-//   esc skip". Enter there runs the update and codex exits, which this logs as `updateRun`; Esc, 2 or 3 skip it;
-//   anything else is ignored. No session and no prompt run before it is answered. `-c check_for_update_on_startup=false`
-//   turns the check off, and the menu is never drawn (measured: no update shown at all);
 // - `codex login status` exits 0 "Logged in using ChatGPT" or 1 "Not logged in", as 0.163 does (measured). With
 //   FAKE_CODEX_SIGN_IN=1 it reads its login as codex does by default, from its home's auth.json, and a home with none
 //   shows 0.163's sign-in screen, waits for a key and writes no session (measured on 0.163); without, it is signed in.
@@ -298,24 +293,9 @@ const queue = (text) => { busy = busy.then(() => turn(text)); };
 
 let typed = '';
 let signInShown = false;
-// The update menu: drawn when version.json names a newer version none dismissed, and the check is not turned off.
-const updateCheckOn = !opts.configs.some(c => /^check_for_update_on_startup\s*=\s*false$/.test(c));
-const versionFile = (() => { try { return JSON.parse(fs.readFileSync(path.join(home, 'version.json'), 'utf8')); } catch { return null; } })();
-let updateMenu = updateCheckOn && !!versionFile?.latest_version && versionFile.latest_version !== '0.163.0' && versionFile.dismissed_version !== versionFile.latest_version;
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.on('data', (chunk) => {
   const data = chunk.toString('utf8');
-  if (updateMenu) {
-    if (data.includes('\r')) {
-      // "Update now", the line selected: codex runs the npm install and exits.
-      log({ updateRun: true });
-      out('\nUpdating Codex via `npm install -g @openai/codex`...\n');
-      process.exit(0);
-    }
-    if (data === '\x1b' || data === '2' || data === '3') { updateMenu = false; log({ updateSkipped: true }); start(); return; }
-    log({ ignoredOnUpdateMenu: data.slice(0, 80) });
-    return;
-  }
   if (signInShown) return;
   if (!booted) {
     if (/[1y\r]/.test(data)) boot();
@@ -340,12 +320,6 @@ process.stdin.on('data', (chunk) => {
 });
 process.stdin.resume();
 const cwd = fs.realpathSync(process.cwd());
-if (updateMenu) {
-  log({ updateMenu: versionFile.latest_version });
-  out(`\n  Update available · 0.163.0 → ${versionFile.latest_version}\n  Release notes: https://github.com/openai/codex/releases/latest\n\n› 1. Update now (runs \`npm install -g @openai/codex\`)\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n`);
-} else start();
-
-function start() {
 if (!signedIn()) {
   signInShown = true;
   log({ signInShown: true, codexHome: process.env.CODEX_HOME ?? null });
@@ -354,5 +328,4 @@ if (!signedIn()) {
 else {
   log({ trustAsked: true, cwd });
   out('> You are in ' + cwd + '\n\n  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings.\n\n› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n');
-}
 }

@@ -19,17 +19,17 @@ import { writeFakeClis } from './fake-clis.mjs';
  * 3. Gemini CLI, Qwen Code's base, registers its session too, and Tars does not wait for it at all.
  * 4. codex 0.163 draws its update menu before the session (measured: "1. Update now (runs `npm install -g
  *    @openai/codex`)" selected): the task on its command line waits, and a message's Enter starts a global npm install.
+ *    Its own PR since (#863, e2e/codex-update-menu.spec.ts): here codex's home names no newer version.
  * 5. amp's task is typed 2 s after it starts: a message sent meanwhile goes in first, or into a screen not ready.
  * 6. An agent woken from sleep, or started cold, on a message (its launch task) never runs it, whichever CLI it is.
  *
  * Nine agents, one per CLI: claude, codex, Qwen Code, gemini, opencode, pi, amp, grok, and OpenRouter (a key provider
  * on the claude binary). Their CLIs are the stand-ins of e2e/fake-clis.mjs and e2e/fake-codex.mjs with `readiness` on:
  * each drops what is typed before its screen takes keys, as measured on claude 2.1.339, codex 0.163 and qwen 0.25.2,
- * and as assumed for the five not installed here (fake-clis.mjs READY says which); codex's home names a newer version,
- * so its update menu is drawn unless the check is off. Phase 1: each started bare from the window, and messaged at
- * once (send_message, from the project's orchestrator), while its CLI boots. Phase 2: each put to sleep where Tars can
+ * and as assumed for the five not installed here (fake-clis.mjs READY says which). Phase 1: each started bare from
+ * the window, and messaged at once (send_message, from the project's orchestrator), while its CLI boots. Phase 2: each put to sleep where Tars can
  * (claude, OpenRouter, Qwen Code, codex), else stopped, then messaged: the message is its launch task.
- * The artefact: values.json (every cell, what each CLI logged: drops, update menus, turns), a screenshot.
+ * The artefact: values.json (every cell, what each CLI logged: drops, turns), a screenshot.
  */
 
 type Target = { id: string; provider: string; fake: string; sleeps: boolean };
@@ -63,8 +63,6 @@ test('a message reaches every CLI, while it boots and when it has none, whatever
   for (const d of [project, dir, path.join(home, '.codex')]) fs.mkdirSync(d, { recursive: true });
   const fakes = writeFakeClis(home, undefined, { readiness: true }) as Record<string, string>;
   const bin = path.join(home, 'bin');
-  // codex's last update check found a newer version, none dismissed: its menu is drawn unless the check is off.
-  fs.writeFileSync(path.join(home, '.codex', 'version.json'), JSON.stringify({ latest_version: '0.174.0', last_checked_at: new Date().toISOString(), dismissed_version: null }));
   const lead = { id: 'd-lead', name: 'Project Lead', provider: 'claude', role: 'orchestrator', cliPath: fakes.claude };
   fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([lead, ...TARGETS.map((t) => ({ id: t.id, name: `${t.provider} agent`, provider: t.provider, role: 'worker', cliPath: fakes[t.fake] }))].map((a) => ({
     character: 'robot', status: 'idle', projectPath: project, skills: [], permissionMode: 'bypass', createdAt: '2026-12-08T08:00:00.000Z', lastActivity: '2026-12-08T08:00:00.000Z', ...a,
@@ -169,8 +167,6 @@ test('a message reaches every CLI, while it boots and when it has none, whatever
 
     const red = cells.filter((c) => !c.ok);
     expect(red, `cells that did not run their message:\n${red.map((c) => `${c.cli} ${c.phase}: ${c.detail}`).join('\n')}`).toEqual([]);
-    // And no codex ever ran its update from an agent's terminal.
-    expect(lines(path.join(home, 'fake-codex.jsonl')).filter((r) => r.updateRun)).toEqual([]);
   } finally {
     values.cells = cells;
     recordValues(values);
