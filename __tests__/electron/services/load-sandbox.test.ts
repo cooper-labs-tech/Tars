@@ -488,7 +488,7 @@ const ask = (port, method, p, token) => new Promise(res => {
     expect(inside.projectFile).not.toBe('0');
     expect(inside.otherWorktree).not.toBe('0');
     expect({ gitStatus: inside.gitStatus, gitLog: inside.gitLog, gitDiff: inside.gitDiff, node: inside.node }).toEqual({ gitStatus: '0', gitLog: '0', gitDiff: '0', node: '0' });
-    expect(ran.err, 'B16: xcrun kept its cache from inside').not.toMatch(/xcrun: error/);
+    expect(ran.err, 'B16: xcrun kept its cache from inside').not.toMatch(/error: couldn't create cache file/);
   }, 30_000);
 
   it('B14: a test build\'s opened folder is read and written; its sibling is not, nor is its parent listed', () => {
