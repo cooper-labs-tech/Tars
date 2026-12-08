@@ -100,6 +100,14 @@ export class CodexProvider implements CLIProvider {
 
     command += this.modelAndEffort(params.model, params.effort);
 
+    // No update check, this run only (2026-12-08, measured on 0.163): with a newer version out, codex drew its update
+    // menu before the session in 2 starts of 3, "1. Update now (runs `npm install -g @openai/codex`)" selected, the
+    // task on this line waiting behind it, and the Enter of a message Tars types there started that global install
+    // from the agent's terminal. With this it draws no update at all (measured). Never written to config.toml:
+    // updating codex stays the user's, from their own terminal. Only the interactive screen has the menu; `codex
+    // exec` (buildOneShotCommand) starts no screen.
+    command += ' -c check_for_update_on_startup=false';
+
     // The mode in flags the installed codex has: 0.163 refuses --full-auto, and
     // every agent in auto or bypass died at launch on it (codex-cli.ts).
     const permission = codexPermissionArgs(params.permissionMode, codexAccepts(params.binaryPath));

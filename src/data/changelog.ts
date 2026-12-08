@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-09',
+    updates: [
+      'A codex agent no longer opens on codex\'s update menu, where its task waited and the Enter of a message Tars typed started a global npm install from the agent\'s terminal. Tars turns codex\'s update check off for the runs it starts, never in your own codex settings: updating codex stays yours, from your own terminal.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
