@@ -2,12 +2,12 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { VAULT_DIR, MIME_TYPES, PRIVATE_DIR } from '../../constants';
+import { deleteVaultFolder } from '../vault-folder-delete';
 import { getVaultDb, ftsSearch } from '../vault-db';
 import { RouteApp, RouteContext } from './types';
 import { isHardLinkInto, isWithinDir } from '../../utils/path-identity';
 import { landsUnderSafeRoot } from '../../utils/real-target';
 import { unlinkRetryingSync } from '../../platform/rename-replacing';
-import { deleteVaultFolder } from '../vault-folder-delete';
 
 export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   // GET /api/vault/documents
