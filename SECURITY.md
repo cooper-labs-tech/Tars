@@ -1072,6 +1072,26 @@ Electron's own `ipcMain` carries the guard's mark. What it does not mean: the
 window itself is no less privileged than before, and a page that runs in it
 (none does) would hold every channel. The window's own CSP is #651.
 
+**The publisher of an artifact is the token's agent.** The artifacts routes
+(`services/api-routes/artifacts-routes.ts`, what mcp-artifacts calls) take an
+agent's own terminal token and nothing else: the shared token, a delegated
+run's token, a Hermes secret and a token whose agent left the fleet are
+refused; Tars's own pass reads. The publisher, its project, its chat and its
+session come from the fleet's record of that agent, never from the request.
+Only the publisher writes an artifact; an agent reads its own project's and no
+other's. Like everything a token decides (§3), this stops mistakes and crossed
+wires, not an agent that reads another's token.
+
+**The store is in userData, and is not a wall.** `<userData>/artifacts` holds
+what agents published: `artifacts.db` and the files by their hash. It is in no
+`--add-dir` and `handed-folder.ts` refuses it (the store, a folder inside it, a
+folder holding it), as it refuses `~/.tars-private`; it is still readable by
+any process of the user. What protects what is shown: each file is checked
+against its hash before it is served, so a file altered on disk is refused, not
+shown. mcp-artifacts reads only what the agent names by an absolute path,
+follows no link, and reads nothing of `~/.tars-private`, so a mistake does not
+publish it to the project; an agent with a shell could read it itself.
+
 **The window opens only web links outside.** A navigation off `app://` used to
 be handed to `shell.openExternal` whatever its scheme, where `window.open` was
 already kept to `http:` and `https:`. Now both keep to those two: `file:`,

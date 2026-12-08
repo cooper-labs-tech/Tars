@@ -14,6 +14,7 @@ const DOROTHY_MANAGED_MCPS = new Set([
   'claude-mgr-vault',
   'dorothy-socialdata',
   'dorothy-x',
+  'tars-artifacts',
   'google-workspace',
   'tasmania',
 ]);

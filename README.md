@@ -368,8 +368,8 @@ A local HTTP server on **31415**, bearer-token authenticated, is how the CLIs'
 hooks and the bundled MCP servers call back into the app. It listens on
 `127.0.0.1` only.
 
-Six MCP servers ship with Tars (orchestration, memory, kanban, vault, X and
-SocialData) and are registered with each provider in that
+Seven MCP servers ship with Tars (orchestration, memory, kanban, vault, X,
+SocialData and artifacts) and are registered with each provider in that
 provider's own config format. Every agent is told how Tars works for its role
 when it starts, and its `tars_guide` tool gives the details, from the Tars that
 runs it.

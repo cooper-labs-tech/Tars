@@ -79,6 +79,14 @@ export function getMcpXPath(): string {
 }
 
 /**
+ * The bundled artifacts server (A1 of the artifacts plan): what an agent publishes for the user to see.
+ * Always uses the packaged app path - MCP servers are bundled in extraResources
+ */
+export function getMcpArtifactsPath(): string {
+  return path.join(process.resourcesPath, 'mcp-artifacts', 'dist', 'bundle.js');
+}
+
+/**
  * Get the path to the bundled memory MCP server.
  * This is the one that makes memory provider-agnostic: every CLI gets it.
  */
@@ -112,6 +120,7 @@ export async function setupMcpOrchestrator(appSettings?: AppSettings): Promise<v
       'claude-mgr-vault': getMcpVaultPath,
       'dorothy-socialdata': getMcpSocialDataPath,
       'dorothy-x': getMcpXPath,
+      'tars-artifacts': getMcpArtifactsPath,
     };
     const mcpServers: Array<{ name: string; serverPath: string }> =
       bundledMcpServers().map(name => ({ name, serverPath: bundled[name]() }));

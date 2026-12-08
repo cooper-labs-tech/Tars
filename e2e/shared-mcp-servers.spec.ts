@@ -18,7 +18,7 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * orchestrator server's whoami through it.
  *
  * Asserted:
- * 1. one process serves the orchestrator server for both agents (and one each of the five other shared servers);
+ * 1. one process serves the orchestrator server for both agents (and one each of the six other shared servers);
  * 2. each agent's whoami answers as that agent, by its name and id;
  * 3. a call with an agent's own token that names the other agent (X-Tars-Caller-Id) is refused (403), and one with
  *    no token too (401);
@@ -46,7 +46,7 @@ type Seen = {
   error?: string;
 };
 
-const SHARED = ['mcp-orchestrator', 'mcp-memory', 'mcp-kanban', 'mcp-vault', 'mcp-socialdata', 'mcp-x'];
+const SHARED = ['mcp-orchestrator', 'mcp-memory', 'mcp-kanban', 'mcp-vault', 'mcp-socialdata', 'mcp-x', 'mcp-artifacts'];
 
 function standIn(home: string, other: string): string {
   // One file per agent: each stand-in names the other agent it tries to pass for.
@@ -144,7 +144,8 @@ for (const newInterface of [false, true]) {
     fs.writeFileSync(path.join(dir, 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
     fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', newInterface }));
     // The bundles of this tree where a packaged Tars has them: a development run finds none under its resources.
-    // The six it ships: mcp-telegram went with Tars's own bot in 2.0.5 (#545), and a clone has no such folder.
+    // The seven it ships: mcp-telegram went with Tars's own bot in 2.0.5 (#545), and a clone has no such folder;
+    // mcp-artifacts came with the artifacts (A1).
     const resources = path.join(home, 'resources');
     for (const s of SHARED) {
       fs.mkdirSync(path.join(resources, s, 'dist'), { recursive: true });

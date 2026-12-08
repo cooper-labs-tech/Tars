@@ -18,7 +18,7 @@ import type { AddressInfo } from 'node:net';
  */
 
 const SDK = path.resolve('mcp-orchestrator/node_modules/@modelcontextprotocol/sdk/dist/esm/server');
-const SERVERS = ['mcp-orchestrator', 'mcp-memory', 'mcp-kanban', 'mcp-vault', 'mcp-socialdata', 'mcp-x'];
+const SERVERS = ['mcp-orchestrator', 'mcp-memory', 'mcp-kanban', 'mcp-vault', 'mcp-socialdata', 'mcp-x', 'mcp-artifacts'];
 let server: http.Server | undefined;
 afterEach(() => { server?.close(); server = undefined; });
 

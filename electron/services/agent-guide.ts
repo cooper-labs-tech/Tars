@@ -128,6 +128,15 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     ].join('\n'),
   },
   {
+    id: 'artifacts',
+    title: 'Artifacts: pages the user sees in Tars',
+    roles: ['orchestrator', 'worker'],
+    text: [
+      '`artifact_publish` publishes a page the user sees in Tars\'s window: an HTML file or a folder with its CSS, JS and images, named by an absolute path, or one file given as content. Every version is kept. It runs in a sandbox with no network: it fetches nothing, not even its own files, and loads no CDN, so bundle what it uses and put its data inline.',
+      'Only you update what you published: `artifact_update` sends a whole new version on the head you read (`artifact_read` says it); if the head moved, it is refused and says who moved it. `artifact_list` lists yours, your project\'s or your chat\'s, `artifact_history` the versions. Every agent of your project reads them; no other project does. They are seen by the user only, in Tars.',
+    ].join('\n'),
+  },
+  {
     id: 'social',
     title: 'X and Twitter tools',
     roles: [],
@@ -222,6 +231,12 @@ export const TOOL_TOPIC: Readonly<Record<string, string>> = {
   vault_list_folders: 'memory-and-vault',
   vault_search: 'memory-and-vault',
   vault_update_document: 'memory-and-vault',
+  // mcp-artifacts
+  artifact_publish: 'artifacts',
+  artifact_update: 'artifacts',
+  artifact_read: 'artifacts',
+  artifact_list: 'artifacts',
+  artifact_history: 'artifacts',
   // mcp-socialdata, mcp-x
   twitter_get_tweet: 'social',
   twitter_get_tweet_comments: 'social',

@@ -34,6 +34,7 @@ const TARS_BUNDLE_DIRS: Readonly<Record<string, string>> = {
   'claude-mgr-vault': 'mcp-vault',
   'dorothy-socialdata': 'mcp-socialdata',
   'dorothy-x': 'mcp-x',
+  'tars-artifacts': 'mcp-artifacts',
 };
 
 /**
