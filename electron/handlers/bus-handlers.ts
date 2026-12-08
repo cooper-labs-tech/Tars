@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import { agents } from '../core/agent-manager';
 import { getOverseerHistory } from '../services/overseer';
 import { setBusDeliveredHook, setBusDroppedHook, setBusHeldHook } from '../services/agent-watch';

@@ -15,7 +15,18 @@ import { vi } from 'vitest';
  * vi.unmock on it; and e2e/ipc-sender-guard.spec.ts proves it in the real app.
  */
 vi.mock('../../electron/core/ipc', async () => {
-  const { ipcMain } = await import('electron');
+  const electron = await import('electron');
+  // Read at each use, not at load: a file whose mock of 'electron' has no
+  // ipcMain (it never registers a channel) still loads a module that imports
+  // this one, as it did before the guard. removeHandler, which only the
+  // error-report bridge calls, answers nothing on a mock that lacks it.
+  const ipcMain = new Proxy({}, {
+    get(_target, name) {
+      const real = (electron as unknown as { ipcMain: Record<PropertyKey, unknown> }).ipcMain;
+      if (name === 'removeHandler' && typeof real.removeHandler !== 'function') return () => undefined;
+      return real[name];
+    },
+  });
   return {
     ipcMain,
     trustAppRenderer: () => undefined,

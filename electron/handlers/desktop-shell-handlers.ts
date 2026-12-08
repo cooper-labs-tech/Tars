@@ -1,4 +1,5 @@
-import { ipcMain, type BrowserWindow } from 'electron';
+import { type BrowserWindow } from 'electron';
+import { ipcMain } from '../core/ipc';
 import { detectShells } from '../platform/shell-choices';
 import { isWindowsShell, parseTitleBarOverlay, TITLE_BAR_OVERLAY_HEIGHT } from '../platform/desktop-shell';
 

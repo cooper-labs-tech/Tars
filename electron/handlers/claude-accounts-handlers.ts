@@ -1,4 +1,5 @@
-import { ipcMain, shell } from 'electron';
+import { shell } from 'electron';
+import { ipcMain } from '../core/ipc';
 import * as os from 'os';
 import * as pty from 'node-pty';
 import { spawnPty } from '../core/pty-spawn';

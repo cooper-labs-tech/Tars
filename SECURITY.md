@@ -1040,3 +1040,40 @@ says around them, in a message of its own, is the owner's; anything the owner
 typed by hand into a terminal, or said in Slack or Discord. The mark says
 "these are words the owner sent Tars, at that time, for that project or chat,
 as that kind of word", and no more.
+
+---
+
+## 9. Agent content in a renderer: the window's IPC and its links
+
+Written on 2026-12-08 with the first step of the artifacts (A1 of their plan),
+before any artifact is shown: a published page will be an agent's code, run in
+a renderer of its own. These two lines hold for every renderer from now on.
+
+**No app IPC channel answers a renderer that is not Tars's window.** Every
+channel of the main process (the 262 `ipcMain.handle` and the one `ipcMain.on`
+of 23 files, and the Sentry SDK's renderer channels) is registered through
+`electron/core/ipc.ts`. Its guard runs a listener only for an event whose sender
+is the main window's or the tray panel's webContents (`hardenWindow` trusts
+those two and no other), from that webContents' top frame, on what that window
+navigates by (`app://`, or the dev server's loopback in a development build).
+Anything else is refused before the listener runs: an `invoke` rejects naming
+the channel, a `send` is dropped, and both are logged. eslint refuses `ipcMain`
+taken from `electron` anywhere but that file, and a test reads every file of
+`electron/` for it. The SDK's one `handle` (`sentry-ipc.feedback`), which Tars's
+preload never calls, is removed.
+
+What it means: an exploit of a renderer that shows agent content (the artifacts
+view, a print or export window) reaches no terminal, no agent, no setting and
+no file through IPC. Measured in the real app (`e2e/ipc-sender-guard.spec.ts`):
+a second window made with the very same preload, on the very same page, has its
+`electronAPI` and is refused (the spec calls `keepAwake:state`; the same wrapper
+holds every channel); every listener and handler on
+Electron's own `ipcMain` carries the guard's mark. What it does not mean: the
+window itself is no less privileged than before, and a page that runs in it
+(none does) would hold every channel. The window's own CSP is #651.
+
+**The window opens only web links outside.** A navigation off `app://` used to
+be handed to `shell.openExternal` whatever its scheme, where `window.open` was
+already kept to `http:` and `https:`. Now both keep to those two: `file:`,
+`smb:`, and on Windows `ms-msdt:` or `search-ms:`, are refused and logged, not
+handed to whatever the system maps them to.

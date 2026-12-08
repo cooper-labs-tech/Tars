@@ -124,6 +124,19 @@ const eslintConfig = defineConfig([
   },
 
   {
+    // Every app IPC channel goes through electron/core/ipc.ts, whose guard
+    // refuses any sender but the main window and the tray panel (M1 of the
+    // artifacts plan, SECURITY.md). Electron's own ipcMain, taken anywhere
+    // else, would register past it.
+    files: ["electron/**/*.ts"],
+    ignores: ["electron/core/ipc.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "electron", importNames: ["ipcMain"], message: "Import ipcMain from electron/core/ipc.ts: its guard answers Tars's own window only." }] }],
+      "no-restricted-properties": ["error", { object: "electron", property: "ipcMain", message: "Use ipcMain from electron/core/ipc.ts: its guard answers Tars's own window only." }],
+    },
+  },
+
+  {
     // A CommonJS script shipped as a resource and run by node directly, not
     // bundled and not compiled. `require` is how it loads, and rewriting it as
     // ESM would stop it running.

@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import * as fs from 'fs';
 import * as path from 'path';
 import { scanVault, readVaultFile, isWithinVault } from '../services/obsidian-service';

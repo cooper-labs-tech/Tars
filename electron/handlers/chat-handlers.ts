@@ -1,5 +1,5 @@
 import { hasClaudeHooks } from '../core/end-of-turn';
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import * as os from 'os';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';

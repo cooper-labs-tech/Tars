@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import { readSamples, type Vocabulary } from '../services/health/samples';
 import type { ErrorReports } from '../services/error-reports';
 

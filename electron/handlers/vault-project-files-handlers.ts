@@ -1,4 +1,5 @@
-import { ipcMain, shell } from 'electron';
+import { shell } from 'electron';
+import { ipcMain } from '../core/ipc';
 import * as fs from 'fs';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';

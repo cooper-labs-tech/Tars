@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';

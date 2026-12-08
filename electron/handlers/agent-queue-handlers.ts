@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import { agents, saveAgents } from '../core/agent-manager';
 import { oneTaskQueue, TAKEN_BACK_IN_THE_WINDOW } from '../core/one-task';
 import { requestDropped } from '../core/task-requests';

@@ -6,6 +6,7 @@ import { MIME_TYPES } from '../constants';
 import { localFileServes } from '../utils/window-file-access';
 import { titleBarOptions } from '../platform/desktop-shell';
 import { installEditContextMenu } from './edit-context-menu';
+import { trustAppRenderer } from './ipc';
 
 // Global reference to the main window
 let mainWindow: BrowserWindow | null = null;
@@ -211,6 +212,9 @@ export function registerProtocolSchemes() {
   ]);
 }
 
+/** A web address the user's browser may open: http: or https:, nothing else. */
+const isWebLink = (url: string) => /^https?:\/\//i.test(url);
+
 /**
  * Setup the custom app:// protocol handler for serving static files
  * This should be called after app.whenReady() and before loading the window
@@ -235,15 +239,23 @@ export function hardenWindow(window: BrowserWindow): void {
   window.webContents.on('will-navigate', (event, url) => {
     if (isOurs(url)) return;
     event.preventDefault();
-    void shell.openExternal(url);
+    // What setWindowOpenHandler opens, below, and nothing else (P1 of the
+    // artifacts plan): openExternal hands any other scheme to whatever the
+    // system maps it to (file:, smb:, and on Windows ms-msdt: or search-ms:).
+    if (isWebLink(url)) void shell.openExternal(url);
+    else console.warn('[window] refused a navigation off Tars\'s page:', url.slice(0, 200));
   });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    if (isWebLink(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
 
   window.webContents.on('will-attach-webview', event => event.preventDefault());
+
+  // Its renderer is Tars's own: the app's IPC channels answer it, from its top
+  // frame on what isOurs allows, and answer no other renderer (core/ipc.ts).
+  trustAppRenderer(window.webContents, isOurs);
 
   // Windows: cut, copy, paste and select all on a right click in text (edit-context-menu.ts).
   installEditContextMenu(window.webContents);

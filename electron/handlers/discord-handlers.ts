@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import type { AppSettings } from '../types';
 import { inviteUrlFromToken, sendDiscordMessage, testDiscordToken } from '../services/discord-bot';
 import { SECRET_MASK } from '../services/settings-secrets';
