@@ -53498,24 +53498,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "j7Mgu",
-                      "name": "t",
-                      "fill": "#8A857D",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "ThvSZ",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "EQOgB",
                       "name": "agent Backend",
@@ -60710,24 +60692,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "LPese",
-                      "name": "t",
-                      "fill": "#736E66",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "etI9d",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
                     {
                       "type": "frame",
                       "id": "fOxP4",
@@ -98036,24 +98000,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "NUPki",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "yYIsj",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "wJtMb",
                       "name": "agent Backend",
@@ -118301,24 +118247,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "w3wM1",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "jgDUN",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "zCG6s",
                       "name": "agent Backend",
@@ -124696,24 +124624,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "VIbEN",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "GoGU6",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
                     {
                       "type": "frame",
                       "id": "sXsls",
@@ -144962,24 +144872,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "qOGjW",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "xPz2M",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "BiAAj",
                       "name": "agent Backend",
@@ -155193,7 +155085,7 @@
                   "id": "Jsw0O",
                   "name": "t",
                   "fill": "$b-text-3",
-                  "content": "The others",
+                  "content": "Pinned",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 13,
@@ -158980,7 +158872,7 @@
                   "id": "kwBdV",
                   "name": "t",
                   "fill": "$b-text-3",
-                  "content": "The others",
+                  "content": "Pinned",
                   "lineHeight": 1.45,
                   "fontFamily": "Geist",
                   "fontSize": 13,
@@ -164065,24 +163957,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "WOynm",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "lR5bI",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "jYqcu",
                       "name": "agent Backend",
@@ -166947,24 +166821,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "fLs6w",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "gfCcn",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
                     {
                       "type": "frame",
                       "id": "DPdhv",
@@ -177066,24 +176922,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "jrBor",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "dIprY",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "c8forq",
                       "name": "agent Backend",
@@ -180301,24 +180139,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "NVtso",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "kFEVl",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
                     {
                       "type": "frame",
                       "id": "fGs02",
@@ -183638,24 +183458,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "L8Ca8x",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "O81F1",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "aGCgp",
                       "name": "agent Backend",
@@ -186974,24 +186776,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "IT6Is",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "FXKqh",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "QANYy",
                       "name": "agent Backend",
@@ -190136,24 +189920,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "YjCdo",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "BHoc8",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
-                    {
                       "type": "frame",
                       "id": "c6Qmt",
                       "name": "agent Backend",
@@ -193297,24 +193063,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "jY8uu",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "LkGiw",
-                      "name": "gap",
-                      "width": 1,
-                      "height": 8
-                    },
                     {
                       "type": "frame",
                       "id": "rl2ii",
@@ -358679,17 +358427,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "lxB9u",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
                       "type": "frame",
                       "id": "irhmw",
                       "name": "agents",
@@ -361853,17 +361590,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "S1IXSy",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
                     {
                       "type": "frame",
                       "id": "XphBG",
@@ -376321,7 +376047,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "The others",
+                      "content": "the agents' cards",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
@@ -377834,7 +377560,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "The others",
+                      "content": "the agents' cards",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
