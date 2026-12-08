@@ -140,9 +140,10 @@ describe('the build it runs', () => {
     expect(labels[1]).toMatch(/build:renderer/);
     expect(labels[2]).toMatch(/tsc/);
     expect(labels.at(-1)).toMatch(/electron-builder/);
-    // The six MCP bundles package.json ships since 2.0.5 (mcp-telegram went with Tars's own bot), each installed then
-    // built in its own folder.
-    expect(MCPS).toHaveLength(6);
+    // The seven MCP bundles package.json ships (mcp-telegram went with Tars's own bot in 2.0.5, mcp-artifacts came with
+    // the artifacts' A1), each installed then built in its own folder.
+    expect(MCPS).toHaveLength(7);
+    expect(MCPS).toContain('mcp-artifacts');
     for (const mcp of MCPS) {
       const own = steps.filter(s => s.cwd === path.join(ROOT, mcp));
       expect(own.map(s => s.label)).toEqual([`${mcp}: npm install`, `${mcp}: npm run build`]);
