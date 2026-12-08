@@ -11085,7 +11085,7 @@
           },
           {
             "name": "vault_delete_folder",
-            "description": "Delete a folder from the Vault. Documents in the folder will be moved to root.",
+            "description": "Delete a folder from the Vault, and every folder under it. Their documents are moved to the root, or deleted with their attachments when recursive is true. The answer says how many folders and documents.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -11095,7 +11095,7 @@
                 },
                 "recursive": {
                   "type": "boolean",
-                  "description": "If true, also delete all documents and subfolders"
+                  "description": "If true, also delete the documents of the folder and of every folder under it, with their attachments; otherwise they are moved to the root"
                 }
               },
               "required": [
@@ -11903,7 +11903,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Folder f1 deleted successfully. Documents were moved to root."
+                "text": "Folder f1 deleted."
               }
             ]
           }
@@ -11933,7 +11933,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Folder f1 deleted successfully. All contents were also deleted."
+                "text": "Folder f1 deleted."
               }
             ]
           }
@@ -11962,7 +11962,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Folder f1 deleted successfully. Documents were moved to root."
+                "text": "Folder f1 deleted, with 2 folders under it. The 5 documents they held were moved to the root; recursive: true deletes them instead."
               }
             ]
           }
@@ -11992,7 +11992,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Folder f1 deleted successfully. All contents were also deleted."
+                "text": "Folder f1 deleted, with 1 folder under it, and the 1 document they held, with their attachments."
               }
             ]
           }
@@ -12524,7 +12524,7 @@
           },
           {
             "name": "vault_delete_folder",
-            "description": "Delete a folder from the Vault. Documents in the folder will be moved to root.",
+            "description": "Delete a folder from the Vault, and every folder under it. Their documents are moved to the root, or deleted with their attachments when recursive is true. The answer says how many folders and documents.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -12534,7 +12534,7 @@
                 },
                 "recursive": {
                   "type": "boolean",
-                  "description": "If true, also delete all documents and subfolders"
+                  "description": "If true, also delete the documents of the folder and of every folder under it, with their attachments; otherwise they are moved to the root"
                 }
               },
               "required": [
@@ -12847,7 +12847,7 @@
           },
           {
             "name": "vault_delete_folder",
-            "description": "Delete a folder from the Vault. Documents in the folder will be moved to root.",
+            "description": "Delete a folder from the Vault, and every folder under it. Their documents are moved to the root, or deleted with their attachments when recursive is true. The answer says how many folders and documents.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -12857,7 +12857,7 @@
                 },
                 "recursive": {
                   "type": "boolean",
-                  "description": "If true, also delete all documents and subfolders"
+                  "description": "If true, also delete the documents of the folder and of every folder under it, with their attachments; otherwise they are moved to the root"
                 }
               },
               "required": [
@@ -13170,7 +13170,7 @@
           },
           {
             "name": "vault_delete_folder",
-            "description": "Delete a folder from the Vault. Documents in the folder will be moved to root.",
+            "description": "Delete a folder from the Vault, and every folder under it. Their documents are moved to the root, or deleted with their attachments when recursive is true. The answer says how many folders and documents.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -13180,7 +13180,7 @@
                 },
                 "recursive": {
                   "type": "boolean",
-                  "description": "If true, also delete all documents and subfolders"
+                  "description": "If true, also delete the documents of the folder and of every folder under it, with their attachments; otherwise they are moved to the root"
                 }
               },
               "required": [
