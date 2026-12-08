@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'Tars\'s agents and the Kanban page now always use Hermes\'s default board. Until now they used whichever board was current in Hermes, so switching boards in Hermes moved them to another one without a word. Tasks they had filed on another board stay there.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
