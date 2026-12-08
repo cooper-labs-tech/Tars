@@ -11271,6 +11271,193 @@
           }
         },
         {
+          "scenario": "vault_create_document, a path to an existing folder",
+          "call": {
+            "tool": "vault_create_document",
+            "arguments": {
+              "title": "Report",
+              "content": "Body",
+              "folder": "Beta/Audits"
+            }
+          },
+          "requests": [
+            {
+              "to": "tars",
+              "method": "GET",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive"
+              ]
+            },
+            {
+              "to": "tars",
+              "method": "POST",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive",
+                "Transfer-Encoding: chunked"
+              ],
+              "body": "{\"name\":\"Beta/Audits\"}"
+            }
+          ],
+          "answer": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Error creating document: Cannot read properties of undefined (reading 'id')"
+              }
+            ],
+            "isError": true
+          }
+        },
+        {
+          "scenario": "vault_create_document, a new folder at the end of a path",
+          "call": {
+            "tool": "vault_create_document",
+            "arguments": {
+              "title": "Report",
+              "content": "Body",
+              "folder": "Alpha/Weekly"
+            }
+          },
+          "requests": [
+            {
+              "to": "tars",
+              "method": "GET",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive"
+              ]
+            },
+            {
+              "to": "tars",
+              "method": "POST",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive",
+                "Transfer-Encoding: chunked"
+              ],
+              "body": "{\"name\":\"Alpha/Weekly\"}"
+            },
+            {
+              "to": "tars",
+              "method": "POST",
+              "path": "/api/vault/documents",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive",
+                "Transfer-Encoding: chunked"
+              ],
+              "body": "{\"title\":\"Report\",\"content\":\"Body\",\"folder_id\":\"a3eeeeeeee\",\"author\":\"Lead\",\"agent_id\":\"agent-lead\"}"
+            }
+          ],
+          "answer": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Document created successfully!\nID: d1234567890\nTitle: Report\nFolder: Alpha/Weekly\nTags: None"
+              }
+            ]
+          }
+        },
+        {
+          "scenario": "vault_create_document, a bare name two folders carry",
+          "call": {
+            "tool": "vault_create_document",
+            "arguments": {
+              "title": "Report",
+              "content": "Body",
+              "folder": "Audits"
+            }
+          },
+          "requests": [
+            {
+              "to": "tars",
+              "method": "GET",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive"
+              ]
+            },
+            {
+              "to": "tars",
+              "method": "POST",
+              "path": "/api/vault/documents",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive",
+                "Transfer-Encoding: chunked"
+              ],
+              "body": "{\"title\":\"Report\",\"content\":\"Body\",\"folder_id\":\"a2bbbbbbbb\",\"author\":\"Lead\",\"agent_id\":\"agent-lead\"}"
+            }
+          ],
+          "answer": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Error creating document: the contract scripted no answer for this request"
+              }
+            ],
+            "isError": true
+          }
+        },
+        {
+          "scenario": "vault_create_document, a folder by the 8 characters its list prints",
+          "call": {
+            "tool": "vault_create_document",
+            "arguments": {
+              "title": "Report",
+              "content": "Body",
+              "folder": "b2dddddd"
+            }
+          },
+          "requests": [
+            {
+              "to": "tars",
+              "method": "GET",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive"
+              ]
+            },
+            {
+              "to": "tars",
+              "method": "POST",
+              "path": "/api/vault/folders",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive",
+                "Transfer-Encoding: chunked"
+              ],
+              "body": "{\"name\":\"b2dddddd\"}"
+            }
+          ],
+          "answer": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Error creating document: Cannot read properties of undefined (reading 'id')"
+              }
+            ],
+            "isError": true
+          }
+        },
+        {
           "scenario": "vault_update_document, every field",
           "call": {
             "tool": "vault_update_document",
