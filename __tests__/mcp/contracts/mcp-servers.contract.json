@@ -10877,7 +10877,7 @@
         "tools": [
           {
             "name": "vault_create_document",
-            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST specify a folder name: the document will be placed in an existing folder with that name, or a new folder will be created automatically.",
+            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST name its folder: by its path from the top ('Project/Audits'), by its id (from vault_list_folders), or, for a top folder, by its name alone. A path's last folder, or a top folder no folder is named after yet, is created. A bare name several folders carry, or one only a folder below the top carries, is refused with the candidates: give a path or an id.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -10891,7 +10891,7 @@
                 },
                 "folder": {
                   "type": "string",
-                  "description": "Folder name to organize the document into (e.g. 'Twitter Research', 'Weekly Reports', 'Competitor Analysis'). If a folder with this name exists it will be used, otherwise a new folder is created."
+                  "description": "The folder: its path from the top (e.g. 'Project/Audits', 'Project/Weekly Reports'), its id (whole, or the 8 characters vault_list_folders prints), or a top folder's name (e.g. 'Competitor Analysis'). A path's last folder is created under the one above when missing; a name no folder has becomes a new top folder."
                 },
                 "tags": {
                   "type": "array",
@@ -11178,7 +11178,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Document created successfully!\nID: d1234567890\nTitle: Report\nFolder: weekly reports\nTags: weekly"
+                "text": "Document created successfully!\nID: d1234567890\nTitle: Report\nFolder: Weekly Reports\nTags: weekly"
               }
             ]
           }
@@ -11294,24 +11294,23 @@
             {
               "to": "tars",
               "method": "POST",
-              "path": "/api/vault/folders",
+              "path": "/api/vault/documents",
               "headers": [
                 "Content-Type: application/json",
                 "Host: 127.0.0.1:<port>",
                 "Connection: keep-alive",
                 "Transfer-Encoding: chunked"
               ],
-              "body": "{\"name\":\"Beta/Audits\"}"
+              "body": "{\"title\":\"Report\",\"content\":\"Body\",\"folder_id\":\"b2dddddddd\",\"author\":\"Lead\",\"agent_id\":\"agent-lead\"}"
             }
           ],
           "answer": {
             "content": [
               {
                 "type": "text",
-                "text": "Error creating document: Cannot read properties of undefined (reading 'id')"
+                "text": "Document created successfully!\nID: d1234567890\nTitle: Report\nFolder: Beta/Audits\nTags: None"
               }
-            ],
-            "isError": true
+            ]
           }
         },
         {
@@ -11345,7 +11344,7 @@
                 "Connection: keep-alive",
                 "Transfer-Encoding: chunked"
               ],
-              "body": "{\"name\":\"Alpha/Weekly\"}"
+              "body": "{\"name\":\"Weekly\",\"parent_id\":\"a1aaaaaaaa\"}"
             },
             {
               "to": "tars",
@@ -11389,25 +11388,13 @@
                 "Host: 127.0.0.1:<port>",
                 "Connection: keep-alive"
               ]
-            },
-            {
-              "to": "tars",
-              "method": "POST",
-              "path": "/api/vault/documents",
-              "headers": [
-                "Content-Type: application/json",
-                "Host: 127.0.0.1:<port>",
-                "Connection: keep-alive",
-                "Transfer-Encoding: chunked"
-              ],
-              "body": "{\"title\":\"Report\",\"content\":\"Body\",\"folder_id\":\"a2bbbbbbbb\",\"author\":\"Lead\",\"agent_id\":\"agent-lead\"}"
             }
           ],
           "answer": {
             "content": [
               {
                 "type": "text",
-                "text": "Error creating document: the contract scripted no answer for this request"
+                "text": "Error creating document: \"Audits\" is the name of 2 folders: \"Alpha/Audits\" (id a2bbbbbbbb), \"Beta/Audits\" (id b2dddddddd). A bare name stands for a top folder: name the folder by its path from the top, as \"Alpha/Audits\", or by its id."
               }
             ],
             "isError": true
@@ -11437,24 +11424,23 @@
             {
               "to": "tars",
               "method": "POST",
-              "path": "/api/vault/folders",
+              "path": "/api/vault/documents",
               "headers": [
                 "Content-Type: application/json",
                 "Host: 127.0.0.1:<port>",
                 "Connection: keep-alive",
                 "Transfer-Encoding: chunked"
               ],
-              "body": "{\"name\":\"b2dddddd\"}"
+              "body": "{\"title\":\"Report\",\"content\":\"Body\",\"folder_id\":\"b2dddddddd\",\"author\":\"Lead\",\"agent_id\":\"agent-lead\"}"
             }
           ],
           "answer": {
             "content": [
               {
                 "type": "text",
-                "text": "Error creating document: Cannot read properties of undefined (reading 'id')"
+                "text": "Document created successfully!\nID: d1234567890\nTitle: Report\nFolder: Beta/Audits\nTags: None"
               }
-            ],
-            "isError": true
+            ]
           }
         },
         {
@@ -12444,7 +12430,7 @@
         "tools": [
           {
             "name": "vault_create_document",
-            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST specify a folder name: the document will be placed in an existing folder with that name, or a new folder will be created automatically.",
+            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST name its folder: by its path from the top ('Project/Audits'), by its id (from vault_list_folders), or, for a top folder, by its name alone. A path's last folder, or a top folder no folder is named after yet, is created. A bare name several folders carry, or one only a folder below the top carries, is refused with the candidates: give a path or an id.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -12458,7 +12444,7 @@
                 },
                 "folder": {
                   "type": "string",
-                  "description": "Folder name to organize the document into (e.g. 'Twitter Research', 'Weekly Reports', 'Competitor Analysis'). If a folder with this name exists it will be used, otherwise a new folder is created."
+                  "description": "The folder: its path from the top (e.g. 'Project/Audits', 'Project/Weekly Reports'), its id (whole, or the 8 characters vault_list_folders prints), or a top folder's name (e.g. 'Competitor Analysis'). A path's last folder is created under the one above when missing; a name no folder has becomes a new top folder."
                 },
                 "tags": {
                   "type": "array",
@@ -12767,7 +12753,7 @@
         "tools": [
           {
             "name": "vault_create_document",
-            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST specify a folder name: the document will be placed in an existing folder with that name, or a new folder will be created automatically.",
+            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST name its folder: by its path from the top ('Project/Audits'), by its id (from vault_list_folders), or, for a top folder, by its name alone. A path's last folder, or a top folder no folder is named after yet, is created. A bare name several folders carry, or one only a folder below the top carries, is refused with the candidates: give a path or an id.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -12781,7 +12767,7 @@
                 },
                 "folder": {
                   "type": "string",
-                  "description": "Folder name to organize the document into (e.g. 'Twitter Research', 'Weekly Reports', 'Competitor Analysis'). If a folder with this name exists it will be used, otherwise a new folder is created."
+                  "description": "The folder: its path from the top (e.g. 'Project/Audits', 'Project/Weekly Reports'), its id (whole, or the 8 characters vault_list_folders prints), or a top folder's name (e.g. 'Competitor Analysis'). A path's last folder is created under the one above when missing; a name no folder has becomes a new top folder."
                 },
                 "tags": {
                   "type": "array",
@@ -13090,7 +13076,7 @@
         "tools": [
           {
             "name": "vault_create_document",
-            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST specify a folder name: the document will be placed in an existing folder with that name, or a new folder will be created automatically.",
+            "description": "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST name its folder: by its path from the top ('Project/Audits'), by its id (from vault_list_folders), or, for a top folder, by its name alone. A path's last folder, or a top folder no folder is named after yet, is created. A bare name several folders carry, or one only a folder below the top carries, is refused with the candidates: give a path or an id.",
             "inputSchema": {
               "type": "object",
               "properties": {
@@ -13104,7 +13090,7 @@
                 },
                 "folder": {
                   "type": "string",
-                  "description": "Folder name to organize the document into (e.g. 'Twitter Research', 'Weekly Reports', 'Competitor Analysis'). If a folder with this name exists it will be used, otherwise a new folder is created."
+                  "description": "The folder: its path from the top (e.g. 'Project/Audits', 'Project/Weekly Reports'), its id (whole, or the 8 characters vault_list_folders prints), or a top folder's name (e.g. 'Competitor Analysis'). A path's last folder is created under the one above when missing; a name no folder has becomes a new top folder."
                 },
                 "tags": {
                   "type": "array",
