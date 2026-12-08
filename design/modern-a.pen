@@ -242366,7 +242366,7 @@
       "id": "g3lMmv",
       "x": 30312,
       "y": 7600,
-      "name": "B · Chats, a Tars note and a new session",
+      "name": "B · Chats, a Tars note, a new session, a raw line and a long title",
       "theme": {
         "mode": "dark"
       },
@@ -243766,6 +243766,7 @@
                   "type": "frame",
                   "id": "w4J2MM",
                   "name": "t",
+                  "width": "fill_container",
                   "layout": "vertical",
                   "gap": 10,
                   "children": [
@@ -243785,7 +243786,9 @@
                       "id": "Yrt3f",
                       "name": "Title",
                       "fill": "$b-text",
-                      "content": "Frontend",
+                      "textGrowth": "fixed-width",
+                      "width": 900,
+                      "content": "Move the inbox panel's unread counts onto the bus and keep the old ones until 2.1.1",
                       "lineHeight": 1.1,
                       "fontFamily": "Geist",
                       "fontSize": 36,
@@ -244347,6 +244350,19 @@
                           "fill": "$b-line"
                         }
                       ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "q6WXbd",
+                      "name": "raw line",
+                      "fill": "$b-text-3",
+                      "textGrowth": "fixed-width",
+                      "width": 760,
+                      "content": "{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"compactMetadata\":{\"trigger\":\"auto\",\"preTo…",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist Mono",
+                      "fontSize": 11.5,
+                      "fontWeight": "normal"
                     },
                     {
                       "type": "frame",
@@ -245419,7 +245435,7 @@
       "id": "V5bVBL",
       "x": 30312,
       "y": 8600,
-      "name": "B · Chats, a Tars note and a new session · light",
+      "name": "B · Chats, a Tars note, a new session, a raw line and a long title · light",
       "theme": {
         "mode": "light"
       },
@@ -246819,6 +246835,7 @@
                   "type": "frame",
                   "id": "EfXpd",
                   "name": "t",
+                  "width": "fill_container",
                   "layout": "vertical",
                   "gap": 10,
                   "children": [
@@ -246838,7 +246855,9 @@
                       "id": "siomd",
                       "name": "Title",
                       "fill": "$b-text",
-                      "content": "Frontend",
+                      "textGrowth": "fixed-width",
+                      "width": 900,
+                      "content": "Move the inbox panel's unread counts onto the bus and keep the old ones until 2.1.1",
                       "lineHeight": 1.1,
                       "fontFamily": "Geist",
                       "fontSize": 36,
@@ -247400,6 +247419,19 @@
                           "fill": "$b-line"
                         }
                       ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "NTIrj",
+                      "name": "raw line",
+                      "fill": "$b-text-3",
+                      "textGrowth": "fixed-width",
+                      "width": 760,
+                      "content": "{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"compactMetadata\":{\"trigger\":\"auto\",\"preTo…",
+                      "lineHeight": 1.45,
+                      "fontFamily": "Geist Mono",
+                      "fontSize": 11.5,
+                      "fontWeight": "normal"
                     },
                     {
                       "type": "frame",
@@ -259752,6 +259784,17 @@
                               "height": 1
                             },
                             {
+                              "type": "text",
+                              "id": "hqfQj",
+                              "name": "t",
+                              "fill": "$b-wait",
+                              "content": "asks you",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist Mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            },
+                            {
                               "type": "rectangle",
                               "id": "lvzVa",
                               "name": "square",
@@ -262323,6 +262366,17 @@
                               "height": 1
                             },
                             {
+                              "type": "text",
+                              "id": "H8Ll07",
+                              "name": "t",
+                              "fill": "$b-wait",
+                              "content": "asks you",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist Mono",
+                              "fontSize": 11.5,
+                              "fontWeight": "normal"
+                            },
+                            {
                               "type": "rectangle",
                               "id": "MTyeQ",
                               "name": "square",
@@ -264704,6 +264758,48 @@
                       "width": "fill_container",
                       "layout": "vertical",
                       "children": [
+                        {
+                          "type": "frame",
+                          "id": "FBcPZ",
+                          "name": "strip idle",
+                          "width": "fill_container",
+                          "height": 36,
+                          "fill": "$b-raised",
+                          "stroke": "$b-line",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            24,
+                            0,
+                            10
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "rectangle",
+                              "id": "W1A9Tu",
+                              "name": "square",
+                              "width": 8,
+                              "height": 8,
+                              "stroke": "$b-text-3",
+                              "strokeWidth": 1
+                            },
+                            {
+                              "type": "text",
+                              "id": "r249P",
+                              "name": "t",
+                              "fill": "$b-text-2",
+                              "content": "Frontend is stopped: sending starts it again on this chat's conversation, with your message.",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
                         {
                           "type": "frame",
                           "id": "gIXrM",
@@ -267392,6 +267488,48 @@
                       "width": "fill_container",
                       "layout": "vertical",
                       "children": [
+                        {
+                          "type": "frame",
+                          "id": "hNsMR",
+                          "name": "strip idle",
+                          "width": "fill_container",
+                          "height": 36,
+                          "fill": "$b-raised",
+                          "stroke": "$b-line",
+                          "strokeWidth": {
+                            "bottom": 1
+                          },
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            24,
+                            0,
+                            10
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "rectangle",
+                              "id": "Uw0CM",
+                              "name": "square",
+                              "width": 8,
+                              "height": 8,
+                              "stroke": "$b-text-3",
+                              "strokeWidth": 1
+                            },
+                            {
+                              "type": "text",
+                              "id": "OyOQu",
+                              "name": "t",
+                              "fill": "$b-text-2",
+                              "content": "Frontend is stopped: sending starts it again on this chat's conversation, with your message.",
+                              "lineHeight": 1.45,
+                              "fontFamily": "Geist",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
                         {
                           "type": "frame",
                           "id": "zddrn",
@@ -270466,6 +270604,17 @@
                           "height": 1
                         },
                         {
+                          "type": "text",
+                          "id": "EyFLB",
+                          "name": "t",
+                          "fill": "$b-wait",
+                          "content": "asks you",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist Mono",
+                          "fontSize": 11.5,
+                          "fontWeight": "normal"
+                        },
+                        {
                           "type": "rectangle",
                           "id": "WJuwR",
                           "name": "square",
@@ -271730,6 +271879,17 @@
                           "name": "sp",
                           "width": "fill_container",
                           "height": 1
+                        },
+                        {
+                          "type": "text",
+                          "id": "q38W7",
+                          "name": "t",
+                          "fill": "$b-wait",
+                          "content": "asks you",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist Mono",
+                          "fontSize": 11.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "rectangle",
@@ -274497,6 +274657,17 @@
                           "height": 1
                         },
                         {
+                          "type": "text",
+                          "id": "fasOo",
+                          "name": "t",
+                          "fill": "$b-wait",
+                          "content": "asks you",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist Mono",
+                          "fontSize": 11.5,
+                          "fontWeight": "normal"
+                        },
+                        {
                           "type": "rectangle",
                           "id": "wsWiC",
                           "name": "square",
@@ -275761,6 +275932,17 @@
                           "name": "sp",
                           "width": "fill_container",
                           "height": 1
+                        },
+                        {
+                          "type": "text",
+                          "id": "W40pd8",
+                          "name": "t",
+                          "fill": "$b-wait",
+                          "content": "asks you",
+                          "lineHeight": 1.45,
+                          "fontFamily": "Geist Mono",
+                          "fontSize": 11.5,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "rectangle",
@@ -294680,6 +294862,52 @@
               ]
             }
           ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "iCXiU",
+      "x": 38012,
+      "y": 8420,
+      "name": "B · Chats at 1200 × 800, the drawer's keyboard (note)",
+      "theme": {
+        "mode": "dark"
+      },
+      "width": 1200,
+      "fill": "$b-surface",
+      "stroke": "$b-line",
+      "strokeWidth": 1,
+      "layout": "vertical",
+      "gap": 8,
+      "padding": [
+        20,
+        24
+      ],
+      "children": [
+        {
+          "type": "text",
+          "id": "jPCJH",
+          "name": "t",
+          "fill": "$b-text",
+          "content": "The drawer, by the keyboard",
+          "lineHeight": 1.45,
+          "fontFamily": "Geist",
+          "fontSize": 15,
+          "fontWeight": "600"
+        },
+        {
+          "type": "text",
+          "id": "lxXx6",
+          "name": "t",
+          "fill": "$b-text-2",
+          "textGrowth": "fixed-width",
+          "width": 1100,
+          "content": "\"In this chat\" carries aria-expanded, false until the drawer opens. Opening it moves focus to the drawer's title, \"In this chat\"; Tab stays inside it. Escape or the cross closes it, and focus goes back to the \"In this chat\" button that opened it. The same at 200 %.",
+          "lineHeight": 1.45,
+          "fontFamily": "Geist",
+          "fontSize": 13.5,
+          "fontWeight": "normal"
         }
       ]
     },
@@ -358855,7 +359083,7 @@
                           "id": "EbLuA",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opus 5 · main",
+                          "content": "claude · opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -358943,7 +359171,7 @@
                           "id": "ckRQM",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "sonnet 5 · inbox",
+                          "content": "claude · sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -359031,7 +359259,7 @@
                           "id": "x7RqYl",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "gpt-5.3 · export",
+                          "content": "codex · gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -359263,7 +359491,7 @@
                           "id": "jL8xs",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "main",
+                          "content": "opencode · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -360704,6 +360932,17 @@
                                   "fontWeight": "500"
                                 },
                                 {
+                                  "type": "text",
+                                  "id": "AzII8",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "codex",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                },
+                                {
                                   "type": "frame",
                                   "id": "VGrin",
                                   "name": "sp",
@@ -361227,6 +361466,17 @@
                                   "fontFamily": "Geist",
                                   "fontSize": 16,
                                   "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "MjTpL",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "gemini",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
                                 },
                                 {
                                   "type": "frame",
@@ -361866,7 +362116,7 @@
                           "id": "VUkeF",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opus 5 · main",
+                          "content": "claude · opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -361954,7 +362204,7 @@
                           "id": "QAq1Q",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "sonnet 5 · inbox",
+                          "content": "claude · sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -362042,7 +362292,7 @@
                           "id": "mdO0f",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "gpt-5.3 · export",
+                          "content": "codex · gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -362274,7 +362524,7 @@
                           "id": "AQ6tB",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "main",
+                          "content": "opencode · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -363715,6 +363965,17 @@
                                   "fontWeight": "500"
                                 },
                                 {
+                                  "type": "text",
+                                  "id": "IqXn6",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "codex",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
+                                },
+                                {
                                   "type": "frame",
                                   "id": "W0VIFX",
                                   "name": "sp",
@@ -364238,6 +364499,17 @@
                                   "fontFamily": "Geist",
                                   "fontSize": 16,
                                   "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "pWK0Y",
+                                  "name": "t",
+                                  "fill": "$b-text-3",
+                                  "content": "gemini",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "Geist Mono",
+                                  "fontSize": 11.5,
+                                  "fontWeight": "normal"
                                 },
                                 {
                                   "type": "frame",
@@ -364877,7 +365149,7 @@
                           "id": "oDywh",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opus 5 · main",
+                          "content": "claude · opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -364965,7 +365237,7 @@
                           "id": "muR7Y",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "sonnet 5 · inbox",
+                          "content": "claude · sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -365053,7 +365325,7 @@
                           "id": "xd323",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "gpt-5.3 · export",
+                          "content": "codex · gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -365285,7 +365557,7 @@
                           "id": "qgkqF",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "main",
+                          "content": "opencode · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -367922,7 +368194,7 @@
                           "id": "hP5wg",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opus 5 · main",
+                          "content": "claude · opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -368010,7 +368282,7 @@
                           "id": "N3yVWK",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "sonnet 5 · inbox",
+                          "content": "claude · sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -368098,7 +368370,7 @@
                           "id": "lwww8",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "gpt-5.3 · export",
+                          "content": "codex · gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -368330,7 +368602,7 @@
                           "id": "rH1Dk",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "main",
+                          "content": "opencode · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373597,7 +373869,7 @@
                           "id": "yvNNb",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opus 5 · main",
+                          "content": "claude · opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373685,7 +373957,7 @@
                           "id": "E8E9sR",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "sonnet 5 · inbox",
+                          "content": "claude · sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -373773,7 +374045,7 @@
                           "id": "bnVYc",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "gpt-5.3 · export",
+                          "content": "codex · gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -374005,7 +374277,7 @@
                           "id": "QAzi0",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "main",
+                          "content": "opencode · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -375850,7 +376122,7 @@
                           "id": "hgjfZ",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "opus 5 · main",
+                          "content": "claude · opus 5 · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -375938,7 +376210,7 @@
                           "id": "vxlzB",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "sonnet 5 · inbox",
+                          "content": "claude · sonnet 5 · inbox",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -376026,7 +376298,7 @@
                           "id": "FwnHk",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "gpt-5.3 · export",
+                          "content": "codex · gpt-5.3 · export",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
@@ -376258,7 +376530,7 @@
                           "id": "S6YjLD",
                           "name": "t",
                           "fill": "$b-text-3",
-                          "content": "main",
+                          "content": "opencode · main",
                           "lineHeight": 1.45,
                           "fontFamily": "Geist Mono",
                           "fontSize": 11.5,
