@@ -17,6 +17,11 @@ import { ARTIFACT_CSP, ARTIFACT_SCHEME, artifactResponse, navigationAllowed, req
  * - on the view: navigation within the same artifact only (will-frame-navigate, every frame), no window
  *   (setWindowOpenHandler: the window is told the address, to offer copying it, never to open it), no webview, and
  *   WebRTC kept off UDP (disable_non_proxied_udp: without it, 5 STUN packets got out of a view);
+ * - a dead proxy on the session (SOCKS5 on 127.0.0.1:9, loopback not bypassed), set before the first load: WebRTC's
+ *   sockets pass no request allowlist and no CSP rule, and with no proxy, disable_non_proxied_udp still let WebRTC
+ *   reach a TURN server over TCP (the Audit's B1 on #854: 2 connections, 1,914 bytes, to a canary). Through the dead
+ *   proxy they reach nothing; with SOCKS5 a TURN host's name is handed to the proxy, never looked up. It holds
+ *   against the page, not against a process of the account that would listen on that port (SECURITY.md §9);
  * - webPreferences: sandbox, context isolation, no Node, no webview tag, and no preload in A1 (the comment picker's
  *   comes with A2). No app IPC channel answers this view (core/ipc.ts).
  *
@@ -41,8 +46,11 @@ export interface ArtifactView extends ArtifactViewControl {
   refused(): string[];
 }
 
-/** The session's walls, installed once. */
-function wallSession(ses: Session, current: () => string | null, store: () => ArtifactStore | null, refusedLog: string[]): void {
+/** Where the session's connections go: nowhere (a closed loopback port), so WebRTC over TCP reaches nothing. */
+export const DEAD_PROXY = { proxyRules: 'socks5://127.0.0.1:9', proxyBypassRules: '<-loopback>' };
+
+/** The session's walls, installed once; resolves once the dead proxy is in place. */
+function wallSession(ses: Session, current: () => string | null, store: () => ArtifactStore | null, refusedLog: string[]): Promise<void> {
   ses.protocol.handle(ARTIFACT_SCHEME, (request) => {
     const s = store();
     const a = s
@@ -65,6 +73,7 @@ function wallSession(ses: Session, current: () => string | null, store: () => Ar
     console.warn(`[artifacts] the page of ${current() ?? 'no artifact'} tried to download ${item.getURL().slice(0, 120)}: cancelled`);
     event.preventDefault();
   });
+  return ses.setProxy(DEAD_PROXY);
 }
 
 export function createArtifactView(deps: ArtifactViewDeps): ArtifactView {
@@ -72,14 +81,11 @@ export function createArtifactView(deps: ArtifactViewDeps): ArtifactView {
   let shown: string | null = null;
   let host: BrowserWindow | null = null;
   const refusedLog: string[] = [];
-  let walled = false;
+  let walled: Promise<void> | null = null;
 
   const ses = () => {
     const s = session.fromPartition(ARTIFACTS_PARTITION);
-    if (!walled) {
-      wallSession(s, () => shown, deps.store, refusedLog);
-      walled = true;
-    }
+    walled ??= wallSession(s, () => shown, deps.store, refusedLog);
     return s;
   };
 
@@ -120,6 +126,8 @@ export function createArtifactView(deps: ArtifactViewDeps): ArtifactView {
   return {
     async show(url: string, artifactId: string, bounds: Bounds) {
       const v = ensureView();
+      // No page loads before the dead proxy is set: a refusal to set it refuses the show.
+      await walled;
       shown = artifactId;
       attach(v);
       v.setBounds(bounds);

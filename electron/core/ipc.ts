@@ -20,6 +20,10 @@ import { ipcMain as electronIpcMain, type IpcMainEvent, type IpcMainInvokeEvent,
  * node_modules (the Sentry SDK's renderer channels) is lifted and registered
  * again through here by services/error-reports.
  *
+ * A refused call on a channel registered with `once` or `handleOnce` uses it
+ * up: Electron removes the listener before the guard runs (the Audit's N2 on
+ * #854). None is registered so today; a channel that would be must expect it.
+ *
  * Every function registered on Electron's ipcMain from here carries the mark
  * `Symbol.for('tars.ipc.guarded')`, so unguardedChannels() and the E2E can
  * tell a listener that skipped the guard.

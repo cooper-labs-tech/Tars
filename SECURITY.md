@@ -1080,13 +1080,23 @@ allows no connection (not even to the page's own files), no form, no frame, no
 worker, and `nosniff`; every request off the shown artifact's own origin,
 `data:` and `blob:` is cancelled; every navigation off the same artifact and
 every window are refused (the window is told the address, to offer copying it,
-never to open it); every permission is refused and every download cancelled;
-WebRTC is kept off UDP. It has no Node, no preload, and no app IPC channel
-answers it. Measured with canaries on 2026-12-07 (the plan's probe): 0 HTTP and
-0 UDP. An iframe in the window was measured too, and let WebRTC and its own
-navigation out: that is why the view. What it does not mean: a page still runs
-what it likes inside its own origin, uses the CPU it likes until the window
-stops it, and shows the user whatever it wants to show.
+never to open it); every permission is refused and every download cancelled.
+WebRTC's sockets pass neither the request allowlist nor any CSP rule, so it has
+two walls of its own: the view keeps it off UDP (`disable_non_proxied_udp`), and
+the session's proxy is a dead one (SOCKS5 on `127.0.0.1:9`, loopback not
+bypassed), set before the first load, so WebRTC over TCP (a TURN server,
+`turn:...?transport=tcp` or `turns:`) reaches nothing either. It has no Node, no
+preload, and no app IPC channel answers it. Measured with canaries in the real
+app (`e2e/artifacts-comment-loop.spec.ts`, 2026-12-08): 0 HTTP requests, 0 UDP
+packets, 0 TCP connections. Without the dead proxy, the Audit measured 2 TCP
+connections and 1,914 bytes reaching a TURN canary (its B1 on #854), and the
+spec measured the same on that build: until then, "nothing gets out" had been
+measured for HTTP and UDP only. An iframe in the window was measured too, and
+let WebRTC and its own navigation out: that is why the view. What it does not
+mean: a page still runs what it likes inside its own origin, uses the CPU it
+likes until the window stops it, and shows the user whatever it wants to show;
+and the dead proxy holds against the page, not against a process of the
+account that would listen on that port (§1).
 
 **The publisher of an artifact is the token's agent.** The artifacts routes
 (`services/api-routes/artifacts-routes.ts`, what mcp-artifacts calls) take an
