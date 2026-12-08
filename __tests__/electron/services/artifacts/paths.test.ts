@@ -33,6 +33,8 @@ const taken = (p: string) => expect(logicalPathProblem(p), p).toBeNull();
 describe('one logical path', () => {
   it('1. refuses an absolute path, POSIX, drive letter or UNC', () => {
     for (const p of ['/etc/passwd', '/', 'C:\\x', 'c:/x', 'C:x', '\\\\host\\share\\x', '//host/share/x']) refused(p);
+    // Said as absolute, not only as holding a ':' Windows cannot write (the mutation bench of 2026-12-08).
+    for (const p of ['c:/x', 'C:x', 'Z:']) expect(logicalPathProblem(p), p).toMatch(/absolute/);
   });
 
   it('2. refuses .., ., an empty segment, a backslash, NUL and control characters', () => {

@@ -131,7 +131,8 @@ describe('what a commit refuses', () => {
     const { uploadId } = store.beginCreate(A, { kind: 'page', title: 'x' });
     store.putPart(A.agentId, uploadId, { path: 'index.html', offset: 0, data: Buffer.from('abc') });
     refusedWith(() => store.commit(A.agentId, uploadId, { baseVersion: 0, files: [...manifest({ 'index.html': 'abc' }), ...manifest({ 'app.js': 'x' })] }), 'refused', /app\.js/);
-    refusedWith(() => store.commit(A.agentId, uploadId, { baseVersion: 0, files: manifest({ 'index.html': 'abcdef' }) }), 'refused', /index\.html/);
+    // Said as short, not only as a hash that differs (the mutation bench of 2026-12-08).
+    refusedWith(() => store.commit(A.agentId, uploadId, { baseVersion: 0, files: manifest({ 'index.html': 'abcdef' }) }), 'refused', /index\.html.*3 of its 6 bytes/);
     store.putPart(A.agentId, uploadId, { path: 'extra.css', offset: 0, data: Buffer.from('x') });
     refusedWith(() => store.commit(A.agentId, uploadId, { baseVersion: 0, files: manifest({ 'index.html': 'abc' }) }), 'refused', /extra\.css/);
   });
