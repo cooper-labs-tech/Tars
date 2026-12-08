@@ -6,6 +6,8 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { recordValues } from './fixture.mjs';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const asar = require('@electron/asar') as { getRawHeader(a: string): { headerSize: number }; statFile(a: string, f: string): { offset: string; size: number } };
 
 /**
  * A packaged Tars runs only its own code (the Audit's H5 on #591): each way in, tried on a packaged build.
@@ -20,12 +22,13 @@ import { recordValues } from './fixture.mjs';
  * K1. As built, it does not start (the manifest does not match what was packed, out/ is not served from the archive).
  * K2. `--inspect=<port>` opens an inspector on the main process, even for a moment.
  * K3. `NODE_OPTIONS=--require <file>` loads that file.
- * K4. A byte changed in app.asar, and it starts.
+ * K4. A byte changed in a file of app.asar that Tars reads at start (electron/dist/main.js), and it starts.
  * K5. `--remote-debugging-port=<port>` answers, even for a moment, or the build starts.
  * K6. A byte changed in an unpacked hook, and it starts; or it quits without naming the file.
  * K7. An MCP bundle no longer runs on ELECTRON_RUN_AS_NODE (RunAsNode must stay on).
- * Red on the build of #591's head 9f67b84e7e (no fuses, no guard): K2, K3, K5 and K6; K4 only where the integrity
- * fuse is on. The artefact: values.json (each case's ports, exit, stderr lines).
+ * K8. The manifest beside the archive changed, and it starts (macOS: Info.plist names another hash).
+ * Red on the build of #591's head 9f67b84e7e (no fuses, no guard). The artefact: values.json (each case's ports,
+ * exit, stderr lines).
  */
 
 const APP = process.env.TARS_PACKAGED_APP ?? '';
@@ -48,21 +51,21 @@ function answers(port: number, pathName: string): Promise<boolean> {
   });
 }
 
-interface Run { child: ChildProcess; stderr: () => string; exited: () => number | null | 'running' }
+interface Run { child: ChildProcess; stderr: () => string; stdout: () => string; exited: () => number | null | 'running' }
 
-function start(app: string, args: string[], env: Record<string, string> = {}): Run & { apiPort: Promise<number>; home: string } {
+function start(app: string, args: string[], env: Record<string, string> = {}): Run & { home: string } {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-packaged-'));
   let err = '';
+  let out = '';
   let code: number | null | 'running' = 'running';
-  const apiPort = freePort();
   const child = spawn(binaryOf(app), [`--user-data-dir=${path.join(home, 'userData')}`, ...args], {
     env: { PATH: process.env.PATH ?? '', HOME: home, CFFIXED_USER_HOME: home, TMPDIR: os.tmpdir(), ...env },
-    stdio: ['ignore', 'ignore', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  child.stdout?.on('data', (d) => { out += String(d); });
   child.stderr?.on('data', (d) => { err += String(d); });
   child.on('exit', (c) => { code = c; });
-  void apiPort.then((p) => { child.spawnargs; process.env.__unused = String(p); });
-  return { child, home, apiPort, stderr: () => err, exited: () => code };
+  return { child, home, stderr: () => err, stdout: () => out, exited: () => code };
 }
 
 async function stop(run: Run & { home: string }) {
@@ -108,14 +111,15 @@ function flipByte(file: string, at: number) {
   fs.closeSync(fd);
 }
 
-test.describe.configure({ mode: 'serial' });
-
 test('K1. as built, it starts and serves its window from the archive', async () => {
   test.setTimeout(120_000);
   const { run, started } = await startsWithApi(APP, []);
-  keep('K1', { started, exit: run.exited(), stderr: run.stderr().split('\n').filter((l) => /packaged-guard|FATAL|Error/.test(l)).slice(0, 10) });
+  // The window's code, served on app:// from inside the archive (main.ts logs where it serves from).
+  const basePath = /Registering app:\/\/ protocol with basePath: (.*)/.exec(run.stdout())?.[1] ?? null;
+  keep('K1', { started, basePath, exit: run.exited(), stderr: run.stderr().split('\n').filter((l) => /packaged-guard|FATAL|Error/.test(l)).slice(0, 10) });
   await stop(run);
   expect(started).toBe(true);
+  expect(basePath).toMatch(/app\.asar[\\/]out$/);
 });
 
 test('K2. --inspect opens no inspector', async () => {
@@ -147,8 +151,10 @@ test('K3. NODE_OPTIONS=--require loads nothing', async () => {
 test('K4. a byte changed in app.asar stops the start', async () => {
   test.setTimeout(120_000);
   const copy = copyOf(APP);
-  const asar = path.join(resourcesOf(copy.app), 'app.asar');
-  flipByte(asar, Math.floor(fs.statSync(asar).size / 2));
+  const archive = path.join(resourcesOf(copy.app), 'app.asar');
+  // The last byte of main.js, read at every start: the archive's layout is 8 bytes, its header, then the files.
+  const main = asar.statFile(archive, 'electron/dist/main.js');
+  flipByte(archive, 8 + asar.getRawHeader(archive).headerSize + Number(main.offset) + main.size - 1);
   const { run, started } = await startsWithApi(copy.app, [], {}, 15_000);
   keep('K4', { started, exit: run.exited(), stderr: run.stderr().split('\n').filter((l) => /integrity|FATAL|asar/i.test(l)).slice(0, 5) });
   await stop(run);
@@ -195,4 +201,20 @@ test('K7. an MCP bundle still runs on ELECTRON_RUN_AS_NODE', async () => {
   keep('K7', { answered: out.includes('"id":1'), head: out.slice(0, 200) });
   expect(out).toContain('"id":1');
   expect(out).toContain('serverInfo');
+});
+
+test('K8. a changed manifest is refused: Info.plist names another hash', async () => {
+  test.setTimeout(120_000);
+  const copy = copyOf(APP);
+  const manifest = path.join(resourcesOf(copy.app), 'unpacked-manifest.json');
+  const m = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  const first = Object.keys(m.files)[0];
+  m.files[first] = '0'.repeat(64);
+  fs.writeFileSync(manifest, `${JSON.stringify(m, null, 2)}\n`);
+  const { run, started } = await startsWithApi(copy.app, [], {}, 15_000);
+  keep('K8', { started, stderr: run.stderr().split('\n').filter((l) => /packaged-guard|manifest/.test(l)).slice(0, 5) });
+  await stop(run);
+  fs.rmSync(copy.dir, { recursive: true, force: true });
+  expect(started).toBe(false);
+  expect(run.stderr()).toMatch(/not the one this build was signed with/);
 });
