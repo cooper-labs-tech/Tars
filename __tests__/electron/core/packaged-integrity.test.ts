@@ -73,7 +73,7 @@ describe('P3. the unpacked files are checked against the manifest', () => {
     expect(p).toEqual(['changed: app.asar.unpacked/hooks/on-stop.sh']);
   });
   it('missing', () => {
-    const { ['mcp-orchestrator/dist/bundle.js']: _gone, ...rest } = files;
+    const rest = Object.fromEntries(Object.entries(files).filter(([k]) => k !== 'mcp-orchestrator/dist/bundle.js'));
     expect(unpackedProblems(manifest, '/res', reader(rest))).toEqual(['missing: mcp-orchestrator/dist/bundle.js']);
   });
   it('an entry that climbs out is refused, never read', () => {

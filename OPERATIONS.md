@@ -724,7 +724,11 @@ and nothing published on the way (no `npm run release`, no `gh release`):
    `-c.mac.entitlementsInherit`, start it on a throwaway HOME (the e2e fixture's `launchSandboxed`
    with `executablePath`), and in the main process spawn a shell through node-pty and open a
    better-sqlite3 database; then run the binary with `ELECTRON_RUN_AS_NODE=1`, as the MCP servers
-   run, and load both modules there too. Witness that the check bites: the same app with
+   run, and load both modules there too. Since the hardening (SECURITY.md, "A packaged Tars runs
+   only its own code") a packaged build refuses Playwright's attach, which passes `--inspect` and
+   `--remote-debugging-port`: the in-app half of this probe no longer runs on a release build, and
+   the `ELECTRON_RUN_AS_NODE` half is the one that does (`e2e/packaged-hardening.spec.ts` starts
+   a packaged build the same way, from outside). Witness that the check bites: the same app with
    `pty.node` re-signed ad hoc must fail. A key that is still needed stays, with what failed written
    next to it in the plist; a nested binary that fails is fixed in its signature, not by restoring a
    key;

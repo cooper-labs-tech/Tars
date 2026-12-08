@@ -1,4 +1,5 @@
 'use strict';
+/* eslint-disable @typescript-eslint/no-require-imports -- loaded by electron-builder as a hook: CommonJS. */
 /**
  * The manifest of the files a packaged Tars keeps outside its archive (the Audit's H2 on #591). The asar integrity fuse
  * checks app.asar only; what must stay on disk (asarUnpack: the shell hooks every CLI runs, electron/resources,

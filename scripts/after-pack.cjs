@@ -1,4 +1,5 @@
 'use strict';
-// electron-builder's afterPack, before signing: what was unpacked and copied must match the manifest packed in the
-// archive, or the build fails (scripts/unpacked-manifest.cjs).
+/* eslint-disable @typescript-eslint/no-require-imports -- loaded by electron-builder as a hook: CommonJS. */
+// electron-builder's afterPack, before the fuses and the signature: the manifest of what was packed outside the archive,
+// and on macOS its hash in Info.plist (scripts/unpacked-manifest.cjs).
 module.exports = require('./unpacked-manifest.cjs').afterPack;

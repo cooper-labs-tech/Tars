@@ -3,8 +3,9 @@ import * as fs from 'fs';
 import { anchoredManifest, enforcePackagedIntegrity } from './packaged-integrity';
 
 /**
- * The first import of main.ts, so it runs before any other module of Tars: a packaged build started with a debugging
- * switch, or whose unpacked files are not as built, quits here (core/packaged-integrity.ts). The manifest sits beside
+ * Imported by main.ts right after the sandbox guard, the compile cache and the uncaught guard, which start nothing, and
+ * before any module that does: a packaged build started with a debugging switch, or whose unpacked files are not as
+ * built, quits here (core/packaged-integrity.ts). The manifest sits beside
  * the archive, in the resources folder, and on macOS Info.plist names its hash (scripts/unpacked-manifest.cjs).
  */
 const read = (file: string) => fs.readFileSync(file);

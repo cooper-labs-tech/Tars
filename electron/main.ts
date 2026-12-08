@@ -1,6 +1,3 @@
-// First, before any other module of Tars runs: a packaged build quits on a debugging switch or a changed file of
-// its own (core/packaged-guard.ts, the Audit's H2 and H3 on #591).
-import './core/packaged-guard';
 /**
  * Tars - Main Electron Entry Point
  *
@@ -19,6 +16,10 @@ import './core/compile-cache';
 // Then the guard that keeps an uncaught exception from freezing main behind
 // Electron's error box, before any other module loads (core/uncaught-guard.ts).
 import { uncaught } from './uncaught';
+// Then, before any module that starts something: a packaged build quits on a debugging switch or a changed file
+// of its own (core/packaged-guard.ts, the Audit's H2 and H3 on #591). Only the three above run before it, and none
+// starts anything; the uncaught guard is in place for it.
+import './core/packaged-guard';
 
 import { startGithubWatch } from './services/github-watch';
 import { onRelayReply, onRelayStatus, relayEnabled, relaySend, relayWasSent, startHermesRelay, tellUser } from './services/hermes-relay';
