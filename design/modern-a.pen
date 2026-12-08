@@ -360360,17 +360360,6 @@
                   "layout": "vertical",
                   "children": [
                     {
-                      "type": "text",
-                      "id": "lxB9u",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
-                    {
                       "type": "frame",
                       "id": "irhmw",
                       "name": "agents",
@@ -363391,17 +363380,6 @@
                   "width": "fill_container",
                   "layout": "vertical",
                   "children": [
-                    {
-                      "type": "text",
-                      "id": "S1IXSy",
-                      "name": "t",
-                      "fill": "$b-text-3",
-                      "content": "The others",
-                      "lineHeight": 1.45,
-                      "fontFamily": "Geist",
-                      "fontSize": 13,
-                      "fontWeight": "500"
-                    },
                     {
                       "type": "frame",
                       "id": "XphBG",
@@ -377287,7 +377265,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "The others",
+                      "content": "the agents' cards",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
@@ -378800,7 +378778,7 @@
                       "fill": "$b-text-2",
                       "textGrowth": "fixed-width",
                       "width": 330,
-                      "content": "The others",
+                      "content": "the agents' cards",
                       "fontFamily": "$font-ui",
                       "fontSize": 14,
                       "fontWeight": "normal"
