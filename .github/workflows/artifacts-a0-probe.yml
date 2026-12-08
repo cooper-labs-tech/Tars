@@ -1,0 +1,71 @@
+# A0 of the native artifacts plan: measurement only, no product code.
+#
+# Runs the sandbox probe (scripts/artifacts-probe/) on ubuntu and windows, as it was run on macOS on 2026-12-07
+# and 2026-12-08: an attack page against two canaries (HTTP and UDP) in an iframe and in a WebContentsView,
+# the exports, the downloads, the word counts, and Playwright on the view. Each run's JSON is uploaded as the
+# artifact a0-<os>. Nothing here blocks a merge: the branch that carries it is never merged.
+name: artifacts A0 probe
+
+on:
+  push:
+    branches: [probe/artifacts-a0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/artifacts-probe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Electron 44.10.0 and Playwright 1.62.1 in a folder of their own
+        run: |
+          mkdir -p "$RUNNER_TEMP/probe-run/out"
+          cp scripts/artifacts-probe/* "$RUNNER_TEMP/probe-run/"
+          cd "$RUNNER_TEMP/probe-run"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund electron@44.10.0 @playwright/test@1.62.1
+      - name: Linux, keep Chromium's sandbox on (the SUID helper, as a package install sets it)
+        if: runner.os == 'Linux'
+        run: |
+          cd "$RUNNER_TEMP/probe-run"
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          which xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+      - name: Run every probe
+        run: |
+          cd "$RUNNER_TEMP/probe-run"
+          if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; else RUN=""; fi
+          run() { echo "== $*"; $RUN "$@" 2>&1 | tail -5; echo "exit ${PIPESTATUS[0]}: $*" >> out/exits.txt; }
+          run npx electron main.cjs out/bare.json
+          run npx electron main.cjs out/guard.json guard
+          run npx electron view.cjs out/view.json noproxy
+          run npx electron view.cjs out/view-nopolicy.json noproxy nopolicy
+          run npx electron extras.cjs out/extras-guard.json guard
+          run npx electron extras.cjs out/extras-noguard.json
+          run node pw-view.mjs out/pw-view.json
+          cat out/exits.txt
+      - name: Show the results in the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/probe-run/out"
+          for f in *.json; do echo "===== $f"; cat "$f"; echo; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a0-${{ matrix.os }}
+          path: ${{ runner.temp }}/probe-run/out/
