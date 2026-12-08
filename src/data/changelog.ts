@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-09',
+    updates: [
+      'Qwen Code shows as installed in New agent when Tars finds it on your machine, and a team no longer offers it when it is not installed: its availability was read under the wrong name.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
