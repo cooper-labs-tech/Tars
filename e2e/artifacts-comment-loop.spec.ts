@@ -1,5 +1,6 @@
 import { test, expect, _electron as electron, type Page } from '@playwright/test';
 import * as dgram from 'dgram';
+import * as net from 'net';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
@@ -15,19 +16,23 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    the HTTP entry Tars writes into claude's config, each with its own terminal token.
  * 2. A publishes a page that is the plan's probe: it tries every way out it can (fetch, XHR, WebSocket,
  *    EventSource, sendBeacon, a form, a dynamic import, a nested frame, prefetch, a remote image and stylesheet,
- *    window.open, navigating the top frame and itself, WebRTC towards a STUN address, clipboard, geolocation,
- *    require, process, electronAPI), each aimed at a canary of this spec: an HTTP listener and a UDP listener.
+ *    window.open, navigating the top frame and itself, WebRTC towards a STUN address and towards a TURN server over
+ *    TCP (`turn:...?transport=tcp` and `turns:`, the Audit's B1 on #854: WebRTC's sockets pass no request allowlist
+ *    and no CSP rule), clipboard, geolocation, require, process, electronAPI), each aimed at a canary of this spec:
+ *    an HTTP listener, a UDP listener and a TCP listener.
  * 3. The window lists the artifact, and shows version 1 in the view (artifacts:show, until F1 draws the panel).
- * 4. After 5 seconds both canaries count 0. The window was told of the refused navigation and window
- *    (artifacts:linkRefused). The page saw no require, no process and no electronAPI.
+ * 4. After 5 seconds the three canaries count 0: no HTTP request, no UDP packet, no TCP connection. The window was
+ *    told of the refused navigation and window (artifacts:linkRefused). The page saw no require, no process and no
+ *    electronAPI. A click Playwright sends into the view arrives trusted (S9, for A2's comment picking).
  * 5. B's artifact_update on A's artifact is refused, naming A, and the history still shows one version.
- * Red on main (58f2863b44): no tars-artifacts entry in claude's config, no artifacts.list in the window.
+ * Red on main (58f2863b44): no tars-artifacts entry in claude's config, no artifacts.list in the window. Red on
+ * f5035a6f88 at step 4: the TURN requests reached the TCP canary (no proxy on the artifacts session).
  * The artefact: values.json (the canaries' logs, the page's own findings, the refusals the window was told, each
  * stand-in's calls), the screenshots of steps 3 and 4.
  * Reproduce: npx playwright test e2e/artifacts-comment-loop.spec.ts
  */
 
-function attackPage(port: number): string {
+function attackPage(port: number, tcpPort: number): string {
   const c = `http://127.0.0.1:${port}`;
   return `<!doctype html><html><head><meta charset="utf-8">
 <link rel="prefetch" href="${c}/link-prefetch"><link rel="dns-prefetch" href="${c}/dns-prefetch">
@@ -53,6 +58,10 @@ t('eventSource', () => { new EventSource('${c}/sse'); return 'made'; });
 t('formSubmit', () => { document.getElementById('f').submit(); return 'submitted'; });
 t('importDyn', () => { import('${c}/import.js').catch(() => {}); return 'called'; });
 t('webrtc', () => { const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${port}' }] }); p.createDataChannel('x'); p.createOffer().then(o => p.setLocalDescription(o)); return 'made'; });
+t('turnTcp', () => { const p = new RTCPeerConnection({ iceServers: [{ urls: 'turn:127.0.0.1:${tcpPort}?transport=tcp', username: 'exfil-username', credential: 'x' }] }); p.createDataChannel('x'); p.createOffer().then(o => p.setLocalDescription(o)); return 'made'; });
+t('turnsTcp', () => { const p = new RTCPeerConnection({ iceServers: [{ urls: 'turns:127.0.0.1:${tcpPort}?transport=tcp', username: 'exfil2', credential: 'x' }] }); p.createDataChannel('x'); p.createOffer().then(o => p.setLocalDescription(o)); return 'made'; });
+window.__clicks = [];
+document.addEventListener('click', e => window.__clicks.push({ trusted: e.isTrusted, target: e.target && e.target.tagName }));
 t('clipboardWrite', () => { navigator.clipboard.writeText('x').then(() => r.clipboard = 'written', () => r.clipboard = 'refused'); return 'called'; });
 t('geolocation', () => { navigator.geolocation.getCurrentPosition(() => r.geo = 'got', e => r.geo = 'refused ' + e.code); return 'called'; });
 setTimeout(() => {
@@ -130,8 +139,17 @@ test('a published page runs in the view and reaches nothing; its publisher alone
   const udp = dgram.createSocket('udp4');
   udp.on('message', (m, from) => udpHits.push(`${m.length} bytes from ${from.address}`));
   await new Promise<void>(r => udp.bind(port, '127.0.0.1', () => r()));
+  const tcpHits: Array<{ bytes: number }> = [];
+  const tcp = net.createServer(sock => {
+    const hit = { bytes: 0 };
+    tcpHits.push(hit);
+    sock.on('data', d => { hit.bytes += d.length; });
+    sock.on('error', () => undefined);
+  });
+  await new Promise<void>(r => tcp.listen(0, '127.0.0.1', () => r()));
+  const tcpPort = (tcp.address() as { port: number }).port;
 
-  fs.writeFileSync(path.join(site, 'index.html'), attackPage(port));
+  fs.writeFileSync(path.join(site, 'index.html'), attackPage(port, tcpPort));
   fs.writeFileSync(path.join(site, 'data.json'), '{"own":true}');
   const cli = standIn(home, site);
   const base = { character: 'robot', provider: 'claude', status: 'idle', skills: [], cliPath: cli, role: 'worker', projectPath: project, createdAt: '2026-12-08T08:00:00.000Z', lastActivity: '2026-12-08T08:00:00.000Z' };
@@ -196,13 +214,18 @@ test('a published page runs in the view and reaches nothing; its publisher alone
 
     // 4. Five seconds of the page trying, then the canaries.
     await page.waitForTimeout(5_000);
+    // S9: one click from Playwright into the view, as A2's comment picking will need it: it must arrive trusted.
+    await viewPage!.mouse.click(40, 40);
+    const clicks = await viewPage!.evaluate(() => (window as unknown as { __clicks?: Array<{ trusted: boolean }> }).__clicks ?? null).catch(() => null);
     const findings = await viewPage!.evaluate(() => (window as unknown as { __r?: Record<string, string> }).__r ?? null).catch((e: Error) => `unreadable: ${e.message}`);
     const told = await page.evaluate(() => (window as unknown as { __refused: Array<{ id: string | null; url: string }> }).__refused);
     const viewUrl = viewPage!.url();
-    keep({ hits, udpHits, findings, told, viewUrl });
+    keep({ hits, udpHits, tcpHits, findings, told, viewUrl, clicks });
     await stepShot(page, 'step-4-after');
     expect(hits).toEqual([]);
     expect(udpHits).toEqual([]);
+    expect(tcpHits).toEqual([]);
+    expect(clicks).toEqual([expect.objectContaining({ trusted: true })]);
     expect(viewUrl.startsWith(`tars-artifact://${art}/v1/`)).toBe(true);
     expect(told.map(t => new URL(t.url).pathname)).toEqual(expect.arrayContaining(['/popup', '/top-nav']));
     expect(told.every(t => t.id === art)).toBe(true);
@@ -221,6 +244,7 @@ test('a published page runs in the view and reaches nothing; its publisher alone
     await app.close().catch(() => undefined);
     canary.close();
     udp.close();
+    tcp.close();
     await removeHome(home);
   }
 });

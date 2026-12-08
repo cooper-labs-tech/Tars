@@ -17,7 +17,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    channel and is refused: the call rejects, naming the channel. Its electronAPI is there; only the sender differs.
  * 3. Every listener and handler on Electron's own ipcMain, once the app has started, went through the guard (its
  *    mark), but the two Electron registers itself, named in ELECTRON_OWN; there are more than 200 handlers, so the
- *    check reads the real table.
+ *    check reads the real table. Error reports are on, against a stand-in DSN that answers nothing (the Audit's S-a
+ *    on #854): the real Sentry SDK's renderer channels are in the table, its envelope channel guarded, and its one
+ *    handle (feedback) gone.
  * 4. The main window still answers after the refusal, and the window shows no page error.
  * Red on main (58f2863b44): step 2 gets the state, and step 3 finds every handler unmarked.
  * The artefact: values.json (both windows' answers, the refusal, the counts of guarded and unguarded channels).
@@ -40,9 +42,9 @@ test('only the main window is answered on an app channel; another window with th
   const dir = path.join(home, '.tars');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'agents.json'), '[]');
-  fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9' }));
+  fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', errorReportsEnabled: true }));
   const app = await launchSandboxed(electron, home, {
-    env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: apiPort(31526), DOROTHY_E2E: '1' },
+    env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: apiPort(31526), DOROTHY_E2E: '1', DOROTHY_ERROR_REPORTS_DSN: 'http://e2e@127.0.0.1:9/1' },
   });
   const values: Record<string, unknown> = { home };
   const errors: string[] = [];
@@ -79,7 +81,10 @@ test('only the main window is answered on an app channel; another window with th
     expect(stranger.answer).toBeUndefined();
     expect(stranger.refused).toMatch(/keepAwake:state/);
 
-    // 3. Nothing on Electron's own ipcMain skipped the guard.
+    // 3. Nothing on Electron's own ipcMain skipped the guard: the SDK's channels registered first.
+    if (process.platform !== 'win32') {
+      await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.eventNames().filter((c) => typeof c === 'string' && c.startsWith('sentry-ipc.')).length), { timeout: 30_000 }).toBeGreaterThan(0);
+    }
     const table = await app.evaluate(({ ipcMain }) => {
       const mark = Symbol.for('tars.ipc.guarded');
       const marked = (fn: unknown) => typeof fn === 'function' && (fn as unknown as Record<symbol, unknown>)[mark] === true;
@@ -90,12 +95,17 @@ test('only the main window is answered on an app channel; another window with th
         unguardedHandlers: handlers ? [...handlers].filter(([, fn]) => !marked(fn)).map(([c]) => c) : ['(no handler table)'],
         listeners: listenerChannels.length,
         unguardedListeners: listenerChannels.filter((c) => ipcMain.listeners(c).some((fn) => !marked(fn))),
+        sentryListeners: listenerChannels.filter((c) => c.startsWith('sentry-ipc.')).sort(),
+        sentryHandlers: handlers ? [...handlers.keys()].filter((c) => c.startsWith('sentry-ipc.')) : [],
       };
     });
     values.table = table;
     expect(table.handlers).toBeGreaterThan(200);
     expect(table.unguardedHandlers).toEqual(ELECTRON_OWN.handlers);
     expect(table.unguardedListeners).toEqual(ELECTRON_OWN.listeners);
+    // Error reports are not started on Windows (platform/error-reports.ts).
+    if (process.platform !== 'win32') expect(table.sentryListeners).toContain('sentry-ipc.envelope');
+    expect(table.sentryHandlers).toEqual([]);
 
     // 4. The main window is still answered, and showed no page error.
     expect(await page.evaluate(() => (window as unknown as Api).electronAPI.keepAwake.state())).toEqual(mainAnswer);

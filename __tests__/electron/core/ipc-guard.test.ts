@@ -35,6 +35,10 @@ import * as path from 'node:path';
  * 10. hardenWindow, which both the main window and the tray panel go through,
  *    does not trust the window it hardens; or a window it never hardened is
  *    trusted.
+ * 11. (QA's N1 on #854, 2026-12-08) The suite's passthrough of core/ipc.ts
+ *    (__tests__/setup/ipc-passthrough-module.ts) exports other names than
+ *    core/ipc.ts: a name core/ipc.ts gains would be undefined in every
+ *    handler's test.
  */
 
 type Listener = (event: unknown, ...args: unknown[]) => unknown;
@@ -72,6 +76,8 @@ vi.unmock('../../../electron/core/ipc');
 import { ipcMain, trustAppRenderer, unguardedChannels } from '../../../electron/core/ipc';
 import { ipcMain as electronIpcMain } from 'electron';
 import { hardenWindow } from '../../../electron/core/window-manager';
+import * as guardModule from '../../../electron/core/ipc';
+import { ipcPassthrough } from '../../setup/ipc-passthrough-module';
 
 const APP_URL = 'app://-/index.html';
 const isOursPackaged = (url: string) => url.startsWith('app://');
@@ -257,5 +263,11 @@ describe('hardenWindow', () => {
     win.mainFrame.url = 'http://localhost:3000/';
     await expect(Promise.resolve().then(() => handled(eventFrom(win, win.mainFrame)))).rejects.toThrow(/agent:list/);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the suite\'s passthrough', () => {
+  it('11. exports the names core/ipc.ts exports', () => {
+    expect(Object.keys(ipcPassthrough({ ipcMain: {} })).sort()).toEqual(Object.keys(guardModule).sort());
   });
 });
