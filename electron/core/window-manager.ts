@@ -209,6 +209,16 @@ export function registerProtocolSchemes() {
         corsEnabled: true,
       },
     },
+    {
+      // A published page (services/artifacts/view.ts): standard, so each artifact is an origin of its own, and
+      // secure, and nothing else. Not CORS-enabled, no fetch API, no CSP bypass, no code cache. Its handler is on the
+      // artifacts session only: the app's own session cannot load it.
+      scheme: 'tars-artifact',
+      privileges: {
+        standard: true,
+        secure: true,
+      },
+    },
   ]);
 }
 

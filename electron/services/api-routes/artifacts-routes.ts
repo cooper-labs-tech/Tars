@@ -1,6 +1,6 @@
 import { agents } from '../../core/agent-manager';
 import { chatRunBy } from '../chat-runners';
-import { artifactStore } from '../artifacts';
+import { artifactChanged, artifactStore } from '../artifacts';
 import { ArtifactError, type ArtifactErrorCode, type ArtifactRecord, type ArtifactStore } from '../artifacts/store';
 import type { AgentStatus } from '../../types';
 import type { RouteApp, RouteRequest, SendJson } from './types';
@@ -164,7 +164,9 @@ export function registerArtifactsRoutes(app: RouteApp): void {
       entry: typeof entry === 'string' ? entry : undefined,
       message: typeof message === 'string' ? message : undefined,
     }));
-    if (done) sendJson({ success: true, ...done });
+    if (!done) return;
+    artifactChanged({ id: done.artifactId, version: done.version, what: done.version === 1 ? 'published' : 'version' });
+    sendJson({ success: true, ...done });
   });
 
   app.get('/api/artifacts', (req, sendJson) => {

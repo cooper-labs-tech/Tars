@@ -29,3 +29,28 @@ export function stopArtifactStore(): void {
   store?.close();
   store = null;
 }
+
+/** What the window is told when an artifact changes (artifacts:changed): published is its version 1. */
+export interface ArtifactChange {
+  id: string;
+  version: number;
+  what: 'published' | 'version';
+}
+
+const changeListeners = new Set<(change: ArtifactChange) => void>();
+
+/** main.ts listens, and tells every window. */
+export function onArtifactChanged(listener: (change: ArtifactChange) => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+
+export function artifactChanged(change: ArtifactChange): void {
+  for (const listener of changeListeners) {
+    try {
+      listener(change);
+    } catch (error) {
+      console.error('[artifacts] a change listener failed:', error instanceof Error ? error.message : error);
+    }
+  }
+}

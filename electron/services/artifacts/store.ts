@@ -125,6 +125,8 @@ export interface ArtifactStore {
   /** Writes the upload as the next version, if the head is still `baseVersion` (0 for a new artifact). */
   commit(agentId: string, uploadId: string, what: { baseVersion: number; files: ManifestFile[]; entry?: string; message?: string }): { artifactId: string; version: number };
   get(artifactId: string): ArtifactRecord | null;
+  /** The user opened it in the window: what Recents orders by (§4.5). */
+  markOpened(artifactId: string): void;
   list(filter: { projectPath?: string; publisherId?: string }): ArtifactRecord[];
   history(artifactId: string): VersionRecord[];
   versionFiles(artifactId: string, version: number): VersionFile[];
@@ -463,6 +465,10 @@ export function openArtifactStore(root: string, options: { now?: () => number; l
     return found ? toRecord(found) : null;
   }
 
+  function markOpened(artifactId: string): void {
+    db.prepare('UPDATE artifacts SET last_opened_at = ? WHERE id = ?').run(iso(), artifactId);
+  }
+
   function list(filter: { projectPath?: string; publisherId?: string }): ArtifactRecord[] {
     const rows = db.prepare(`SELECT * FROM artifacts WHERE deleted_at IS NULL
       AND (@projectPath IS NULL OR project_path = @projectPath) AND (@publisherId IS NULL OR publisher_id = @publisherId)
@@ -502,5 +508,5 @@ export function openArtifactStore(root: string, options: { now?: () => number; l
     db.close();
   }
 
-  return { beginCreate, beginUpdate, putPart, commit, get, list, history, versionFiles, readFile, sweep, close };
+  return { beginCreate, beginUpdate, putPart, commit, get, markOpened, list, history, versionFiles, readFile, sweep, close };
 }

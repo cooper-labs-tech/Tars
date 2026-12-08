@@ -1061,6 +1061,31 @@ contextBridge.exposeInMainWorld('electronAPI', {
     state: () => ipcRenderer.invoke('keepAwake:state'),
   },
 
+  // Artifacts (A1 of the artifacts plan): what agents publish; a page is shown in a view over the rectangle given.
+  artifacts: {
+    list: (query?: Record<string, unknown>) => ipcRenderer.invoke('artifacts:list', query ?? {}),
+    get: (query: { id: string; version?: number; open?: boolean }) => ipcRenderer.invoke('artifacts:get', query),
+    show: (query: { id: string; version: number; bounds: { x: number; y: number; width: number; height: number } }) => ipcRenderer.invoke('artifacts:show', query),
+    setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('artifacts:setBounds', bounds),
+    hide: () => ipcRenderer.invoke('artifacts:hide'),
+    zoom: (factor: number) => ipcRenderer.invoke('artifacts:zoom', { factor }),
+    onChanged: (callback: (change: { id: string; version: number; what: 'published' | 'version' }) => void) => {
+      const listener = (_: unknown, change: { id: string; version: number; what: 'published' | 'version' }) => callback(change);
+      ipcRenderer.on('artifacts:changed', listener);
+      return () => ipcRenderer.removeListener('artifacts:changed', listener);
+    },
+    onLinkRefused: (callback: (event: { id: string | null; url: string }) => void) => {
+      const listener = (_: unknown, event: { id: string | null; url: string }) => callback(event);
+      ipcRenderer.on('artifacts:linkRefused', listener);
+      return () => ipcRenderer.removeListener('artifacts:linkRefused', listener);
+    },
+    onUnresponsive: (callback: (event: { id: string | null }) => void) => {
+      const listener = (_: unknown, event: { id: string | null }) => callback(event);
+      ipcRenderer.on('artifacts:unresponsive', listener);
+      return () => ipcRenderer.removeListener('artifacts:unresponsive', listener);
+    },
+  },
+
   // Platform info
   platform: process.platform,
 });

@@ -154,7 +154,9 @@ import { startStatusWatch, stopStatusWatch } from './services/status-truth';
 import { startBornWatch, stopBornWatch } from './services/born-watch';
 import { endUsageProbes } from './services/claude-accounts/usage-probe';
 import { initVaultDb, closeVaultDb } from './services/vault-db';
-import { artifactsStoreDir, startArtifactStore, stopArtifactStore } from './services/artifacts';
+import { artifactStore, artifactsStoreDir, onArtifactChanged, startArtifactStore, stopArtifactStore } from './services/artifacts';
+import { createArtifactView } from './services/artifacts/view';
+import { registerArtifactsHandlers } from './handlers/artifacts-handlers';
 import { registerUnhandedFolder } from './utils/handed-folder';
 import { initAutoUpdater, checkForUpdates, setMainWindowGetter } from './services/update-checker';
 import { checksForUpdates } from './core/sandbox-build';
@@ -721,6 +723,11 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('[artifacts] the store could not be opened:', err instanceof Error ? err.message : err);
   }
+  // The window's channels and the view a page runs in (services/artifacts/view.ts); each commit is told to the windows.
+  registerArtifactsHandlers({
+    view: createArtifactView({ getMainWindow, store: artifactStore, tell: (channel, payload) => broadcastToAllWindows(channel, payload) }),
+  });
+  onArtifactChanged(change => broadcastToAllWindows('artifacts:changed', change));
 
   // Register vault handlers
   registerVaultHandlers({ getMainWindow });

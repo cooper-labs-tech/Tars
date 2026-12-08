@@ -1072,6 +1072,22 @@ Electron's own `ipcMain` carries the guard's mark. What it does not mean: the
 window itself is no less privileged than before, and a page that runs in it
 (none does) would hold every channel. The window's own CSP is #651.
 
+**A published page is untrusted code.** It runs in a view of its own
+(`services/artifacts/view.ts`), on an in-memory session of its own whose only
+handler is the `tars-artifact` scheme's: the app's session cannot load an
+artifact, and an artifact cannot load the app. Every answer carries a CSP that
+allows no connection (not even to the page's own files), no form, no frame, no
+worker, and `nosniff`; every request off the shown artifact's own origin,
+`data:` and `blob:` is cancelled; every navigation off the same artifact and
+every window are refused (the window is told the address, to offer copying it,
+never to open it); every permission is refused and every download cancelled;
+WebRTC is kept off UDP. It has no Node, no preload, and no app IPC channel
+answers it. Measured with canaries on 2026-12-07 (the plan's probe): 0 HTTP and
+0 UDP. An iframe in the window was measured too, and let WebRTC and its own
+navigation out: that is why the view. What it does not mean: a page still runs
+what it likes inside its own origin, uses the CPU it likes until the window
+stops it, and shows the user whatever it wants to show.
+
 **The publisher of an artifact is the token's agent.** The artifacts routes
 (`services/api-routes/artifacts-routes.ts`, what mcp-artifacts calls) take an
 agent's own terminal token and nothing else: the shared token, a delegated
