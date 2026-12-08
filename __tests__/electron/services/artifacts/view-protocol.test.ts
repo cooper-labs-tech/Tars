@@ -115,6 +115,8 @@ describe('what the session lets through', () => {
       artifactUrl(other, 1, 'index.html'), 'tars-artifact:///v1/index.html', 'tars-artifact://ART-x/v1/index.html', `tars-artifact://${id}.evil/v1/x`,
       'file:///etc/passwd', 'app://-/index.html', 'local-file:///etc/passwd', 'http://127.0.0.1:31415/api/health', 'https://example.com/',
       'http://localhost:3000/', 'ws://127.0.0.1:9/ws', 'about:blank', 'javascript:alert(1)', 'not a url',
+      // Another origin's blob (the mutation bench of 2026-12-08: the case was missing).
+      `blob:tars-artifact://${other}/0000-1111`, 'blob:http://127.0.0.1:9/0000-1111', 'blob:null/0000',
     ]) {
       expect(requestAllowed(url, id), url).toBe(false);
     }
