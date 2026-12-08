@@ -365,6 +365,8 @@ const vaultAgent = [
   { name: "vault_list_folders, error", tool: "vault_list_folders", tars: [fail(500, { error: "boom" })] },
   { name: "vault_delete_folder", tool: "vault_delete_folder", args: { folder_id: "f1" }, tars: [ok({ success: true })] },
   { name: "vault_delete_folder, recursive", tool: "vault_delete_folder", args: { folder_id: "f1", recursive: true }, tars: [ok({ success: true })] },
+  { name: "vault_delete_folder, what Tars moved", tool: "vault_delete_folder", args: { folder_id: "f1" }, tars: [ok({ success: true, recursive: false, folders: 3, documentsDeleted: 0, documentsMoved: 5 })] },
+  { name: "vault_delete_folder, recursive, what Tars deleted", tool: "vault_delete_folder", args: { folder_id: "f1", recursive: true }, tars: [ok({ success: true, recursive: true, folders: 2, documentsDeleted: 1, documentsMoved: 0 })] },
   { name: "vault_delete_folder, error", tool: "vault_delete_folder", args: { folder_id: "f1" }, tars: [fail(404, { error: "Folder not found" })] },
   {
     name: "vault_search", tool: "vault_search", args: { query: "\"port 9119\" OR tunnel", limit: 3 },

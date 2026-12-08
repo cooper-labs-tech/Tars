@@ -11939,6 +11939,65 @@
           }
         },
         {
+          "scenario": "vault_delete_folder, what Tars moved",
+          "call": {
+            "tool": "vault_delete_folder",
+            "arguments": {
+              "folder_id": "f1"
+            }
+          },
+          "requests": [
+            {
+              "to": "tars",
+              "method": "DELETE",
+              "path": "/api/vault/folders/f1",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive"
+              ]
+            }
+          ],
+          "answer": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Folder f1 deleted successfully. Documents were moved to root."
+              }
+            ]
+          }
+        },
+        {
+          "scenario": "vault_delete_folder, recursive, what Tars deleted",
+          "call": {
+            "tool": "vault_delete_folder",
+            "arguments": {
+              "folder_id": "f1",
+              "recursive": true
+            }
+          },
+          "requests": [
+            {
+              "to": "tars",
+              "method": "DELETE",
+              "path": "/api/vault/folders/f1?recursive=true",
+              "headers": [
+                "Content-Type: application/json",
+                "Host: 127.0.0.1:<port>",
+                "Connection: keep-alive"
+              ]
+            }
+          ],
+          "answer": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Folder f1 deleted successfully. All contents were also deleted."
+              }
+            ]
+          }
+        },
+        {
           "scenario": "vault_delete_folder, error",
           "call": {
             "tool": "vault_delete_folder",
