@@ -32,8 +32,9 @@ const asar = require('@electron/asar') as { getRawHeader(a: string): { headerSiz
  *     start: the signed build would never start.
  * K1 (M2). A packaged build keeps a compiled-code cache in userData (Node's compile-cache, Chromium's Code Cache for
  *     app://), which any process of the account could plant code in for the next start.
- * K3 (S1). An option NODE_OPTIONS carries that a packaged Electron would otherwise honour (--title) takes effect: the
- *     fuse is off only if it does not. (--require could not tell: Electron refuses it in a packaged app anyway.)
+ * K3 (S1). An option NODE_OPTIONS carries that a packaged Electron honours when the fuse lets it read the variable
+ *     takes effect. A packaged Electron honours only a few (measured on 2.0.6: --require and --title change nothing),
+ *     among them --max-http-header-size: at 200 bytes, Tars's API would answer a request with a 1 KB header 431.
  * N1. What the start check costs is not said (the guard logs its count and time; values.json keeps it).
  * Red on the build of #591's head 9f67b84e7e (no fuses, no guard). The artefact: values.json (each case's ports,
  * exit, stderr lines).
@@ -150,15 +151,19 @@ test('K2. --inspect opens no inspector', async () => {
   expect(started).toBe(false);
 });
 
-test('K3. NODE_OPTIONS is ignored: an option a packaged Electron would honour takes no effect', async () => {
+test('K3. NODE_OPTIONS is ignored: an option a packaged Electron honours takes no effect', async () => {
   test.setTimeout(120_000);
-  const word = `tarsk3probe${process.pid}`;
-  const { run, started } = await startsWithApi(APP, [], { NODE_OPTIONS: `--title=${word}` });
-  const ps = run.child.pid ? spawnSync('ps', ['-o', 'command=', '-p', String(run.child.pid)], { encoding: 'utf8' }).stdout : '';
-  keep('K3', { started, word, ps: ps.trim().slice(0, 200) });
+  const { run, started, port } = await startsWithApi(APP, [], { NODE_OPTIONS: '--max-http-header-size=200' });
+  // A request whose headers pass 200 bytes: 431 if the option took effect, 200 if the variable was ignored.
+  const status = await new Promise<number>((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/api/health', headers: { 'X-Pad': 'a'.repeat(1_000) }, timeout: 3_000 }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on('error', () => resolve(-1));
+    req.on('timeout', () => { req.destroy(); resolve(-2); });
+  });
+  keep('K3', { started, status });
   await stop(run);
   expect(started).toBe(true);
-  expect(ps).not.toContain(word);
+  expect(status).toBe(200);
 });
 
 test('K4. a byte changed in app.asar stops the start', async () => {
