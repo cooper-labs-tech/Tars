@@ -14,7 +14,6 @@ const MAX_BYTES = 255;
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 /** What Windows refuses in a name, beside the separators and the control characters. */
 const WINDOWS_REFUSES = /[<>:"|?*]/;
-// eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** Why this path may not name a file of a version, or null when it may. */
