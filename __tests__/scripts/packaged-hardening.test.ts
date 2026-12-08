@@ -94,6 +94,11 @@ describe('G3. a tool that cannot run fails the gate', () => {
     const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest });
     expect(r).toMatchObject({ ok: true, failures: [] });
   });
+  it('a manifest Info.plist does not name fails the gate (sharpened after the mutation bench: h7 survived)', async () => {
+    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64))), readManifest: () => Buffer.from('{}') });
+    expect(r.ok).toBe(false);
+    expect(r.failures).toEqual(['Info.plist names no manifest of the unpacked files']);
+  });
 });
 
 describe('G7. the manifest\'s anchor, read back by the gate', () => {
