@@ -8,6 +8,10 @@ import * as path from 'path';
  * segment: 101 ms for JeanBrasse's 27 folders, paid again by every call of
  * fs:list-projects, memory:list-projects, fs:read-project-files and the project
  * scan of claude:getData. The index decodes each folder once.
+ *
+ * Found with #804 (written before the fix): a root it cannot read (no permission, too many files open) answered
+ * none, as a missing one does, so fs:list-projects told the window "no project" when it could not read them.
+ * Only a missing root is none; any other failure throws, for the caller to say so.
  */
 
 const decodes = vi.hoisted(() => ({ count: 0 }));
@@ -91,5 +95,16 @@ describe('the project index', () => {
 
     expect((await projectFolders(root)).map(f => f.name).sort()).toEqual(['-a', '-b']);
     expect(await projectFolders(path.join(tmp, 'none'))).toEqual([]);
+  });
+
+  // A folder with no permission: Windows has no mode bits to take away, and root reads it anyway.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('throws for a root it cannot read, where a missing one is none', async () => {
+    fs.mkdirSync(path.join(root, '-a'));
+    fs.chmodSync(root, 0o000);
+    try {
+      await expect(projectFolders(root)).rejects.toMatchObject({ code: 'EACCES' });
+    } finally {
+      fs.chmodSync(root, 0o755);
+    }
   });
 });
