@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'An orchestrator can no longer give one of its agents a wider permission mode with update_agent, for instance from normal to bypass: it may keep or narrow it, and a wider mode is set only by you, in the window. Tars\'s own super chat is held to the same rule.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
