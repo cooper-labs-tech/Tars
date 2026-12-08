@@ -83,7 +83,10 @@ The renderer hot-reloads normally.
 
 In dev the window loads `process.env.DOROTHY_DEV_URL || 'http://localhost:3000'` and opens
 DevTools automatically (suppressed when `DOROTHY_E2E=1`). In production it loads
-`app://-/index.html` off the custom protocol, served from `<appPath>/out`.
+`app://-/index.html` off the custom protocol, served from `<appPath>/out`, and Developer Tools
+are off in every window (`webPreferences.devTools`, `core/devtools-policy.ts`): on macOS and
+Linux its menu is Electron's default without Toggle Developer Tools or its shortcut. A test
+build takes that rule with `DOROTHY_E2E_PACKAGED=1` (`e2e/devtools-packaged.spec.ts`).
 
 From the second launch on, the main process no longer compiles its JavaScript from source, and
 from the third the renderer does not either. The app:// scheme has Chromium's `codeCache`
@@ -328,6 +331,7 @@ The spec launches the **real Electron app** (`electron.launch({ args: ['.'] })`)
 | `DOROTHY_DEV_URL` | `http://localhost:3100` | |
 | `DOROTHY_API_PORT` | `31498` | never collides with prod (31415) or sandbox (31499) |
 | `DOROTHY_E2E` | `1` | suppresses `openDevTools()` |
+| `DOROTHY_E2E_PACKAGED` | `1`, one spec only | a packaged build's rule: no Developer Tools, no menu item for them; read only with `DOROTHY_E2E`, can only turn them off |
 | `CFFIXED_USER_HOME` | the sandbox HOME | macOS ignores `HOME` for application support, caches and logs |
 | `--user-data-dir` (argument) | `<sandbox>/electron-profile` | the Chromium profile, which `HOME` does not move |
 | `DOROTHY_TAILSCALE_BIN` | `<sandbox>/bin/fake-tailscale`, a script the fixture writes: a running tailnet with `tailscale serve` on, named `tars-sandbox.example.ts.net` | the one `tailscale` the Hermes page asks, or none when empty; unset, it asks the one on `PATH`, `/usr/local/bin` and `/Applications/Tailscale.app`, absolute paths no sandbox HOME hides, and the Mac's MagicDNS name reached `settings-hermes.png`. A development run only: a packaged Tars ignores it |

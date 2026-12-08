@@ -2,6 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import { hardenWindow, isDevBuild, resolveDevUrl } from './window-manager';
 import * as path from 'path';
 import { isClickThatClosedPanel, isWindowsShell, trayPanelPosition } from '../platform/desktop-shell';
+import { devToolsAllowed } from './devtools-policy';
 
 let trayPanel: BrowserWindow | null = null;
 /** When the panel last hid because it lost the focus: a click on the icon does that first. */
@@ -34,6 +35,8 @@ export function createTrayPanel(): BrowserWindow {
     hasShadow: true,
     roundedCorners: true,
     webPreferences: {
+      // None in a packaged build, whatever asks (core/devtools-policy.ts).
+      devTools: devToolsAllowed(),
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,

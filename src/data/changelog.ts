@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'Developer Tools no longer open in Tars as you download it: their shortcut and their menu item are gone, and no window allows them, so nothing can reach Tars\'s inner controls from a console.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
