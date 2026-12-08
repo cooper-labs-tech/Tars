@@ -303,6 +303,8 @@ function opencodeLoadEnv(provider: string, env: Record<string, string | undefine
  * - git reads no system config (GIT_CONFIG_NOSYSTEM: Xcode's names the keychain's helper, osxkeychain, measured on
  *   01/12), uses no credential helper (an empty `credential.helper` after any other: a `.gitconfig` a session writes
  *   in its home included), prompts for nothing, and pushes nothing (the push block above).
+ * - On macOS, xcrun keeps its cache in the home (xcrun_db), which the arrival's sandbox writes, and not in the
+ *   account's temporary folder, which it does not.
  * It is a guard against the use of a login by default: what holds against a process that drops it on purpose (reads
  * the account's files, ssh's keys, which ssh finds from the account and not from HOME, or its login keychain) is the
  * arrival's sandbox (load-sandbox.ts, SECURITY.md).
@@ -344,6 +346,10 @@ function imposedEnv(home: string, platform: NodeJS.Platform): Record<string, str
     GIT_CONFIG_VALUE_0: '',
     GIT_CONFIG_KEY_1: 'credential.helper',
     GIT_CONFIG_VALUE_1: '',
+    // xcrun's cache in the home, where the arrival's sandbox writes: /usr/bin's git, make, clang and python3 are its
+    // shims, and it keeps the cache in the account's temporary folder (DARWIN_USER_TEMP_DIR, never TMPDIR), which the
+    // sandbox neither reads nor writes, so each call ran xcodebuild again (4.6 to 6.2 s a git call, measured on 08/12).
+    ...(platform === 'darwin' ? { xcrun_db: join(home, '.xcrun_db') } : {}),
   };
 }
 
