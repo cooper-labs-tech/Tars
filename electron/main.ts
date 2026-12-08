@@ -1,3 +1,6 @@
+// First, before any other module of Tars runs: a packaged build quits on a debugging switch or a changed file of
+// its own (core/packaged-guard.ts, the Audit's H2 and H3 on #591).
+import './core/packaged-guard';
 /**
  * Tars - Main Electron Entry Point
  *

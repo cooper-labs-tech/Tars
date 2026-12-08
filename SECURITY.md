@@ -65,6 +65,59 @@ A server the user names (Settings, Tasmania) is not Tars's code: it runs on
 that its own native modules load, and on the app's binary only when there is no
 such `node`.
 
+### A packaged Tars runs only its own code
+
+What a packaged build refuses, since the hardening that ships with the first signed
+release (the Audit's H1 to H8 on #591):
+
+- **The fuses** (`package.json` `build.electronFuses`, flipped by electron-builder
+  before signing, never after; read back by the release gate, step 3c,
+  `scripts/packaged-hardening.mjs`):
+  - `NODE_OPTIONS` is ignored, so `NODE_OPTIONS=--require <file>` loads nothing into
+    Tars;
+  - `--inspect` and its kin are ignored, so no inspector opens on the main process;
+  - the archive's integrity is checked at start against the hash in `Info.plist`,
+    and the app loads only from its archive;
+  - `file://` pages get no extra privilege (no page of Tars is on `file://`).
+  - **RunAsNode stays on:** the MCP servers and `tars-slot` run on it (the paragraph
+    above).
+- **The window's own code is inside the archive** (`out/`, served on `app://`), so
+  the archive check covers it. It was unpacked until this release.
+- **What must stay on disk is hashed after packing:** the shell hooks every CLI runs,
+  `electron/resources`, every package electron-builder keeps out of the archive for
+  its native binary (better-sqlite3, node-pty, sharp's), the six MCP bundles and the
+  state mod. The hashes sit in `Resources/unpacked-manifest.json`
+  (`scripts/unpacked-manifest.cjs`, `afterPack`), and on macOS the manifest's own
+  hash goes into `Info.plist` (`TarsUnpackedManifestSHA256`) before signing, beside
+  `ElectronAsarIntegrity`, so the signature seals both. A packaged build checks that
+  hash, then every file, before its first window, and quits naming what differs
+  (`core/packaged-integrity.ts`).
+- **The debugging switches:** started with `--remote-debugging-port`,
+  `--remote-debugging-pipe`, `--inspect` or their kin, a packaged build quits
+  before its first window, saying why.
+
+**Per system:**
+
+| | Fuses | Archive check | Unpacked files checked | Debugging switches |
+|---|---|---|---|---|
+| macOS | yes | yes, its hash in `Info.plist`, sealed by the signature | yes, the manifest's hash in `Info.plist` too | yes |
+| Windows | yes | to measure: electron-builder may not support it there, and the unsigned `.exe` can be rewritten together with its hash | yes, but nothing seals the manifest: rewritten with the files, it passes | yes |
+| Linux | yes | no: Electron's archive check does not exist there | yes, unsealed as on Windows | yes |
+
+**What it does not stop:**
+
+- **A process of the user's account** (section 1): it can replace the whole app, or
+  run the signed binary as Node through RunAsNode. This protects against other apps
+  and scripts changing Tars's files, not against code that runs as the user.
+- **The agents:** they are Tars's own children. macOS most likely counts their
+  writes as Tars's, so its protection of signed apps would not stop an agent
+  changing `Tars.app` (not measured). The start-up check would catch a changed hook
+  or bundle at the next start, not before.
+- **What Tars copies or writes outside the app:** the state mod's read-only copy in
+  Tars's userData, and the hook entries and MCP entries in each CLI's own files, are
+  the user's files, outside this check. The hooks themselves run from inside the app
+  (`app.asar.unpacked/hooks`), which the check covers at each start.
+
 ---
 
 ## 2. What the local API decides (and what it cannot)

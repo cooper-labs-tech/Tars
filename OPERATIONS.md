@@ -840,7 +840,10 @@ a build of the version being released.
    would be public before the move is refused. The dry run makes the same checks;
 3. checks the artifacts: `version` of `latest-mac.yml`, the size and sha512 (base64 of the whole
    file) it gives the dmg and the zip, and `CFBundleShortVersionString` of the built app; then a
-   quarantined copy of the dmg and of its app, as Gatekeeper judges a download;
+   quarantined copy of the dmg and of its app, as Gatekeeper judges a download; then (3c) the
+   built app's Electron fuses and `ElectronAsarIntegrity` in its `Info.plist`, read back and
+   compared with what Tars ships (`node scripts/packaged-hardening.mjs verify <Tars.app>` alone;
+   SECURITY.md, "A packaged Tars runs only its own code"): a difference stops the release;
 4. writes the notes from that changelog entry, with the footer saying the dmg and the zip are
    signed and notarized, in the form of `v1.7.1`. A long dash stops it;
 5. `gh release create v<version>` with the dmg, the zip and `latest-mac.yml`, on the exact commit
