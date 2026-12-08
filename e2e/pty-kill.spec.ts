@@ -78,7 +78,7 @@ test('twenty terminals ended through every kill site raise no AttachConsole fail
     await expect.poll(() => page.evaluate(() => !!(window as unknown as { electronAPI?: { agent?: unknown } }).electronAPI?.agent), { timeout: 60_000 }).toBe(true);
 
     // The main-process side of the spec: what it records, and how it calls a kill site.
-    await app.evaluate(({ ipcMain }, { dist, port }) => {
+    await app.evaluate(({ ipcMain, BrowserWindow }, { dist, port, shown }) => {
       const req = process.mainModule!.require;
       const g = globalThis as Record<string, unknown>;
       const uncaught: string[] = [];
@@ -93,11 +93,14 @@ test('twenty terminals ended through every kill site raise no AttachConsole fail
       if (!(handlers instanceof Map)) {
         throw new Error('ipcMain._invokeHandlers is not a Map in this Electron: the spec calls the kill sites through it and must be updated to how this version keeps its ipcMain.handle handlers');
       }
-      /** An ipcMain.handle handler, called as Electron's invoke calls it: awaited, with the event first. */
+      // The window the test drives: the IPC guard (core/ipc.ts) answers Tars's own window only.
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === shown);
+      if (!win) throw new Error(`no window shows ${shown}`);
+      /** An ipcMain.handle handler, called as Electron's invoke calls it from that window: awaited, its event first. */
       const invoke = async (channel: string, ...args: unknown[]) => {
         const handler = handlers.get(channel);
         if (!handler) throw new Error(`no handler for ${channel}`);
-        return await handler({ sender: null, senderFrame: null }, ...args);
+        return await handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, ...args);
       };
       const find = (id: string): Pty | undefined => ptyProcesses.get(id) ?? quickPtyProcesses.get(id);
       const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
@@ -140,7 +143,7 @@ test('twenty terminals ended through every kill site raise no AttachConsole fail
         alive: (pids: number[]) => pids.filter(pid => !gone(pid)),
         pidsOf: (ids: string[]) => ids.map(id => find(id)?.pid),
       };
-    }, { dist, port });
+    }, { dist, port, shown: page.url() });
 
     const main = <T>(fn: string, ...args: unknown[]) => app.evaluate((_electron, { fn, args }) => {
       const spec = (globalThis as Record<string, Record<string, (...a: unknown[]) => unknown>>).__ptyKillSpec;
