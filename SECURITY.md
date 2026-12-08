@@ -1302,6 +1302,10 @@ proposes the windows, each checked against that approval before it runs.
   - git reads no system config (Xcode's names the keychain's credential helper), uses no credential helper, prompts
     for nothing, and every push goes to a helper that does not exist (`GIT_CONFIG_*`, an empty `pushInsteadOf`), never
     through a git config or a hook.
+  - On macOS, `/usr/bin`'s git, make, clang and python3 are shims of xcrun, which keeps its lookups' cache in the home
+    (`xcrun_db`). The account's own cache, in its temporary folder, is neither read nor written from inside: an arrival
+    cannot point the owner's `git` at a program of its own. Without a cache it can write, each call looked its tool up
+    again with xcodebuild (4.6 to 6.2 s a git call, measured on 08/12).
   - The environment is a guard against the use of a login by default; the sandbox is what holds against a process that
     drops it on purpose. Every process of an arrival runs in a sandbox made for that arrival alone
     (`services/load-sandbox.ts`, the sandbox plan's C1 and C5): each setup line and its test, and its load agent's
