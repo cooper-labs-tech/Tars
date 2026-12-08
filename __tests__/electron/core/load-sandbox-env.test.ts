@@ -5,6 +5,7 @@ import { openTerminals } from '../../../electron/core/pty-spawn';
 import { setLoadSandboxResolver, loadSandboxWrap, LOAD_SESSION_MARK } from '../../../electron/core/load-sandbox-env';
 import { LoadSandboxRefused } from '../../../electron/services/load-sandbox';
 import { skipOnWindows } from '../../setup/platform-limits';
+import { API_PORT } from '../../../electron/constants';
 
 /**
  * Whether an agent's terminal is a load arrival's, and so runs sandboxed or not at all (the load-window sandbox plan's
@@ -21,9 +22,13 @@ import { skipOnWindows } from '../../setup/platform-limits';
  *  E4. Any other agent's terminal is wrapped or refused.
  *  E5. In spawnAgentPty: the wrap is not what node-pty runs, or a refused terminal is opened anyway (a terminal of the
  *      pool spent, a process started).
+ *  E6. (The arrival's gate, services/load-gate.ts, written before the code.) A load terminal's CLAUDE_MGR_API_URL
+ *      names Tars's API, which its sandbox does not reach, rather than its arrival's gate; or another agent's names
+ *      anything but the API.
  */
 
 const wrapEnv = (file: string, args: string[]) => ({ file: '/usr/bin/env', args: ['TARS_WRAPPED=1', file, ...args] });
+const loadTerm = { wrap: wrapEnv, apiUrl: 'http://127.0.0.1:41002' };
 
 afterEach(() => { setLoadSandboxResolver(undefined); });
 
@@ -37,9 +42,9 @@ describe('the decision', () => {
   });
 
   it('E2: a load agent\'s record wraps its terminal, marked or not', () => {
-    setLoadSandboxResolver(id => (id === 'load-1' ? wrapEnv : null));
-    expect(loadSandboxWrap('load-1', {})).toBe(wrapEnv);
-    expect(loadSandboxWrap('load-1', { [LOAD_SESSION_MARK]: '1' })).toBe(wrapEnv);
+    setLoadSandboxResolver(id => (id === 'load-1' ? loadTerm : null));
+    expect(loadSandboxWrap('load-1', {})).toBe(loadTerm);
+    expect(loadSandboxWrap('load-1', { [LOAD_SESSION_MARK]: '1' })).toBe(loadTerm);
   });
 
   it('E3: the resolver\'s refusal reaches the caller', () => {
@@ -62,17 +67,17 @@ describe.skipIf(posix())('E5: in spawnAgentPty, a real terminal', () => {
   afterEach(() => { for (const t of opened.splice(0)) { try { t.kill(); } catch { /* gone */ } } });
   const env = (over: Record<string, string>) => ({ PATH: '/usr/bin:/bin', HOME: process.env.HOME, TERM: 'xterm-256color', ...over });
 
-  it('a load agent\'s terminal runs what its wrap says', async () => {
-    setLoadSandboxResolver(id => (id === 'load-1' ? wrapEnv : null));
+  it('a load agent\'s terminal runs what its wrap says, its API its gate (E6)', async () => {
+    setLoadSandboxResolver(id => (id === 'load-1' ? loadTerm : null));
     const t = spawnAgentPty({
-      binaryName: 'qwen', shell: '/bin/sh', args: ['-c', 'echo "wrapped=${TARS_WRAPPED:-no}"'], runsCommand: true, cwd: '/tmp', cols: 80, rows: 24,
-      env: env({ CLAUDE_AGENT_ID: 'load-1' }),
+      binaryName: 'qwen', shell: '/bin/sh', args: ['-c', 'echo "wrapped=${TARS_WRAPPED:-no} api=${CLAUDE_MGR_API_URL}"'], runsCommand: true, cwd: '/tmp', cols: 80, rows: 24,
+      env: env({ CLAUDE_AGENT_ID: 'load-1', CLAUDE_MGR_API_URL: `http://127.0.0.1:${API_PORT}` }),
     });
     opened.push(t);
     let out = '';
     t.onData(d => { out += d; });
     await new Promise<void>(resolve => t.onExit(() => resolve()));
-    expect(out).toContain('wrapped=1');
+    expect(out).toContain('wrapped=1 api=http://127.0.0.1:41002');
   }, 20_000);
 
   it('a marked terminal with no arrival opens nothing', () => {
@@ -87,13 +92,13 @@ describe.skipIf(posix())('E5: in spawnAgentPty, a real terminal', () => {
   it('another agent\'s terminal is untouched', async () => {
     setLoadSandboxResolver(() => null);
     const t = spawnAgentPty({
-      binaryName: 'claude', shell: '/bin/sh', args: ['-c', 'echo "wrapped=${TARS_WRAPPED:-no}"'], runsCommand: true, cwd: '/tmp', cols: 80, rows: 24,
+      binaryName: 'claude', shell: '/bin/sh', args: ['-c', 'echo "wrapped=${TARS_WRAPPED:-no} api=${CLAUDE_MGR_API_URL}"'], runsCommand: true, cwd: '/tmp', cols: 80, rows: 24,
       env: env({ CLAUDE_AGENT_ID: 'a1' }),
     });
     opened.push(t);
     let out = '';
     t.onData(d => { out += d; });
     await new Promise<void>(resolve => t.onExit(() => resolve()));
-    expect(out).toContain('wrapped=no');
+    expect(out).toContain(`wrapped=no api=http://127.0.0.1:${API_PORT}`);
   }, 20_000);
 });

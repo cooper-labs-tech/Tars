@@ -21,8 +21,14 @@ export const LOAD_SESSION_MARK = 'TARS_LOAD_SESSION';
 /** What runs instead of `file args`: the same, in the arrival's sandbox. */
 export type SandboxWrap = (file: string, args: string[]) => { file: string; args: string[] };
 
-/** A load agent's wrap, null for any other agent; a throw is a refusal. */
-export type LoadSandboxResolver = (agentId: string, env: Record<string, string | undefined>) => SandboxWrap | null;
+/** A load terminal: what it runs in, and the address it reaches Tars at, its arrival's gate (services/load-gate.ts). */
+export interface LoadTerminal {
+  wrap: SandboxWrap;
+  apiUrl: string;
+}
+
+/** A load agent's terminal, null for any other agent; a throw is a refusal. */
+export type LoadSandboxResolver = (agentId: string, env: Record<string, string | undefined>) => LoadTerminal | null;
 
 let resolver: LoadSandboxResolver | undefined;
 
@@ -30,8 +36,8 @@ export function setLoadSandboxResolver(fn: LoadSandboxResolver | undefined): voi
   resolver = fn;
 }
 
-/** The wrap of this terminal, null when it is no load arrival's; throws LoadSandboxRefused when it must not open. */
-export function loadSandboxWrap(agentId: string | undefined, env: Record<string, string | undefined>): SandboxWrap | null {
+/** This terminal as a load arrival's, null when it is none; throws LoadSandboxRefused when it must not open. */
+export function loadSandboxWrap(agentId: string | undefined, env: Record<string, string | undefined>): LoadTerminal | null {
   const marked = env[LOAD_SESSION_MARK] === '1';
   const wrap = agentId && resolver ? resolver(agentId, env) : null;
   if (wrap) return wrap;

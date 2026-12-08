@@ -548,7 +548,11 @@ arrival's own rules:
   node's prefix, a script's interpreter, the hooks folder, a Homebrew prefix's `Cellar` and `opt`); of the project's
   `.git`, what its git needs, from the record Tars took at `worktree add`, with the files its config includes;
 - writes: its worktree, its home, its temporary folder and its git index;
-- the network: TCP to its egress proxy, the endpoint proxy and Tars's API, one rule each, and nothing else.
+- the network: TCP to its egress proxy and, for its session, its gate, one rule each, and nothing else. The gate
+  (`services/load-gate.ts`, one per arrival on 127.0.0.1, started and closed with it like its egress proxy) is where
+  its terminal's `CLAUDE_MGR_API_URL` and its harness's endpoint base point: it passes a hook post with the arrival's
+  own terminal token, `/api/health`, and an endpoint request with its own endpoint token, and refuses anything else
+  (403, `load_gate`). A gate that does not start ends the arrival in error, nothing run.
 Windows and Linux refuse an arrival, saying why ("Load windows run in a sandbox, which Tars has on macOS"): a setup line
 refused ends the arrival in error, a test refused is `not_run` (`no_sandbox`), and no terminal opens. Linux's sandbox
 (bubblewrap) is the build's next step. A load agent's creation opens no terminal: its first is its arrival's, at its

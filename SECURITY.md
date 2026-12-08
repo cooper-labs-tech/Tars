@@ -1319,8 +1319,13 @@ proposes the windows, each checked against that approval before it runs.
       those;
     - it writes its worktree, its home, its temporary folder and its git index: `git status`, `log` and `diff` answer,
       `git add` and `commit` do not (Tars reads the change from the worktree);
-    - it reaches TCP on three loopback ports, one rule each: its own egress proxy, the endpoint proxy and Tars's API.
-      Nothing else: not another arrival's proxy, not a host's address directly, no UDP (no DNS of its own: its
+    - it reaches TCP on two loopback ports, one rule each: its own egress proxy, and for its session its own gate
+      (`services/load-gate.ts`), the one place it reaches Tars. Its terminal's `CLAUDE_MGR_API_URL` and its harness's
+      endpoint base name the gate, which passes three things only: a hook post with the arrival's own terminal token,
+      `/api/health` with no token, and an endpoint request with the arrival's own endpoint token. Whatever token a
+      session presents, it reaches no other route of the API, and speaks for no other agent. A step holds no token and
+      gets no gate. Nothing else: not Tars's API nor the endpoint proxy directly, not another arrival's proxy or gate,
+      not a host's address directly, no UDP (no DNS of its own: its
       clients name hosts to the proxy), no ICMP, no listening socket, no Unix socket (an SSH agent, Docker's), no
       socket of the system's or routing's;
     - LaunchServices, Apple Events, job creation, signals outside the sandbox, the system's resolver, nsurlsessiond and

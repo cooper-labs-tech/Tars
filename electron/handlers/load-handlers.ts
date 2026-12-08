@@ -16,6 +16,8 @@ import { agentStatusEmitter, emitAgentStatus } from '../services/agent-events';
 import { createLoadEngine, type LoadEngineDeps, type LoadLease, type LoadSlotAsk } from '../services/load-engine';
 import { runStep, stepEnv } from '../services/load-steps';
 import { startEgressProxy } from '../services/egress-proxy';
+import { startLoadGate } from '../services/load-gate';
+import { agentForToken, isTerminalToken } from '../core/agent-tokens';
 import { instructionFilesLeft, loadHomeOf, loadStartPlaces, projectConfigLeft } from '../services/load-session';
 import { askSlot, giveSlotBack, slotTicketOf } from '../services/heavy-slot-runtime';
 import type { SlotAsk } from '../services/heavy-slot';
@@ -24,7 +26,7 @@ import { endpointsOf } from '../services/inference-endpoints';
 import { updateRun } from '../services/load-run-record';
 import { safeGit, safeGitSync } from '../utils/safe-git';
 import { buildFullPath } from '../utils/path-builder';
-import { liveTraceOf, traceSettingsOf, traceStore, traceUploader } from '../services/traces-runtime';
+import { endpointTokenAgent, liveTraceOf, traceSettingsOf, traceStore, traceUploader } from '../services/traces-runtime';
 import { agentTmpEnv, emptyAgentTmp, shortIdOf, TMP_ROOT } from '../services/agent-tmp';
 import { createLoadWindow, type LoadWindow, type LoadWindowDeps } from '../services/load-window';
 import { gitConfigIncludes, gitCredentialKeys } from '../services/load-git-credentials';
@@ -187,9 +189,9 @@ const gitSyncIn = (cwd: string) => (args: string[]) => safeGitSync(cwd, args, { 
 /**
  * An arrival as its sandbox reads it (services/load-sandbox.ts): its worktree and home, the agent's own temporary
  * folder, its git as Tars recorded it with the files its config includes, its toolchain (its PATH, its CLI, the hooks
- * its CLI runs, the files its CLI is told to read) and its three ports.
+ * its CLI runs, the files its CLI is told to read), its egress proxy's port, and for its session its gate's.
  */
-function arrivalFor(o: { worktree: string; agentId: string; git: ArrivalGit; egressPort: number; pathVar: string; binaries: string[]; files?: string[] }): SandboxArrival {
+function arrivalFor(o: { worktree: string; agentId: string; git: ArrivalGit; egressPort: number; gatePort?: number; pathVar: string; binaries: string[]; files?: string[] }): SandboxArrival {
   const includes = gitConfigIncludes([path.join(o.git.commonDir, 'config'), path.join(o.git.adminDir, 'config.worktree')], gitSyncIn(o.git.commonDir));
   const reads = [
     ...toolchainReads({ path: o.pathVar, binaries: o.binaries, ownerHome: os.homedir(), project: path.dirname(o.git.commonDir) }),
@@ -197,22 +199,27 @@ function arrivalFor(o: { worktree: string; agentId: string; git: ArrivalGit; egr
   ];
   return arrivalOf({
     worktree: o.worktree, home: loadHomeOf(o.worktree), tmp: path.join(TMP_ROOT, shortIdOf(o.agentId)), git: o.git, includes, reads,
-    ports: { egress: o.egressPort, endpoint: ENDPOINT_PROXY_PORT, api: API_PORT }, open: testOpen(),
+    ports: { egress: o.egressPort, ...(o.gatePort === undefined ? {} : { gate: o.gatePort }) }, open: testOpen(),
   });
 }
 
 export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindow; dispose(): void } {
   // A load agent's terminal opens in its arrival's sandbox or not at all (core/load-sandbox-env.ts, asked by
-  // spawnAgentPty whoever starts it): its record's worktree, egress port and git, set by prepare.
+  // spawnAgentPty whoever starts it): its record's worktree, egress port, gate and git, set by prepare. It reaches Tars
+  // at its gate (services/load-gate.ts).
   setLoadSandboxResolver((agentId, env) => {
     const a = deps.agents.get(agentId);
     if (!a || a.load !== true) return null;
-    return (file, args) => {
-      if (!a.worktreePath || !a.loadGit || a.loadEgressPort === undefined) throw new LoadSandboxRefused(`${a.name ?? a.id}: a load agent's terminal opens for an arrival only`);
-      const binary = a.cliPath || getProvider(a.provider).resolveBinaryPath(deps.getAppSettings());
-      // qwen-code's settings, which Tars writes for the agent (services/qwen-code.ts) and names in its environment.
-      const files = env.QWEN_CODE_SYSTEM_SETTINGS_PATH ? [env.QWEN_CODE_SYSTEM_SETTINGS_PATH] : [];
-      return sandboxedCommand(arrivalFor({ worktree: a.worktreePath, agentId: a.id, git: a.loadGit, egressPort: a.loadEgressPort, pathVar: env.PATH ?? '', binaries: [binary], files }), file, args);
+    const { worktreePath, loadGit, loadEgressPort, loadGatePort } = a;
+    if (!worktreePath || !loadGit || loadEgressPort === undefined || loadGatePort === undefined) throw new LoadSandboxRefused(`${a.name ?? a.id}: a load agent's terminal opens for an arrival only`);
+    return {
+      apiUrl: `http://127.0.0.1:${loadGatePort}`,
+      wrap: (file, args) => {
+        const binary = a.cliPath || getProvider(a.provider).resolveBinaryPath(deps.getAppSettings());
+        // qwen-code's settings, which Tars writes for the agent (services/qwen-code.ts) and names in its environment.
+        const files = env.QWEN_CODE_SYSTEM_SETTINGS_PATH ? [env.QWEN_CODE_SYSTEM_SETTINGS_PATH] : [];
+        return sandboxedCommand(arrivalFor({ worktree: worktreePath, agentId: a.id, git: loadGit, egressPort: loadEgressPort, gatePort: loadGatePort, pathVar: env.PATH ?? '', binaries: [binary], files }), file, args);
+      },
     };
   });
   const dirs = deps.dirs ?? {
@@ -349,6 +356,8 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
       if (o.instructionFiles) delete a.loadInstructionFiles; else a.loadInstructionFiles = false;
       // Its arrival's egress proxy: its terminal's network, read at its spawn (core/agent-manager.ts).
       a.loadEgressPort = o.egressPort;
+      // Its arrival's gate: where its terminal and its harness reach Tars (core/agent-pty.ts, traces-runtime.ts).
+      a.loadGatePort = o.gatePort;
       // Its arrival's git as Tars recorded it: what its terminal's sandbox reads of the project's .git.
       a.loadGit = o.git;
       save();
@@ -356,12 +365,18 @@ export function registerLoadHandlers(deps: LoadHandlerDeps): { window: LoadWindo
     },
     release: (agentId) => {
       const a = deps.agents.get(agentId);
-      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined || a.loadEgressPort !== undefined || a.loadGit)) {
-        delete a.worktreePath; delete a.loadInstructionFiles; delete a.loadEgressPort; delete a.loadGit; save();
+      if (a && (a.worktreePath || a.loadInstructionFiles !== undefined || a.loadEgressPort !== undefined || a.loadGatePort !== undefined || a.loadGit)) {
+        delete a.worktreePath; delete a.loadInstructionFiles; delete a.loadEgressPort; delete a.loadGatePort; delete a.loadGit; save();
       }
     },
     // Each arrival's own egress proxy (C4): its task's hosts on 443, nothing else.
     startEgress: (allow) => startEgressProxy({ allow }).then(p => ({ port: p.port, close: () => { void p.close(); } })),
+    // Each arrival's own gate: its session's one way to Tars, for its own agent's hooks and endpoint requests alone.
+    startGate: (agentId) => startLoadGate({
+      agentId, apiPort: API_PORT, endpointPort: ENDPOINT_PROXY_PORT,
+      apiTokenAgent: t => (isTerminalToken(t) ? agentForToken(t) : undefined),
+      endpointTokenAgent,
+    }).then(g => ({ port: g.port, close: () => { void g.close(); } })),
     // What the agent's CLI would load there whatever it is told: its own folders as its terminal will have them.
     instructionFilesLeft: (agentId, worktreePath) => {
       const a = deps.agents.get(agentId);

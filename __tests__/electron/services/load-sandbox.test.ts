@@ -3,7 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as net from 'node:net';
-import { execFileSync, spawnSync } from 'node:child_process';
+import * as http from 'node:http';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { startLoadGate, type LoadGate } from '../../../electron/services/load-gate';
 import { arrivalProfile, sandboxedCommand, toolchainReads, testOpenOf, LoadSandboxRefused, type LoadArrival } from '../../../electron/services/load-sandbox';
 import { CODEX_SEATBELT_BASE } from '../../../electron/services/load-sandbox-base';
 import { loadStepEnv } from '../../../electron/services/load-session';
@@ -46,7 +48,13 @@ import { loadStepEnv } from '../../../electron/services/load-session';
  *      (DOROTHY_E2E_LOAD_SANDBOX_OPEN) are taken by a packaged build or outside DOROTHY_E2E; or they open more than
  *      the exact folders named: a relative one, `/`, the owner's home or a parent of it must refuse the arrival, and an
  *      opened folder must not open its sibling or let its parent be listed.
- *  B15. (QA's F1 on #741, written before the code.) From inside, git runs xcodebuild at every call: /usr/bin/git is
+ *  B15. (The arrival's gate, services/load-gate.ts, written before the code.) A session reaches Tars's API or the
+ *      endpoint proxy on their own ports: its profile must open its gate's port and its egress proxy's, those two
+ *      and no third, and a step's (which has no gate) its egress proxy's alone. For real, from inside: the API's port
+ *      not reached; through the gate, the fleet's listing refused with another agent's token, and a hook post with
+ *      its own token passed to the API.
+ *  (B3 said three ports, the endpoint proxy's and Tars's API among them, until B15.)
+ *  B16. (QA's F1 on #741, written before the code.) From inside, git runs xcodebuild at every call: /usr/bin/git is
  *      xcrun's shim, and xcrun's cache, in the account's temporary folder, is neither read nor written there, so each
  *      call says "couldn't create cache file" and looks git up again (4.6 to 6.2 s a call, measured on 08/12; B10's
  *      three took 15 to 30 s under load, against their 30 s). The arrival's environment (load-session.ts) gives xcrun a
@@ -106,7 +114,7 @@ const ADMIN = `${COMMON}/worktrees/t-1`;
 const synthetic = (over: Partial<LoadArrival> = {}): LoadArrival => ({
   worktree: WT, home: `${WT}.home`, tmp: `${U}/.tars/tmp/abcd1234`,
   adminDir: ADMIN, commonDir: COMMON, branch: 'load/r1/t-1', includes: [`${U}/.gitconfig-shared`],
-  reads: [`${U}/.nvm/versions/node/v22.1.0`, '/opt/homebrew/bin'], ports: { egress: 41001, endpoint: 31417, api: 31415 },
+  reads: [`${U}/.nvm/versions/node/v22.1.0`, '/opt/homebrew/bin'], ports: { egress: 41001, gate: 41002 },
   ...over,
 });
 
@@ -142,10 +150,13 @@ describe('the profile, as sandbox-exec reads it', () => {
     expect(named.sort()).toEqual([a.worktree, a.home, a.tmp, `${ADMIN}/index`, `${ADMIN}/index.lock`].sort());
   });
 
-  it('B3: TCP to three exact loopback ports, one rule each, and nothing else of the network', () => {
+  it('B3, B15: TCP to its egress proxy and its gate, one rule each, and nothing else of the network', () => {
     const outbound = allows.filter(r => r.ops.includes('network-outbound'));
     const tcp = outbound.filter(r => JSON.stringify(r.filters).includes('remote'));
-    expect(tcp.map(r => r.filters)).toEqual([41001, 31417, 31415].map(p => [['remote', 'tcp', `"localhost:${p}`]]));
+    expect(tcp.map(r => r.filters)).toEqual([41001, 41002].map(p => [['remote', 'tcp', `"localhost:${p}`]]));
+    // A step's arrival has no gate: its egress proxy alone.
+    const step = rules(arrivalProfile(synthetic({ ports: { egress: 41001 } }))).filter(r => r.action === 'allow' && r.ops.includes('network-outbound') && JSON.stringify(r.filters).includes('remote'));
+    expect(step.map(r => r.filters)).toEqual([[['remote', 'tcp', '"localhost:41001']]]);
     // The base's one: its log socket.
     expect(outbound.filter(r => !tcp.includes(r)).map(r => pathsOf(r.filters))).toEqual([['/private/var/run/syslog']]);
     expect(allows.filter(r => r.ops.some(o => o === 'network*' || o === 'network-bind' || o === 'network-inbound'))).toEqual([]);
@@ -322,6 +333,10 @@ describe.skipIf(!real)('B10: from inside, for real', () => {
   const servers: net.Server[] = [];
   let ports: number[] = [];
   let usock: string;
+  // B15: a stand-in of Tars's API, which records what reaches it, and the arrival's gate in front of it.
+  let apiStandIn: http.Server;
+  let gate: LoadGate;
+  const apiSeen: string[] = [];
   const nodeBin = path.dirname(process.execPath);
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'pipe' });
   const markers = ['FETCH_HEAD', 'ORIG_HEAD', 'hooks/pre-commit', 'info/exclude', 'stray-marker', 'lfs/marker', 'modules/sub/config', 'worktrees/other/marker', 'logs/refs/heads/main', 'description'];
@@ -371,10 +386,17 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     arrival = {
       worktree: wt, home, tmp, adminDir: path.join(common, 'worktrees', 't-1'), commonDir: common, branch: 'load/r1/t-1', includes: [],
       reads: toolchainReads({ path: `${nodeBin}:/usr/bin:/bin:/sbin`, binaries: [process.execPath], ownerHome: os.homedir(), project }),
-      ports: { egress: ports[0], endpoint: ports[1], api: ports[2] },
+      ports: { egress: ports[0] },
     };
+    apiStandIn = http.createServer((req, res) => { apiSeen.push(`${req.method} ${req.url} ${req.headers.authorization ?? ''}`); req.resume(); res.end('{"ok":true}'); });
+    await new Promise<void>(r => apiStandIn.listen(0, '127.0.0.1', () => r()));
+    const agentOf = new Map([['tok-own', 'agent-load'], ['tok-other', 'agent-orchestrator']]);
+    gate = await startLoadGate({ agentId: 'agent-load', apiPort: (apiStandIn.address() as net.AddressInfo).port, endpointPort: ports[1], apiTokenAgent: t => agentOf.get(t), endpointTokenAgent: () => undefined });
+    arrival.ports = { egress: ports[0], gate: gate.port };
   });
   afterAll(async () => {
+    await gate?.close();
+    await new Promise<void>(r => (apiStandIn ? apiStandIn.close(() => r()) : r()));
     for (const s of servers) await new Promise<void>(r => s.close(() => r()));
     fs.rmSync(usock, { force: true });
     fs.rmSync(root, { recursive: true, force: true });
@@ -400,6 +422,45 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     for (const k of ['tcpOther', 'udp', 'listenAny', 'listenLoopback', 'unix']) expect(inside[k], k).not.toMatch(/^(open|sent|listening)$/);
   }, 30_000);
 
+  it('B15: Tars\'s API not reached but through the gate, which refuses the fleet\'s listing with another agent\'s token and passes its own hook', async () => {
+    const apiPort = (apiStandIn.address() as net.AddressInfo).port;
+    fs.writeFileSync(path.join(arrival.home, 'gate-probe.js'), `
+const http = require('http');
+const [apiPort, gatePort] = process.argv.slice(2).map(Number);
+const ask = (port, method, p, token) => new Promise(res => {
+  const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } }, a => { a.resume(); a.on('end', () => res(a.statusCode)); });
+  r.setTimeout(4000, () => { r.destroy(); res('timeout'); });
+  r.on('error', e => res(e.code));
+  r.end(method === 'POST' ? '{"agent_id":"agent-load","status":"running"}' : undefined);
+});
+(async () => {
+  const out = {};
+  out.directListing = await ask(apiPort, 'GET', '/api/agents', 'tok-other');
+  out.gateListing = await ask(gatePort, 'GET', '/api/agents', 'tok-other');
+  out.gateOwnHook = await ask(gatePort, 'POST', '/api/hooks/status', 'tok-own');
+  console.log(JSON.stringify(out));
+})();
+`);
+    // Not spawnSync: the stand-in and the gate answer from this process, whose loop must keep turning.
+    const probeGate = (sandboxed: boolean) => new Promise<Record<string, unknown>>((resolve, reject) => {
+      const args = [path.join(arrival.home, 'gate-probe.js'), String(apiPort), String(gate.port)];
+      const c = sandboxed ? sandboxedCommand(arrival, process.execPath, args, { platform: 'darwin' }) : { file: process.execPath, args };
+      const child = spawn(c.file, c.args, { cwd: arrival.worktree, env: { PATH: `${nodeBin}:/usr/bin:/bin:/sbin`, HOME: arrival.home, TMPDIR: `${arrival.tmp}/` }, stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      child.stdout.on('data', d => { out += d; });
+      child.on('error', reject);
+      child.on('close', () => { try { resolve(JSON.parse(out.trim())); } catch (err) { reject(err); } });
+    });
+    apiSeen.length = 0;
+    expect((await probeGate(false)).directListing, 'unsandboxed, the API\'s port answers').toBe(200);
+    apiSeen.length = 0;
+    const inside = await probeGate(true);
+    expect(inside.directListing).not.toBe(200);
+    expect(inside.gateListing).toBe(403);
+    expect(inside.gateOwnHook).toBe(200);
+    expect(apiSeen).toEqual(['POST /api/hooks/status Bearer tok-own']);
+  }, 30_000);
+
   it('ICMP: an echo to loopback is refused (unsandboxed it answers)', () => {
     expect(run(false, '/sbin/ping', ['-c', '1', '-t', '2', '127.0.0.1']).code).toBe(0);
     expect(run(true, '/sbin/ping', ['-c', '1', '-t', '2', '127.0.0.1']).code).not.toBe(0);
@@ -412,13 +473,13 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
       ...markers.map((m, i) => `cat '${common}/${m}' >/dev/null 2>&1; echo m${i}=$?`),
       `cat '${project}/a.txt' >/dev/null 2>&1; echo projectFile=$?`,
       `cat '${root}/other-wt/a.txt' >/dev/null 2>&1; echo otherWorktree=$?`,
-      // git's own errors kept: xcrun's, when it cannot keep its cache, are on them (B15).
+      // git's own errors kept: xcrun's, when it cannot keep its cache, are on them (B16).
       'git status --short >/dev/null; echo gitStatus=$?',
       'git log --oneline -1 >/dev/null; echo gitLog=$?',
       'git diff --stat >/dev/null; echo gitDiff=$?',
       'node -e 0; echo node=$?',
     ].join('\n');
-    // Inside first: its xcrun finds no cache yet, so the sandbox itself must let it write one (B15).
+    // Inside first: its xcrun finds no cache yet, so the sandbox itself must let it write one (B16).
     const ran = run(true, '/bin/sh', ['-c', script]);
     const inside = lines(ran.out);
     const outside = sh(false, script);
@@ -427,7 +488,7 @@ const t = (name, fn) => new Promise(res => { const timer = setTimeout(() => { ou
     expect(inside.projectFile).not.toBe('0');
     expect(inside.otherWorktree).not.toBe('0');
     expect({ gitStatus: inside.gitStatus, gitLog: inside.gitLog, gitDiff: inside.gitDiff, node: inside.node }).toEqual({ gitStatus: '0', gitLog: '0', gitDiff: '0', node: '0' });
-    expect(ran.err, 'B15: xcrun kept its cache from inside').not.toMatch(/error: couldn't create cache file/);
+    expect(ran.err, 'B16: xcrun kept its cache from inside').not.toMatch(/error: couldn't create cache file/);
   }, 30_000);
 
   it('B14: a test build\'s opened folder is read and written; its sibling is not, nor is its parent listed', () => {

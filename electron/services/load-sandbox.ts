@@ -56,7 +56,9 @@ export interface LoadArrival {
   includes: string[];
   /** Its toolchain's folders, read and mapped (toolchainReads), and files its CLI reads. */
   reads: string[];
-  ports: { egress: number; endpoint: number; api: number };
+  /** Its egress proxy (egress-proxy.ts); and for its session, which holds its tokens, its gate (load-gate.ts), the one
+   * place on loopback it reaches Tars. A step holds no token and has no gate. */
+  ports: { egress: number; gate?: number };
   /** A test build's own folders, read and written (DOROTHY_E2E_LOAD_SANDBOX_OPEN): never in a packaged build. */
   open?: string[];
 }
@@ -119,7 +121,7 @@ export function arrivalProfile(a: LoadArrival, base: string = CODEX_SEATBELT_BAS
   const g = a.adminDir;
   const gitDirs = [`${c}/objects`, `${c}/refs`];
   const gitFiles = [`${c}/config`, `${c}/HEAD`, `${c}/packed-refs`, `${c}/shallow`, `${g}/HEAD`, `${g}/index`, `${g}/commondir`, `${g}/gitdir`, `${g}/logs/HEAD`, `${c}/logs/refs/heads/${a.branch}`, ...a.includes];
-  const ports = [port(a.ports.egress), port(a.ports.endpoint), port(a.ports.api)];
+  const ports = [port(a.ports.egress), ...(a.ports.gate === undefined ? [] : [port(a.ports.gate)])];
   const rules = [
     '; ---- The arrival (Tars, services/load-sandbox.ts) ----',
     // The system's OpenSSL configuration, which node reads at its start (without it node exits 1, measured).
@@ -131,7 +133,7 @@ export function arrivalProfile(a: LoadArrival, base: string = CODEX_SEATBELT_BAS
     '; A path\'s metadata only on the way to what it reads.',
     `(allow file-read-metadata file-test-existence ${[a.worktree, a.home, a.tmp, ...gitDirs, `${g}/logs/HEAD`, ...a.includes, ...a.reads, ...open].map(up).join(' ')})`,
     `(allow file-write* ${[a.worktree, a.home, a.tmp, ...open].map(sub).join(' ')} ${lit(`${g}/index`)} ${lit(`${g}/index.lock`)})`,
-    '; TCP to three ports on loopback, one rule each: its egress proxy, the endpoint proxy, Tars\'s API.',
+    '; TCP to its egress proxy and, for its session, its gate, on loopback, one rule each: never Tars\'s API nor the endpoint proxy.',
     ...ports.map(p => `(allow network-outbound (remote tcp "localhost:${p}"))`),
     `(deny mach-lookup ${DENIED_SERVICES.map(s => `(global-name "${s}")`).join(' ')})`,
     '(deny system-socket (socket-domain AF_SYSTEM) (socket-domain AF_ROUTE) (socket-domain AF_NDRV))',
@@ -259,7 +261,7 @@ export function testOpenOf(o: { packaged: boolean; e2e: string | undefined; valu
  */
 export function arrivalOf(o: {
   worktree: string; home: string; tmp: string; git: ArrivalGit; includes: string[]; reads: string[];
-  ports: { egress: number; endpoint: number; api: number }; open?: string[];
+  ports: LoadArrival['ports']; open?: string[];
 }): LoadArrival {
   const real = (p: string) => {
     const r = realOf(p);

@@ -232,7 +232,7 @@ describe('the starting context (N8)', () => {
 describe('the starting context in the trace (N9)', () => {
   const project = '/work/demo';
   const endpoint = { id: 'ep-0a0b0c', name: 'Stand-in', baseUrl: 'http://127.0.0.1:1/v1', approved: true, approvedBaseUrl: 'http://127.0.0.1:1/v1', allowTraces: true, models: ['open-coder-1'] };
-  const agentOf = (id: string, load: boolean) => ({ id, name: id, projectPath: project, provider: 'codex', model: 'open-coder-1', endpointId: endpoint.id, traces: true, ...(load ? { load: true } : {}), status: 'running' });
+  const agentOf = (id: string, load: boolean) => ({ id, name: id, projectPath: project, provider: 'codex', model: 'open-coder-1', endpointId: endpoint.id, traces: true, ...(load ? { load: true, loadGatePort: 41002 } : {}), status: 'running' });
 
   it('N14: a load session\'s trace ends with no git read in its worktree; another agent\'s on the same folder with its branch', async () => {
     const runtime = await import('../../../electron/services/traces-runtime');

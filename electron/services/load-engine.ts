@@ -85,11 +85,13 @@ export interface LoadEngineDeps {
   /**
    * The agent works in this worktree (its worktreePath), until release; with `instructionFiles` false (its task's
    * `instruction_files`), its CLI starts with no instruction file (services/load-session.ts); its terminal's network is
-   * the arrival's egress proxy, on `egressPort`.
+   * the arrival's egress proxy, on `egressPort`, and it reaches Tars at the arrival's gate, on `gatePort`.
    */
-  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean; egressPort: number; git: ArrivalGit }): void;
+  prepare(agentId: string, worktreePath: string, o: { instructionFiles: boolean; egressPort: number; gatePort: number; git: ArrivalGit }): void;
   /** An egress proxy for one arrival, letting its task's hosts through and no other (egress-proxy.ts). */
   startEgress(allow: string[]): Promise<{ port: number; close(): void }>;
+  /** The gate of one arrival, its session's one way to Tars, for this agent alone (load-gate.ts). */
+  startGate(agentId: string): Promise<{ port: number; close(): void }>;
   /**
    * Under a task's `instruction_files: false`, the instruction files the agent's CLI would still load there, which no
    * switch reaches (load-session.ts instructionFilesLeft): none, or no session starts.
@@ -205,6 +207,8 @@ interface Session {
   launchedAt?: number;
   /** Its egress proxy (C4): its steps' and its session's network, closed at its end. */
   egress?: { port: number; close(): void };
+  /** Its gate (load-gate.ts): its session's one way to Tars, closed at its end. */
+  gate?: { port: number; close(): void };
 }
 
 /** What a load task's session is told before its task. */
@@ -522,9 +526,11 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       deps.release(s.made.agentId);
       await removeWorktree(s.made);
     } finally {
-      // Its network ends with it, its test included (C4).
+      // Its network ends with it, its test included (C4), and its way to Tars.
       s.egress?.close();
       s.egress = undefined;
+      s.gate?.close();
+      s.gate = undefined;
       finishing.set(s.runId, (finishing.get(s.runId) ?? 1) - 1);
     }
   }
@@ -636,10 +642,19 @@ export function createLoadEngine(deps: LoadEngineDeps) {
       await end(s, 'error', 'its egress proxy did not start');
       return;
     }
+    // Its gate: the one place on loopback its session reaches Tars, for its own agent alone; none started, nothing runs.
+    try {
+      s.gate = await deps.startGate(agent.id);
+    } catch (err) {
+      lease?.release();
+      console.error(`[load] arrival ${planned.n} of ${runId}: no gate: ${(err as Error).message}`);
+      await end(s, 'error', 'its gate did not start');
+      return;
+    }
     try {
       makeLoadHome(loadHomeOf(where), { fresh: true });
       // Its sandbox's git from the record just taken (gitOf), not from the worktree's .git.
-      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false, egressPort: s.egress.port, git: gitOf(made)! });
+      deps.prepare(agent.id, where, { instructionFiles: task.instruction_files !== false, egressPort: s.egress.port, gatePort: s.gate.port, git: gitOf(made)! });
     } catch (err) {
       lease?.release();
       console.error(`[load] arrival ${planned.n} of ${runId}: ${agent.id} not prepared: ${(err as Error).message}`);
