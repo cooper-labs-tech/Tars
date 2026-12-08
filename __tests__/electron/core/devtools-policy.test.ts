@@ -18,8 +18,9 @@ import { devToolsAllowed, appMenuTemplate } from '../../../electron/core/devtool
  * D4. A development or test build loses them: `npm run electron:dev` opens them, the E2E suite keeps the rule it had.
  * D5. Windows gets a menu: it has none (core/desktop-lifecycle.ts).
  * D6. The test switch widens: DOROTHY_E2E_PACKAGED may only turn them off, and only with DOROTHY_E2E.
- * D7. A window Tars creates does not take the rule: every `new BrowserWindow(` under electron/ passes
- *     `devTools: devToolsAllowed()` in its webPreferences.
+ * D7. A window Tars creates does not take the rule: every `new BrowserWindow(`, `new WebContentsView(` and
+ *     `new BrowserView(` under electron/ passes `devTools: devToolsAllowed()` in its webPreferences. (The Audit's M1 on
+ *     #861: D7 looked for BrowserWindow alone, so #854's artifacts view, a WebContentsView, escaped it.)
  */
 
 function flatten(items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
@@ -70,7 +71,7 @@ describe('the menu', () => {
 });
 
 describe('D7. every window takes the rule', () => {
-  it('each new BrowserWindow under electron/ sets devTools from devToolsAllowed()', () => {
+  it('each new BrowserWindow, WebContentsView and BrowserView under electron/ sets devTools from devToolsAllowed()', () => {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -84,12 +85,11 @@ describe('D7. every window takes the rule', () => {
     const windows: Array<{ file: string; ok: boolean }> = [];
     for (const file of files) {
       const src = fs.readFileSync(file, 'utf8');
-      let at = src.indexOf('new BrowserWindow(');
-      while (at !== -1) {
-        // The options object of this call: up to its webPreferences' closing brace.
+      for (const m of src.matchAll(/new (BrowserWindow|WebContentsView|BrowserView)\(/g)) {
+        const at = m.index ?? 0;
+        // The options object of this call: up to its closing `});`.
         const body = src.slice(at, src.indexOf('});', at) + 3);
-        windows.push({ file: path.relative(process.cwd(), file), ok: /webPreferences:\s*\{[^}]*devTools:\s*devToolsAllowed\(\)/s.test(body) });
-        at = src.indexOf('new BrowserWindow(', at + 1);
+        windows.push({ file: `${path.relative(process.cwd(), file)} (${m[1]})`, ok: /webPreferences:\s*\{[^}]*devTools:\s*devToolsAllowed\(\)/s.test(body) });
       }
     }
     expect(windows.length).toBeGreaterThanOrEqual(2);
