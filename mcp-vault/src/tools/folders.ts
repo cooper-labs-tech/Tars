@@ -18,7 +18,7 @@ export function registerFolderTools(server: McpServer): void {
       description: "Create a folder in the Vault for organizing documents.",
       schema: {
         name: z.string().describe("Folder name"),
-        parent_id: z.string().optional().describe("Parent folder ID for nesting"),
+        parent_id: z.string().optional().describe("Parent folder ID for nesting: whole, or the 8 characters vault_list_folders prints"),
       },
       failure: "creating folder",
       async run({ name, parent_id }) {
@@ -73,7 +73,7 @@ export function registerFolderTools(server: McpServer): void {
       name: "vault_delete_folder",
       description: "Delete a folder from the Vault. Documents in the folder will be moved to root.",
       schema: {
-        folder_id: z.string().describe("The folder ID to delete"),
+        folder_id: z.string().describe("The folder ID to delete: whole, or the 8 characters vault_list_folders prints"),
         recursive: z.boolean().optional().describe("If true, also delete all documents and subfolders"),
       },
       failure: "deleting folder",
