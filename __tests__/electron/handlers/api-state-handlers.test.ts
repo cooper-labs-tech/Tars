@@ -7,10 +7,10 @@ import { registerApiStateHandlers } from '../../../electron/handlers/api-state-h
  * review's chapter 1, frame "the local API port is held": the window names the process holding it and offers Retry).
  *
  * How it can fail, written before the code:
- * I1. `api:state` is missing, or answers a copy without the holder, or a stale one.
- * I2. `api:retry` binds again while Tars already listens or still retries (two servers, two attempt budgets), or does
+ * I1. `localApi:state` is missing, or answers a copy without the holder, or a stale one.
+ * I2. `localApi:retry` binds again while Tars already listens or still retries (two servers, two attempt budgets), or does
  *     nothing once Tars gave up.
- * I3. A change of state is not pushed to the window (`api:state-changed`): the banner would show a retry that ended.
+ * I3. A change of state is not pushed to the window (`localApi:state-changed`): the banner would show a retry that ended.
  */
 
 type State = { phase: string; holder: { pid: number | null; name: string | null; user: string | null } | null };
@@ -33,19 +33,19 @@ function harness(initial: State) {
 }
 
 describe('the local API state in the window', () => {
-  it('I1. api:state answers the state with its holder', async () => {
+  it('I1. localApi:state answers the state with its holder', async () => {
     const h = harness({ phase: 'failed', holder: { pid: 4242, name: 'node', user: null } });
-    expect(await h.handlers.get('api:state')!({})).toEqual({ phase: 'failed', holder: { pid: 4242, name: 'node', user: null } });
+    expect(await h.handlers.get('localApi:state')!({})).toEqual({ phase: 'failed', holder: { pid: 4242, name: 'node', user: null } });
   });
 
-  it('I2. api:retry binds again only once Tars gave up', async () => {
+  it('I2. localApi:retry binds again only once Tars gave up', async () => {
     const h = harness({ phase: 'listening', holder: null });
-    expect(await h.handlers.get('api:retry')!({})).toEqual({ phase: 'listening', holder: null });
+    expect(await h.handlers.get('localApi:retry')!({})).toEqual({ phase: 'listening', holder: null });
     h.set({ phase: 'retrying', holder: { pid: 1, name: 'x', user: null } });
-    await h.handlers.get('api:retry')!({});
+    await h.handlers.get('localApi:retry')!({});
     expect(h.retry).not.toHaveBeenCalled();
     h.set({ phase: 'failed', holder: { pid: 1, name: 'x', user: null } });
-    expect(await h.handlers.get('api:retry')!({})).toEqual({ phase: 'starting', holder: null });
+    expect(await h.handlers.get('localApi:retry')!({})).toEqual({ phase: 'starting', holder: null });
     expect(h.retry).toHaveBeenCalledTimes(1);
   });
 
@@ -53,6 +53,6 @@ describe('the local API state in the window', () => {
     const h = harness({ phase: 'starting', holder: null });
     const next = { phase: 'retrying', holder: { pid: 9, name: 'squat', user: null } };
     h.emitter.emit('state', next);
-    expect(h.sent).toEqual([['api:state-changed', next]]);
+    expect(h.sent).toEqual([['localApi:state-changed', next]]);
   });
 });

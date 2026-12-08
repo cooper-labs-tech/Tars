@@ -1061,14 +1061,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     state: () => ipcRenderer.invoke('keepAwake:state'),
   },
 
-  // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts).
-  api: {
-    state: () => ipcRenderer.invoke('api:state'),
-    retry: () => ipcRenderer.invoke('api:retry'),
+  // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts). Not `api`:
+  // no-shared-token-in-renderer.test.ts keeps that name out, since api.getToken() handed pages the shared token.
+  localApi: {
+    state: () => ipcRenderer.invoke('localApi:state'),
+    retry: () => ipcRenderer.invoke('localApi:retry'),
     onStateChanged: (callback: (state: unknown) => void) => {
       const listener = (_: unknown, state: unknown) => callback(state);
-      ipcRenderer.on('api:state-changed', listener);
-      return () => ipcRenderer.removeListener('api:state-changed', listener);
+      ipcRenderer.on('localApi:state-changed', listener);
+      return () => ipcRenderer.removeListener('localApi:state-changed', listener);
     },
   },
 

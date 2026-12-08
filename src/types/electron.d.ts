@@ -2853,7 +2853,7 @@ export interface ElectronAPI {
     last: () => Promise<ErrorReportsLast | null>;
   };
 
-  api: {
+  localApi: {
     /**
      * The local API's state: its phase (stopped, starting, retrying, listening, failed), and while another process
      * holds its port, that process (`holder`: pid and name, or only its user, or null when nothing could be read).

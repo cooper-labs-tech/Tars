@@ -22,7 +22,7 @@ import * as path from 'path';
  * H7. Windows `tasklist /FO CSV /NH`: the image name read with its quotes, or "INFO: No tasks" read as a name.
  * H8. The sentence: says "another Tars" for a process that is not one, drops the pid or the name when known,
  *     invents either when unknown, or does not say that no agent starts or resumes, or how to get out (quit it,
- *     restart Tars; the window's banner adds Retry, electronAPI.api.retry).
+ *     restart Tars; the window's banner adds Retry, electronAPI.localApi.retry).
  * H9. The lookup throws, or never ends, when a tool is missing or fails: it must answer null.
  * H10. For real, on this system: a socket this process holds is named with this process's pid.
  */

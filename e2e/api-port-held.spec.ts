@@ -19,14 +19,14 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * E4. Once the holder is gone, Retry does not get the port back, or the agent still cannot start.
  * E5. An uncaught error in the page.
  * The holder is a plain HTTP server in this test's own process, so its pid is known. DOROTHY_API_RETRY_MS=200 (a test
- * build only) gives the port up in under two seconds instead of ninety. Red on main 58f2863b44: E2 (no api.state), E3
- * (the agent is left idle, the refusal a rejected promise) and E4 (no api.retry). The artefact: values.json (the
+ * build only) gives the port up in under two seconds instead of ninety. Red on main 58f2863b44: E2 (no localApi.state), E3
+ * (the agent is left idle, the refusal a rejected promise) and E4 (no localApi.retry). The artefact: values.json (the
  * states, the card's words, what the holder received), screenshots.
  */
 
 type ApiState = { phase: string; holder: { pid: number | null; name: string | null; user: string | null } | null };
 type Api = { electronAPI: {
-  api: { state(): Promise<ApiState>; retry(): Promise<ApiState> };
+  localApi: { state(): Promise<ApiState>; retry(): Promise<ApiState> };
   agent: { start(o: { id: string; prompt: string }): Promise<unknown>; get(id: string): Promise<{ status: string; error?: string } | null> };
 } };
 
@@ -70,7 +70,7 @@ test('a port held by another process: no agent starts, the window names the hold
     await markWhatsNewSeen(page, WHATS_NEW_STORAGE_KEY, String(LATEST_RELEASE.id));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${DEV_URL}/agents`, { waitUntil: 'domcontentloaded' });
-    const api = () => page.evaluate(() => (window as unknown as Api).electronAPI.api.state());
+    const api = () => page.evaluate(() => (window as unknown as Api).electronAPI.localApi.state());
 
     // E2. Tars gives the port up, and its state names this process.
     await expect.poll(async () => (await api()).phase, { timeout: 60_000 }).toBe('failed');
@@ -98,7 +98,7 @@ test('a port held by another process: no agent starts, the window names the hold
     // E4. The holder goes, Retry gets the port back, and the agent starts with its token on Tars's own port.
     await new Promise<void>((resolve) => holder.close(() => resolve()));
     holderOpen = false;
-    const retried = await page.evaluate(() => (window as unknown as Api).electronAPI.api.retry());
+    const retried = await page.evaluate(() => (window as unknown as Api).electronAPI.localApi.retry());
     keep({ retried });
     await expect.poll(async () => (await api()).phase, { timeout: 30_000 }).toBe('listening');
     expect((await api()).holder).toBeNull();

@@ -1140,8 +1140,8 @@ token would go to the process holding the port. That process is looked up on eve
 (`services/port-holder.ts`: `netstat -anv` then `lsof` on macOS, `/proc/net/tcp` on Linux,
 `netstat -ano` and `tasklist` on Windows), and a refused start marks the agent `error` with a
 sentence naming it, by name and pid, or only its user when its pid is not visible. The give-up
-notification names it too. The window reads the state with `electronAPI.api.state()`, hears
-its changes with `onStateChanged`, and `electronAPI.api.retry()` binds again once Tars gave
+notification names it too. The window reads the state with `electronAPI.localApi.state()`, hears
+its changes with `onStateChanged`, and `electronAPI.localApi.retry()` binds again once Tars gave
 the port up.
 
 ### Talk to it
