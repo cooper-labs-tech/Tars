@@ -16,12 +16,21 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. A second window, made in the main process with the very same preload and on the very same page, calls the same
  *    channel and is refused: the call rejects, naming the channel. Its electronAPI is there; only the sender differs.
  * 3. Every listener and handler on Electron's own ipcMain, once the app has started, went through the guard (its
- *    mark); there are more than 200 handlers, so the check reads the real table.
+ *    mark), but the two Electron registers itself, named in ELECTRON_OWN; there are more than 200 handlers, so the
+ *    check reads the real table.
  * 4. The main window still answers after the refusal, and the window shows no page error.
  * Red on main (58f2863b44): step 2 gets the state, and step 3 finds every handler unmarked.
  * The artefact: values.json (both windows' answers, the refusal, the counts of guarded and unguarded channels).
  * Reproduce: npx playwright test e2e/ipc-sender-guard.spec.ts
  */
+
+/**
+ * What Electron itself registers on its public ipcMain, outside any code of Tars or of node_modules (measured on
+ * Electron 44.10, 2026-12-08): the sharedTexture module's release of a texture imported from the main process, by id
+ * (Tars imports none), and the no-op 'error' listener that keeps a renderer sending on a channel named "error" from
+ * throwing in main. Anything else unguarded fails the spec.
+ */
+const ELECTRON_OWN = { handlers: ['IMPORT_SHARED_TEXTURE_RELEASE_RENDERER_TO_MAIN'], listeners: ['error'] };
 
 type Api = { electronAPI: { keepAwake: { state(): Promise<{ mode: string }> } } };
 
@@ -85,8 +94,8 @@ test('only the main window is answered on an app channel; another window with th
     });
     values.table = table;
     expect(table.handlers).toBeGreaterThan(200);
-    expect(table.unguardedHandlers).toEqual([]);
-    expect(table.unguardedListeners).toEqual([]);
+    expect(table.unguardedHandlers).toEqual(ELECTRON_OWN.handlers);
+    expect(table.unguardedListeners).toEqual(ELECTRON_OWN.listeners);
 
     // 4. The main window is still answered, and showed no page error.
     expect(await page.evaluate(() => (window as unknown as Api).electronAPI.keepAwake.state())).toEqual(mainAnswer);
