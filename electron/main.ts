@@ -154,6 +154,8 @@ import { startStatusWatch, stopStatusWatch } from './services/status-truth';
 import { startBornWatch, stopBornWatch } from './services/born-watch';
 import { endUsageProbes } from './services/claude-accounts/usage-probe';
 import { initVaultDb, closeVaultDb } from './services/vault-db';
+import { artifactsStoreDir, startArtifactStore, stopArtifactStore } from './services/artifacts';
+import { registerUnhandedFolder } from './utils/handed-folder';
 import { initAutoUpdater, checkForUpdates, setMainWindowGetter } from './services/update-checker';
 import { checksForUpdates } from './core/sandbox-build';
 import { startCliUpdates } from './services/cli-updater';
@@ -220,6 +222,9 @@ function startKeepAwake(): void {
   ipcMain.handle('keepAwake:state', () => keepAwake.state());
   keepAwake.sync();
 }
+// The artifacts store is never handed to an agent, like ~/.tars-private (utils/handed-folder.ts): registered here,
+// before any agent can be launched. userData is known before the app is ready.
+registerUnhandedFolder(artifactsStoreDir());
 let stopTmpRetention: () => void = () => undefined;
 let previousRun: PreviousRun | null = null;
 let recovery: { flush: () => void } | null = null;
@@ -709,6 +714,13 @@ app.whenReady().then(async () => {
 
   // Initialize vault database
   initVaultDb();
+  // The artifacts store (services/artifacts): what a crash left is swept as it opens. A store that cannot open
+  // leaves artifacts unavailable for the run, and says why; the rest of Tars starts.
+  try {
+    startArtifactStore();
+  } catch (err) {
+    console.error('[artifacts] the store could not be opened:', err instanceof Error ? err.message : err);
+  }
 
   // Register vault handlers
   registerVaultHandlers({ getMainWindow });
@@ -1100,6 +1112,7 @@ app.on('before-quit', (event) => {
       ['endAuthCommands', endAuthCommands],
       // Last: what is owed on disk, and the run marked as ended cleanly, so
       // the next launch resumes nobody.
+      ['stopArtifactStore', stopArtifactStore],
       ['endRestartRecovery', () => endRestartRecovery(recovery)],
     ]);
     void terminals
