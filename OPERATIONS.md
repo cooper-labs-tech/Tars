@@ -1134,9 +1134,15 @@ Three layers, in order:
    hook paths cannot exhaust main-process memory without a credential. `__proto__` and
    `constructor` are stripped from every parsed body.
 
-If the port is taken the server logs `Port 31415 is in use, API server not started` and the
-app carries on **without an API**: every agent-to-agent call then fails. There is no retry
-and no UI warning.
+If the port is taken the server retries for about 90 seconds (1 s growing to 30 s), then gives
+it up. Until it listens **no agent starts or resumes** (`core/api-listening.ts`): an agent's
+token would go to the process holding the port. That process is looked up on every failed bind
+(`services/port-holder.ts`: `netstat -anv` then `lsof` on macOS, `/proc/net/tcp` on Linux,
+`netstat -ano` and `tasklist` on Windows), and a refused start marks the agent `error` with a
+sentence naming it, by name and pid, or only its user when its pid is not visible. The give-up
+notification names it too. The window reads the state with `electronAPI.api.state()`, hears
+its changes with `onStateChanged`, and `electronAPI.api.retry()` binds again once Tars gave
+the port up.
 
 ### Talk to it
 

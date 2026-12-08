@@ -1,4 +1,4 @@
-import { apiListening, NOT_LISTENING } from './api-listening';
+import { apiListening, notListening } from './api-listening';
 import { hasClaudeHooks } from './end-of-turn';
 import { keyPrintOf } from '../services/cli-keys';
 import { readAppSettingsFromDisk } from '../providers/cli-provider';
@@ -1174,7 +1174,7 @@ export async function startCliInTerminal(
   const refused = cliStartRefusal(agent, launch);
   if (refused) throw new Error(refused);
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-  if (!(await apiListening())) throw new Error(NOT_LISTENING);
+  if (!(await apiListening())) throw notListening();
   const shellId = agent.ptyId;
   const shell = shellId ? deps.ptyProcesses.get(shellId) : undefined;
   if (shellId) deps.ptyProcesses.delete(shellId);
@@ -1243,7 +1243,7 @@ async function initAgentPtyLocked(
   saveAgentsCallback: () => void
 ): Promise<string> {
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-  if (!(await apiListening())) throw new Error(NOT_LISTENING);
+  if (!(await apiListening())) throw notListening();
   // Re-check under the lock: the caller's check happened before it queued here,
   // and the call it was queued behind may have just created the PTY it wanted.
   if (agent.ptyId && ptyProcesses.has(agent.ptyId)) return agent.ptyId;

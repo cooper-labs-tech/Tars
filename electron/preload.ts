@@ -1061,6 +1061,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     state: () => ipcRenderer.invoke('keepAwake:state'),
   },
 
+  // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts).
+  api: {
+    state: () => ipcRenderer.invoke('api:state'),
+    retry: () => ipcRenderer.invoke('api:retry'),
+    onStateChanged: (callback: (state: unknown) => void) => {
+      const listener = (_: unknown, state: unknown) => callback(state);
+      ipcRenderer.on('api:state-changed', listener);
+      return () => ipcRenderer.removeListener('api:state-changed', listener);
+    },
+  },
+
   // Platform info
   platform: process.platform,
 });

@@ -77,7 +77,8 @@ import { ptyTestMax, terminalsNearFullNote } from './core/pty-pool';
 import { readFleetResources } from './services/fleet-resources-runtime';
 
 // Services
-import { startApiServer } from './services/api-server';
+import { startApiServer, getApiServerState, apiServerEmitter } from './services/api-server';
+import { registerApiStateHandlers } from './handlers/api-state-handlers';
 import { startOpenAIBridgeServer, stopOpenAIBridgeServer } from './services/openai-bridge';
 import {
   initSlackBot,
@@ -414,7 +415,8 @@ function startDiscordBot() {
 
 // ============== API Server Initialization ==============
 
-function initApiServer() {
+/** The local API on its port: at launch, and again on the window's Retry once it gave the port up. */
+function startTarsApi() {
   startApiServer(
     getMainWindow(),
     appSettings,
@@ -431,6 +433,10 @@ function initApiServer() {
     ),
     () => appSettings
   );
+}
+
+function initApiServer() {
+  startTarsApi();
   // Loopback-only, always on: it is a no-op until a Venice or custom-vendor
   // agent's PTY is spawned with the bridge's URL baked into ANTHROPIC_BASE_URL.
   // See services/openai-bridge.ts for why this cannot just be another /api/*
@@ -613,6 +619,14 @@ app.whenReady().then(async () => {
     },
   });
   registerDiagnosticHandlers({ reports: errorReports, samplesFile: HEALTH_FILE, known: healthWords });
+  // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts).
+  registerApiStateHandlers({
+    ipc: ipcMain,
+    getState: getApiServerState,
+    retry: startTarsApi,
+    subscribe: (listener) => { apiServerEmitter.on('state', listener); },
+    send: (channel, payload) => broadcastToAllWindows(channel, payload),
+  });
   // Bound how much a crash can lose: PTY-driven fields reach disk on a timer.
   startAgentAutosave();
 

@@ -3,6 +3,7 @@ import { broadcastToAllWindows } from '../utils/broadcast';
 import { scheduleTick } from '../utils/agents-tick';
 import { emitAgentStatus } from '../services/agent-events';
 import { NO_TERMINAL_HEAD, NoTerminalLeft } from './pty-pool';
+import { PORT_HELD_HEAD, PortNotOurs } from './api-listening';
 
 /**
  * An agent the machine had no terminal for (core/pty-pool.ts) says why, whatever started it: the window's start, a
@@ -17,6 +18,10 @@ import { NO_TERMINAL_HEAD, NoTerminalLeft } from './pty-pool';
  * stays asleep: the wake that clears its mark and its slept-in session
  * runs only once a terminal opened (core/agent-asleep.ts wakeFromSleep), so 'error' would leave it reading asleep for
  * good; its next message or key retries the wake, and `error` keeps the reason.
+ *
+ * The same for a start refused because another process holds Tars's port (core/api-listening.ts PortNotOurs, the
+ * Audit's sign-off of the design review's chapter 1): the agent says why and names that process, whatever started it
+ * (port-held-refusal.test.ts).
  */
 export function markNoTerminal(
   agent: AgentStatus,
@@ -24,7 +29,7 @@ export function markNoTerminal(
   save: () => void,
   announce: (agent: AgentStatus) => void = announceStatus,
 ): boolean {
-  if (!(err instanceof NoTerminalLeft)) return false;
+  if (!(err instanceof NoTerminalLeft) && !(err instanceof PortNotOurs)) return false;
   agent.error = err.message;
   if (agent.status !== 'asleep') agent.status = 'error';
   agent.lastActivity = new Date().toISOString();
@@ -41,10 +46,10 @@ function announceStatus(agent: AgentStatus): void {
 
 /** A terminal opened for the agent: the no-terminal reason, and only it, is no longer true (initAgentPty calls this). */
 export function clearNoTerminal(agent: AgentStatus): void {
-  if (agent.error?.startsWith(NO_TERMINAL_HEAD)) agent.error = undefined;
+  if (agent.error?.startsWith(NO_TERMINAL_HEAD) || agent.error?.startsWith(PORT_HELD_HEAD)) agent.error = undefined;
 }
 
 /** The window's start answered instead of rejected: the reason and its code; undefined for any other failure. */
-export function noTerminalAnswer(err: unknown): { success: false; error: string; code: 'no_terminal' } | undefined {
-  return err instanceof NoTerminalLeft ? { success: false, error: err.message, code: err.code } : undefined;
+export function noTerminalAnswer(err: unknown): { success: false; error: string; code: 'no_terminal' | 'port_held' } | undefined {
+  return err instanceof NoTerminalLeft || err instanceof PortNotOurs ? { success: false, error: err.message, code: err.code } : undefined;
 }
