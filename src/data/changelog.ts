@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-09',
+    updates: [
+      'An agent that answers "requester" now reaches the agent that gave it the task, even from another project. An orchestrator handed a task by another project\'s orchestrator used to send its answer to itself. An orchestrator whose task came from you or from Tars is now told there is no agent to answer, instead of writing to itself.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
