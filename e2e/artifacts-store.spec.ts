@@ -69,7 +69,7 @@ test('the app opens its artifacts store in userData, sweeps what a crash left, a
     await page.waitForFunction(() => !!(window as unknown as { electronAPI?: unknown }).electronAPI, undefined, { timeout: 60_000 });
 
     // 1. The store, where userData is.
-    expect(await app.evaluate(({ app: running }) => running.getPath('userData'))).toBe(userData);
+    expect(fs.realpathSync(await app.evaluate(({ app: running }) => running.getPath('userData')))).toBe(fs.realpathSync(userData));
     await expect.poll(() => fs.existsSync(path.join(store, 'artifacts.db')), { timeout: 15_000 }).toBe(true);
     const header = fs.readFileSync(path.join(store, 'artifacts.db')).subarray(0, 20);
     values.dbHeader = { magic: header.subarray(0, 15).toString(), writeVersion: header[18], readVersion: header[19] };
