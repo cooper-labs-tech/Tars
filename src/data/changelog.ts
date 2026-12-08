@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'An agent woken on a conversation that another Claude account started no longer stops on Claude Code\'s account question with its task never run. When that account is one of yours in Tars, Tars answers with Claude Code\'s own copy: the conversation (its last summary and every message since) goes on, on the account the agent runs on, the original stays with the other account, and the task runs. When it is not, Tars starts the agent on a new conversation that opens with a note: who it is, where it works, its last answer there, then its task. Nothing is typed into the question meanwhile, and the agent reads waiting on it.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

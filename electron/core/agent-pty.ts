@@ -242,8 +242,22 @@ export function spawnAgentPty(opts: {
     // prompt goes through the terminal's canonical mode (see shellReady).
     listening.add(spawned);
     spawned.onData(() => { heardFrom.set(spawned, { lastAt: Date.now() }); });
+    // After the mirror's own listener, so the screen it reads holds the chunk.
+    if (opts.binaryName === 'claude') spawned.onData(() => claudeScreenWatch?.(agentId, spawned));
   }
   return spawned;
+}
+
+/**
+ * Told of every chunk a terminal running the claude binary prints, the
+ * fourteen providers that run it included: services/account-picker.ts reads
+ * the screen for Claude Code's account picker, which sends no hook. Set once by
+ * main.ts; nothing set, nothing told.
+ */
+let claudeScreenWatch: ((agentId: string, terminal: pty.IPty) => void) | undefined;
+
+export function setClaudeScreenWatch(fn: ((agentId: string, terminal: pty.IPty) => void) | undefined): void {
+  claudeScreenWatch = fn;
 }
 
 /**

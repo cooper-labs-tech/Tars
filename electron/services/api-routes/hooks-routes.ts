@@ -395,6 +395,9 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
       // What the task-start watch reads, instead of an emptied ownership field.
       agent.sessionRegisteredAt = new Date().toISOString();
       agent.sessionPtyId = agent.ptyId;
+      // The CLI's own pid, as its hook said it and as checked just above against the terminal: what a CLI stopped on
+      // Claude Code's account picker, which ignores SIGTERM, is ended by (services/account-picker.ts).
+      agent.sessionCliPid = /^[0-9]+$/.test(String(cli_pid ?? '')) ? Number(cli_pid) : undefined;
       // Remembered separately so a restart can resume it: currentSessionId is
       // ownership and gets cleared on load, this is where the work got to.
       agent.resumableSessionId = session_id;

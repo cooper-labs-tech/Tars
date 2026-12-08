@@ -173,8 +173,8 @@ describe('newConversationNote', () => {
   });
 
   it('never carries an em or en dash, nor an address (9)', () => {
-    const note = newConversationNote({ ...facts, lastAnswer: 'done — mostly' });
-    expect(note.replace('done — mostly', '')).not.toMatch(/[–—]/);
+    const note = newConversationNote({ ...facts, lastAnswer: 'done \u2014 mostly' });
+    expect(note.replace('done \u2014 mostly', '')).not.toMatch(/[\u2013\u2014]/);
     expect(note).not.toMatch(/@/);
   });
 

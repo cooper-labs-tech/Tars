@@ -2,6 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import { launchSandboxed, recordValues, removeHome, stepShot, writeNodeCli } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
@@ -76,8 +77,9 @@ const record = (file, o) => fs.appendFileSync(path.join(home, file), JSON.string
 const dashes = args.indexOf('--');
 const launchPrompt = dashes === -1 ? '' : args.slice(dashes + 1).join(' ');
 record('launches.jsonl', { pid: process.pid, sid, resume: resumeId, prompt: launchPrompt, account: signedIn.accountUuid });
+// Claude Code hands its hooks its own pid, CLAUDE_PID, which SessionStart sends Tars.
 const hook = (name, payload) => spawnSync('/bin/bash', [path.join(HOOKS, name)], {
-  input: JSON.stringify({ session_id: sid, cwd: process.cwd(), transcript_path: transcript, ...payload }), env: process.env, timeout: 20000,
+  input: JSON.stringify({ session_id: sid, cwd: process.cwd(), transcript_path: transcript, ...payload }), env: { ...process.env, CLAUDE_PID: String(process.pid) }, timeout: 20000,
 });
 const line = (o) => fs.appendFileSync(transcript, JSON.stringify({ sessionId: sid, ...o }) + '\n');
 const out = (s) => process.stdout.write(s);
@@ -199,6 +201,10 @@ process.stdin.resume();
 
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const owners = (file: string) => lines(file).filter((e) => e.type === 'session-owner').map((e) => e.accountUuid);
+const alive = (pid: number) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  try { return !String(execFileSync('ps', ['-o', 'stat=', '-p', String(pid)])).trim().startsWith('Z'); } catch { return false; }
+};
 
 test.skip(process.platform === 'win32', 'the stand-in runs Tars\'s shell hooks with /bin/bash, as agent-sleep.spec.ts does; the screen reading and the answer are covered on every system by __tests__/electron/core/account-picker.test.ts');
 
@@ -280,6 +286,12 @@ test('an agent woken on a conversation another account started: Tars copies it t
     const keys = lines(file('picker-keys.jsonl'));
     const launches = lines(file('launches.jsonl'));
     const copies = lines(file('copies.jsonl'));
+    // Tars's line goes into the kept output, which the Logs page reads (as the hooks' "Refused a session" does):
+    // agent.get gives a live terminal's screen instead.
+    const kept = await app.evaluate((_e, { dist }) => {
+      const { agents } = process.mainModule!.require(`${dist}/core/agent-manager.js`);
+      return Object.fromEntries(['worker', 'stranger'].map((id) => [id, (agents.get(id)?.output ?? []).join('')]));
+    }, { dist: path.resolve('electron', 'dist') }) as Record<string, string>;
     await stepShot(page, 'agents-after-the-picker');
     const values = {
       calls: lines(file('calls.jsonl')),
@@ -290,8 +302,8 @@ test('an agent woken on a conversation another account started: Tars copies it t
       strangerRan: strangerRan ?? null,
       worker: { status: worker.status, resumableSessionId: worker.resumableSessionId, accountPicker: worker.accountPicker ?? null },
       stranger: { status: stranger.status, resumableSessionId: stranger.resumableSessionId, accountPicker: stranger.accountPicker ?? null },
-      workerTarsLine: (worker.output ?? []).join('').split(/\r?\n/).filter((l) => l.includes('[Tars]')).slice(-3),
-      strangerTarsLine: (stranger.output ?? []).join('').split(/\r?\n/).filter((l) => l.includes('[Tars]')).slice(-3),
+      workerTarsLine: kept.worker.split(/\r?\n/).filter((l) => l.includes('[Tars]')).slice(-3),
+      strangerTarsLine: kept.stranger.split(/\r?\n/).filter((l) => l.includes('[Tars]')).slice(-3),
     };
     recordValues(values);
 
@@ -309,6 +321,7 @@ test('an agent woken on a conversation another account started: Tars copies it t
       'consent: Continue',
     ]);
     expect(worker.accountPicker).toMatchObject({ outcome: 'copied', from: 'Account 2', session: WORKER_SESSION, copy: workerRan.sid });
+    expect(worker.waitingReason, 'no longer shown waiting on the picker').not.toBe('account');
     expect(values.workerTarsLine.join('\n')).toMatch(/another Claude account/);
 
     // ── stranger: a new conversation, opening with Tars's note ──
@@ -320,11 +333,18 @@ test('an agent woken on a conversation another account started: Tars copies it t
     expect(strangerRan.prompt, 'and what it last answered').toContain('LAST-ANSWER>> the parser is half done');
     expect(strangerRan.prompt.indexOf('LAST-ANSWER>>'), 'the note comes before the message').toBeLessThan(strangerRan.prompt.indexOf('MSG>> finish the parser'));
     expect(keys.filter((k) => k.id === 'stranger' && !['SIGTERM', 'SIGHUP'].includes(k.key)), 'nothing typed into its picker, no key pressed').toEqual([]);
+    await expect.poll(() => alive(strangerLaunches[0].pid), { timeout: 15_000, message: 'the CLI left on the picker, which ignores SIGTERM and the hangup, is ended' }).toBe(false);
     expect(copies.filter((c) => c.id === 'stranger'), 'no copy to an account it was not started on').toEqual([]);
     expect(fs.readFileSync(strangerFile, 'utf8'), 'its old conversation is left as it was').toBe(before.stranger);
     expect(stranger.accountPicker).toMatchObject({ outcome: 'new-conversation', session: STRANGER_SESSION });
     expect(values.strangerTarsLine.join('\n')).toMatch(/another Claude account/);
   } finally {
+    // A stand-in left on its picker ignores the hangup: ended here by its pid, its command line checked, whatever failed.
+    for (const { pid } of lines(file('launches.jsonl'))) {
+      try {
+        if (alive(pid) && String(execFileSync('ps', ['-o', 'command=', '-p', String(pid)])).includes(home)) process.kill(pid, 'SIGKILL');
+      } catch { /* gone */ }
+    }
     await app.close().catch(() => { /* gone */ });
     await removeHome(home).catch(() => { /* kept for a look */ });
   }

@@ -693,6 +693,22 @@ export interface AgentStatus {
   obsidianVaultPaths?: string[]; // Obsidian vault paths to mount via --add-dir (read-only)
   createdAt?: string;         // ISO timestamp when the agent was created
   cliPath?: string;              // Custom CLI binary path override
+  /** Why a `waiting` agent waits: 'permission' (a dialog), 'idle' (at its prompt), 'account' (Claude Code's
+   *  account picker, on a conversation another Claude account started: Tars answers it or starts over). */
+  waitingReason?: string;
+  /** The last time its CLI stopped on Claude Code's account picker, and what Tars did (services/account-picker.ts):
+   *  `copying`, then `copied` (it continues in Claude Code's own copy of the conversation, session `copy`, on the
+   *  account it runs on), or `new-conversation` (started over on a new conversation that opens with a note from
+   *  Tars), or `failed`. `from` is the account the conversation was started on, as Tars names it, null for one Tars
+   *  does not have. Saved. */
+  accountPicker?: {
+    since: string;
+    session: string;
+    from: string | null;
+    outcome: 'copying' | 'copied' | 'new-conversation' | 'failed';
+    copy?: string;
+    at?: string;
+  };
 }
 
 export interface AgentTemplate {

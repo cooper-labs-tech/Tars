@@ -140,6 +140,27 @@ export function readAccountsSettings(platform: NodeJS.Platform = process.platfor
 }
 
 /**
+ * The Claude account each of Tars's accounts is signed in to: account 1's
+ * ~/.claude.json and each registered account's folder, as Claude Code reads
+ * them (`oauthAccount.accountUuid`, the id a transcript's `session-owner`
+ * names), the option on or off. An account not signed in, or whose file
+ * cannot be read, is left out. Never a credential, and never an address.
+ */
+export function signedInAccounts(home: string = os.homedir()): Array<{ id: string; label: string; accountUuid: string }> {
+  const out: Array<{ id: string; label: string; accountUuid: string }> = [];
+  for (const account of readAccountsSettings().accounts) {
+    const file = path.join(account.configDir ?? home, '.claude.json');
+    try {
+      const uuid = (JSON.parse(fs.readFileSync(file, 'utf-8')) as { oauthAccount?: { accountUuid?: unknown } }).oauthAccount?.accountUuid;
+      if (typeof uuid === 'string' && uuid) out.push({ id: account.id, label: account.label, accountUuid: uuid });
+    } catch {
+      // Not signed in there, or not readable: not an account Tars can name.
+    }
+  }
+  return out;
+}
+
+/**
  * Why the file cannot be written, or null: it is there and does not read as
  * a registry. It then reads as account 1 alone, and a change written over it
  * would lose the other accounts while their folders stay signed in, with
