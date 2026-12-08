@@ -33,6 +33,11 @@ import { makeLoadHome } from '../../../electron/services/load-session';
  *      sandbox says (load-sandbox.ts: sandbox-exec and the arrival's profile): what the wrap it is given names must be
  *      what runs, the line inside it.
  *  S9. A step given no wrap runs anyway, unsandboxed: it must not start at all, and say why.
+ *
+ * S7's time (QA's F1 on #741): on macOS a step's xcrun keeps its cache in the arrival's home (load-session.test.ts 9),
+ * new with the arrival, so the step's first git looks git up with xcodebuild, twice: 2.4 to 3.9 s for S7 alone, against
+ * 0.4 to 1.1 s on the account's own cache before (08/12), and past vitest's 5 s under the whole suite's load. Each
+ * arrival pays that once; S7 has 30 s, its step's cap.
  */
 
 const NODE = JSON.stringify(process.execPath);
@@ -89,6 +94,8 @@ describe('a load task\'s step', () => {
       HOME: home, GH_CONFIG_DIR: path.join(home, '.config', 'gh'), CI: '1',
       GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'url.tars-load-push-blocked://.pushInsteadOf', GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: 'credential.helper', GIT_CONFIG_VALUE_1: '',
+      // On macOS, xcrun's cache in the home (load-session.test.ts 9).
+      ...(process.platform === 'darwin' ? { xcrun_db: path.join(home, '.xcrun_db') } : {}),
     });
   });
 
@@ -170,7 +177,7 @@ describe('a load task\'s step', () => {
       expect(seen['gh-pr-create']).toBe('4');
       expect(seen['gh-pr-create-says']).toBe('login');
     }
-  });
+  }, 30_000);
 
   it.skipIf(process.platform === 'win32')('S8. runs what its wrap names, the line inside it', async () => {
     const wrap = (file: string, args: string[]) => ({ file: '/usr/bin/env', args: ['TARS_WRAPPED=1', file, ...args] });
