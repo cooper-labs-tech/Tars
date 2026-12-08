@@ -30,6 +30,8 @@ import { createHash } from 'node:crypto';
  * 12. A list leaks another project's artifact, in any scope; `chat` lists another chat's; `mine` lists a teammate's.
  * 13. A file's bytes are sent when its blob was altered on disk; a binary file is sent as text.
  * 14. The store not open answers anything but 503 with the reason.
+ * 16. (step 4, 2026-12-08) A commit does not tell the window (artifacts:changed: the id, the version, `published` for
+ *     version 1, `version` after), or a refused one does.
  * 15. Over-correction: the publisher's whole flow (create, parts, commit, update, read, history, a file) is refused,
  *     or a teammate of the same project cannot read.
  * (U3.6, an X-Tars-Caller-Id that differs from the token, is refused at the door: api-server.ts resolveCaller,
@@ -39,10 +41,11 @@ import { createHash } from 'node:crypto';
 const fleet = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const chats = vi.hoisted(() => new Map<string, { id: string }>());
 const storeRef = vi.hoisted(() => ({ current: null as unknown }));
+const changes = vi.hoisted(() => [] as unknown[]);
 
 vi.mock('../../../../electron/core/agent-manager', () => ({ agents: fleet }));
 vi.mock('../../../../electron/services/chat-runners', () => ({ chatRunBy: (agent: { id: string }) => chats.get(agent.id) }));
-vi.mock('../../../../electron/services/artifacts', () => ({ artifactStore: () => storeRef.current }));
+vi.mock('../../../../electron/services/artifacts', () => ({ artifactStore: () => storeRef.current, artifactChanged: (change: unknown) => { changes.push(change); } }));
 
 import { registerArtifactsRoutes } from '../../../../electron/services/api-routes/artifacts-routes';
 import { openArtifactStore, type ArtifactStore } from '../../../../electron/services/artifacts/store';
@@ -104,6 +107,7 @@ beforeEach(() => {
   fleet.set('agent-c', { id: 'agent-c', name: 'Agent C', projectPath: '/projects/two' });
   chats.clear();
   chats.set('agent-a', { id: 'chat-1' });
+  changes.length = 0;
 });
 
 afterEach(() => {
@@ -287,5 +291,18 @@ describe('what the routes take and give', () => {
     const history = await call('GET', `/api/artifacts/${artifactId}/history`, B);
     expect(history.body.versions.map((v: { version: number; message: string | null }) => [v.version, v.message])).toEqual([[1, null], [2, 'smaller']]);
     expect((await call('GET', `/api/artifacts/${artifactId}/file?version=2&path=index.html`, B)).body.text).toBe('v2');
+  });
+});
+
+describe('the window is told', () => {
+  it('16. of each commit, and of no refused one', async () => {
+    const { artifactId } = await publish(A, { 'index.html': 'v1' });
+    expect(changes).toEqual([{ id: artifactId, version: 1, what: 'published' }]);
+    const opened = (await call('POST', `/api/artifacts/${artifactId}/uploads`, A)).body.uploadId;
+    await call('POST', `/api/artifacts/uploads/${opened}/files`, A, { path: 'index.html', offset: 0, data: b64('v2') });
+    await call('POST', `/api/artifacts/uploads/${opened}/commit`, A, { baseVersion: 1, files: [{ path: 'index.html', size: 2, sha256: sha('zz') }] });
+    expect(changes).toHaveLength(1);
+    await call('POST', `/api/artifacts/uploads/${opened}/commit`, A, { baseVersion: 1, files: [{ path: 'index.html', size: 2, sha256: sha('v2') }] });
+    expect(changes).toEqual([{ id: artifactId, version: 1, what: 'published' }, { id: artifactId, version: 2, what: 'version' }]);
   });
 });
