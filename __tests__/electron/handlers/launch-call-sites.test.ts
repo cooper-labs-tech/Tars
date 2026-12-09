@@ -483,7 +483,8 @@ describe.each(['darwin', 'linux'] as const)('1. on %s, what each call site start
   // 15. The Audit's M1 on #713: the message a launch carries is in the agent's inbox.
   let inboxes = 0;
   function freshInbox(): AgentInbox {
-    const inbox = createAgentInbox({ file: path.join(tmpHome, `agent-inbox-${++inboxes}.json`), writeDelayMs: 0 });
+    // A file of its own per case and per system: a store reads back the file it is given.
+    const inbox = createAgentInbox({ file: path.join(tmpHome, `agent-inbox-${platform}-${++inboxes}.json`), writeDelayMs: 0 });
     resetAgentInbox(inbox);
     return inbox;
   }
