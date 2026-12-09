@@ -24,6 +24,13 @@ import { createAgentInbox, INBOX_PER_AGENT_MAX, INBOX_KEEP_MS, INBOX_TEXT_MAX } 
  *     parse stops Tars, or is overwritten unread.
  * S8. A message of any size kept whole (a pasted log of megabytes, every message of every agent, in one file).
  * S9. The window's listing marks messages read; a read leaves no trace of when and by which session.
+ *
+ * Added with the Audit's M2 on #713 (2026-12-10), before the fix:
+ * S10. An agent whose CLI registers no session (opencode, amp, grok) gets its typed message once: the second read,
+ *      by the agent or by whoever holds its token, returns nothing. A message typed with no session must be kept on
+ *      the terminal it was typed into, and come back to every read from that terminal.
+ * S11. A message not typed yet (waiting, held by a dialog or the field) or dropped is hidden by one read, until it is
+ *      typed, or for good. Whatever its reads, it must come back at every read.
  */
 
 let dir: string;
@@ -114,6 +121,29 @@ describe('S3, S4, S5, S9. reading', () => {
     expect(inbox.list('w')[0].reads).toEqual([]);
     inbox.read('w', 'sess-1');
     expect(inbox.list('w')[0].reads).toEqual([{ at: new Date(clock).toISOString(), session: 'sess-1' }]);
+  });
+});
+
+describe('S10, S11. what a read can never hide (the Audit\'s M2 on #713)', () => {
+  it('S10: a message typed for an agent with no session comes back to every read from its terminal, and not to another\'s once read', () => {
+    const inbox = make();
+    inbox.typed(inbox.add('o', { sender: fromLead, header: header(), text: 'for opencode' }), undefined, 'pty-o');
+    expect(inbox.read('o', '', 'pty-o').map(e => e.text)).toEqual(['for opencode']);
+    clock += 1000;
+    expect(inbox.read('o', '', 'pty-o').map(e => e.text), 'read again from the same terminal').toEqual(['for opencode']);
+    expect(inbox.read('o', '', 'pty-o2').map(e => e.text), 'a new terminal: read before, typed elsewhere').toEqual([]);
+  });
+
+  it('S11: a message waiting, held or dropped comes back at every read, whoever read it before', () => {
+    const inbox = make();
+    inbox.add('w', { sender: fromLead, header: header(), text: 'waiting' });
+    inbox.held(inbox.add('w', { sender: fromLead, header: header(), text: 'held' }), 'field');
+    inbox.ended(inbox.add('w', { sender: fromLead, header: header(), text: 'dropped' }), 'dropped');
+    inbox.ended(inbox.add('w', { sender: fromLead, header: header(), text: 'withdrawn' }), 'withdrawn');
+    expect(inbox.read('w', 'sess-1').map(e => e.text)).toEqual(['waiting', 'held', 'dropped']);
+    clock += 1000;
+    expect(inbox.read('w', 'sess-1').map(e => e.text), 'read again: nothing hidden').toEqual(['waiting', 'held', 'dropped']);
+    expect(inbox.read('w', 'sess-2').map(e => e.text), 'from another session too').toEqual(['waiting', 'held', 'dropped']);
   });
 });
 
