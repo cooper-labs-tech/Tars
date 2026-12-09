@@ -9,8 +9,18 @@ export const CHANGELOG: Release[] = [
   {
     id: 64,
     version: '2.0.7',
-    date: '2026-11-10',
+    date: '2026-12-08',
     updates: [
+      'Tars for Mac is now signed with a Developer ID and notarized by Apple: macOS opens it without warning that it comes from an unidentified developer.',
+      'On a Mac running 2.0.6 or older, this update cannot install from inside the app, since those versions were not signed: download the .dmg once and replace Tars in Applications. From this version on, updates install from inside the app.',
+      'Every agent Tars starts is now told where its files go: what a person reads (decisions, plans, verdicts, reports meant for you, design notes) goes in the Vault, under one folder named after the project, and only the documents it chose; its working files go in the project\'s own folder; nothing goes under ~/Documents or in a temporary folder; and each task sorts its own files when it ends.',
+      'An orchestrator that opens a document, a board or a review page for you is now told to ask, in the same turn, the questions that page is for, each naming the section or the code to look at.',
+      'Tars\'s agents and the Kanban page now always use Hermes\'s default board. Until now they used whichever board was current in Hermes, so switching boards in Hermes moved them to another one without a word. Tasks they had filed on another board stay there.',
+      'An orchestrator can no longer give one of its agents a wider permission mode with update_agent, for instance from normal to bypass: it may keep or narrow it, and a wider mode is set only by you, in the window. Tars\'s own super chat is held to the same rule.',
+      'When another program holds the port Tars\'s agents call it back on, no agent starts or resumes, since its key would go to that program: the agent\'s card now says so and names that program, by its name and process number. Quit it, then restart Tars.',
+      'Developer Tools no longer open in Tars as you download it: their shortcut and their menu item are gone, and no window allows them, so nothing can reach Tars\'s inner controls from a console.',
+      'Qwen Code shows as installed in New agent when Tars finds it on your machine, and a team no longer offers it when it is not installed: its availability was read under the wrong name.',
+      'An agent that answers "requester" now reaches the agent that gave it the task, even from another project. An orchestrator handed a task by another project\'s orchestrator used to send its answer to itself. An orchestrator whose task came from you or from Tars is now told there is no agent to answer, instead of writing to itself.',
       'Every project gets the owner\'s workflow out of the box: its orchestrator delivers each change through the gate loop, a branch and a pull request per piece that the worker never merges, then QA\'s verdict, the Audit\'s, CI green, and only then the merge, by the orchestrator or by you if you said so. The built-in Full Project Team\'s QA and Audit are told they are those gates, verdict first in the project\'s reports folder, and its developers their area and that they never merge.',
       'A project is offered what the workflow needs, written only when you say yes: a CI workflow on GitHub that runs the project\'s own checks on every pull request (committed on a branch of its own, never pushed by Tars), a short CLAUDE.md naming those checks and the team\'s areas (never over one the project has), and one permission level for its whole team.',
       'Those offers show in the first run, under the folder step, and in a project\'s panel on the Projects page, which now opens on a project as soon as you add it: see it shows what a yes would write, and the panel sets one permission level for every agent of the project at once. A folder Claude Code has seen but Tars does not know is offered to be added first.',
@@ -33,6 +43,7 @@ export const CHANGELOG: Release[] = [
       'Every permission question can now be allowed from the window, without opening the terminal: a file an agent writes or edits is shown with its new content, and a long command or a call with many fields whole. Only a question past 3 MB stays refuse or ask in terminal. An allow applies to the very question you read: if the agent asks about another call meanwhile, nothing is allowed, and the window says so and shows the new one. The window shows each field by name and whole, a long one with its size above it, with allow first; ask in terminal is now the quiet last choice, for what only Claude Code\'s own dialog offers.',
       'A new setting lets Claude in Chrome act with no question at all, for every agent of every project: off unless you turn it on, it takes away the safety review Claude Code gives each browser action (SECURITY.md says what it opens). Until Settings has a switch: quit Tars, write { "chromeActsWithoutAsking": true } into ~/.tars-private/owner-switches.json, start Tars again.',
       'Ask in terminal on a chat\'s page now opens the orchestrator\'s window on its terminal, where Claude Code\'s own dialog waits for your answer. The chat\'s page shows no terminal, so the question seemed to vanish.',
+      'A worker agent no longer takes messages other sessions on the computer send it, and no longer has the tools to message them, on Claude Code and the providers that run it, Codex and Qwen Code. Orchestrators keep what their CLI and your own settings give them. And Tars no longer types into the dialog in which Claude Code holds such a message.',
     ],
   },
   {

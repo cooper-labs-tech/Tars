@@ -55,6 +55,11 @@ import {
  * 16. an orchestrator, on any CLI, is not told the gate loop (a branch per piece, the worker's PR, QA's verdict, the
  *     Audit's, CI green, then the merge), or a worker is not told it delivers a PR and never merges; or the loop's
  *     details are in no topic tars_guide has.
+ * Added with the maintainer's rule of 2026-12-08, before it:
+ * 17. the section, with a folder or without one, and the project-folder topic
+ *     keep what a person reads in the project folder and never name the Tars
+ *     Vault, where it belongs (the Audit's N1 on #853); the topic files run
+ *     output as documents, or never says that each task sorts its own files.
  */
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -227,5 +232,19 @@ describe('what the guide says is what the code does (the Audit of #448)', () => 
     expect(delegation).toMatch(/update_agent`[^\n]*role[^\n]*Agents page/);
     expect(delegation).toMatch(/update_agent`[^\n]*stop_agent/);
     expect(delegation).toMatch(/update_agent`[^\n]*new conversation/);
+  });
+
+  it('sends what a person reads to the Tars Vault, and keeps working files in the project folder (17)', () => {
+    const sections = [
+      identitySection('worker', '/f'), identitySection('orchestrator', '/f'), identitySection('worker', null),
+    ].map(lines => lines.join('\n'));
+    for (const text of [topic('project-folder'), ...sections]) {
+      // On one line, so the section stays within its 15 lines (6) and the sentence cannot be split from its place.
+      expect(text).toMatch(/What a person reads[^\n]*Tars Vault[^\n]*vault tools/);
+    }
+    const folder = topic('project-folder');
+    expect(folder).toMatch(/one folder named after the project/);
+    expect(folder).toMatch(/never run artefacts, logs or test snapshots/);
+    expect(folder).toMatch(/Each task sorts its own files when it ends/);
   });
 });
