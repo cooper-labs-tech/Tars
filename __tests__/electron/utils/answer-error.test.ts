@@ -56,6 +56,16 @@ import { NoTerminalLeft } from '../../../electron/core/pty-pool';
  *    that loop (ELOOP), a file in use or a resource to try again (ETXTBSY, EAGAIN). Each must read its clause in words,
  *    with its code. A code that names Tars's own doing (EXDEV, EINVAL, EBADF) still gets neither (6, 8): a clause
  *    there would say the system refused what Tars asked wrongly.
+ * Written before the words were put right (the Audit's M1 on #847, measured on both Nodes, audit-bench/a847/codes.cjs):
+ * 16. A clause says a cause its code does not always mean. ENAMETOOLONG also comes from a whole path over the system's
+ *    limit with every name short (2,046 characters, names of 4), and on Windows from a path past MAX_PATH: "a name in
+ *    its path is too long" sends the person after a name that does not exist. ELOOP also comes from more links than
+ *    the system follows with no loop, and from a link opened with O_NOFOLLOW (vault-project-files.ts, memory-guard.ts):
+ *    "its path loops through links" is false there. And spawn reports EAGAIN when the system refuses a new process (the
+ *    account's process limit, which a fleet of agents can reach): "it was in use" is false of a program that never
+ *    started. The words must be true of every case: "its path is too long", "a link in its path could not be
+ *    followed", and for a spawn's EAGAIN, read by its syscall as a spawn's ENOENT is, "too many programs are running,
+ *    so try again in a moment", with a code of its own. ETXTBSY and a read's EAGAIN stay busy.
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';
@@ -98,10 +108,14 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
   ['a disk that failed', os_({ code: 'EIO', errno: -5, syscall: 'read' }, 'EIO: i/o error, read'), 'disk-error'],
   ['too many files open in Tars', os_({ code: 'EMFILE', errno: -24, syscall: 'open', path: '/Users/someone/x' }, 'EMFILE: too many open files, open \'/Users/someone/x\''), 'too-many-open'],
   ['too many files open on the machine', os_({ code: 'ENFILE', errno: -23, syscall: 'open', path: '/Users/someone/x' }, 'ENFILE: file table overflow, open \'/Users/someone/x\''), 'too-many-open'],
-  ['a name too long', os_({ code: 'ENAMETOOLONG', errno: -63, syscall: 'open', path: '/Users/someone/xxxx' }, 'ENAMETOOLONG: name too long, open \'/Users/someone/xxxx\''), 'name-too-long'],
-  ['links that loop', os_({ code: 'ELOOP', errno: -62, syscall: 'stat', path: '/Users/someone/l' }, 'ELOOP: too many symbolic links encountered, stat \'/Users/someone/l\''), 'link-loop'],
+  ['a name too long', os_({ code: 'ENAMETOOLONG', errno: -63, syscall: 'open', path: '/Users/someone/xxxx' }, 'ENAMETOOLONG: name too long, open \'/Users/someone/xxxx\''), 'path-too-long'],
+  // 16. The Audit's measurements on #847 (audit-bench/a847/codes.cjs, both Nodes): what the same codes also mean.
+  ['a whole path over the limit, every name short', os_({ code: 'ENAMETOOLONG', errno: -63, syscall: 'open', path: `/Users/someone/${'abcd/'.repeat(400)}x` }, `ENAMETOOLONG: name too long, open '/Users/someone/${'abcd/'.repeat(400)}x'`), 'path-too-long'],
+  ['links that loop', os_({ code: 'ELOOP', errno: -62, syscall: 'stat', path: '/Users/someone/l' }, 'ELOOP: too many symbolic links encountered, stat \'/Users/someone/l\''), 'unfollowed-link'],
+  ['a link opened with O_NOFOLLOW, no loop anywhere', os_({ code: 'ELOOP', errno: -62, syscall: 'open', path: '/Users/someone/p/notes/link.md' }, 'ELOOP: too many symbolic links encountered, open \'/Users/someone/p/notes/link.md\''), 'unfollowed-link'],
   ['a program file in use', os_({ code: 'ETXTBSY', errno: -26, syscall: 'open', path: '/Users/someone/bin/cli' }, 'ETXTBSY: text file is busy, open \'/Users/someone/bin/cli\''), 'busy'],
   ['a resource to try again', os_({ code: 'EAGAIN', errno: -35, syscall: 'read' }, 'EAGAIN: resource temporarily unavailable, read'), 'busy'],
+  ['a program the system would not start, at the process limit', os_({ code: 'EAGAIN', errno: -35, syscall: 'spawn git', path: 'git', spawnargs: ['-C', '/Users/someone/p', 'diff'] }, 'spawn git EAGAIN'), 'too-many-programs'],
   ['an argument Tars passed wrongly', os_({ code: 'EINVAL', errno: -22, syscall: 'open', path: '/Users/someone/x' }, 'EINVAL: invalid argument, open \'/Users/someone/x\''), undefined],
   ['a descriptor Tars closed already', os_({ code: 'EBADF', errno: -9, syscall: 'close' }, 'EBADF: bad file descriptor, close'), undefined],
   // 13. Node's own codes for a certificate it refused, and one handshake that failed for another reason.
@@ -114,7 +128,7 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
 /** What none of the answers may hold. */
 const LEAKS = [/\/Users\//, /sk-live/, /SECRET123/, /--token/, /ghp_/, /github\.com/, /example-company/, /127\.0\.0\.1/, /11434/, /\bE[A-Z]{3,}\b/, /SQLITE/, /SyntaxError/, /Command failed/, /database/, /tars-answer-error-none/, /fetch failed/, /aborted/, /\/Volumes\//, /CERT/, /altnames/, /SSL routines/];
 const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed', 'server-error', 'tls',
-  'not-empty', 'exists', 'not-a-file', 'read-only', 'disk-error', 'too-many-open', 'name-too-long', 'link-loop'];
+  'not-empty', 'exists', 'not-a-file', 'read-only', 'disk-error', 'too-many-open', 'path-too-long', 'unfollowed-link', 'too-many-programs'];
 
 afterEach(() => { vi.restoreAllMocks(); });
 const quiet = () => ({ error: vi.spyOn(console, 'error').mockImplementation(() => {}), warn: vi.spyOn(console, 'warn').mockImplementation(() => {}) });
@@ -237,6 +251,36 @@ describe('the answer', () => {
     quiet();
     const notEmpty = PLANTS.find(([name]) => name.startsWith('a folder not empty, as Electron'))![1];
     expect(answerError('orphan folders', notEmpty, 'A folder could not be removed.')).toEqual({ error: 'A folder could not be removed: the folder was not empty.', code: 'not-empty' });
+  });
+
+  it('16. the words are true of what each code also means: a long path, a link not followed, a program not started', () => {
+    quiet();
+    const plant = (name: string) => PLANTS.find(([n]) => n === name)![1];
+    expect(answerError('vault', plant('a whole path over the limit, every name short'), 'It could not be read.'))
+      .toEqual({ error: 'It could not be read: its path is too long.', code: 'path-too-long' });
+    expect(answerError('vault', plant('a link opened with O_NOFOLLOW, no loop anywhere'), 'It could not be read.'))
+      .toEqual({ error: 'It could not be read: a link in its path could not be followed.', code: 'unfollowed-link' });
+    expect(answerError('review', plant('a program the system would not start, at the process limit'), 'Tars could not read the changes.'))
+      .toEqual({ error: 'Tars could not read the changes: too many programs are running, so try again in a moment.', code: 'too-many-programs' });
+    expect(errorCode(plant('a resource to try again'))).toBe('busy');
+    expect(errorCode(plant('a program file in use'))).toBe('busy');
+  });
+
+  it.skipIf(process.platform === 'win32')('16. the Audit\'s two file measurements, for real: a long path of short names, a link opened with O_NOFOLLOW', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'answer-error-16-'));
+    try {
+      const long = path.join(dir, ...Array.from({ length: 400 }, () => 'abcd'));
+      const tooLong = caught(() => fs.openSync(long, 'r'));
+      expect((tooLong as { code?: string }).code).toBe('ENAMETOOLONG');
+      expect(errorCode(tooLong)).toBe('path-too-long');
+      fs.writeFileSync(path.join(dir, 'real.txt'), 'x');
+      fs.symlinkSync(path.join(dir, 'real.txt'), path.join(dir, 'link.txt'));
+      const notFollowed = caught(() => fs.openSync(path.join(dir, 'link.txt'), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW));
+      expect((notFollowed as { code?: string }).code).toBe('ELOOP');
+      expect(errorCode(notFollowed)).toBe('unfollowed-link');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('8. no code fits: the sentence as given, and no code key', () => {

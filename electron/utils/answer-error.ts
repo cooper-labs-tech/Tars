@@ -18,7 +18,7 @@
  */
 
 export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error' | 'tls'
-  | 'not-empty' | 'exists' | 'not-a-file' | 'read-only' | 'disk-error' | 'too-many-open' | 'name-too-long' | 'link-loop';
+  | 'not-empty' | 'exists' | 'not-a-file' | 'read-only' | 'disk-error' | 'too-many-open' | 'path-too-long' | 'unfollowed-link' | 'too-many-programs';
 
 export class Refusal extends Error {
   constructor(sentence: string, readonly code?: ErrorCode) {
@@ -42,8 +42,8 @@ const ERRNO = new Map<string, ErrorCode>([
   ['EROFS', 'read-only'],
   ['EIO', 'disk-error'],
   ['EMFILE', 'too-many-open'], ['ENFILE', 'too-many-open'],
-  ['ENAMETOOLONG', 'name-too-long'],
-  ['ELOOP', 'link-loop'],
+  ['ENAMETOOLONG', 'path-too-long'],
+  ['ELOOP', 'unfollowed-link'],
   ['ENOTFOUND', 'offline'], ['EAI_AGAIN', 'offline'], ['ECONNREFUSED', 'offline'], ['ECONNRESET', 'offline'],
   ['ENETUNREACH', 'offline'], ['EHOSTUNREACH', 'offline'],
   ['ETIMEDOUT', 'timeout'], ['UND_ERR_CONNECT_TIMEOUT', 'timeout'],
@@ -80,6 +80,8 @@ function ownCode(err: object): ErrorCode | undefined {
   // An exit status is a number, and says nothing Tars can name.
   if (typeof code === 'string') {
     if (code === 'ENOENT' && typeof syscall === 'string' && syscall.startsWith('spawn')) return 'not-installed';
+    // The system refusing a new process (the account's process limit): no file was in use.
+    if (code === 'EAGAIN' && typeof syscall === 'string' && syscall.startsWith('spawn')) return 'too-many-programs';
     const errno = ERRNO.get(code);
     if (errno) return errno;
     if (CERTIFICATE.has(code)) return 'tls';
@@ -146,8 +148,9 @@ const BECAUSE: Record<ErrorCode, string> = {
   'read-only': 'the disk cannot be written to',
   'disk-error': 'the disk failed to read or write it',
   'too-many-open': 'too many files were open, so try again in a moment',
-  'name-too-long': 'a name in its path is too long',
-  'link-loop': 'its path loops through links',
+  'path-too-long': 'its path is too long',
+  'unfollowed-link': 'a link in its path could not be followed',
+  'too-many-programs': 'too many programs are running, so try again in a moment',
 };
 
 /** The clause a code adds to a sentence, in words. */
