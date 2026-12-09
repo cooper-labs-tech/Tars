@@ -3,7 +3,7 @@
  * the whole sentence to show; the code is for a window that wants to act on the cause (offer a retry when `busy`).
  */
 export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error' | 'tls'
-  | 'not-empty' | 'exists' | 'not-a-file' | 'read-only' | 'disk-error' | 'too-many-open' | 'name-too-long' | 'link-loop';
+  | 'not-empty' | 'exists' | 'not-a-file' | 'read-only' | 'disk-error' | 'too-many-open' | 'path-too-long' | 'unfollowed-link' | 'too-many-programs';
 
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
