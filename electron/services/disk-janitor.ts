@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as os from 'os';
 import * as path from 'path';
 import { agents } from '../core/agent-manager';
@@ -68,7 +69,7 @@ function reportsText(): string {
     try { names = fs.readdirSync(dir); } catch { return; }
     for (const n of names) {
       const p = path.join(dir, n);
-      let st: fs.Stats;
+      let st: nodeFs.Stats;
       try { st = fs.lstatSync(p); } catch { continue; }
       if (st.isDirectory() && depth < 3) walk(p, depth + 1);
       else if (st.isFile() && /\.(md|txt|json)$/.test(n) && st.size < 2 * 1024 * 1024 && files++ < 5_000) {

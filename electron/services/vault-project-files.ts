@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';
 import { PROJECT_FILES_DIR_NAME, moveNotesOut, projectFilesKey } from '../utils/project-files';
@@ -135,7 +136,7 @@ function placeOf(key: unknown, place: unknown): { dir: string; segments: string[
   if (!realDir(path.join(root(), key), dir)) return fail('no_folder', `No project folder ${key}.`);
   for (const s of segments) {
     dir = path.join(dir, s);
-    let stat: fs.Stats;
+    let stat: nodeFs.Stats;
     try {
       stat = fs.lstatSync(dir);
     } catch (err) {
@@ -166,14 +167,14 @@ function fileOf(key: unknown, place: unknown, name: unknown): { dir: string; fil
 }
 
 /** A regular file with one name, never a link: what may be read or written over. */
-function plainFile(stat: fs.Stats): Failure | null {
+function plainFile(stat: nodeFs.Stats): Failure | null {
   if (stat.isSymbolicLink()) return fail('link', 'This file is a link: the Vault does not follow it.');
   if (!stat.isFile()) return fail('not_file', 'Not a file.');
   if (stat.nlink > 1) return fail('link', 'This file has a second name elsewhere: the Vault does not open it.');
   return null;
 }
 
-const runnable = (stat: fs.Stats) => process.platform !== 'win32' && (stat.mode & 0o111) !== 0;
+const runnable = (stat: nodeFs.Stats) => process.platform !== 'win32' && (stat.mode & 0o111) !== 0;
 
 export interface ProjectFolderEntry {
   key: string;
@@ -194,7 +195,7 @@ export function listProjectFolders(projects: string[]): ProjectFolderEntry[] {
     const key = typeof p === 'string' ? projectFilesKey(p) : null;
     if (key && !known.has(key)) known.set(key, p);
   }
-  let entries: fs.Dirent[];
+  let entries: nodeFs.Dirent[];
   try {
     entries = fs.readdirSync(root(), { withFileTypes: true });
   } catch {
@@ -238,7 +239,7 @@ export function listProjectFiles(key: unknown, sub: unknown): { files: ProjectFi
   const files: ProjectFileEntry[] = [];
   for (const name of names) {
     if (!segmentOk(name, NAME_MAX)) continue;
-    let stat: fs.Stats;
+    let stat: nodeFs.Stats;
     try {
       stat = fs.lstatSync(path.join(folder.dir, name));
     } catch {
@@ -299,7 +300,7 @@ export function listProjectPlace(key: unknown, place: unknown, opts: { offset?: 
   const rest: Array<PlaceFileEntry | PlaceLinkEntry> = [];
   for (const name of names) {
     if (!shown(name, isHeavy(name))) continue;
-    let stat: fs.Stats;
+    let stat: nodeFs.Stats;
     try {
       stat = fs.lstatSync(path.join(at.dir, name));
     } catch {
@@ -407,7 +408,7 @@ export function writeProjectFile(key: unknown, place: unknown, name: unknown, te
   if (Buffer.byteLength(text, 'utf8') > WRITE_MAX_BYTES) return fail('too_large', 'Over 1 MB: edit it in your own editor.');
   if (mtimeSeen !== null && typeof mtimeSeen !== 'number') return fail('invalid_time', 'When it was opened is missing.');
 
-  const now = (): fs.Stats | null => {
+  const now = (): nodeFs.Stats | null => {
     try { return fs.lstatSync(at.file); } catch { return null; }
   };
   const current = now();

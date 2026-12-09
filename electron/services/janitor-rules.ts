@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as path from 'path';
 import { shortIdOf } from './agent-tmp';
 
@@ -122,7 +123,7 @@ async function newestChange(dir: string, now: number, cachesAside = false): Prom
   const stack = [dir];
   while (stack.length) {
     const at = stack.pop()!;
-    let st: fs.Stats;
+    let st: nodeFs.Stats;
     try { st = await fs.promises.lstat(at); } catch { continue; }
     newest = Math.max(newest, st.mtimeMs);
     if (++seen > WALK_MAX) return now;

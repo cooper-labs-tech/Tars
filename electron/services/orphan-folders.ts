@@ -1,6 +1,7 @@
 import { safeGit } from '../utils/safe-git';
 import { execFile } from 'child_process';
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as os from 'os';
 import * as path from 'path';
 import { diskUsage } from '../platform/disk-usage';
@@ -106,7 +107,7 @@ type GitMark = 'none' | 'repository' | 'live-worktree' | 'forgotten' | 'unreadab
 /** What a folder's own `.git` says it is. */
 function gitMark(dir: string): GitMark {
   const dotGit = path.join(dir, '.git');
-  let stat: fs.Stats;
+  let stat: nodeFs.Stats;
   try {
     stat = fs.lstatSync(dotGit);
   } catch (err) {
@@ -133,13 +134,13 @@ const SEARCH_LIMIT = 50_000;
 /** Whether a package in `nodeModules`, scoped or not, is a repository: 'unknown' when it cannot be read. */
 function packageRepository(nodeModules: string): 'none' | 'some' | 'unknown' {
   const has = (p: string) => fs.existsSync(path.join(p, '.git'));
-  let packages: fs.Dirent[];
+  let packages: nodeFs.Dirent[];
   try { packages = fs.readdirSync(nodeModules, { withFileTypes: true }); } catch { return 'unknown'; }
   for (const pkg of packages) {
     if (!pkg.isDirectory()) continue;
     const p = path.join(nodeModules, pkg.name);
     if (!pkg.name.startsWith('@')) { if (has(p)) return 'some'; continue; }
-    let scoped: fs.Dirent[];
+    let scoped: nodeFs.Dirent[];
     try { scoped = fs.readdirSync(p, { withFileTypes: true }); } catch { return 'unknown'; }
     if (scoped.some(s => s.isDirectory() && has(path.join(p, s.name)))) return 'some';
   }
@@ -156,7 +157,7 @@ function gitBelow(dir: string, limit = SEARCH_LIMIT): 'none' | 'some' | 'unknown
   let seen = 0;
   while (stack.length) {
     const current = stack.pop()!;
-    let entries: fs.Dirent[];
+    let entries: nodeFs.Dirent[];
     try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { return 'unknown'; }
     for (const entry of entries) {
       if (++seen > limit) return 'unknown';
@@ -199,7 +200,7 @@ function lastChangeOf(dir: string): string | null {
   const stack = [dir];
   while (stack.length && seen < 20_000) {
     const current = stack.pop()!;
-    let entries: fs.Dirent[];
+    let entries: nodeFs.Dirent[];
     try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { continue; }
     for (const entry of entries) {
       seen++;
@@ -229,7 +230,7 @@ async function orphansOf(project: string, owned: Set<string>, searchLimit = SEAR
   const holdsLive = (dir: string) => live.some(w => inside(w, real(dir)) && w !== real(dir));
   const found: Array<Omit<OrphanFolder, 'sizeBytes' | 'lastChangedAt'>> = [];
   const walk = (dir: string) => {
-    let entries: fs.Dirent[];
+    let entries: nodeFs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
