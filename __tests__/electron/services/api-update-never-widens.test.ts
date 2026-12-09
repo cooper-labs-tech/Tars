@@ -30,6 +30,12 @@ import * as path from 'node:path';
  *    retry instead of asking.
  * 7. The window's own path (agent:update, core/agent-update.ts) loses the widening: the user widens from the Agents page.
  * 8. A mode that is none of Tars's four no longer answers 400.
+ *
+ * Added the same evening, at the orchestrator's ask that the fix hold for every CLI Tars runs (written after the fix,
+ * shown red on main's code):
+ * 9. The rule holds for one provider and not another: a worker on codex, gemini, grok, opencode, pi, qwen-code, amp or
+ *    an API-key provider is widened while a claude worker is not. Each maps Tars's four modes to its own flags, or to
+ *    none, but the mode the route keeps is Tars's, whatever the provider.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-widen-'));
@@ -211,6 +217,30 @@ describe('Tars\'s own pass, the super chat\'s, never widens one either', () => {
     expect(recordOf('w-normal')).toEqual(before);
     expect((await update('w-auto', { permissionMode: 'normal' }, tokens.internalToken())).status).toBe(200);
     expect(agents.get('w-auto')!.permissionMode).toBe('normal');
+  });
+});
+
+describe('the rule is Tars\'s, the same for every provider of the registry', () => {
+  it('9. refuses normal to auto and to bypass for a worker on each provider, and still narrows it', async () => {
+    const { getAllProviders } = await import('../../../electron/providers');
+    const ids = getAllProviders().map(p => p.id);
+    for (const cli of ['claude', 'codex', 'gemini', 'grok', 'opencode', 'pi', 'qwen-code', 'amp', 'openrouter']) {
+      expect(ids, `the registry has ${cli}`).toContain(cli);
+    }
+    for (const provider of ids) {
+      const id = `w-${provider}`;
+      put(id, { provider, permissionMode: 'normal' });
+      for (const asked of ['auto', 'bypass']) {
+        const before = recordOf(id);
+        const { status } = await update(id, { permissionMode: asked });
+        expect(status, `${provider}: normal to ${asked}`).toBe(403);
+        expect(recordOf(id), `${provider}: normal to ${asked}`).toEqual(before);
+      }
+      put(id, { provider, permissionMode: 'bypass' });
+      const { status, body } = await update(id, { permissionMode: 'normal' });
+      expect(status, `${provider}: bypass to normal: ${JSON.stringify(body)}`).toBe(200);
+      expect(agents.get(id)!.permissionMode, `${provider}: bypass to normal`).toBe('normal');
+    }
   });
 });
 
