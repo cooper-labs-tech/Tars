@@ -68,8 +68,26 @@
  *     every other answer of Tars says in words. It must say the cause in
  *     words, or that it could not be removed when Tars cannot name one, and
  *     log the error whole.
+ * And from QA's F1 on #847, written before the code (2026-12-09):
+ * 22. In the app, a folder holding a read-only folder could not be removed
+ *     and said no cause: Electron 44's own Node fails fs.rmSync there with
+ *     ENOTEMPTY (errno 66, syscall rm, on the folder itself; measured), not
+ *     Node 22's EACCES, and Tars could not name ENOTEMPTY. Cases 20 and 21 run
+ *     on Node 22 and never meet it. It must say the folder was not empty.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+/** The error fs.rmSync throws in case 22, as Electron's Node throws it; none elsewhere: the real rmSync runs. */
+let rmFails: ((target: string) => Error) | undefined;
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>();
+  const rmSync: typeof actual.rmSync = (target, options) => {
+    if (rmFails) throw rmFails(String(target));
+    return actual.rmSync(target, options);
+  };
+  return { ...actual, rmSync, default: { ...actual, rmSync } };
+});
+
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -471,6 +489,21 @@ describe('what the window showed', () => {
     } finally {
       errored.mockRestore();
       restore();
+    }
+  });
+
+  it('22. a folder Electron\'s Node cannot empty (ENOTEMPTY) says it was not empty, without its path', async () => {
+    file(wts('stuck', 'locked', 'f'), 10);
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // As Electron 44's Node 24.22.1 throws it (scratch/rm-enotempty.cjs, 09/12).
+    rmFails = target => Object.assign(new Error(`ENOTEMPTY, Directory not empty: '${target}'`), { code: 'ENOTEMPTY', errno: 66, syscall: 'rm', path: target });
+    try {
+      const report = await removeShown({ projects: [project], owned: [], processCwds: noProcess });
+      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: 'the folder was not empty' }]);
+      for (const k of report.kept) expect(k.detail ?? '').not.toContain(root);
+    } finally {
+      rmFails = undefined;
+      errored.mockRestore();
     }
   });
 

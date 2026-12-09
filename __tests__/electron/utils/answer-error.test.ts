@@ -47,6 +47,15 @@ import { NoTerminalLeft } from '../../../electron/core/pty-pool';
  *    frees one. Answered by a handler that calls the helper itself, it becomes the handler's sentence, gets a clause or
  *    a code, or crosses as "NoTerminalLeft: ...". It must pass as a Refusal does, with no code, logged at warn level;
  *    and only an error of that name, never another that reads like it.
+ * Written before the file system's codes the window used to word itself (QA's F1 on #847, src/lib/orphan-folders.ts
+ * FAILED_BECAUSE):
+ * 15. A failure the file system names gets no clause: a folder that was not empty (ENOTEMPTY, which Electron 44's own
+ *    Node gives, syscall rm, for a folder holding a read-only folder, where vitest's Node 22 gives EACCES; measured on
+ *    09/12), a file that already exists (EEXIST), a folder where a file was expected (EISDIR), a read-only disk
+ *    (EROFS), a disk that failed (EIO), too many files open (EMFILE, ENFILE), a name too long (ENAMETOOLONG), links
+ *    that loop (ELOOP), a file in use or a resource to try again (ETXTBSY, EAGAIN). Each must read its clause in words,
+ *    with its code. A code that names Tars's own doing (EXDEV, EINVAL, EBADF) still gets neither (6, 8): a clause
+ *    there would say the system refused what Tars asked wrongly.
  */
 
 const SENTENCE = 'Tars could not read the MCP servers\' list.';
@@ -80,6 +89,21 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
   ['SQLite locked', os_({ name: 'SqliteError', code: 'SQLITE_LOCKED' }, 'database table is locked: documents'), 'busy'],
   ['git, with a remote URL holding credentials',os_({ code: 128, stderr: 'fatal: unable to access \'https://someone:ghp_0123456789abcdefTOKEN@github.com/o/r.git/\'' }, 'Command failed: git fetch\nfatal: unable to access \'https://someone:ghp_0123456789abcdefTOKEN@github.com/o/r.git/\''), undefined],
   ['an errno the list does not know', os_({ code: 'EXDEV', syscall: 'rename' }, 'EXDEV: cross-device link not permitted, rename \'/Users/someone/a\' -> \'/Volumes/b\''), undefined],
+  // 15. The file system's own failures, as Node reports them.
+  ['a folder not empty, as Electron 44\'s Node gives it for a folder holding a read-only folder', os_({ code: 'ENOTEMPTY', errno: 66, syscall: 'rm', path: '/Users/someone/p/.worktrees/stuck' }, 'ENOTEMPTY, Directory not empty: \'/Users/someone/p/.worktrees/stuck\''), 'not-empty'],
+  ['a folder not empty, renamed onto', os_({ code: 'ENOTEMPTY', errno: -66, syscall: 'rename', path: '/Users/someone/a', dest: '/Users/someone/b' }, 'ENOTEMPTY: directory not empty, rename \'/Users/someone/a\' -> \'/Users/someone/b\''), 'not-empty'],
+  ['a file that already exists', os_({ code: 'EEXIST', errno: -17, syscall: 'mkdir', path: '/Users/someone/x' }, 'EEXIST: file already exists, mkdir \'/Users/someone/x\''), 'exists'],
+  ['a folder read as a file', os_({ code: 'EISDIR', errno: -21, syscall: 'read' }, 'EISDIR: illegal operation on a directory, read'), 'not-a-file'],
+  ['a read-only disk', os_({ code: 'EROFS', errno: -30, syscall: 'open', path: '/Volumes/b/x' }, 'EROFS: read-only file system, open \'/Volumes/b/x\''), 'read-only'],
+  ['a disk that failed', os_({ code: 'EIO', errno: -5, syscall: 'read' }, 'EIO: i/o error, read'), 'disk-error'],
+  ['too many files open in Tars', os_({ code: 'EMFILE', errno: -24, syscall: 'open', path: '/Users/someone/x' }, 'EMFILE: too many open files, open \'/Users/someone/x\''), 'too-many-open'],
+  ['too many files open on the machine', os_({ code: 'ENFILE', errno: -23, syscall: 'open', path: '/Users/someone/x' }, 'ENFILE: file table overflow, open \'/Users/someone/x\''), 'too-many-open'],
+  ['a name too long', os_({ code: 'ENAMETOOLONG', errno: -63, syscall: 'open', path: '/Users/someone/xxxx' }, 'ENAMETOOLONG: name too long, open \'/Users/someone/xxxx\''), 'name-too-long'],
+  ['links that loop', os_({ code: 'ELOOP', errno: -62, syscall: 'stat', path: '/Users/someone/l' }, 'ELOOP: too many symbolic links encountered, stat \'/Users/someone/l\''), 'link-loop'],
+  ['a program file in use', os_({ code: 'ETXTBSY', errno: -26, syscall: 'open', path: '/Users/someone/bin/cli' }, 'ETXTBSY: text file is busy, open \'/Users/someone/bin/cli\''), 'busy'],
+  ['a resource to try again', os_({ code: 'EAGAIN', errno: -35, syscall: 'read' }, 'EAGAIN: resource temporarily unavailable, read'), 'busy'],
+  ['an argument Tars passed wrongly', os_({ code: 'EINVAL', errno: -22, syscall: 'open', path: '/Users/someone/x' }, 'EINVAL: invalid argument, open \'/Users/someone/x\''), undefined],
+  ['a descriptor Tars closed already', os_({ code: 'EBADF', errno: -9, syscall: 'close' }, 'EBADF: bad file descriptor, close'), undefined],
   // 13. Node's own codes for a certificate it refused, and one handshake that failed for another reason.
   ['a self-signed certificate', os_({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }, 'self-signed certificate'), 'tls'],
   ['an expired certificate, as a fetch\'s cause', os_({ cause: os_({ code: 'CERT_HAS_EXPIRED' }, 'certificate has expired') }, 'fetch failed', TypeError), 'tls'],
@@ -89,7 +113,8 @@ const PLANTS: Array<[string, unknown, ErrorCode | undefined]> = [
 ];
 /** What none of the answers may hold. */
 const LEAKS = [/\/Users\//, /sk-live/, /SECRET123/, /--token/, /ghp_/, /github\.com/, /example-company/, /127\.0\.0\.1/, /11434/, /\bE[A-Z]{3,}\b/, /SQLITE/, /SyntaxError/, /Command failed/, /database/, /tars-answer-error-none/, /fetch failed/, /aborted/, /\/Volumes\//, /CERT/, /altnames/, /SSL routines/];
-const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed', 'server-error', 'tls'];
+const CODES: ErrorCode[] = ['denied', 'missing', 'disk-full', 'busy', 'malformed', 'offline', 'timeout', 'not-installed', 'server-error', 'tls',
+  'not-empty', 'exists', 'not-a-file', 'read-only', 'disk-error', 'too-many-open', 'name-too-long', 'link-loop'];
 
 afterEach(() => { vi.restoreAllMocks(); });
 const quiet = () => ({ error: vi.spyOn(console, 'error').mockImplementation(() => {}), warn: vi.spyOn(console, 'warn').mockImplementation(() => {}) });
@@ -206,6 +231,12 @@ describe('the answer', () => {
       expect(answerError('hermes', plant[1], 'Tars could not read the Hermes board.'), plant[0]).toEqual({ error: 'Tars could not read the Hermes board: the server\'s certificate was refused.', code: 'tls' });
     }
     expect(PLANTS.filter(([, , code]) => code === 'tls')).toHaveLength(4);
+  });
+
+  it('15. a folder Electron\'s Node could not empty says it was not empty, with its code', () => {
+    quiet();
+    const notEmpty = PLANTS.find(([name]) => name.startsWith('a folder not empty, as Electron'))![1];
+    expect(answerError('orphan folders', notEmpty, 'A folder could not be removed.')).toEqual({ error: 'A folder could not be removed: the folder was not empty.', code: 'not-empty' });
   });
 
   it('8. no code fits: the sentence as given, and no code key', () => {
