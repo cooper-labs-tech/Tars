@@ -32,7 +32,11 @@
  *    - registered by the mod first, the shell hook's SessionStart is set aside
  *      and its pid with it;
  *    - registered by the shell hook first, the mod's registration of the same
- *      session, which names no pid, wipes it.
+ *      session, which names no pid, wipes it;
+ *    - the same session resumed in a new terminal: the mod's record of it
+ *      outlives the old terminal, so the shell hook's SessionStart is set
+ *      aside there too, and when it lands before the mod's registration from
+ *      the new terminal, its pid has nothing to attach to yet.
  *    Kept from a set-aside post, the pid must still not be taken:
  *    - when it is not the terminal's own CLI (a claude run from the agent's
  *      Bash tool posts with the agent's id and token);
@@ -221,6 +225,17 @@ describe("8. the CLI's pid, by which start-over ends a CLI on Claude Code's acco
     await register('mod');
     expect(modRunsSession('a1', S1)).toBe(true);
     expect(a.sessionCliPid).toBe(TERMINAL);
+  });
+
+  it('8. the same session resumed in a new terminal: its shell SessionStart, set aside before the mod registers it there, gives the pid', async () => {
+    const a = agent();
+    await register('mod', S1);
+    a.ptyId = 'pty-2';
+    ptyProcesses.set('pty-2', { pid: 5151, write: vi.fn(), kill: vi.fn() } as never);
+    expect(await shellStart(S1, 5151)).toMatchObject({ ignored: 'state-mod' });
+    await register('mod', S1);
+    expect(a.sessionPtyId).toBe('pty-2');
+    expect(a.sessionCliPid).toBe(5151);
   });
 
   it('8. a set-aside SessionStart whose CLI is not the terminal\'s gives no pid', async () => {
