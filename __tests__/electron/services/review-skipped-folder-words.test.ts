@@ -62,7 +62,7 @@ const WORDS: Carrier[] = [
   ['a folder gone during the scan', errno('ENOENT', 'no such file or directory'), 'it was not found', ['ENOENT', 'no such file', 'gone']],
   // Named since QA's F1 on #847.
   ['too many files open', errno('EMFILE', 'too many open files'), 'too many files were open, so try again in a moment', ['EMFILE', 'too many open files']],
-  ['a loop of links', errno('ELOOP', 'too many symbolic links encountered'), 'its path loops through links', ['ELOOP', 'symbolic links']],
+  ['a loop of links', errno('ELOOP', 'too many symbolic links encountered'), 'a link in its path could not be followed', ['ELOOP', 'symbolic links']],
 ];
 const NO_WORDS: Carrier[] = [
   ['an argument the scan passed wrongly', errno('EINVAL', 'invalid argument'), 'it could not be read', ['EINVAL', 'invalid argument']],
