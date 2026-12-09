@@ -298,13 +298,14 @@ describe('the file', () => {
       }
     });
 
-    it('says only that it cannot be read when Tars cannot name the cause, and logs the error', () => {
+    it('says a folder is where the file goes, and logs the error', () => {
       if (fs.existsSync(accountsFile())) fs.unlinkSync(accountsFile());
-      // An empty folder where the file goes: EISDIR, a code Tars has no words for.
+      // An empty folder where the file goes: EISDIR, which Tars names since QA's F1 on #847 (a cause it cannot name:
+      // answer-error.test.ts, 6 and 8).
       fs.mkdirSync(accountsFile(), { recursive: true });
       const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
       try {
-        expect(registryProblem()).toBe('~/.tars-private/claude-accounts.json cannot be read. Nothing is changed until it can.');
+        expect(registryProblem()).toBe('~/.tars-private/claude-accounts.json cannot be read: it is a folder, not a file. Nothing is changed until it can.');
         expect(logged(warned)).toMatch(/EISDIR/);
       } finally {
         fs.rmdirSync(accountsFile());

@@ -123,9 +123,9 @@ const FILE_CARRIERS: Array<[string, () => unknown, string, string | undefined, s
   ['an errno and the attachment\'s path',
     () => Object.assign(new Error(`EACCES: permission denied, open '${ATTACHMENT}'`), { code: 'EACCES', errno: -13, syscall: 'open', path: ATTACHMENT }),
     ': the system did not allow it', 'denied', ['EACCES', 'permission denied', 'a1-plan.png']],
-  ['an error Tars has no words for',
-    () => Object.assign(new Error(`EMFILE: too many open files, open '${ATTACHMENT}'`), { code: 'EMFILE', errno: -24, syscall: 'open' }),
-    '', undefined, ['EMFILE', 'too many open files', 'a1-plan.png']],
+  ['an error Tars has no words for (EMFILE is named since QA\'s F1 on #847)',
+    () => Object.assign(new Error(`EINVAL: invalid argument, open '${ATTACHMENT}'`), { code: 'EINVAL', errno: -22, syscall: 'open' }),
+    '', undefined, ['EINVAL', 'invalid argument', 'a1-plan.png']],
 ];
 
 /** Each route: [route, method, path, query, body, params, the call it fails at, Tars's sentence]. */

@@ -464,11 +464,12 @@ describe('saving the connection: Tars\'s sentence and a code, the path to the lo
   const SAVE = 'Tars could not save the Hermes connection.';
   const save = async () => (await theWindowGets('hermes:connection:save', { mode: 'local', localPort: 9119, authMode: 'token' })) as Record<string, unknown>;
 
-  it('a folder where the file goes: the sentence, never the path', async () => {
+  it('a folder where the file goes: the sentence and the cause in words, never the path', async () => {
     inTheWay(file);
     try {
       const answer = await save();
-      expect(answer).toEqual({ success: false, error: SAVE });
+      // EISDIR, which Tars names since QA's F1 on #847.
+      expect(answer).toEqual({ success: false, error: `${SAVE.slice(0, -1)}: it is a folder, not a file.`, code: 'not-a-file' });
       expect(JSON.stringify(answer)).not.toContain(home);
       expect(theLog()).toContain(file);
     } finally {
@@ -529,7 +530,7 @@ describe('the Hermes gateways: Tars\'s own sentences word for word, a machine er
     const { registry } = await files();
     inTheWay(registry);
     const answer = await call('hermes:gateways:add', { label: 'VPS' });
-    expect(answer).toEqual({ success: false, error: 'Tars could not add the gateway.' });
+    expect(answer).toEqual({ success: false, error: 'Tars could not add the gateway: it is a folder, not a file.', code: 'not-a-file' });
     expect(theLog()).toContain(registry);
   });
 
@@ -537,7 +538,7 @@ describe('the Hermes gateways: Tars\'s own sentences word for word, a machine er
     const { registry } = await files();
     inTheWay(registry);
     const answer = await call('hermes:gateways:setProjects', { id: 'default', projects: ['/work/alpha'] });
-    expect(answer).toEqual({ success: false, error: 'Tars could not save the gateway\'s projects.' });
+    expect(answer).toEqual({ success: false, error: 'Tars could not save the gateway\'s projects: it is a folder, not a file.', code: 'not-a-file' });
     expect(theLog()).toContain(registry);
   });
 
@@ -549,7 +550,7 @@ describe('the Hermes gateways: Tars\'s own sentences word for word, a machine er
     const { secretOf } = await files();
     inTheWay(secretOf(ID));
     const answer = await call(channel, { id: ID });
-    expect(answer).toEqual({ success: false, error: sentence });
+    expect(answer).toEqual({ success: false, error: `${sentence.slice(0, -1)}: it is a folder, not a file.`, code: 'not-a-file' });
     expect(JSON.stringify(answer)).not.toContain(home);
     expect(theLog()).toContain(secretOf(ID));
   });
