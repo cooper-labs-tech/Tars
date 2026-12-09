@@ -1198,10 +1198,13 @@ comes through Tars, under a sender line Tars wrote.
 Every message Tars hands an agent with a sender (another agent's
 send_message or task, a chat, a channel, the owner's words, Tars's own notices)
 is kept in that agent's inbox, where it is handed over (`writeProgrammaticInput`,
-`services/agent-inbox.ts`), with the line Tars typed before it, how it went
-(waiting, held by a dialog or the field, typed, or dropped, withdrawn, refused)
-and each time the agent read it. Its delivery does not change: it is typed into
-the agent's terminal as before. The inbox is its copy.
+`services/agent-inbox.ts`; for the message a session starts or wakes on, which
+is the launch's prompt, where the API, a bot or a chat's runner launches it),
+with the line Tars typed before it, how it went (waiting, held by a dialog or the
+field, typed, or dropped, withdrawn, refused) and each time the agent read it.
+Its delivery does not change: it is typed into the agent's terminal, or given as
+the session's prompt, as before. The inbox is its copy, its body as the
+terminal got it.
 
 **Who reads it.** The agent itself, with its own terminal's token
 (`GET /api/agents/:id/inbox`, the orchestrator server's `inbox_read`), and the
@@ -1214,15 +1217,25 @@ carry the owner's words and the other agents' work, and agents are not handed
 that folder. 200 messages per agent, 14 days, 64 KB of each message's text.
 
 **Reading never erases.** A read is recorded with the session that made it,
-and the agent's current session gets back every message typed into it each time
-it reads. A process of the user's account that took the agent's token (section
+and each time the agent reads it gets back every message typed into its current
+session, or into its current terminal when there was no session to type it into
+(opencode, amp and grok register none; a session's prompt is typed before its
+session registers), and every message not typed yet or dropped, whatever read
+it before. A process of the user's account that took the agent's token (section
 1 says it can) reads the agent's messages, as it could read its terminal; it
 cannot make one disappear from the agent: the agent still gets it, and the
-window shows the read.
+window shows the read. An agent that may message another can push that one's
+oldest entries out (200 per agent); what it typed is in the terminal all the
+same.
 
 **What the inbox adds to the model's trust: nothing new.** `inbox_read`
-returns each message under the header Tars typed, and the owner's words keep
-their mark and `owner_words` (section 8). Nothing in the inbox is shaped as the
+returns each message under the header Tars typed, its body as the terminal got
+it: a body line shaped as a sender line (another agent's, a channel's, the
+owner mark's words) is quoted there as it was when typed. Each body sits between
+two lines carrying a mark drawn for that read alone, so no body can close its
+message and open another: a blank line, a forged "[typed into your terminal,
+...]" trailer and a sender line stay inside it. The owner's words keep their
+mark and `owner_words` (section 8). Nothing in the inbox is shaped as the
 owner's own typing.
 
 **The doors of section 9.** Tars sends nothing through the doors the CLIs open
