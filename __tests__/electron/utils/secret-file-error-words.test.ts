@@ -13,7 +13,8 @@ import * as path from 'path';
  *
  * How this can fail, written before the code:
  * 1. a code Tars has words for (EACCES, EPERM, ENOSPC, ENOENT, EBUSY) comes out as the code, not its words;
- * 2. a code Tars has no words for (EISDIR, EMFILE) comes out as the code, or as the error's name;
+ * 2. a code Tars has no words for (EXDEV, EINVAL; EISDIR and EMFILE are named since QA's F1 on #847) comes out as
+ *    the code, or as the error's name;
  * 3. a parser's refusal comes out with a byte of the file (its message quotes it: a cookie's name, a key's start), or
  *    as the parser's words ('not valid JSON', 'SyntaxError') rather than Tars's;
  * 4. the error's message (a path under the home) or its name (TypeError) reaches the text;
@@ -25,7 +26,7 @@ import * as path from 'path';
  *    cannot be set aside, a write that fails: the problem and the write's reason hold the code, the message or a path,
  *    where they must say the cause in words; and the failed write's error is in no log, since the code it showed was
  *    its only trace. A file kept aside after a repair goes through the same helper.
- * 9. The log lines through the helper lose the code: for a code Tars has no words for (EISDIR, EMFILE), a log line says
+ * 9. The log lines through the helper lose the code: for a code Tars has no words for (EXDEV, EINVAL), a log line says
  *    'an error Tars cannot name' and nothing more, where whoever reads the log needs the code. codeTag
  *    (utils/answer-error.ts) adds it beside the words, in a log line only: " (EISDIR)" for a code shaped as the
  *    system's (E then capitals and digits, or SQLITE_...), read through the causes as errorCode reads them, and nothing
@@ -82,7 +83,7 @@ try { JSON.parse('{"apiKey":"sk-planted-0042"'); } catch (err) { parsed = err; }
 /** Every error the cases hand the helper, and its words. */
 const ALL: Array<[string, () => unknown, string, string[]]> = [
   ...WORDS.map(([code, words]): [string, () => unknown, string, string[]] => [code, () => errno(code), words, [code]]),
-  ...['EISDIR', 'EMFILE', 'ELOOP'].map((code): [string, () => unknown, string, string[]] => [code, () => errno(code), NONE, [code]]),
+  ...['EXDEV', 'EINVAL', 'EBADF'].map((code): [string, () => unknown, string, string[]] => [code, () => errno(code), NONE, [code]]),
   ['a parser quoting a cookie', () => new SyntaxError('Unexpected token \'e\', "es_session"... is not valid JSON'), 'what it read was not valid', ['es_session', 'JSON', 'Unexpected']],
   ['a parser quoting a key', () => parsed, 'what it read was not valid', ['sk-planted', 'JSON']],
   ['a TypeError naming a path', () => new TypeError(`Cannot read properties of undefined (reading '${SECRET_FILE()}')`), NONE, ['Cannot read', 'TypeError']],
@@ -102,7 +103,7 @@ describe('why a file of Tars\'s own was unusable, in words', () => {
     holdsNone(said, code);
   });
 
-  it.each(['EISDIR', 'EMFILE', 'ELOOP'])('2. %s: words, never the code nor the name', (code) => {
+  it.each(['EXDEV', 'EINVAL', 'EBADF'])('2. %s: words, never the code nor the name', (code) => {
     const said = describeSecretFileError(errno(code));
     expect(said).toBe(NONE);
     holdsNone(said, code);
@@ -176,7 +177,7 @@ describe('chats.json, as the window reads it', () => {
 
   it.each([
     ['EACCES', 'the system did not allow it'],
-    ['EISDIR', NONE],
+    ['EXDEV', NONE],
   ])('8. a file the system will not let Tars read (%s)', (code, words) => {
     fs.writeFileSync(file, JSON.stringify({ version: 1, numbers: {}, chats: [] }));
     h.plant = { call: 'readFileSync', at: file, err: errno(code, 'open') };
@@ -198,7 +199,7 @@ describe('chats.json, as the window reads it', () => {
 
   it.each([
     ['ENOSPC', 'the disk is full'],
-    ['EMFILE', NONE],
+    ['EINVAL', NONE],
   ])('8. a write that fails (%s), logged', (code, words) => {
     const store = open();
     store.ensureMains([orch()]);
@@ -214,11 +215,11 @@ describe('chats.json, as the window reads it', () => {
   it('9. chats.json put right but not written again: the log line keeps the code, the problem holds none', () => {
     // One record that does not hold: it is dropped, the file kept aside, then written again, which fails.
     fs.writeFileSync(file, JSON.stringify({ version: 1, numbers: {}, chats: [{ id: 42 }] }));
-    h.plant = { call: 'writeFileSync', at: `${file}.tmp`, err: errno('EISDIR', 'open') };
+    h.plant = { call: 'writeFileSync', at: `${file}.tmp`, err: errno('EXDEV', 'open') };
     const problem = open().problem();
     expect(problem).toMatchObject({ kind: 'repaired', dropped: 1 });
-    holdsNone(problem!.detail, 'EISDIR');
-    expect(logged()).toContain(`[chats] chats.json could not be written again (${NONE} (EISDIR))`);
+    holdsNone(problem!.detail, 'EXDEV');
+    expect(logged()).toContain(`[chats] chats.json could not be written again (${NONE} (EXDEV))`);
   });
 });
 

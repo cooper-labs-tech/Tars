@@ -105,7 +105,7 @@
  * 34. The cause takes the place of git's own reason when git wrote one: git's
  *     reason, cut, is the more exact, and stays.
  * 35. Over-correction: no error, or one whose cause Tars cannot name (an exit
- *     status, a signal, EMFILE), changes Tars's own sentence, or shows its code.
+ *     status, a signal, EINVAL), changes Tars's own sentence, or shows its code.
  */
 import { describe, it, expect } from 'vitest';
 import * as path from 'path';
@@ -357,7 +357,8 @@ describe("the refusal of a runner's worktree (#394's gate)", () => {
 
   it("35. Tars's own sentence for no error, or a cause it cannot name", () => {
     const killed = Object.assign(new Error('Command failed: git fetch'), { killed: true, signal: 'SIGTERM', code: null });
-    for (const err of [undefined, null, exited(128), killed, spawnFailed('EMFILE'), 'fatal: /Users/someone/p']) {
+    // EINVAL: a code Tars does not name (EMFILE is named since QA's F1 on #847).
+    for (const err of [undefined, null, exited(128), killed, spawnFailed('EINVAL'), 'fatal: /Users/someone/p']) {
       const said = refusal(progress, err);
       expect(said).toBe('git refused it without saying why');
     }
