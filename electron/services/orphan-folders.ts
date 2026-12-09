@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { diskUsage } from '../platform/disk-usage';
-import { Refusal } from '../utils/answer-error';
+import { Refusal, answerError, because } from '../utils/answer-error';
 
 /**
  * The folders no agent owns (JeanBrasse's choice 16 of 05/10; the frames merged in
@@ -306,18 +306,6 @@ export async function processCwds(): Promise<ProcessCwd[] | null> {
 let removing = false;
 
 /**
- * Why a removal failed, for the window: the error's code and the path within
- * the folder, never Node's message, which carries the absolute path and so
- * the home folder (the Audit's gate of #336).
- */
-function failureOf(err: unknown, folder: string): string {
-  const { code, path: where } = (err ?? {}) as NodeJS.ErrnoException;
-  if (!code) return 'it could not be removed';
-  const within = where ? path.relative(folder, where) : '';
-  return within && !within.startsWith('..') && !path.isAbsolute(within) ? `${code} on ${within}` : code;
-}
-
-/**
  * Removes every folder no agent owns, as it stands now: the list is read
  * again, and each folder is checked once more just before it goes, its .git
  * and what is below it, and the processes read again (a removal can last
@@ -372,7 +360,10 @@ export async function removeOrphanFolders(opts: {
             report.removed++;
             report.freedBytes += folder.sizeBytes;
           } catch (err) {
-            keep('failed', failureOf(err, folder.path));
+            // Why, for the window, in words: never Node's message, which carries the absolute path and so the home
+            // folder (the Audit's gate of #336), nor the system's code. The log has the error.
+            const { code } = answerError(`orphan folders ${folder.path}`, err, 'A folder could not be removed.');
+            keep('failed', code ? because(code) : 'it could not be removed');
           }
         }
       }

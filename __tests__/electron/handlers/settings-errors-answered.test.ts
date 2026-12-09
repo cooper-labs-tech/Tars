@@ -40,6 +40,8 @@ import * as path from 'node:path';
  * 9. The orchestrator's setup, its server not in the app, answers the path it looked at: under the app's resources,
  *    which hold the account's name in a development run, or for a Tars kept in ~/Applications. No error carries it
  *    either. It must say the server is missing and that reinstalling Tars puts it back, with its code, and log the path.
+ * 10. (Batch 8, 2026-12-07.) A CLI's version in Settings (shell:version) is what the CLI wrote on stderr when it wrote
+ *    nothing on stdout: its error, a stack, a path under the home. The version is read from stdout alone.
  */
 
 type Answer = { success?: boolean; configured?: boolean; models?: unknown[]; servers?: unknown[]; output?: string; error?: string; code?: string };
@@ -47,7 +49,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<Answer>;
 
 const { handlers, plant } = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>(),
-  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
+  plant: {} as { providers?: unknown; sharedJson?: unknown; sharedBusy?: boolean; version?: unknown; versionAnswer?: { stdout: string; stderr: string }; https?: unknown; slack?: unknown; saveApp?: unknown; cli?: unknown; httpsAnswer?: { status: number; body: string } },
 }));
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -94,7 +96,7 @@ vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
   return { ...actual, execCli: (...args: Parameters<typeof actual.execCli>) => (plant.cli ? Promise.reject(plant.cli) : actual.execCli(...args)) };
 });
 vi.mock('../../../electron/core/version-probe', () => ({
-  probeVersion: async () => { if (plant.version) throw plant.version; return { stdout: 'v1.0.0', stderr: '' }; },
+  probeVersion: async () => { if (plant.version) throw plant.version; return plant.versionAnswer ?? { stdout: 'v1.0.0', stderr: '' }; },
 }));
 vi.mock('https', async (importOriginal) => {
   const actual = await importOriginal<typeof import('https')>();
@@ -520,6 +522,14 @@ describe('Settings > CLI paths, Claude Code\'s settings, a program\'s version, a
     const answer = await call('shell:version', { binary: 'nocli' });
     expect(answer).toEqual({ success: false, error: 'Tars could not read this program\'s version: the program is not installed.', code: 'not-installed' });
     clean(answer);
+  });
+
+  it('10. a CLI that wrote its error on stderr and nothing on stdout: no version, and nothing of what it wrote', async () => {
+    const stack = `Error: EACCES: permission denied, open '${home()}/.tars-private/api-token'\n    at Object.openSync (node:fs:573:18)\n`;
+    plant.versionAnswer = { stdout: '', stderr: stack };
+    expect(await call('shell:version', { binary: 'nocli' })).toEqual({ success: true, output: '' });
+    plant.versionAnswer = { stdout: 'nocli 2.4.1\n', stderr: stack };
+    expect(await call('shell:version', { binary: 'nocli' })).toEqual({ success: true, output: 'nocli 2.4.1' });
   });
 
   it('1, 2. a skill linked into a folder that cannot be made, a real error with its path', async () => {

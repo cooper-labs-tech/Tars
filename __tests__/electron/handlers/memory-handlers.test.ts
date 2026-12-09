@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -62,12 +64,25 @@ describe('memory-handlers', () => {
       expect(mockMemoryService.listProjectMemories).toHaveBeenCalled();
     });
 
+    // Way 4 of services/memory-errors-answered.test.ts: the listing that fails answers its error's text.
+    it("4. a listing that fails: Tars's sentence and the cause in words, no path, the error logged", async () => {
+      const where = path.join(os.homedir(), '.claude', 'projects');
+      const err = Object.assign(new Error(`EACCES: permission denied, scandir '${where}'`), { code: 'EACCES', errno: -13, syscall: 'scandir', path: where });
+      mockMemoryService.listProjectMemories.mockImplementationOnce(() => { throw err; });
+      const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await registerHandlers();
+      const result = await invokeHandler('memory:list-projects');
+      expect(result).toEqual({ projects: [], error: 'Tars could not list the memory of your projects: the system did not allow it.', code: 'denied' });
+      expect(errored.mock.calls.flat()).toContain(err);
+    });
+
     it('returns error on service failure', async () => {
       mockMemoryService.listProjectMemories.mockImplementationOnce(() => { throw new Error('Service down'); });
       await registerHandlers();
       const result = await invokeHandler('memory:list-projects') as { projects: unknown[]; error: string };
       expect(result.projects).toEqual([]);
-      expect(result.error).toBe('Service down');
+      // Batch 8: Tars's sentence (way 4), where this read the error's own text. No cause Tars can name: the sentence alone.
+      expect(result.error).toBe('Tars could not list the memory of your projects.');
     });
   });
 

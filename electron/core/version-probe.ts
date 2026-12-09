@@ -36,11 +36,16 @@ export function endProbe(child: ChildProcess): void {
   try { child.kill('SIGKILL'); } catch { /* already gone */ }
 }
 
+/**
+ * `binary --version`, answered with what it wrote on stdout alone. What it wrote on stderr (a warning, a stack, a path
+ * under the home) is no version, and Settings showed it as one when stdout was empty: it only goes into the error of a
+ * probe that failed, for the log.
+ */
 export function probeVersion(
   binary: string,
   env: NodeJS.ProcessEnv,
   timeoutMs = 8000,
-): Promise<{ stdout: string; stderr: string }> {
+): Promise<{ stdout: string }> {
   try {
     refuseWhileQuitting('version probe');
   } catch (err) {
@@ -70,7 +75,7 @@ export function probeVersion(
       if (!running.delete(child) && !err) err = new Error(`${binary} --version was ended by the quit`);
       endProbe(child);
       if (err) reject(err);
-      else resolve({ stdout, stderr });
+      else resolve({ stdout });
     };
     child.on('error', err => settle(err));
     child.on('close', (code, signal) => {

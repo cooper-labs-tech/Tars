@@ -61,8 +61,33 @@
  * 20. (M2) A folder that could not be removed says why with Node's message,
  *     which carries its absolute path, the home folder included, to the
  *     window.
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before
+ * the code (2026-12-07):
+ * 21. A folder that could not be removed says why with the system's code
+ *     (EACCES) and a path read off the error, which the window shows: what
+ *     every other answer of Tars says in words. It must say the cause in
+ *     words, or that it could not be removed when Tars cannot name one, and
+ *     log the error whole.
+ * And from QA's F1 on #847, written before the code (2026-12-09):
+ * 22. In the app, a folder holding a read-only folder could not be removed
+ *     and said no cause: Electron 44's own Node fails fs.rmSync there with
+ *     ENOTEMPTY (errno 66, syscall rm, on the folder itself; measured), not
+ *     Node 22's EACCES, and Tars could not name ENOTEMPTY. Cases 20 and 21 run
+ *     on Node 22 and never meet it. It must say the folder was not empty.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+/** The error fs.rmSync throws in case 22, as Electron's Node throws it; none elsewhere: the real rmSync runs. */
+let rmFails: ((target: string) => Error) | undefined;
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>();
+  const rmSync: typeof actual.rmSync = (target, options) => {
+    if (rmFails) throw rmFails(String(target));
+    return actual.rmSync(target, options);
+  };
+  return { ...actual, rmSync, default: { ...actual, rmSync } };
+});
+
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -452,13 +477,43 @@ describe('what the window showed', () => {
     expect(fs.existsSync(path.join(outside, 'precious.txt'))).toBe(true);
   });
 
+  it('21. says why a folder could not be removed in words, and logs the error whole', async () => {
+    file(wts('stuck', 'locked', 'f'), 10);
+    const restore = makeUnremovable(wts('stuck', 'locked'), wts('stuck', 'locked', 'f'));
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const report = await removeShown({ projects: [project], owned: [], processCwds: noProcess });
+      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: 'the system did not allow it' }]);
+      const refused = process.platform === 'win32' ? 'EPERM' : 'EACCES';
+      expect(errored.mock.calls.flat().some((v: unknown) => (v as { code?: unknown })?.code === refused)).toBe(true);
+    } finally {
+      errored.mockRestore();
+      restore();
+    }
+  });
+
+  it('22. a folder Electron\'s Node cannot empty (ENOTEMPTY) says it was not empty, without its path', async () => {
+    file(wts('stuck', 'locked', 'f'), 10);
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // As Electron 44's Node 24.22.1 throws it (scratch/rm-enotempty.cjs, 09/12).
+    rmFails = target => Object.assign(new Error(`ENOTEMPTY, Directory not empty: '${target}'`), { code: 'ENOTEMPTY', errno: 66, syscall: 'rm', path: target });
+    try {
+      const report = await removeShown({ projects: [project], owned: [], processCwds: noProcess });
+      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: 'the folder was not empty' }]);
+      for (const k of report.kept) expect(k.detail ?? '').not.toContain(root);
+    } finally {
+      rmFails = undefined;
+      errored.mockRestore();
+    }
+  });
+
   it('20. says why a folder could not be removed without its absolute path', async () => {
     file(wts('stuck', 'locked', 'f'), 10);
     const restore = makeUnremovable(wts('stuck', 'locked'), wts('stuck', 'locked', 'f'));
     try {
       const report = await removeShown({ projects: [project], owned: [], processCwds: noProcess });
-      const refused = process.platform === 'win32' ? 'EPERM' : 'EACCES';
-      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: `${refused} on ${path.join('locked', 'f')}` }]);
+      // Batch 8: the cause in words (way 21), where this read the system's code and the path within the folder.
+      expect(report.kept).toEqual([{ path: wts('stuck'), project, reason: 'failed', detail: 'the system did not allow it' }]);
       for (const k of report.kept) expect(k.detail ?? '').not.toContain(root);
     } finally {
       restore();

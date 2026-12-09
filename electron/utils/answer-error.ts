@@ -17,7 +17,8 @@
  * Main tells a Refusal by instanceof.
  */
 
-export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error' | 'tls';
+export type ErrorCode = 'denied' | 'missing' | 'disk-full' | 'busy' | 'malformed' | 'offline' | 'timeout' | 'not-installed' | 'server-error' | 'tls'
+  | 'not-empty' | 'exists' | 'not-a-file' | 'read-only' | 'disk-error' | 'too-many-open' | 'path-too-long' | 'unfollowed-link' | 'too-many-programs';
 
 export class Refusal extends Error {
   constructor(sentence: string, readonly code?: ErrorCode) {
@@ -25,11 +26,24 @@ export class Refusal extends Error {
   }
 }
 
+/**
+ * The system's codes Tars can name. The file system's failures the window used to word itself are here (ENOTEMPTY is
+ * what Electron's own Node gives for a folder holding a read-only folder, where Node 22 gives EACCES: QA's F1 on #847).
+ * A code that says Tars asked wrongly (EXDEV, EINVAL, EBADF) is not: no clause fits it, and the sentence goes alone.
+ */
 const ERRNO = new Map<string, ErrorCode>([
   ['EACCES', 'denied'], ['EPERM', 'denied'],
   ['ENOENT', 'missing'], ['ENOTDIR', 'missing'],
   ['ENOSPC', 'disk-full'], ['EDQUOT', 'disk-full'],
-  ['EBUSY', 'busy'],
+  ['EBUSY', 'busy'], ['ETXTBSY', 'busy'], ['EAGAIN', 'busy'],
+  ['ENOTEMPTY', 'not-empty'],
+  ['EEXIST', 'exists'],
+  ['EISDIR', 'not-a-file'],
+  ['EROFS', 'read-only'],
+  ['EIO', 'disk-error'],
+  ['EMFILE', 'too-many-open'], ['ENFILE', 'too-many-open'],
+  ['ENAMETOOLONG', 'path-too-long'],
+  ['ELOOP', 'unfollowed-link'],
   ['ENOTFOUND', 'offline'], ['EAI_AGAIN', 'offline'], ['ECONNREFUSED', 'offline'], ['ECONNRESET', 'offline'],
   ['ENETUNREACH', 'offline'], ['EHOSTUNREACH', 'offline'],
   ['ETIMEDOUT', 'timeout'], ['UND_ERR_CONNECT_TIMEOUT', 'timeout'],
@@ -66,6 +80,8 @@ function ownCode(err: object): ErrorCode | undefined {
   // An exit status is a number, and says nothing Tars can name.
   if (typeof code === 'string') {
     if (code === 'ENOENT' && typeof syscall === 'string' && syscall.startsWith('spawn')) return 'not-installed';
+    // The system refusing a new process (the account's process limit): no file was in use.
+    if (code === 'EAGAIN' && typeof syscall === 'string' && syscall.startsWith('spawn')) return 'too-many-programs';
     const errno = ERRNO.get(code);
     if (errno) return errno;
     if (CERTIFICATE.has(code)) return 'tls';
@@ -126,6 +142,15 @@ const BECAUSE: Record<ErrorCode, string> = {
   'not-installed': 'the program is not installed',
   'server-error': 'the service failed on its side',
   tls: 'the server\'s certificate was refused',
+  'not-empty': 'the folder was not empty',
+  exists: 'it is already there',
+  'not-a-file': 'it is a folder, not a file',
+  'read-only': 'the disk cannot be written to',
+  'disk-error': 'the disk failed to read or write it',
+  'too-many-open': 'too many files were open, so try again in a moment',
+  'path-too-long': 'its path is too long',
+  'unfollowed-link': 'a link in its path could not be followed',
+  'too-many-programs': 'too many programs are running, so try again in a moment',
 };
 
 /** The clause a code adds to a sentence, in words. */

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -49,6 +49,11 @@ import { shortIdOf } from '../../../electron/services/agent-tmp';
  * J21. (M1) Every path of every process is resolved again for each candidate folder: about 8 s of synchronous work
  *      on the main thread per scan (545 processes, 8,628 paths). The world gives the paths resolved once, and the
  *      rules compare strings: a scan over thousands of processes stays well under a second.
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before the code (2026-12-07):
+ * J22. A deletion that failed says why with the system's code (EBUSY), or with the error's own message when it has
+ *      none, which can name a path under the home: in the window ("failed: ...") and in logs/janitor.log, which is
+ *      under ~/.tars, where every agent reads. It must say the cause in words, in parentheses after its clause, or
+ *      the clause alone when Tars cannot name one, and log the error whole.
  */
 
 const DAY = 86_400_000;
@@ -231,9 +236,35 @@ describe('the approval', () => {
     await approveJanitor([id('docker-image sha256:unused'), id('npx-cache .npm/_npx/oldhash'), 'ffffffffffffffff'], () => world(), failing);
     expect(outcomes).toEqual([
       [id('docker-image sha256:unused'), { kind: 'deleted', bytes: 2e9 }],
-      [id('npx-cache .npm/_npx/oldhash'), { kind: 'failed', why: 'the deletion failed: EBUSY' }],
+      // Batch 8: the cause in words (J22), where this read the system's code.
+      [id('npx-cache .npm/_npx/oldhash'), { kind: 'failed', why: 'the deletion failed (it was in use, so try again in a moment)' }],
       ['ffffffffffffffff', { kind: 'kept', why: 'it is not in the scan the window showed' }],
     ]);
+  });
+});
+
+describe('a deletion that failed', () => {
+  it('J22. says the cause in words in the window and in janitor.log, never the error\'s text, and logs the error whole', async () => {
+    const npx = path.join(home, '.npm', '_npx', 'oldhash');
+    const refused = Object.assign(new Error(`EACCES: permission denied, rmdir '${npx}'`), { code: 'EACCES', errno: -13, syscall: 'rmdir', path: npx });
+    const plain = new Error(`could not remove ${npx}`);
+    const errored = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [thrown, why] of [[refused, 'the deletion failed (the system did not allow it)'], [plain, 'the deletion failed']] as const) {
+        outcomes.length = 0;
+        logged.length = 0;
+        errored.mockClear();
+        const items = await scanJanitor(world());
+        const id = items.find(i => keyOf(i) === 'npx-cache .npm/_npx/oldhash')!.id;
+        await approveJanitor([id], () => world(), { ...ops(), rm: async () => { throw thrown; } });
+        expect(outcomes).toEqual([[id, { kind: 'failed', why }]]);
+        expect(logged.filter(l => l.startsWith('failed '))).toEqual([`failed npx-cache ~/.npm/_npx/oldhash: ${why}`]);
+        for (const line of [...logged, why]) expect(line).not.toContain(root);
+        expect(errored.mock.calls.flat()).toContain(thrown);
+      }
+    } finally {
+      errored.mockRestore();
+    }
   });
 });
 

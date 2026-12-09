@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { safeGit } from '../utils/safe-git';
 import { because, errorCode, type ErrorCode } from '../utils/answer-error';
+import { gitRefusal } from '../core/chat-slots';
 
 /**
  * Review, every repository of a project (2.0.4, the frames "Review · projects
@@ -146,7 +147,8 @@ export async function repositoryState(repoPath: string, agents: Array<{ id: stri
     path: repoPath, branch: '', changed: [], base: null, ahead: null,
     agents: agents.filter((a) => a.path && within(path.resolve(a.path), repoPath)).map((a) => ({ id: a.id, name: a.name })),
   };
-  const run = async (args: string[]) => (await safeGit(repoPath, args, { timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })).stdout;
+  // In the C locale: gitRefusal reads git's "fatal:" and "error:", which a translated git would not write.
+  const run = async (args: string[]) => (await safeGit(repoPath, args, { env: { LC_ALL: 'C' }, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })).stdout;
   try {
     state.branch = (await run(['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
     const status = await run(['status', '--porcelain=v1', '-z', '--untracked-files=all']);
@@ -193,7 +195,8 @@ export async function repositoryState(repoPath: string, agents: Array<{ id: stri
       break;
     }
   } catch (err) {
-    state.error = ((err as { stderr?: string }).stderr || (err as Error).message || String(err)).trim().split('\n')[0];
+    // Git's reason with each path cut to its last part, or the cause in words: the Review page shows it.
+    state.error = gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''), err);
   }
   return state;
 }

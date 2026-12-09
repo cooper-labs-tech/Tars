@@ -30,6 +30,18 @@ import { execFileSync } from 'node:child_process';
  *      with a dash for an option, or answers an empty query with everything.
  *  R6. (R2.4) Review reads a repository the window names that is not one Tars
  *      found in a project or an agent's worktree.
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before
+ * the code (2026-12-07):
+ *  R7. A repository git cannot read says why with the first line of git's
+ *      stderr, or the error's own message when git said nothing, which the
+ *      Review page shows: an absolute path, the home folder included. It must
+ *      say git's reason with each path cut to its last part, or the cause in
+ *      words (gitRefusal, core/chat-slots.ts).
+ *  R8. A translated git writes its refusal in its own language, which
+ *      gitRefusal does not read ("fatal : ..."): the Review page then says git
+ *      refused without saying why. Review must ask git in the C locale, as
+ *      every other caller of gitRefusal does. Written on the Audit's S1 on
+ *      #847, before the fix.
  */
 
 import { scanProject, repositoryState, searchRepositories, mayReview } from '../../../electron/services/review-repositories';
@@ -102,6 +114,46 @@ describe('R1, R2, R3. the scan', () => {
 });
 
 describe('R4. a repository\'s state', () => {
+  it('R7. a repository git cannot read: git\'s reason with its paths cut, never the home folder', async () => {
+    const r = path.join(project, 'broken');
+    put(path.join(r, '.git'), 'not a gitdir line\n');
+    const state = await repositoryState(r, []);
+    expect(state.error).toBe('invalid gitfile format: .git');
+    expect(state.error).not.toContain(home());
+  });
+
+  it.skipIf(process.platform === 'win32')('R8. a repository a translated git cannot read: git\'s reason all the same, asked in the C locale', async () => {
+    // As e2e/agent-update-worktree-reason.spec.ts: this Mac's git has no translations, so a stand-in first on the PATH
+    // answers in French unless the locale says otherwise. Windows starts no #! script as git.
+    const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-french-git-'));
+    fs.writeFileSync(path.join(bin, 'git'), [
+      '#!/bin/sh',
+      'case "${LC_ALL:-$LANG}" in fr*) ;; *) exec "' + real + '" "$@" ;; esac',
+      'err=$(mktemp) || exit 1',
+      '"' + real + '" "$@" 2>"$err"',
+      'code=$?',
+      "sed -e 's/^fatal: /fatal : /' -e 's/invalid gitfile format/format de fichier git invalide/' \"$err\" >&2",
+      'rm -f "$err"',
+      'exit $code',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    const saved = { PATH: process.env.PATH, LANG: process.env.LANG, LC_ALL: process.env.LC_ALL };
+    process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ''}`;
+    process.env.LANG = 'fr_FR.UTF-8';
+    delete process.env.LC_ALL;
+    try {
+      const r = path.join(project, 'broken-fr');
+      put(path.join(r, '.git'), 'not a gitdir line\n');
+      expect(() => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: r, stdio: 'pipe' }), 'the stand-in speaks French').toThrow(/fatal : format de fichier git invalide/);
+      const state = await repositoryState(r, []);
+      expect(state.error).toBe('invalid gitfile format: .git');
+    } finally {
+      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('its branch, changed files with their lines, commits ahead of main, and the agents working there; no program of its own runs', async () => {
     const r = repo(path.join(project, 'sdk'), { 'src/client.ts': 'a\nb\nc\n', 'src/index.ts': 'x\n' });
     git(r, 'checkout', '-q', '-b', 'feat/indexer');

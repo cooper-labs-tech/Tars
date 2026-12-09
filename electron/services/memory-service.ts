@@ -6,6 +6,7 @@ import { memoryProjectDirName, knownProjectsByFolder, claudeProjectDirNames } fr
 import { unlinkRetryingSync } from '../platform/rename-replacing';
 import { spellingsOf } from '../utils/resume-session';
 import { guardMemoryFile, readRegularFile, type MemoryGuard } from './memory-guard';
+import { answerError, type ErrorCode } from '../utils/answer-error';
 
 export interface MemoryFile {
   name: string;
@@ -282,7 +283,7 @@ export async function readMemoryFileContent(filePath: string): Promise<{ content
   return read.kind === 'text' ? { content: read.text } : { content: '', error: 'Not a regular file, or past 1 MB: Tars does not read it.' };
 }
 
-export function writeMemoryFileContent(filePath: string, content: string): { success: boolean; error?: string } {
+export function writeMemoryFileContent(filePath: string, content: string): { success: boolean; error?: string; code?: ErrorCode } {
   try {
     if (!isWithinProjectsDir(filePath)) {
       return { success: false, error: 'Access denied: path outside Claude projects directory' };
@@ -290,11 +291,11 @@ export function writeMemoryFileContent(filePath: string, content: string): { suc
     fs.writeFileSync(filePath, content, 'utf-8');
     return { success: true };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Failed to write file' };
+    return { success: false, ...answerError('memory', err, 'Tars could not save this memory file.') };
   }
 }
 
-export function createMemoryFile(memoryDir: string, fileName: string, content: string = ''): { success: boolean; file?: MemoryFile; error?: string } {
+export function createMemoryFile(memoryDir: string, fileName: string, content: string = ''): { success: boolean; file?: MemoryFile; error?: string; code?: ErrorCode } {
   try {
     if (!isWithinProjectsDir(memoryDir)) {
       return { success: false, error: 'Access denied' };
@@ -313,11 +314,11 @@ export function createMemoryFile(memoryDir: string, fileName: string, content: s
     fs.writeFileSync(filePath, content, 'utf-8');
     return { success: true, file: readMemoryFile(filePath) };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Failed to create file' };
+    return { success: false, ...answerError('memory', err, 'Tars could not create this memory file.') };
   }
 }
 
-export function deleteMemoryFile(filePath: string): { success: boolean; error?: string } {
+export function deleteMemoryFile(filePath: string): { success: boolean; error?: string; code?: ErrorCode } {
   try {
     if (!isWithinProjectsDir(filePath)) {
       return { success: false, error: 'Access denied' };
@@ -328,6 +329,6 @@ export function deleteMemoryFile(filePath: string): { success: boolean; error?: 
     unlinkRetryingSync(filePath);
     return { success: true };
   } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : 'Failed to delete file' };
+    return { success: false, ...answerError('memory', err, 'Tars could not delete this memory file.') };
   }
 }

@@ -2840,8 +2840,8 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
     }
     try {
       const env = withPath(process.env, buildFullPath(), process.platform) as NodeJS.ProcessEnv;
-      const { stdout, stderr } = await probeVersion(binary, env);
-      return { success: true, output: (stdout || stderr || '').trim() };
+      const { stdout } = await probeVersion(binary, env);
+      return { success: true, output: stdout.trim() };
     } catch (err) {
       return { success: false, ...answerError('version', err, 'Tars could not read this program\'s version.') };
     }

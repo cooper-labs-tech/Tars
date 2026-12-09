@@ -28,6 +28,12 @@ import { skipOnWindows } from '../../setup/platform-limits';
  * once the probe answered survived.
  * 7. A probe that answers at once leaves what it started running, and
  *    writing, after its answer.
+ *
+ * And from batch 8 of the raw errors (utils/answer-error.ts), written before
+ * the code (2026-12-07):
+ * 8. A probe's answer carries what the CLI wrote on stderr, which Settings
+ *    showed as the CLI's version when it wrote nothing on stdout: a warning, a
+ *    stack, a path under the home. The answer is stdout alone.
  */
 
 const ELECTRON = path.join(__dirname, '../../../electron');
@@ -159,6 +165,22 @@ describe('a version probe', () => {
       await expect(probe.probeVersion(bin, process.env)).rejects.toThrow(/quitting/);
       await settle(300);
       expect(fs.existsSync(`${mark}.ran`)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('what a probe answers', () => {
+  it('8. stdout alone, never what the CLI wrote on stderr', async () => {
+    const { probe } = await fresh();
+    const warned = `warning: could not read ${path.join(os.homedir(), '.tars-private', 'api-token')}`;
+    const { bin, dir } = standIn(
+      `echo "${warned}" >&2; echo "amp 1.2.3"`,
+      `console.error(${JSON.stringify(warned)}); console.log('amp 1.2.3');`,
+    );
+    try {
+      await expect(probe.probeVersion(bin, process.env)).resolves.toEqual({ stdout: 'amp 1.2.3\n' });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -60,10 +60,12 @@ const errno = (code: string, words: string) => () => Object.assign(new Error(`${
 const WORDS: Carrier[] = [
   ['the system refusing', errno('EACCES', 'permission denied'), 'the system did not allow it', ['EACCES', 'permission denied', 'scandir']],
   ['a folder gone during the scan', errno('ENOENT', 'no such file or directory'), 'it was not found', ['ENOENT', 'no such file', 'gone']],
+  // Named since QA's F1 on #847.
+  ['too many files open', errno('EMFILE', 'too many open files'), 'too many files were open, so try again in a moment', ['EMFILE', 'too many open files']],
+  ['a loop of links', errno('ELOOP', 'too many symbolic links encountered'), 'a link in its path could not be followed', ['ELOOP', 'symbolic links']],
 ];
 const NO_WORDS: Carrier[] = [
-  ['too many files open', errno('EMFILE', 'too many open files'), 'it could not be read', ['EMFILE', 'too many']],
-  ['a loop of links', errno('ELOOP', 'too many symbolic links encountered'), 'it could not be read', ['ELOOP', 'symbolic links']],
+  ['an argument the scan passed wrongly', errno('EINVAL', 'invalid argument'), 'it could not be read', ['EINVAL', 'invalid argument']],
   ['an error with no code, naming a path under the home', () => new Error(`cannot list ${os.homedir()}/.ssh while reading the project`), 'it could not be read', ['.ssh', 'cannot list']],
 ];
 
