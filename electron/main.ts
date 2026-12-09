@@ -1011,16 +1011,9 @@ app.whenReady().then(async () => {
   console.log('App initialization complete');
 });
 
-// Quit when all windows are closed (except on macOS), and on every system when
-// the windows closed because Tars is quitting. A quit Electron began on SIGTERM
-// or SIGINT, held by the first before-quit pass below while the terminals end,
-// is not taken up again by that pass's app.quit(): the window closes, and
-// Electron emits window-all-closed instead of will-quit (measured on 2.0.6 and
-// #864's build, 09/12; the menu's Quit reaches will-quit). On macOS that left
-// Tars running for good, windowless. Quitting again here, with no window left,
-// goes through (e2e/quit-on-signal.spec.ts).
+// Quit when all windows are closed (except on macOS)
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' || endingTerminals) {
+  if (process.platform !== 'darwin') {
     app.quit();
   }
 });
@@ -1057,7 +1050,6 @@ app.on('activate', remakeMainWindow);
 // cleanup, where it aborted the app (the crash report of #231's proof).
 let terminalsEnded = false;
 let endingTerminals = false;
-let closedAfterTerminals = false;
 app.on('before-quit', (event) => {
   if (!terminalsEnded) {
     event.preventDefault();
@@ -1113,13 +1105,18 @@ app.on('before-quit', (event) => {
       .catch(err => console.error('Failed to end the terminals on quit:', err))
       .finally(() => {
         terminalsEnded = true;
-        app.quit();
+        // In a turn of its own. With no terminal open, endAllTerminals resolves
+        // at once, and this ran before Electron was done with a quit it began on
+        // a signal (SIGTERM, SIGINT): the quit asked inside that one closed the
+        // window, then Electron, its own quit held, stopped counting itself
+        // quitting and emitted window-all-closed instead of will-quit, which on
+        // macOS keeps Tars running, windowless (2.0.6, 09/12). With a terminal to
+        // end, or a quit from Tars's own code, it already went through; the
+        // system's quit Apple Event did 6 times of 7. e2e/quit-on-signal.spec.ts
+        setImmediate(() => app.quit());
       });
     return;
   }
-  // Once, however many times the quit is asked again (window-all-closed above).
-  if (closedAfterTerminals) return;
-  closedAfterTerminals = true;
   console.log('App quit: closing what the terminals no longer need');
   runShutdownSteps([
     ['closeVaultDb', closeVaultDb],
