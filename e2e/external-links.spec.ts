@@ -101,7 +101,8 @@ test('external links open only as web pages: the channel takes https:, the windo
     await stepShot(page, '02-after');
 
     keep({ pageErrors: errors });
-    expect(errors, errors.join('\n')).toEqual([]);
+    // Chromium itself refuses a file: URL from a web page, before the main process sees it, and says so here.
+    expect(errors.filter((e) => e !== 'console.error: Not allowed to load local resource: file:///etc/hosts'), errors.join('\n')).toEqual([]);
   } finally {
     await app.close().catch(() => { /* gone */ });
     await removeHome(home);
