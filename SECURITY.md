@@ -947,7 +947,7 @@ run by their full path under `%SystemRoot%\System32`.
 **The installer and the updates are not signed.** SmartScreen warns on the
 installer's first run, and `electron-updater` installs an update without
 checking a publisher: whoever can write to the releases of
-`cooper-labs-tech/Tars` ships code to every Windows install. On macOS the
+`usetars/Tars` ships code to every Windows install. On macOS the
 update must carry the app's own signature; on Windows nothing stands in for it.
 
 ## 8. The owner's words, relayed

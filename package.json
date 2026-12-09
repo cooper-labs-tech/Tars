@@ -33,7 +33,7 @@
     "productName": "Tars",
     "publish": {
       "provider": "github",
-      "owner": "cooper-labs-tech",
+      "owner": "usetars",
       "repo": "Tars"
     },
     "directories": {

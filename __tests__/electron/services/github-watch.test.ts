@@ -34,7 +34,7 @@ const STAND_IN_GH_REASON = 'their stand-in gh is a sh script found on the PATH, 
  *    an hour is taken as a new baseline.
  */
 
-const REPO = 'cooper-labs-tech/Tars';
+const REPO = 'usetars/Tars';
 type Pr = { number: number; title: string; url: string; mergedAt?: string; reviewDecision?: string };
 let merged: Pr[];
 let open: Pr[];
@@ -100,9 +100,9 @@ describe('polling GitHub', () => {
 
 describe('the repository of a project', () => {
   it('6. is its GitHub origin, and nothing for another host or no remote', () => {
-    expect(githubRepoOf('https://github.com/cooper-labs-tech/Tars.git')).toBe('cooper-labs-tech/Tars');
-    expect(githubRepoOf('git@github.com:cooper-labs-tech/Tars.git')).toBe('cooper-labs-tech/Tars');
-    expect(githubRepoOf('ssh://git@github.com/cooper-labs-tech/Tars')).toBe('cooper-labs-tech/Tars');
+    expect(githubRepoOf('https://github.com/usetars/Tars.git')).toBe('usetars/Tars');
+    expect(githubRepoOf('git@github.com:usetars/Tars.git')).toBe('usetars/Tars');
+    expect(githubRepoOf('ssh://git@github.com/usetars/Tars')).toBe('usetars/Tars');
     expect(githubRepoOf('https://gitlab.com/x/y.git')).toBeUndefined();
     expect(githubRepoOf('https://github.com.evil.example/x/y')).toBeUndefined();
     expect(githubRepoOf(undefined)).toBeUndefined();
@@ -132,7 +132,7 @@ describe.skipIf(skipOnWindows(STAND_IN_GH_REASON))('the gh and git a real poll r
     fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "$@" >> '${log}'\necho '[]'\n`, { mode: 0o755 });
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-gh-project-'));
     execFileSync('git', ['init', '-q', project]);
-    execFileSync('git', ['-C', project, 'remote', 'add', 'origin', 'https://github.com/cooper-labs-tech/Tars.git']);
+    execFileSync('git', ['-C', project, 'remote', 'add', 'origin', 'https://github.com/usetars/Tars.git']);
 
     const saved = process.env.PATH;
     process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -142,7 +142,7 @@ describe.skipIf(skipOnWindows(STAND_IN_GH_REASON))('the gh and git a real poll r
       process.env.PATH = saved;
     }
 
-    expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '', 'gh was never run').toMatch(/^pr list --repo cooper-labs-tech\/Tars/m);
+    expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '', 'gh was never run').toMatch(/^pr list --repo usetars\/Tars/m);
   });
 });
 
