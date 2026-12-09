@@ -32,6 +32,12 @@ import { configEntries, configChange, sharedGitConfig } from './repo-config';
  *    repository's configuration, as it should, fails.
  * 6. Outside a git checkout (a source tarball), the guard throws at load and every file fails.
  * 7. The failure says neither which file nor which configuration nor what changed in it.
+ *
+ * Written on 2026-12-10, before the fix, after the Audit found the real checkout's .git/config holding what
+ * safe-git.test.ts G10 and G11 write, which no run had failed on:
+ * 8. The suite runs outside any checkout, in a source archive made to test in when no worktree can be made, whose
+ *    node_modules links to a checkout's (QA's and Backend's benches are made that way). The guard watches nothing
+ *    there, so a write into the configuration of the checkout it links to passes.
  */
 
 const FIXTURES = path.resolve('__tests__/setup/fixtures/repo-config-guard');
@@ -112,6 +118,21 @@ describe('the repository\'s own git configuration', () => {
     expect(run.output).toContain('remote.a.url=testx::foo');
     expect(run.output).toContain('protocol.testx.allow=always');
     expect(run.output).toMatch(/unsets-key\.fixture\.ts[\s\S]*removed: core\.guardprobe=kept/);
+  }, 90_000);
+
+  it('8. outside a checkout, a file that writes into the checkout its node_modules links to fails, by name', () => {
+    const repo = throwawayRepo();
+    fs.mkdirSync(path.join(repo, 'node_modules'));
+    // A source archive of its own, in no repository, its node_modules a link into the checkout, as a bench is made.
+    const bench = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-bench-'));
+    // A junction on Windows, which needs no privilege there; the type is ignored on macOS and Linux.
+    fs.symlinkSync(path.join(repo, 'node_modules'), path.join(bench, 'node_modules'), 'junction');
+    expect(sharedGitConfig(bench)).toBeNull();
+    const run = runFixtures(bench, ['writes-linked-checkout']);
+    expect(run.status, run.output).toBe(1);
+    expect(run.output).toMatch(/writes-linked-checkout\.fixture\.ts[\s\S]*changed the git configuration/);
+    expect(run.output).toContain(fs.realpathSync(path.join(repo, '.git', 'config')));
+    expect(run.output).toContain('remote.a.url=testx::foo');
   }, 90_000);
 
   it('4, 5. a file that writes its own repository, or adds a tracking branch, passes', () => {
