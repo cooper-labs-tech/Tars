@@ -104,12 +104,16 @@
 //     {training: boolean}, or a valid one is refused.
 // 10 again (the client's own contract, 27/11): every environment value may be null, the
 //     architecture Tars runs as included, and a negative UTC offset is valid.
+// 33. (10/12, an outside team's import of API v1) A session without `mixed` or `unknownTurns`, or with either null,
+//     passes, and the database then refuses it (NOT NULL, a 500 the client retries for ever), instead of the batch
+//     being refused here with the field named; or a session with them, `mixed` false and `unknownTurns` 0 included,
+//     is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateBatch } from '../../src/batch.ts';
 
 const H = 'f'.repeat(64);
-const session = { sessionId: 's-1', harness: 'codex', model: 'm', startedAt: 1, finalStatus: 'open', turnCount: 0, requestCount: 0, tokensIn: 0, tokensCached: 0, tokensOut: 0 };
+const session = { sessionId: 's-1', harness: 'codex', model: 'm', startedAt: 1, finalStatus: 'open', turnCount: 0, requestCount: 0, tokensIn: 0, tokensCached: 0, tokensOut: 0, mixed: false, unknownTurns: 0 };
 const turn = { turnId: 't-1', sessionId: 's-1', index: 0, startedAt: 1, requestCount: 1, toolCallCount: 0, toolErrorCount: 0, tokensIn: 0, tokensCached: 0, tokensOut: 0 };
 const request = { requestId: 'r-1', sessionId: 's-1', turnId: 't-1', seq: 0, surface: 'openai_chat', startedAt: 1, messages: [{ position: 0, hash: H, direction: 'input' }] };
 const message = { hash: H, role: 'user', createdAt: 1, size: 3 };
@@ -602,4 +606,18 @@ test('16. a turn\'s taskRef', () => {
   assert.ok(!('errors' in r), JSON.stringify(r));
   assert.equal(r.turns[0]!.taskRef, 't-0a1b2c3d');
   for (const taskRef of ['ref-1', 't-0a1b2c3', 't-0a1b2c3d4', 7]) assert.ok(errs({ ...ok, turns: [{ ...turn, taskRef }] }).length, String(taskRef));
+});
+
+test('33. a session\'s mixed and unknownTurns are required: refused absent or null, with the field named', () => {
+  for (const field of ['mixed', 'unknownTurns']) {
+    const absent: Record<string, unknown> = { ...session };
+    delete absent[field];
+    assert.deepEqual(errs({ ...ok, sessions: [absent] }), [`sessions[0].${field}: required`], `${field} absent`);
+    assert.deepEqual(errs({ ...ok, sessions: [{ ...session, [field]: null }] }), [`sessions[0].${field}: required`], `${field} null`);
+  }
+  for (const [mixed, unknownTurns] of [[false, 0], [true, 3]] as const) {
+    const r = validateBatch({ ...ok, sessions: [{ ...session, mixed, unknownTurns }] });
+    assert.ok(!('errors' in r), JSON.stringify(r));
+    assert.deepEqual([r.sessions[0]!.mixed, r.sessions[0]!.unknownTurns], [mixed, unknownTurns]);
+  }
 });

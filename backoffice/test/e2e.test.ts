@@ -206,6 +206,14 @@
 // X5. A malformed one is taken (a window under 1,024, a compaction kind outside its three, a gap's author outside
 //     #680's list, a 65th tool call); the batch must be refused whole.
 // X6. Migration 008's down loses anything else, its up reads them null.
+//
+// A session's attribution marks (10/12, an outside team's import of API v1, which read them as optional): the ways it
+// can fail, written before the code.
+// A1. A session sent without `mixed` or `unknownTurns`, or with either null, reaches the database, which refuses it
+//     (NOT NULL): the client gets a 500 and retries the batch for ever, and is never told which field is missing.
+// A2. The server fills a missing mark in (`mixed: false`, `unknownTurns: 0`), so a session the client could not vouch
+//     for reads back as clean: the server never turns a missing mark into a value (§ 6.2, as for `side`).
+// A3. The batch is not refused whole: one of its rows is stored.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -486,6 +494,30 @@ describe('trace back-office, end to end', () => {
     const me = await call('GET', '/v1/installs/me', { token: installA.token });
     assert.deepEqual([me.json.usage.sessions, me.json.usage.requests, me.json.usage.blobs], [1, 2, 6]);
     note('install.me.usage', me.json.usage);
+  });
+
+  it('refuses a session without its attribution marks, naming the field, and stores nothing of the batch', async () => {
+    // A1, A2, A3. Each mark absent, then null, on a session of its own with a turn: 422 invalid_batch, never a 500.
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['noMixed', { mixed: undefined }], ['noUnknownTurns', { unknownTurns: undefined }],
+      ['nullMixed', { mixed: null }], ['nullUnknownTurns', { unknownTurns: null }],
+    ];
+    const answers: Array<[string, number, string, unknown]> = [];
+    for (const [name, over] of cases) {
+      const id = `sess-marks-${name}`;
+      const put = await call('PUT', `/v1/batches/batch-marks-${name}`, { token: installA.token, body: {
+        schema: 1, sessions: [session({ sessionId: id, ...over })], turns: [{ ...turn, turnId: `turn-marks-${name}`, sessionId: id }],
+      } });
+      answers.push([name, put.status, put.json?.error, put.json?.details]);
+    }
+    assert.deepEqual(note('marks.refused', answers), [
+      ['noMixed', 422, 'invalid_batch', ['sessions[0].mixed: required']],
+      ['noUnknownTurns', 422, 'invalid_batch', ['sessions[0].unknownTurns: required']],
+      ['nullMixed', 422, 'invalid_batch', ['sessions[0].mixed: required']],
+      ['nullUnknownTurns', 422, 'invalid_batch', ['sessions[0].unknownTurns: required']],
+    ]);
+    const me = await call('GET', '/v1/installs/me', { token: installA.token });
+    assert.deepEqual(note('marks.usageAfter', [me.json.usage.sessions, me.json.usage.requests]), [1, 2]);
   });
 
   it('issues a reader token, shown once, to the signed-in owner', async () => {
