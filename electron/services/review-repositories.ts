@@ -1,4 +1,5 @@
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as path from 'path';
 import { safeGit } from '../utils/safe-git';
 
@@ -73,7 +74,7 @@ export async function scanProject(
   while (stack.length) {
     if (opts.signal?.aborted) break;
     const dir = stack.pop()!;
-    let entries: fs.Dirent[];
+    let entries: nodeFs.Dirent[];
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch (err) {

@@ -1,4 +1,5 @@
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { DATA_DIR } from '../constants';
@@ -141,7 +142,7 @@ const measures = new Map<string, { bytes: number; newest: number; live: boolean;
 
 /** Size and newest date of what is under `p`, never through a link; null when it cannot be read. */
 async function measure(p: string): Promise<{ bytes: number; newest: number; live: boolean } | null> {
-  let st: fs.Stats;
+  let st: nodeFs.Stats;
   try {
     st = await fs.promises.lstat(p);
   } catch {

@@ -1,4 +1,5 @@
-import * as fs from 'fs';
+import type * as nodeFs from 'fs';
+import { plainFs as fs } from '../utils/plain-fs';
 import * as path from 'path';
 
 /**
@@ -19,7 +20,7 @@ export async function diskUsage(dir: string): Promise<number> {
   const stack = [dir];
   while (stack.length) {
     const current = stack.pop()!;
-    let entries: fs.Dirent[];
+    let entries: nodeFs.Dirent[];
     try {
       entries = await fs.promises.readdir(current, { withFileTypes: true });
     } catch {

@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-10',
+    updates: [
+      'Tars no longer keeps open the archive (app.asar) of a packaged app it finds in an agent\'s temporary folder, a worktree or a project folder\'s reports. One look at such a copy used to keep its archive open until Tars quit, so its space stayed in use after the copy was deleted: 2.2 GB on the Mac where it was measured. Such a copy now counts at its size in Resources and the disk janitor, where it counted as nothing, and its archive shows in the Vault\'s project files.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
