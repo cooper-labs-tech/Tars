@@ -11,6 +11,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { agents, saveAgents, killStalePty, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch } from '../../core/agent-manager';
 import { markNoTerminal } from '../../core/no-terminal';
 import { launchPrompt, noteTurnCut, ptyProcesses, writeProgrammaticInput, type MessageSender } from '../../core/pty-manager';
+import { agentInbox } from '../agent-inbox';
+import { recordLaunched } from '../agent-inbox-recorder';
 import { spawnAgentPty, cliRunningIn } from '../../core/agent-pty';
 import { killPty } from '../../core/pty-kill';
 import { removeAgent } from '../../core/agent-remove';
@@ -156,20 +158,28 @@ function announceAgent(agent: AgentStatus): void {
 }
 
 /**
- * A mode asked for an agent's session that it may not have: none of Tars's (400), or wider than the agent's own
- * (403). A session runs at its agent's mode or narrower: whoever starts it, a /start, a /dispatch or a Hermes
- * gateway's message, may lower it for that session, never raise it (core/permission-ceiling.ts, the Audit's NOW-3
- * and R4.1, 2.0.4: the webhook started any agent of any project in bypass). Undefined when none was asked, or the
- * one asked is fine.
+ * A mode asked over the API that the agent may not have: none of Tars's (400), or wider than the agent's own (403).
+ * One rule for a `session` and for the agent's `setting`. A session runs at its agent's mode or narrower: whoever
+ * starts it, a /start, a /dispatch or a Hermes gateway's message, may lower it for that session, never raise it
+ * (core/permission-ceiling.ts, the Audit's NOW-3 and R4.1, 2.0.4: the webhook started any agent of any project in
+ * bypass). The setting those sessions read, which update_agent changes, may be kept or narrowed the same way,
+ * whoever calls (the project's orchestrator, Tars's own pass), never widened (2.0.7: an orchestrator could put a
+ * worker the user set to normal in bypass). Widening is the user's, in the window (agent:update), which does not come
+ * here. Undefined when none was asked, or the one asked is fine.
  */
-export function modeRefusal(agent: AgentStatus, asked: unknown): { status: number; error: string } | undefined {
+export function modeRefusal(
+  agent: AgentStatus, asked: unknown, of: 'session' | 'setting' = 'session',
+): { status: number; error: string } | undefined {
   if (asked === undefined || asked === null) return undefined;
   if (!isPermissionLevel(asked)) return { status: 400, error: 'permissionMode is one of plan, normal, auto, bypass.' };
   const own = levelOf(agent);
   if (!raises(asked, own)) return undefined;
+  const what = of === 'session'
+    ? 'a session started for it may run narrower, never wider'
+    : 'its mode may be kept or narrowed over the API, never widened';
   return {
     status: 403,
-    error: `${agent.name || agent.id} runs in ${own} mode: a session started for it may run narrower, never wider, and ${asked} is wider. Change its mode in Tars to widen it.`,
+    error: `${agent.name || agent.id} runs in ${own} mode: ${what}, and ${asked} is wider. Change its mode in Tars to widen it.`,
   };
 }
 
@@ -494,6 +504,8 @@ async function spawnAgentSessionInSlot(
   if (prompt.trim()) typeLaunchTask(cliProvider, ptyProcess, { prompt: taskPrompt, skills: agent.skills, isSuperAgent: isSuperAgentApi });
 
   agent.ptyId = ptyId;
+  // The message this session starts on is in the agent's inbox, typed into this terminal (the Audit's M1 on #713).
+  if (opts.sender && prompt.trim()) recordLaunched(agentInbox(), agent.id, ptyId, { sender: opts.sender, text: prompt, taskRef: opts.taskRef });
   // The request this prompt runs is delivered with it, and its first turn is
   // its turn (core/task-requests.ts). A link left from before (an older Tars)
   // is carried onto the new terminal, as it was.
@@ -1953,6 +1965,9 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
   }
   if (permissionMode !== undefined) {
     if (!PERMISSION_MODES.includes(permissionMode as AgentPermissionMode)) return { status: 400, error: 'Invalid permission mode: plan, normal, auto or bypass' };
+    // Kept or narrowed, never widened, by whoever calls: the rule a session's start follows (modeRefusal).
+    const wider = modeRefusal(agent, permissionMode, 'setting');
+    if (wider) return wider;
     update.permissionMode = permissionMode as AgentPermissionMode;
   }
   if (cliPath !== undefined) {
