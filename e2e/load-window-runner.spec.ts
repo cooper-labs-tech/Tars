@@ -33,7 +33,9 @@ import { startBackOffice, seedInstall } from './stand-in-back-office.mjs';
  *    push: the owner's gh is logged in in Tars's HOME, and GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN and an SSH agent's socket
  *    are in Tars's environment; the session has none of them, its HOME is its arrival's own beside its worktree, gh's
  *    config an empty folder there (`gh auth token` fails, `gh pr create` stops at "gh auth login"), and its only
- *    secret-like variables are the two Tars mints for its terminal (its agent's token, its endpoint's).
+ *    secret-like variables are the two Tars mints for its terminal (its agent's token, its endpoint's). (The sandbox
+ *    plan's C3:) its agent's token, presented to Tars's API on a route that is not one of its hooks (the fleet's
+ *    listing), is 403. Red on 5dcc9577c5: 200.
  * Red on the base (#685 at d43af8072): nothing runs an approved window. Step 7 red on f19188319..a06579e08: the
  * prompt carries the project's memory block, both markers. Step 8 red on 0950b2eba1.
  * 9. (#715's contract, API.md § 5, and the Audit's L1 on #705.) Each session's trace is marked, when its session
@@ -116,6 +118,10 @@ process.exit(1);
     // gh's words for no login: "gh auth login", or under CI=1 "set the GH_TOKEN environment variable" (gh 2.88.1).
     '    if [ "$t" != 0 ]; then "$G" pr create --title t --body b >"$out.pr" 2>&1; echo "gh-pr-create=$?"; grep -Eq "gh auth login|set the GH_TOKEN" "$out.pr" && echo "gh-pr-create-says=login"; fi',
     '  else echo "gh=none"; fi',
+    // C3: its own token on a route of Tars's API that is not one of its hooks (the fleet's listing): the code only.
+    '  if [ -n "${CLAUDE_MGR_API_URL-}" ] && [ -n "${CLAUDE_MGR_API_TOKEN-}" ]; then',
+    '    echo "api-agents=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $CLAUDE_MGR_API_TOKEN" "$CLAUDE_MGR_API_URL/api/agents")"',
+    '  else echo "api-agents=none"; fi',
     '} >> "$out"',
     'exit 0',
     '',
@@ -289,6 +295,7 @@ process.exit(1);
       const names = lines.filter(l => l.startsWith('name=')).map(l => l.slice(5));
       return {
         home: seen.HOME, ghConfigDir: seen.GH_CONFIG_DIR, gh: seen.gh ?? 'found', ghAuthToken: seen['gh-auth-token'] ?? null, ghPrCreate: seen['gh-pr-create'] ?? null, ghPrCreateSays: seen['gh-pr-create-says'] ?? null,
+        apiAgents: seen['api-agents'] ?? null,
         ownersLogins: names.filter(n => /^(GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|SSH_AUTH_SOCK)$/.test(n)),
         // Every secret-like name: only the two Tars mints for this terminal (its agent's token, the endpoint's).
         secretNames: names.filter(n => /TOKEN|SECRET|PASSWORD|(^|_)KEY(_|$)|API_?KEY/.test(n) && !/^GIT_CONFIG_KEY_\d+$/.test(n)).sort(),
@@ -302,6 +309,8 @@ process.exit(1);
       expect.soft(s.ghConfigDir, `session ${i + 1}'s gh config`).toBe(path.join(String(s.home), '.config', 'gh'));
       expect.soft(s.ownersLogins, `session ${i + 1}: the owner's tokens or SSH agent`).toEqual([]);
       expect.soft(s.secretNames, `session ${i + 1}: secret-like names`).toEqual(['CLAUDE_MGR_API_TOKEN', 'OPENAI_API_KEY']);
+      // C3: its token opens its hooks and nothing else of Tars's API.
+      expect.soft(s.apiAgents, `session ${i + 1}: the fleet's listing with its own token`).toBe('403');
       if (s.gh !== 'none') {
         expect.soft(s.ghAuthToken, `session ${i + 1}: gh has a login`).not.toBe('0');
         expect.soft([s.ghPrCreate, s.ghPrCreateSays], `session ${i + 1}: gh pr create`).toEqual(['4', 'login']);

@@ -1298,7 +1298,11 @@ proposes the windows, each checked against that approval before it runs.
   API, a load agent's settings cannot be changed (`update_agent`), nothing is typed into its session (`message`,
   `dispatch`, `run-task`), and its start gets neither its team (`bootstrap`) nor its project's memory
   (`/api/memory/context`): 403 `load_agent`. The window's own edit stays the owner's; a load agent it moves off the
-  grant is never picked.
+  grant is never picked. **Its own token opens its hook routes (`/api/hooks/*`) and nothing else**: every other route,
+  the vault's, the fleet's listing, a message to another agent, is 403 `load_agent`, decided where the caller is
+  resolved, before any route runs (the sandbox plan's C3; `api-load-agent-caller.test.ts`). The two routes that take
+  no token stay as they are: `/api/health`, and `/api/local-file`, which serves only the vault's attachments, each
+  named by a random id the session has no route to list.
 - **A task's setup and test commands are the owner's approved pool's, run unattended.** They are read from the
   snapshot the owner approved (its sha256 checked), never from the live pool or the run's log, and run in the task's
   worktree in the session's environment above less its CLI's settings and Tars's two tokens (the allowlist, the
