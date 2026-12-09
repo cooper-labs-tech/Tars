@@ -237,8 +237,8 @@ missing blob, then `PUT` the batch, and send any `missingBlobs` it reports.
 | `finalStatus` | `open` `done` `failed` `abandoned` | yes | |
 | `turnCount`, `requestCount` | int ≥ 0 | yes | |
 | `tokensIn`, `tokensCached`, `tokensOut` | int ≥ 0 | yes | |
-| `mixed` | bool | no | Text written by a model the client does not trace entered the session |
-| `unknownTurns` | int ≥ 0 | no | Turns whose author the client could not attribute |
+| `mixed` | bool | yes | Text written by a model the client does not trace entered the session. Never filled in by the server: a session without it, or with `null`, is refused |
+| `unknownTurns` | int ≥ 0 | yes | Turns whose author the client could not attribute. Never filled in by the server, as `mixed` |
 | `outcome` | object ≤ 16 KiB | no | How the session ended: its task, its tests, the gates' verdicts, a load window's result (below) |
 | `environment` | Environment | no | The machine and the system at the session's start, exact values (below). Sent again without it, a session keeps the one it had |
 | `events` | array ≤ 10,000 | no | Power events during the session, `{ "at": ms, "kind": "sleep" \| "wake" \| "battery" \| "ac" }`, no other key. The list as a whole: a session sent with it replaces the list it had, sent without it keeps it |
@@ -634,6 +634,7 @@ before the clients.
 | 01/12/2026 | a load window's report on a stop, or alone (§ 9.6), read back as `report` on every proposal, migration `013_proposal_report` |
 | 01/12/2026 | `GET /v1/read/stats` (§ 6.9): aggregates for readers, groups of at least 5 installs, sharing installs only; no migration |
 | 02/12/2026 | a session's `endpointName` is refused like any unknown key, and neither read names it (§ 5, § 6.1, § 6.2); migration `014_drop_endpoint_name` drops its column |
+| 10/12/2026 | a session's `mixed` and `unknownTurns` documented as required (§ 5), which the server always held them to: its database refused a session without either, and the client got a `500`. Such a batch is now refused whole with `422 invalid_batch`, the field named in `details`. Nothing a server ever stored changes; no migration |
 
 ## 9. Load window proposals
 

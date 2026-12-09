@@ -177,12 +177,14 @@ const INTERVENTIONS: Shape = {
   redelegated: { t: 'shape', shape: { to: r(str(64)), at: r(int) } },
 };
 
+// A session's attribution marks, `mixed` and `unknownTurns`, are required (10/12): the server never fills in a mark
+// the client did not give (a session it could not vouch for would read as clean), and their columns take no null.
 const SESSION: Shape = {
   sessionId: r(id), agentId: id, projectKey: { t: 'hex', max: 64 }, harness: r(str(40)), harnessVersion: str(40),
   nativeSessionId: str(128), endpointKey: str(64), endpointProvider: { t: 'text' }, endpointHost: { t: 'text' },
   model: r(str(200)), startedAt: r(int), endedAt: int,
   finalStatus: r({ t: 'enum', of: ['open', 'done', 'failed', 'abandoned'] }), turnCount: r(int), requestCount: r(int),
-  tokensIn: r(int), tokensCached: r(int), tokensOut: r(int), mixed: bool, unknownTurns: int, outcome: { t: 'outcome' },
+  tokensIn: r(int), tokensCached: r(int), tokensOut: r(int), mixed: r(bool), unknownTurns: r(int), outcome: { t: 'outcome' },
   environment: { t: 'env' }, events: { t: 'events' },
   start: { t: 'start' }, lostDemand: { t: 'list', shape: LOST_DEMAND, max: 1000 }, lostDemandOmitted: int,
   maskingVersion: str(40), maskCounts: { t: 'shape', shape: MASK_COUNTS },
