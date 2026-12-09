@@ -1011,9 +1011,16 @@ app.whenReady().then(async () => {
   console.log('App initialization complete');
 });
 
-// Quit when all windows are closed (except on macOS)
+// Quit when all windows are closed (except on macOS), and on every system when
+// the windows closed because Tars is quitting. A quit Electron began on SIGTERM
+// or SIGINT, held by the first before-quit pass below while the terminals end,
+// is not taken up again by that pass's app.quit(): the window closes, and
+// Electron emits window-all-closed instead of will-quit (measured on 2.0.6 and
+// #864's build, 09/12; the menu's Quit reaches will-quit). On macOS that left
+// Tars running for good, windowless. Quitting again here, with no window left,
+// goes through (e2e/quit-on-signal.spec.ts).
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' || endingTerminals) {
     app.quit();
   }
 });
@@ -1050,6 +1057,7 @@ app.on('activate', remakeMainWindow);
 // cleanup, where it aborted the app (the crash report of #231's proof).
 let terminalsEnded = false;
 let endingTerminals = false;
+let closedAfterTerminals = false;
 app.on('before-quit', (event) => {
   if (!terminalsEnded) {
     event.preventDefault();
@@ -1109,6 +1117,10 @@ app.on('before-quit', (event) => {
       });
     return;
   }
+  // Once, however many times the quit is asked again (window-all-closed above).
+  if (closedAfterTerminals) return;
+  closedAfterTerminals = true;
+  console.log('App quit: closing what the terminals no longer need');
   runShutdownSteps([
     ['closeVaultDb', closeVaultDb],
     ['stopOpenAIBridgeServer', stopOpenAIBridgeServer],
