@@ -49,6 +49,7 @@ import {
   revealMainWindow,
 } from './core/window-manager';
 import { claimSingleInstance, installDesktopShell } from './core/desktop-lifecycle';
+import { installAppMenu, openPage } from './core/app-menu';
 
 import {
   agents,
@@ -637,6 +638,14 @@ app.whenReady().then(async () => {
         appSettings = { ...appSettings, closeToTrayExplained: true };
         saveAppSettingsToFile(appSettings);
       },
+    },
+  });
+  // macOS: Tars's own menu, with Settings on Cmd+, (core/app-menu.ts).
+  installAppMenu({
+    openSettings: () => {
+      showMainWindow();
+      const win = getMainWindow();
+      if (win && !win.isDestroyed()) openPage(win, '/settings');
     },
   });
 
