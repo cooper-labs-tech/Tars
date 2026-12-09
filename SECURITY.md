@@ -1293,6 +1293,11 @@ would be sent.
   channels, agents' names, an address book. A name Tars does not know passes. They are read before a session is
   built, and the consent is read again after that read, before the session goes.
 - Projects and endpoints go as HMAC keys of a secret that never leaves the install, never their paths or addresses.
+  Beside its key, an endpoint goes as a class (`endpointProvider`: a public API on Tars's list by name, `local` for
+  loopback and private networks, `other`), and its host only when it is one of the public API hosts on that list
+  (`endpointHost`, `services/endpoint-class.ts`): a private or network host, or any host Tars does not list, never
+  leaves. The list is in Tars's code, the same as the back-office's (backoffice/API.md § 5), and nothing is resolved
+  to decide.
 - Neither the agent's name nor the endpoint's goes: both are free labels that may name a person or a host (L1).
 - A turn's author goes by kind (user, orchestrator, agent), never a name.
 - A session's environment goes as exact values (the owner's decision of 27/11): the machine's model, chip, cores and

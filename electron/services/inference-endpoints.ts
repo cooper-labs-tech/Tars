@@ -7,6 +7,7 @@ import type { AgentStatus, AppSettings, InferenceEndpoint } from '../types';
 import { isRefusedExtraHeader, type ProxyTarget } from './endpoint-proxy';
 import { twoZones } from '../utils/two-zones';
 import { limitsError } from './endpoint-harness';
+import { isPrivateHost } from './endpoint-class';
 
 /**
  * Inference endpoints (native traces): OpenAI-compatible endpoints an open harness runs
@@ -134,18 +135,8 @@ export function transportOf(url: string): 'https' | 'http-private' | 'http-publi
   let u: URL;
   try { u = new URL(url); } catch { return 'http-public'; }
   if (u.protocol === 'https:') return 'https';
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return 'http-private';
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return 'http-private';
-    return 'http-public';
-  }
-  if (host.includes(':')) {
-    if (/^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) return 'http-private';
-  }
-  return 'http-public';
+  // One rule of a private address, shared with the class a traced session's endpoint is given (endpoint-class.ts).
+  return isPrivateHost(u.hostname) ? 'http-private' : 'http-public';
 }
 
 /** A base URL as stored: valid http(s), no credentials, query or fragment, trailing slashes trimmed. */

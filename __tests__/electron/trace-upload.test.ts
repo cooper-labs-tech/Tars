@@ -132,6 +132,11 @@ import { hasPosixModes } from '../setup/platform-limits';
  *     now (`installIdSent`), so the window restates main's rule and says "sent now" while nothing goes: after a
  *     deletion whose install file could be neither removed nor emptied, or for an id that is no canonical uuid; or it
  *     says false while the header really goes.
+ * 52. (Who serves the model, 01/12, backoffice/API.md § 5, migration 012_endpoint_class.) A session's `endpointProvider`
+ *     is missing, or is not the class of the address the owner approved when the session was traced (an address the
+ *     endpoint moved to since is not that one); or `endpointHost` goes for a host off the public list, so a private or
+ *     network address reaches the back-office; or the address itself goes; or a session with no address stored is given
+ *     a class (it gives none).
  */
 
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: Buffer };
@@ -319,7 +324,7 @@ describe('the trace uploader', () => {
     // `upstreamMs`) and C2's (`contextWindowGiven`, `outputCapGiven`, `autoCompaction`, `compactions`, `compactionsOmitted`; per request
     // `contextReset`) are new to it: it takes them before Tars sends them, as it took `side` (SPECS.md, Upload).
     // maskingVersion and maskCounts (trace feature B3): the back-office takes them before a Tars that sends them ships.
-    const allowed = { session: ['sessionId', 'agentId', 'agentName', 'projectKey', 'harness', 'harnessVersion', 'nativeSessionId', 'endpointKey', 'endpointName', 'model', 'startedAt', 'endedAt', 'finalStatus', 'turnCount', 'requestCount', 'tokensIn', 'tokensCached', 'tokensOut', 'mixed', 'unknownTurns', 'outcome', 'environment', 'events', 'rttMedianMs', 'clockOffsetMs', 'maskingVersion', 'maskCounts', 'contextWindowGiven', 'outputCapGiven', 'autoCompaction', 'compactions', 'compactionsOmitted', 'consent'],
+    const allowed = { session: ['sessionId', 'agentId', 'agentName', 'projectKey', 'harness', 'harnessVersion', 'nativeSessionId', 'endpointKey', 'endpointName', 'endpointProvider', 'endpointHost', 'model', 'startedAt', 'endedAt', 'finalStatus', 'turnCount', 'requestCount', 'tokensIn', 'tokensCached', 'tokensOut', 'mixed', 'unknownTurns', 'outcome', 'environment', 'events', 'rttMedianMs', 'clockOffsetMs', 'maskingVersion', 'maskCounts', 'contextWindowGiven', 'outputCapGiven', 'autoCompaction', 'compactions', 'compactionsOmitted', 'consent'],
       turn: ['turnId', 'sessionId', 'index', 'startedAt', 'endedAt', 'gapBeforeMs', 'requestCount', 'toolCallCount', 'toolErrorCount', 'toolMs', 'modelMs', 'tokensIn', 'tokensCached', 'tokensOut', 'finalStatus', 'finalFinishReason', 'author', 'authorDetail'],
       request: ['requestId', 'sessionId', 'turnId', 'seq', 'side', 'upstreamRequestId', 'surface', 'modelRequested', 'modelServed', 'params', 'toolsHash', 'startedAt', 'ttftMs', 'totalMs', 'tokensIn', 'tokensCached', 'tokensOut', 'status', 'error', 'finishReason', 'streamed', 'reqBytes', 'respBytes', 'messages', 'liveSessions', 'rttMs', 'clockOffsetMs', 'queueMs', 'upstreamMs', 'contextReset'],
       message: ['hash', 'role', 'createdAt', 'size', 'toolCallCount', 'hasThinking'] };
@@ -1163,5 +1168,40 @@ describe('the install id an endpoint may be told (trace feature A4)', () => {
     }
     fs.writeFileSync(installFile(), JSON.stringify({ ...install, installId: '3b9f6a52-1c0e-4d8a-9f1e-7a2b4c6d8e01' }));
     expect(uploader().currentInstallId()).toBe('3b9f6a52-1c0e-4d8a-9f1e-7a2b4c6d8e01');
+  });
+});
+
+describe('who serves the model, on each session (backoffice/API.md § 5, endpointProvider and endpointHost)', () => {
+  /** A session traced at `baseUrl` (the address the owner approved then), and what its upload says of it. */
+  const sessionAt = (traceId: string, baseUrl: string | undefined) => {
+    store.openTrace({ traceId, projectPath: PROJECT, agentId: 'agent-1', agentName: 'Q', harness: 'qwen-code', endpointId: 'ep-000001', endpointName: 'Remote host', ...(baseUrl ? { endpointBaseUrl: baseUrl } : {}), model: 'open-coder-1', startedAt: 1000 });
+    const preview = uploader().preview(traceId)!;
+    const body = preview.document.batches[0].body as { sessions: Array<Record<string, unknown>> };
+    return { session: body.sessions[0], sent: JSON.stringify(preview.document) };
+  };
+
+  it('52: a public API host on the list: its provider and its host', () => {
+    const { session } = sessionAt('pub', 'https://api.deepseek.com/v1');
+    expect(session).toMatchObject({ endpointProvider: 'deepseek', endpointHost: 'api.deepseek.com' });
+  });
+
+  it('52: a private address: local, and neither its host nor the address leaves', () => {
+    const { session, sent } = sessionAt('lan', 'http://192.168.40.7:8000/v1');
+    expect(session.endpointProvider).toBe('local');
+    expect(session).not.toHaveProperty('endpointHost');
+    expect(sent).not.toContain('192.168.40.7');
+  });
+
+  it('52: any other host: other, no host, nothing of the address', () => {
+    const { session, sent } = sessionAt('far', 'https://inference.example.com/v1');
+    expect(session.endpointProvider).toBe('other');
+    expect(session).not.toHaveProperty('endpointHost');
+    expect(sent).not.toContain('inference.example.com');
+  });
+
+  it('52: no address stored: no class at all', () => {
+    const { session } = sessionAt('none', undefined);
+    expect(session).not.toHaveProperty('endpointProvider');
+    expect(session).not.toHaveProperty('endpointHost');
   });
 });
