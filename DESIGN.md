@@ -52,8 +52,8 @@ typography:
     thread-title:    { family: ui,      size: 36,   weight: 600, leading: 1.1, tracking: -3% }
     phone-title:     { family: ui,      size: 34,   weight: 600, leading: 1.1, tracking: -3% }
     dialog-title:    { family: ui,      size: 32,   weight: 600, leading: 1.1, tracking: -3% }
-    splash-wordmark: { family: display, size: 36 }
-    wordmark:        { family: display, size: 28 }
+    splash-wordmark: { family: ui,      size: 36,   weight: 600, tracking: -0.3px }
+    wordmark:        { family: ui,      size: 22,   weight: 600, tracking: -0.3px }
     section-title:   { family: ui,      size: 22,   weight: 600, leading: 1.25 }
     card-name:       { family: display, size: 22,   leading: 1.15 }
     ask-title:       { family: ui,      size: 18,   weight: 600, leading: 1.45 }
@@ -201,8 +201,9 @@ Its rules:
 
 Three families, three jobs. **Geist** is the interface. **Geist Mono** is what the
 machine wrote: branches, paths, model ids, versions, times, token counts, an
-agent's state, a command. **Instrument Serif** carries the wordmark and nothing
-else.
+agent's state, a command. **Instrument Serif** carries a card of More's name
+(`card-name`) and the few large titles set with `.font-serif`, never Tars's name:
+the wordmark is Geist semibold, the owner's decision of 07/12.
 
 Dark is the launch default (`<html class="dark">` in `src/app/layout.tsx`, with an
 inline script that reads `localStorage['tars-theme']` before first paint, so a
@@ -317,7 +318,7 @@ goes under 11.5 or off the scale. Each role:
 | `thread-title` | A chat's title, its runner's name |
 | `phone-title` | A phone screen's title (the mobile app's frames) |
 | `dialog-title` | A dialog's title (`ui/DialogShell`) |
-| `splash-wordmark`, `wordmark` | The splash, the sidebar's brand row |
+| `splash-wordmark`, `wordmark` | The splash, the sidebar's brand row (`BrandWordmark` in `Brand.tsx`) |
 | `section-title` | A heading inside a page's column: a new chat's "Its conversation starts with your first message" |
 | `card-name` | A card of More's name, in its head (`NewShell/PageCard.tsx`) |
 | `ask-title` | Home's ask, its agent named in it: "Frontend asks to run a command" |

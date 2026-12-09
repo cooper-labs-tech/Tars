@@ -291,7 +291,7 @@
     letter-spacing: 0;
   }
   /* Use retro serif only where explicitly applied via .font-serif class */
-  /* Display serif (PP Eiko stand-in): wordmark and large titles only */
+  /* Display serif: a card of More's name and the few large titles that ask for it, never the wordmark */
   .font-serif {
     font-family: var(--font-serif);
   }
