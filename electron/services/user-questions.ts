@@ -4,7 +4,8 @@ import { randomUUID } from 'crypto';
 import { privatePath } from '../constants';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { redactSecrets } from '../utils/redact-secrets';
-import { ownerWords } from './owner-words';
+import { hiddenRemoved } from '../utils/reveal';
+import { ownerWords, type OwnerWordsVia } from './owner-words';
 import { twoZones } from '../utils/two-zones';
 import { hasOrchestratorPowers } from '../core/agent-role';
 import { chatNameOf, namedChatOf } from '../core/chat-inbox';
@@ -38,6 +39,9 @@ import { tellPhones } from './mobile/phone-news';
  * - A question may carry choices (the mobile plan, N6): 2 to 4, each a label of one line and an optional line, drawn
  *   as the agent's text, numbered and quoted. The user answers with a number or in their own words; a paired phone
  *   reads them in order (`GET /questions`), and is told when the open questions change (mobile/phone-news.ts).
+ * - A paired phone answers too (`POST /questions/:id/answer`, mobile/phone-acts.ts), by a choice's index or in words,
+ *   typed in after "Message from the user via phone: ", a choice as its number and label. The first answer wins, on
+ *   either channel, and the second is told it is closed (the Audit's S13 on the plan).
  */
 
 export const QUESTION_LIFETIME_MS = 4 * 3_600_000;
@@ -113,13 +117,17 @@ const quoted = (s: string) => redactSecrets(s).split(/\r?\n/).map(line => `> ${l
 /**
  * A question's choices, as the agent gave them (N6): 2 to 4, each a label of one line, 1 to 60 characters, and an
  * optional line of one line up to 200; kept trimmed, in order. None given: no choices.
+ * Neither holds a character reveal() writes out (the Audit's M1 on #753): the phone and the window show a choice
+ * cleaned and Telegram shows such a character as nothing, while a choice taken goes into the owner's words, verified
+ * by Tars, as its label is written. An emoji keeps its joiners and its variation selector.
  */
 function choicesOf(input: unknown): { ok: true; options?: QuestionOption[] } | { ok: false; error: string } {
   if (input === undefined || input === null) return { ok: true };
   const refused = {
     ok: false as const,
-    error: `options are ${MIN_OPTIONS} to ${MAX_OPTIONS} choices, each a label of one line, 1 to ${MAX_LABEL} characters, with an optional line of at most ${MAX_LINE}.`,
+    error: `options are ${MIN_OPTIONS} to ${MAX_OPTIONS} choices, each a label of one line, 1 to ${MAX_LABEL} characters, with an optional line of at most ${MAX_LINE}, and nothing in either that does not show.`,
   };
+  const shows = (s: string) => hiddenRemoved(s) === s;
   if (!Array.isArray(input) || input.length < MIN_OPTIONS || input.length > MAX_OPTIONS) return refused;
   const options: QuestionOption[] = [];
   for (const choice of input) {
@@ -128,9 +136,9 @@ function choicesOf(input: unknown): { ok: true; options?: QuestionOption[] } | {
     if (typeof label !== 'string' || (line !== undefined && line !== null && typeof line !== 'string')) return refused;
     const name = label.trim();
     // One line: oneLine changes nothing but the ends of a text with no line end in it.
-    if (!name || name.length > MAX_LABEL || oneLine(label) !== name) return refused;
+    if (!name || name.length > MAX_LABEL || oneLine(label) !== name || !shows(name)) return refused;
     const more = typeof line === 'string' ? line.trim() : '';
-    if (more.length > MAX_LINE || (typeof line === 'string' && oneLine(line) !== more)) return refused;
+    if (more.length > MAX_LINE || (typeof line === 'string' && oneLine(line) !== more) || !shows(more)) return refused;
     options.push(more ? { label: name, line: more } : { label: name });
   }
   return { ok: true, options };
@@ -226,50 +234,77 @@ export async function askUser(
     : { ok: true, id: record.id, expiresAt };
 }
 
-/** The user's reply to a question, from the relay, which has checked it answers a message Tars sent. */
-async function answerQuestion(reply: RelayReply, now: number): Promise<void> {
+/** What an answer to a question came to, said back to whoever answered, on the channel they answered on. */
+export type Answered =
+  | { state: 'unknown'; why: string }
+  | { state: 'closed' | 'refused' | 'undelivered'; question: Question; why: string }
+  | { state: 'answered'; question: Question; heldBy?: 'dialog' | 'draft' };
+
+/** The channels an answer comes on: the owner's Telegram, through the relay, or their paired phone (mobile/phone-acts.ts). */
+type AnswerVia = Exclude<OwnerWordsVia, 'window'>;
+
+/** A question marked answered whose answer did not go in: open again, read as it is now, so no other is lost. */
+function reopen(id: string): void {
+  save(load().map(x => (x.id === id && x.state === 'answered' ? { ...x, state: 'open' as const } : x)), Date.now());
+}
+
+/**
+ * The owner's answer to a question, on whichever channel: their words, or one of its choices by its place (N6), typed
+ * in as its number and label. One state, this file's (the Audit's S13): the question is marked answered before
+ * anything is awaited, so a second answer, on either channel, finds it closed and goes nowhere; it is opened again if
+ * the answer could not go in. Whoever answered is told on their own channel: the relay's answerQuestion below, the
+ * phone's in mobile/phone-acts.ts.
+ */
+export async function answerUserQuestion(id: string, given: { text: string } | { choice: number }, via: AnswerVia, now: number): Promise<Answered> {
   expireUserQuestions(now);
   const list = load();
-  const q = list.find(x => x.id === reply.refId);
-  const tell = (text: string) => tellUser(text, q?.projectPath ?? reply.projectPath, now);
-  if (!q) {
-    await tell('That question is no longer one Tars keeps, so your reply reached nobody.');
-    return;
-  }
+  const q = list.find(x => x.id === id);
+  if (!q) return { state: 'unknown', why: 'That question is no longer one Tars keeps, so your reply reached nobody.' };
   if (q.state !== 'open') {
-    await tell(q.state === 'answered'
-      ? `That question from ${q.agentName} is closed: it was already answered.`
-      : `That question from ${q.agentName} is closed: it expired at ${clock(q.expiresAt)}, and ${q.agentName} was told there was no answer.`);
-    return;
+    return {
+      state: 'closed', question: q, why: q.state === 'answered'
+        ? `That question from ${q.agentName} is closed: it was already answered.`
+        : `That question from ${q.agentName} is closed: it expired at ${clock(q.expiresAt)}, and ${q.agentName} was told there was no answer.`,
+    };
   }
-  const answer = reply.text.trim();
-  if (!answer) {
-    await tell('Only a text reply is typed into the agent\'s terminal.');
-    return;
+  let answer: string;
+  // A choice is the asking agent's text, which the owner chose (the Audit's N3 on #753): its words say so.
+  let about = 'an answer to a question';
+  if ('choice' in given) {
+    const chosen = q.options?.[given.choice];
+    if (!chosen) {
+      return { state: 'refused', question: q, why: q.options ? `That question has ${q.options.length} choices, from index 0.` : 'That question has no choices: answer it in words.' };
+    }
+    answer = `Choice ${given.choice + 1}: ${chosen.label}`;
+    about = 'a choice among the question\'s';
+  } else {
+    answer = given.text.trim();
   }
+  if (!answer) return { state: 'refused', question: q, why: 'Only a text reply is typed into the agent\'s terminal.' };
   // The owner's own words, for the project that asked: what its orchestrator may relay under Tars's mark (SECURITY.md §8).
   ownerWords.record({
-    text: answer, via: 'Telegram', projectPath: q.projectPath, ...(q.chat ? { chatId: q.chat.id } : {}),
-    about: 'an answer to a question', question: { text: q.question, by: q.agentName, at: q.askedAt },
+    text: answer, via, projectPath: q.projectPath, ...(q.chat ? { chatId: q.chat.id } : {}),
+    about, question: { text: q.question, by: q.agentName, at: q.askedAt },
   });
+  const answered = list.map(x => (x.id === q.id ? { ...x, state: 'answered' as const } : x));
   const agent = agents.get(q.agentId);
   const terminal = agent?.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
   // A chat asked, and its runner sleeps: woken with the answer, within the chats' limit (PR F).
   const asleepChat = agent && agent.status === 'asleep' && !cliRunningIn(terminal) ? chatNameOf(agent) : undefined;
   if (asleepChat) {
+    // Marked answered before the wake is awaited: an answer meanwhile finds it closed, and a question asked meanwhile
+    // is not overwritten by a list read before the wait.
+    save(answered, now);
     const { sendToChat } = await import('./chat-runners');
-    const woken = await sendToChat(asleepChat.id, `Answer to the question you asked at ${twoZones(q.askedAt)}:\n${answer}`, { sender: { kind: 'user', via: 'Telegram' } });
+    const woken = await sendToChat(asleepChat.id, `Answer to the question you asked at ${twoZones(q.askedAt)}:\n${answer}`, { sender: { kind: 'user', via } });
     if ('error' in woken) {
-      await tell(`Not delivered: ${woken.reason} The question stays open until ${clock(q.expiresAt)}.`);
-      return;
+      reopen(q.id);
+      return { state: 'undelivered', question: q, why: `Not delivered: ${woken.reason} The question stays open until ${clock(q.expiresAt)}.` };
     }
-    save(list.map(x => (x.id === q.id ? { ...x, state: 'answered' as const } : x)), now);
-    await tell(receiptFor(q.agentName));
-    return;
+    return { state: 'answered', question: q };
   }
   if (!agent || !cliRunningIn(terminal)) {
-    await tell(`Not delivered: ${q.agentName} has no session running. The question stays open until ${clock(q.expiresAt)}; reply again once it runs.`);
-    return;
+    return { state: 'undelivered', question: q, why: `Not delivered: ${q.agentName} has no session running. The question stays open until ${clock(q.expiresAt)}; reply again once it runs.` };
   }
   // Their answer alone, never the question: the agent wrote the question, and
   // typed back under the user's sender line it would be the user's words, newlines and a
@@ -279,23 +314,29 @@ async function answerQuestion(reply: RelayReply, now: number): Promise<void> {
   const outcome = writeProgrammaticInput(terminal!, `Answer to the question you asked at ${twoZones(q.askedAt)}:\n${answer}`, true, {
     agentId: agent.id,
     onHeld: () => { heldForPerson = true; },
-    from: 'the user via Telegram',
-    sender: { kind: 'user', via: 'Telegram' },
+    from: `the user via ${via}`,
+    sender: { kind: 'user', via },
     // Held, then dropped because the CLI stopped meanwhile: the question is
     // open again, and the user is told.
     onDropped: () => {
-      save(load().map(x => (x.id === q.id && x.state === 'answered' ? { ...x, state: 'open' as const } : x)), Date.now());
+      reopen(q.id);
       void tellUser(`Not delivered: ${q.agentName}'s session stopped before your answer could go in. The question stays open until ${clock(q.expiresAt)}; reply again once it runs.`, q.projectPath);
     },
   });
   if (outcome === 'refused') {
-    await tell(`Not delivered: ${q.agentName}'s terminal is not taking messages. The question stays open until ${clock(q.expiresAt)}.`);
-    return;
+    return { state: 'undelivered', question: q, why: `Not delivered: ${q.agentName}'s terminal is not taking messages. The question stays open until ${clock(q.expiresAt)}.` };
   }
-  save(list.map(x => (x.id === q.id ? { ...x, state: 'answered' as const } : x)), now);
+  save(answered, now);
   const heldBy = outcome !== 'held' ? undefined
     : dialogShown(agent, terminal) ? 'dialog' as const : heldForPerson ? 'draft' as const : undefined;
-  await tell(receiptFor(q.agentName, heldBy));
+  return { state: 'answered', question: q, ...(heldBy ? { heldBy } : {}) };
+}
+
+/** The user's reply to a question, from the relay, which has checked it answers a message Tars sent. */
+async function answerQuestion(reply: RelayReply, now: number): Promise<void> {
+  const done = await answerUserQuestion(reply.refId, { text: reply.text }, 'Telegram', now);
+  const said = done.state === 'answered' ? receiptFor(done.question.agentName, done.heldBy) : done.why;
+  await tellUser(said, done.state === 'unknown' ? reply.projectPath : done.question.projectPath, now);
 }
 
 /**

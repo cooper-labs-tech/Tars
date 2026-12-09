@@ -966,15 +966,18 @@ and what the Hermes relay brings from the owner's Telegram chat (a
 reply to a report or a message, "@project text", the answer to an `ask_user`
 question). That last rests on Hermes's own configuration, which Tars cannot
 check: whatever its plugin delivers for that chat is taken as the owner's.
+And the answer to an `ask_user` question from the owner's paired phone, taken
+only from an act its act key signed (§ 9).
 Slack and Discord are not the owner: anyone in the channel writes
 there. Keys typed by hand into a terminal are not recorded either: Tars cannot
 tell where such a message starts or ends.
 
 **What it is.** Tars records each of those messages when it receives it: an
 id (`ow-` and 12 hex characters), its text as received, when, how
-(`window` or `Telegram`), the project it was addressed to, the chat that
-received it when one did, what it was (an answer to a question, a reply to a
-report or to a message, a message to the project) and, for an answer, the
+(`window`, `Telegram` or `phone`), the project it was addressed to, the chat that
+received it when one did, what it was (an answer to a question, a choice among
+a question's, a reply to a report or to a message, a message to the project)
+and, for an answer, the
 question with who asked it and when. In memory only:
 a restart of Tars forgets them, and nothing is ever written where an agent can
 write. Those who could have received them may ask Tars to relay one, by its id
@@ -1169,6 +1172,54 @@ it can the rest of `~/.tars-private` (section 1). The window reads the same
 list, and is told of each new item. Until the window shows the inbox, it keeps
 what the relay takes: with the relay off, a message is refused and its sender
 told, so nothing is accepted that nobody can read.
+
+**What a phone does.** Every act is signed by the act key, so the owner is
+asked at each one, and needs the right it was paired with. `POST
+/api/mobile/v1/asks/:agentId` allows once, or declines with a reason, the ask
+Tars holds for that agent, and only the one the phone read: it names the call
+(`toolUseId`) and the handle, compared in constant time, and anything else (an
+ask that ended, another that took its place, one the window or another phone
+answered first) is a 409 that changes nothing. The first answer wins, on
+whichever side. A phone never allows an ask it reads withheld, `hidden` or
+`cut` (it was shown part of it), and may decline it; the 403 says which of the
+three. A phone answers allow or deny only: never "always", never back
+to the terminal's dialog. The agent and `permissions.log` read which phone
+answered, by its name, cleaned; a reason reaches the agent on one line, cleaned
+and cut at 200 characters.
+
+`POST /api/mobile/v1/questions/:id/answer` answers a question an agent put to
+the owner: by one of its choices, named by the index the phone read, or in
+words, one or the other. Words are cleaned of what does not show and refused
+past 4,096 characters, never cut. The answer goes in after `Message from the
+user via phone: `, a choice as its number and label, and is recorded as the
+owner's words with `via: 'phone'` (§ 8): that route makes both, and nothing
+else does (a test reads the main process for any other). A choice's label is
+the asking agent's text, so its words say "a choice among the question's", and
+a label or a line holding a character that does not show is refused when the
+question is asked: what Telegram, the phone and the window show of a choice is
+what goes in and is recorded. The first answer wins,
+on the relay or the phone: the question is marked answered before anything is
+awaited, so a second answer is a 409 on the phone, or told on Telegram that it
+was already answered.
+
+`POST /api/mobile/v1/threads/:id/messages` sends the owner's words to a chat,
+and `POST /api/mobile/v1/projects/:key/messages` to a project, by the key each
+of its rows carries in the state (16 hex characters of its path's SHA-256, never
+the path), into its inbox chat: Main, unless the owner made another the inbox.
+Both need the right to write and the act key. Words are cleaned of what does not
+show and refused past 4,096 characters, never cut. They go the window's own way,
+after `Message from the user via phone: `, and are recorded as the owner's words
+with `via: 'phone'`, saying "a message to a chat" or "a message to the project",
+once Tars took them (typed, queued or started): these two routes and the answer
+make both, and nothing else does. A message waits behind what holds the agent's
+field, such as a draft or Tars's own previous message settling, and the phone is
+told `queued`. While the agent waits on a permission or a question, a message is
+refused, as the window refuses it (409, the reason says to answer it first), and
+nothing is typed: its Enter would answer the dialog. A chat's agent, stopped or
+asleep, is started on its own conversation, in its own mode; a chat with no
+agent yet is given none from a phone (409): only the window makes an agent. A
+project whose agents are gone, its chats kept, is told it has no orchestrator
+(409).
 
 **Where it is kept.** The phones and the Mac's pairing key are one file,
 `~/.tars-private/mobile-devices.sealed`, written through the sealed store of

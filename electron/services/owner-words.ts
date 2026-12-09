@@ -19,7 +19,11 @@ export const OWNER_WORDS_TTL_MS = 24 * 3_600_000;
 /** The most words held; the oldest go first. */
 export const OWNER_WORDS_MAX = 200;
 
-export type OwnerWordsVia = 'window' | 'Telegram';
+/**
+ * The phone's: an answer to a question, or a message to a chat or to a project, from an act its act key signed
+ * (mobile/phone-acts.ts), and from nowhere else.
+ */
+export type OwnerWordsVia = 'window' | 'Telegram' | 'phone';
 
 export interface OwnerWords {
   id: string;

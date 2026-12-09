@@ -1515,7 +1515,9 @@ export type ChatSendAnswer =
   }
   | {
     error: 'not_found' | 'invalid_request' | 'no_orchestrator' | 'provider_unsupported' | 'disk_full'
-      | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable';
+      | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable'
+      /** Its runner waits on a permission or a question: answer it, then send again. */
+      | 'runner_asking';
     /** A sentence the window shows as it is. */
     reason: string;
     /** chat_limit: the limit, the RAM it comes from, and the chats working. */

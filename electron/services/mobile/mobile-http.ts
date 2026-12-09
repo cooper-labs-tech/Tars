@@ -10,6 +10,7 @@ import { readChatItems } from '../chat-history';
 import { heldAsks } from '../permission-asks';
 import { openQuestions } from '../user-questions';
 import { ownerInbox } from '../owner-inbox';
+import { answerAsk, answerQuestion, sendMessage } from './phone-acts';
 
 /**
  * `/api/mobile/*`, the paired phones' door (reports/mobile/PLAN.md § 3.2; the Audit's M6 and S6), taken before the
@@ -33,8 +34,11 @@ const PAIR_BODY_MAX = 8 * 1024;
 const BODY_MAX = 64 * 1024;
 
 type Answer = { status: number; body: Record<string, unknown> };
-/** What a route reads of the request: its path's one parameter, when its path is a pattern, and the query. */
-type Asked = { param?: string; query: URLSearchParams };
+/**
+ * What a route reads of the request: its path's one parameter, when its path is a pattern, the query, and the body as
+ * JSON (undefined when there is none or it is not JSON), which the proof covered by its hash.
+ */
+type Asked = { param?: string; query: URLSearchParams; body: unknown };
 
 /**
  * A route answers once, signed, or opens the event stream, whose 200 is not signed (mobile-events.ts). Its path is a
@@ -96,6 +100,29 @@ const ROUTES: Route[] = [
     // record (S10), kept cleaned, masked and cut (owner-inbox.ts). The window reads the same list (S12).
     method: 'GET', path: '/api/mobile/v1/inbox', need: 'read', right: 'read',
     run: () => ({ status: 200, body: { items: ownerInbox() } }),
+  },
+  {
+    // Allow once or decline the ask held for an agent, the one the phone read (phone-acts.ts: M5, S13), by the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/asks\/([A-Za-z0-9_-]{1,64})$/, need: 'act', right: 'answer',
+    run: (device, { param, body }) => answerAsk(device, param ?? '', body),
+  },
+  {
+    // Answer a question put to the owner, by a choice's index or in words (N6); the first answer wins, on the relay or
+    // here (S13); typed in under the phone's own line (S1). By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/questions\/([A-Za-z0-9_-]{1,64})\/answer$/, need: 'act', right: 'answer',
+    run: (_device, { param, body }) => answerQuestion(param ?? '', body),
+  },
+  {
+    // A message to a chat, typed in under the phone's own line (S1), queued behind what holds the field, its agent
+    // started on its own conversation when stopped or asleep, and never one made for it (S9). By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/threads\/([A-Za-z0-9_-]{1,64})\/messages$/, need: 'act', right: 'write',
+    run: (_device, { param, body }) => sendMessage({ thread: param ?? '' }, body),
+  },
+  {
+    // The same to a project, by the key its rows carry (`GET /state`), into its inbox chat, Main unless the owner made
+    // another the inbox, as "@project" on Telegram. By the act key.
+    method: 'POST', path: /^\/api\/mobile\/v1\/projects\/([0-9a-f]{16})\/messages$/, need: 'act', right: 'write',
+    run: (_device, { param, body }) => sendMessage({ project: param ?? '' }, body),
   },
   {
     // The phone unpairs itself: any right, either key. The count of revocations stays (the window's revoke alone raises it).
@@ -215,12 +242,18 @@ export async function handleMobileRequest(req: http.IncomingMessage, res: http.S
   }
   // The door is outside the API's own catch (api-server.ts): a route that reads files (a thread's transcripts) answers
   // a 500 when it throws, never an uncaught rejection.
+  let json: unknown;
+  try {
+    json = body.length ? JSON.parse(body.toString('utf8')) : undefined;
+  } catch {
+    json = undefined;
+  }
   let out: Answer;
   try {
-    out = await route.run(checked.device, { param, query: new URL(rawUrl, 'http://localhost').searchParams });
+    out = await route.run(checked.device, { param, query: new URL(rawUrl, 'http://localhost').searchParams, body: json });
   } catch (err) {
-    console.error('[mobile] a phone\'s read failed:', err instanceof Error ? err.message : err);
-    out = { status: 500, body: { error: 'Tars could not read this.' } };
+    console.error(`[mobile] a phone's ${route.need === 'act' ? 'act' : 'read'} failed:`, err instanceof Error ? err.message : err);
+    out = { status: 500, body: { error: route.need === 'act' ? 'Tars could not do this.' : 'Tars could not read this.' } };
   }
   send(res, out.status, out.body, signer(checked.device, checked.canonical, out.status));
 }

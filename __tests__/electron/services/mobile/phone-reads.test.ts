@@ -14,7 +14,9 @@
  *     are run into one, so a command's second line reads as an argument of its first (the Audit's M1 on 3c, its M1 on
  *     PR 544); or a line break the window reads as one (U+0085, U+2028, U+2029) is not one on the phone.
  *  3. A field or the subject past its cut reaches the phone whole, or is cut without the ask saying so (`cut`, N33),
- *     so an app could take a part for the whole; or an ask whose fields and subject are whole says it was cut.
+ *     so an app could take a part for the whole; or an ask whose fields and subject are whole says it was cut; or (the
+ *     Audit's N2 on #753) an ask whose subject alone was cut, while the subject is a field the phone reads whole (a
+ *     Bash command of 501 to 2,000 characters), says it was cut, and a phone may then only decline what it read whole.
  *  4. An ask reaches the phone without the call it is about (`toolUseId`) and a handle of what was asked, which an
  *     answer must name (M5); or an ask Tars does not hold (an agent gone, or no question on it) is listed; or the
  *     phone gets the fingerprint itself, unkeyed, which checks offline a guess at the few characters a mask hides of
@@ -137,6 +139,17 @@ describe('the asks a phone reads', () => {
     expect(cutSubject.subject.endsWith('…')).toBe(true);
     expect(cutSubject.cut).toBe(true);
     expect(whole.cut).toBeUndefined();
+    // The subject is the command itself, read whole in its field: the subject is cut, the ask is not.
+    const command = 'z'.repeat(PHONE_CUTS.subject + 400);
+    const [asCommand, plusWords] = asksForPhone([
+      row('d', { ask: { subject: command, fields: { command } } }),
+      row('e', { ask: { askedAt: iso(NOW - 30_000), subject: `${command} (timeout 600000 ms)`, fields: { command, timeout: '600000' } } }),
+    ], NOW);
+    expect(asCommand.subject.length).toBe(PHONE_CUTS.subject);
+    expect(asCommand.fields.command).toBe(command);
+    expect(asCommand.cut).toBeUndefined();
+    // A subject that is more than one field (the command and its words) stays marked when cut.
+    expect(plusWords.cut).toBe(true);
   });
 
   it('4. carries the call and a handle of what was asked, never the fingerprint, and lists only the asks Tars holds', () => {

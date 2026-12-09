@@ -21,6 +21,10 @@
  * 10. Paging: `before` and `limit` not honoured, a limit past 200 taken, or a malformed one (not a whole number)
  *     taken as anything but the default of 100; the items not oldest first; the total not the thread's.
  * 11. An item carries more than its number, id, kind, time, text and sender (its session id, a field of the record).
+ * 12. (PR 4, step 4c; written before the code on 2026-12-04) A row carries no key of its project, by which the phone
+ *     sends a message to the project (`POST /api/mobile/v1/projects/:key/messages`); or a key that differs between rows
+ *     of one project, is the same for two projects, or holds the project's path, or anything a URL's path would have
+ *     to escape (a folder's name may hold any character).
  */
 import { describe, it, expect } from 'vitest';
 import type { AgentStatus } from '../../../../electron/types';
@@ -115,9 +119,9 @@ describe('the fleet a phone reads', () => {
   it('5. sends only the fields the phone shows', () => {
     const rows = state([agent('w6'), agent('lead', { role: 'orchestrator' })], [chat('c1', 'lead', { number: 1, title: 'Main' })]).threads;
     expect(Object.keys(rows.find((r) => r.id === 'w6')!).sort()).toEqual(
-      ['id', 'kind', 'lastActivity', 'model', 'name', 'project', 'provider', 'role', 'status', 'thread'].sort());
+      ['id', 'kind', 'lastActivity', 'model', 'name', 'project', 'projectKey', 'provider', 'role', 'status', 'thread'].sort());
     expect(Object.keys(rows.find((r) => r.id === 'c1')!).sort()).toEqual(
-      ['agent', 'id', 'kind', 'lastActivity', 'model', 'name', 'number', 'pinned', 'project', 'provider', 'settled', 'snoozed', 'status', 'thread'].sort());
+      ['agent', 'id', 'kind', 'lastActivity', 'model', 'name', 'number', 'pinned', 'project', 'projectKey', 'provider', 'settled', 'snoozed', 'status', 'thread'].sort());
     const text = JSON.stringify(rows);
     for (const secret of ['/opt/cli', '.worktrees', 'do the thing', 'secret-skill', 'sess-1', PROJECT]) expect(text).not.toContain(secret);
   });
@@ -139,6 +143,21 @@ describe('the fleet a phone reads', () => {
       [chat('c10', null, { lastActivityAt: '2026-12-03T10:00:00.000Z' })],
     ).threads;
     expect(rows.map((r) => r.id)).toEqual(['a2', 'c10', 'a1']);
+  });
+
+  it("12. gives each row its project's key: one per project, the same on each of its rows, never its path", () => {
+    const other = '/projects/tars web: v2';
+    const rows = state(
+      [agent('w1'), agent('w2', { projectPath: other }), agent('lead', { role: 'orchestrator' })],
+      [chat('c1', 'lead', { number: 1, title: 'Main' }), chat('c2', null)],
+    ).threads;
+    const keyOf = (id: string) => (rows.find((r) => r.id === id) as { projectKey?: unknown }).projectKey;
+    expect(new Set([keyOf('w1'), keyOf('c1'), keyOf('c2')]).size).toBe(1);
+    expect(keyOf('w2')).not.toBe(keyOf('w1'));
+    for (const r of rows) expect((r as { projectKey?: unknown }).projectKey, r.id).toMatch(/^[0-9a-f]{16}$/);
+    const text = JSON.stringify(rows);
+    expect(text).not.toContain(PROJECT);
+    expect(text).not.toContain(other);
   });
 });
 
