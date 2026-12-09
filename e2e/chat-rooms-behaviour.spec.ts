@@ -29,6 +29,11 @@ import { splitPageErrors } from './surfaces.mjs';
  *    10 s; an answer after that was thrown away, and a refused read was not
  *    sent again, so the note "The bus did not answer" stood where the rows
  *    would be until a click on retry or a message (red on 1.9.1).
+ * 5. Where you type cannot be seen, and a passive change is read out. The
+ *    composer card showed its focus as a border from line to line-strong,
+ *    1.26:1 between the two, and the head's state was a role="status" that
+ *    read out every change, an agent ending its turn included (board 6 of the
+ *    design review; red on 330ac04e52).
  *
  * Same sandbox as chat-rooms.spec.ts: the seeded journal, nothing started. The
  * statuses a test needs are set on the app's own agent map and pushed with a
@@ -184,6 +189,74 @@ test('an older message of a busy room can be scrolled back to', async () => {
   const first = (await page.getByText('filler 1:', { exact: false }).first().boundingBox())!;
 
   expect.soft(first.y, 'the first message, after scrolling to the top').toBeGreaterThanOrEqual(box.y);
+  expect.soft(splitPageErrors(pageErrors.slice(errorsBefore)).fatal, 'page errors').toEqual([]);
+});
+
+test('the composer card shows its focus, and a head says only what asks for you', async () => {
+  // Board 6 of the design review (6-la-salle.html), items 2 and 9.
+  // - The room's and Hermes's composer (ComposerCard, its card variant) showed its focus as its border going from
+  //   line to line-strong, 1.26:1 between the two states. It now takes a field's focus, the 1px accent of DESIGN.md
+  //   (Fields), as #792 gave B's row, and nothing moves.
+  // - A head's state was a role="status", read out at each passive change, in every room. One live region stays,
+  //   empty while nothing asks for the user; an error is said there (Hermes not connected, in this sandbox).
+  // Red on 330ac04e52: the border turns line-strong, not the accent, and the room's region holds its state.
+  const errorsBefore = pageErrors.length;
+  await setAgents({ c4: { status: 'running' }, a3: { status: 'running' } });
+  await page.goto(DEV_URL + '/chat', { waitUntil: 'domcontentloaded' });
+
+  // Hermes, which /chat opens on: no gateway is set in this sandbox, so it is not connected, and that is said.
+  const shell = page.locator('[data-gateway-state]');
+  await expect.poll(() => shell.getAttribute('data-gateway-state'), { timeout: 20_000, message: 'the gateway checked' }).not.toBe('checking');
+  const gateway = await shell.getAttribute('data-gateway-state');
+  const hermesHead = page.locator('[data-room-head]').filter({ hasText: 'Hermes' });
+  await expect(hermesHead).toBeVisible({ timeout: 20_000 });
+  const hermesSays = ((await hermesHead.getByRole('status').textContent()) ?? '').trim();
+
+  // A room at work: its head shows its state and says nothing of it.
+  await openRoom('orion', 'Stop there, both of you.');
+  const roomHead = page.locator('[data-room-head]').filter({ hasText: 'orion' });
+  await expect(roomHead.getByRole('status')).toHaveCount(1);
+  const roomSays = ((await roomHead.getByRole('status').textContent()) ?? '').trim();
+  const roomShows = ((await roomHead.textContent()) ?? '').trim();
+
+  // The card's border, at rest and with the focus in its field.
+  const field = page.getByRole('textbox', { name: 'Message' });
+  await expect(field).toBeEditable({ timeout: 20_000 });
+  const look = () => field.evaluate(el => {
+    const card = el.closest('[role="group"]')!;
+    const s = getComputedStyle(card);
+    const r = card.getBoundingClientRect();
+    const f = el.getBoundingClientRect();
+    return { width: s.borderTopWidth, color: s.borderTopColor, card: [r.x, r.y, r.width, r.height], field: [f.x, f.y, f.width, f.height] };
+  });
+  const accent = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--primary)';
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const atRest = await look();
+  await field.focus();
+  // Waited for, then asserted softly: on the old build the colour never comes, and the values are still recorded.
+  await expect.poll(async () => (await look()).color, { timeout: 5_000 }).toBe(accent).catch(() => {});
+  const focused = await look();
+  await stepShot(page, 'card-focus-1-orion-field-focused');
+  await field.blur();
+
+  recordValues({ cardFocus: { accent, atRest, focused }, heads: { gateway, hermesSays, roomSays, roomShows } });
+
+  expect.soft(atRest.width, 'the card\'s border at rest').toBe('1px');
+  expect.soft(atRest.color, 'the accent is send\'s alone at rest').not.toBe(accent);
+  expect.soft(focused.width, 'the card\'s border with the focus in').toBe('1px');
+  expect.soft(focused.color, 'the card takes the accent with the focus in').toBe(accent);
+  expect.soft(focused.card, 'the card does not move').toEqual(atRest.card);
+  expect.soft(focused.field, 'the field does not move').toEqual(atRest.field);
+  expect.soft(roomSays, 'a room at work announces nothing').toBe('');
+  expect.soft(roomShows, 'and still shows its state').toMatch(/relaying|at rest/);
+  expect.soft(hermesSays, 'Hermes not connected is said').toMatch(gateway === 'ok' ? /^$/ : /^not connected/);
   expect.soft(splitPageErrors(pageErrors.slice(errorsBefore)).fatal, 'page errors').toEqual([]);
 });
 

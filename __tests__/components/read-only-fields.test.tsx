@@ -275,8 +275,10 @@ describe('the Local Gateway URL row says how to type a URL, whole', () => {
     const rows = markup.split('<div data-settings-row').slice(1);
     const row = rows.find(r => r.includes('>Gateway URL</p>'));
     expect(row, 'a Gateway URL row').toBeDefined();
-    const hint = /<p data-settings-hint="[^"]*" class="([^"]*)">([^<]*)<\/p>/.exec(row!);
-    expect(hint, 'the row has a hint').not.toBeNull();
+    // The hint's tag, whatever else it carries: since #792 it has an id, which its field's aria-describedby names.
+    const hintTag = /<p\b([^>]*\sdata-settings-hint="[^"]*"[^>]*)>([^<]*)<\/p>/.exec(row!);
+    expect(hintTag, 'the row has a hint').not.toBeNull();
+    const hint = [hintTag![0], /\sclass="([^"]*)"/.exec(hintTag![1])?.[1] ?? '', hintTag![2]];
     const input = /<input\b[^>]*>/.exec(row!)![0];
     const readOnly = /\sreadonly=""/i.test(input);
     return {

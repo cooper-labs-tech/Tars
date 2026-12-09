@@ -26,7 +26,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * thread, the call whole and how long it has been open; Allow once answers it.
  * The composer is open, send waiting for words
  * (e2e/new-interface-chat-send.spec.ts sends from it). The panel says when
- * what the chat delegates shows there.
+ * what the chat delegates shows there. The field's row shows its focus, a
+ * field's accent border that moves nothing, and the head's "…" works from the
+ * keyboard (board 4 of the design review; both red on 3690e9d3ed, whose row has
+ * no border and whose menu never takes the focus).
  * Then Show earlier reads the six lines before, the first line held staying
  * where it was (after the shots of the end of the thread, which the thread
  * follows).
@@ -161,6 +164,56 @@ test('a chat\'s page reads its conversation from the transcripts, follows it liv
     await expect(composer.getByRole('textbox', { name: 'Message' })).toBeEnabled();
     await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(main.getByRole('complementary', { name: 'In this chat' }).getByText('What this chat delegates shows here.', { exact: true })).toBeVisible();
+
+    // Board 4 of the design review: the field's row shows its focus, a field's
+    // accent border (DESIGN.md, Fields), transparent at rest, and nothing moves.
+    const field = composer.getByRole('textbox', { name: 'Message' });
+    const look = () => field.evaluate(el => {
+      const row = el.parentElement!;
+      const s = getComputedStyle(row);
+      const r = row.getBoundingClientRect();
+      const f = el.getBoundingClientRect();
+      return { width: s.borderTopWidth, color: s.borderTopColor, row: [r.x, r.y, r.width, r.height], field: [f.x, f.y, f.width, f.height] };
+    });
+    const accent = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--primary)';
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    const atRest = await look();
+    expect(atRest.width).toBe('1px');
+    expect(atRest.color).toBe('rgba(0, 0, 0, 0)');
+    await field.focus();
+    await expect.poll(async () => (await look()).color, { message: 'the row takes the accent' }).toBe(accent);
+    const focused = await look();
+    expect(focused.row).toEqual(atRest.row);
+    expect(focused.field).toEqual(atRest.field);
+    seen.composerFocus = { atRest, focused, accent };
+    await stepShot(page, '01b-composer-focus');
+    await field.blur();
+
+    // Board 4's N3: the head's "…" from the keyboard (ui/menu-keys): the focus
+    // on its first item, the arrows round, End, and Escape back to the "…".
+    const more = main.locator('[data-chat-head]').getByRole('button', { name: /^More for / });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const headMenu = main.locator('[data-chat-head]').getByRole('menu', { name: /^More for / });
+    await expect(headMenu).toBeVisible();
+    const items = headMenu.getByRole('menuitem');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items.first()).toBeFocused();
+    seen.headMenu = await items.allInnerTexts();
+    await page.keyboard.press('Escape');
+    await expect(headMenu).toHaveCount(0);
+    await expect(more).toBeFocused();
 
     // Lead starts, registers its session, then works: the line at the end, and the line its transcript gains.
     await page.evaluate(() => (window as unknown as Api).electronAPI.agent.start({ id: 'lead', prompt: '' }));

@@ -84,7 +84,9 @@ describe("a room's head with a long path", () => {
 
   it('never shrinks the state, and keeps every button on one line at its size (5)', () => {
     const { all } = head();
-    const status = all.find(el => el.props.role === 'status')!;
+    // The state shown, not its live region, which is hidden (board 6, item 9: role="status" moved to a region that
+    // speaks only of what asks for the user).
+    const status = all.find(el => el.props['data-room-state'] !== undefined)!;
     expect(classes(status)).toContain('shrink-0');
     const buttons = ofType(page!.result, Button) as El[];
     expect(buttons.length).toBe(2);

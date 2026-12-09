@@ -66,7 +66,9 @@ test('the shell of the frames: six page icons named on hover, Tars first, no mad
     const menu = sidebar.getByRole('navigation', { name: 'Main menu' });
     await expect(menu).toBeVisible({ timeout: 90_000 });
     seen.menu = await menu.locator('a, button').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
-    expect(seen.menu).toEqual(MAIN);
+    // This sandbox never opened What's New: More's dot shows, and its name says it
+    // (board 2 of the design review, piece 6), while its tip still says More.
+    expect(seen.menu).toEqual(MAIN.map(name => (name === 'More' ? "More, What's New has something new" : name)));
     // On the chats page no page is current: the chat is, in the list.
     await expect(menu.locator('[aria-current]')).toHaveCount(0);
     // Each icon is named on hover.
