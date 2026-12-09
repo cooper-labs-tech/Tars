@@ -1,6 +1,7 @@
 import type { IPty } from 'node-pty';
 import type { Terminal } from 'xterm-headless';
 import type { SerializeAddon } from 'xterm-addon-serialize';
+import { pickerFooterShown } from './account-picker';
 
 /**
  * xterm-headless 5.3 and its serialize addon tell Node from a browser by
@@ -258,6 +259,11 @@ export function terminalSnapshot(pty: IPty | undefined): string | undefined {
  * Only ever a reason to hold a message (the PermissionRequest hook came 3 to
  * 648 ms after the dialog was drawn, in this PR's in-app proof), never a
  * reason to type: a dialog the hook reported stays one whatever this says.
+ *
+ * And a dialog that waits for Enter, "Enter to confirm": Claude Code 2.1.339's
+ * account picker on a resumed session ends on "Enter to confirm · Esc to
+ * exit", sends no hook at all, and its Enter, on the line selected, ends the
+ * CLI (core/account-picker.ts).
  */
 export function dialogOnScreen(pty: IPty | undefined): boolean {
   const mirror = pty && mirrors.get(pty);
@@ -268,7 +274,23 @@ export function dialogOnScreen(pty: IPty | undefined): boolean {
     const text = buffer.getLine(y)?.translateToString(true).trim() ?? '';
     if (text) rows.push(text);
   }
-  return rows.some(row => /\bEsc\s+to\s+cancel\b/.test(row)) || codexDialogOnScreen(pty) !== undefined;
+  return rows.some(row => /\bEsc\s+to\s+cancel\b/.test(row)) || pickerFooterShown([...rows].reverse()) || codexDialogOnScreen(pty) !== undefined;
+}
+
+/**
+ * The rows of what `pty`'s screen shows now, top to bottom, ends trimmed, or
+ * undefined when it has no mirror: the viewport only, never the history above
+ * it, where a dialog answered long ago still reads as one.
+ */
+export function screenRows(pty: IPty | undefined): string[] | undefined {
+  const mirror = pty && mirrors.get(pty);
+  if (!mirror) return undefined;
+  const buffer = mirror.term.buffer.active;
+  const rows: string[] = [];
+  for (let y = buffer.viewportY; y < buffer.viewportY + mirror.term.rows; y++) {
+    rows.push(buffer.getLine(y)?.translateToString(true).trimEnd() ?? '');
+  }
+  return rows;
 }
 
 /**

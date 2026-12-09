@@ -123,7 +123,8 @@ import { toLaunch } from '../../../electron/platform/launch';
 import { ptyProcesses, resetTerminalInput, writeProgrammaticInput, withdrawWaiting, writeHumanInput } from '../../../electron/core/pty-manager';
 import { resetResumeTracking, encodeProjectDirName } from '../../../electron/utils/resume-session';
 import { resetAgentRestarts } from '../../../electron/core/agent-restart';
-import { resetLaunches } from '../../../electron/core/agent-launch';
+import { resetLaunches, sessionStarting } from '../../../electron/core/agent-launch';
+import { TUI_SETTLE_MS } from '../../../electron/core/typed-task';
 import { resetAgentWatch } from '../../../electron/services/agent-watch';
 import { registerAgentRoutes } from '../../../electron/services/api-routes/agent-routes';
 import { agentGuideSection } from '../../../electron/services/agent-guide';
@@ -205,8 +206,22 @@ async function startedFromWindow(prompt: string, fields: Partial<AgentStatus> = 
   const command = commandOf(typedInto(terminal));
   // node-pty names the CLI once it runs in the terminal's foreground.
   terminal.process = agent.provider ?? 'opencode';
+  if (agent.provider !== 'claude') await comesUp(agent, terminal);
   terminal.write.mockClear();
   return { agent, terminal, command };
+}
+
+/**
+ * The CLI up as a real one comes up, for the launch window (agent-launch.ts sessionUp, 2026-12-08): seen running by
+ * that window, which is looked at every second (agents-tick.ts), its session registered where its CLI sends one, its
+ * screen drawn (gemini's field among it), then the settle a CLI that gives no other sign is given from its drawing.
+ */
+async function comesUp(agent: AgentStatus, terminal: FakePty): Promise<void> {
+  sessionStarting(agent);
+  agent.sessionRegisteredAt = new Date().toISOString();
+  for (const [listener] of terminal.onData.mock.calls) (listener as (data: string) => void)('> Type your message or @path/to/file\r\n');
+  sessionStarting(agent);
+  await vi.advanceTimersByTimeAsync(TUI_SETTLE_MS + 100);
 }
 
 function routes(): RouteApp {

@@ -29,6 +29,12 @@ import { stallOf, toolAtWork, cliProcess, parseProcesses, signOfLife, startStall
  * 5. The CLI is not found under the terminal: the shell is taken for it in an
  *    interactive terminal, where claude is the shell's child, or claude is
  *    missed where the shell exec'd it.
+ * 5b. (2026-12-08) A Qwen Code agent's CLI is never found, the pass looking for
+ *    claude: Tars counts its conversation as one to resume, and never put it to
+ *    sleep ("no-process-table", e2e/delivery-every-cli.spec.ts). Its standalone
+ *    install execs `<root>/node/bin/node <root>/lib/cli-entry.js` under
+ *    `.../qwen-code/` (its launcher, read on 0.25.2); npm's runs `node .../qwen`.
+ *    Neither is taken for another CLI, nor another CLI for it.
  * 6. ps's lines are misread: a command with spaces, a zombie, the header.
  *
  * And from the Audit's gate of #283 (2026-10-01): an agent inside a long MCP
@@ -84,6 +90,18 @@ describe('the CLI under a terminal', () => {
     // Installed by npm: node runs the claude script.
     expect(cliProcess(400, [p(400, 1, '/bin/zsh -l'), p(401, 400, '/usr/local/bin/node /usr/local/bin/claude --resume 2222')])?.pid).toBe(401);
     expect(cliProcess(500, [p(500, 1, '/bin/zsh -l'), p(501, 500, 'node build.js claude')])).toBeUndefined();
+  });
+
+  it('5b. is Qwen Code\'s, standalone or from npm, and never another CLI\'s for it', () => {
+    const standalone = [p(600, 1, '/bin/zsh -l'), p(601, 600, '/Users/x/.local/lib/qwen-code/node/bin/node /Users/x/.local/lib/qwen-code/lib/cli-entry.js --approval-mode yolo')];
+    expect(cliProcess(600, standalone, 'qwen')?.pid).toBe(601);
+    expect(cliProcess(700, [p(700, 1, '/bin/zsh -l'), p(701, 700, '/usr/local/bin/node /usr/local/bin/qwen --resume 3333')], 'qwen')?.pid).toBe(701);
+    expect(cliProcess(800, [p(800, 1, 'qwen -i task')], 'qwen')?.pid).toBe(800);
+    // Not claude's for qwen, nor qwen's for claude, nor a script that merely names it.
+    expect(cliProcess(900, [p(900, 1, '/bin/zsh -l'), p(901, 900, 'claude --resume 1111')], 'qwen')).toBeUndefined();
+    expect(cliProcess(600, standalone)).toBeUndefined();
+    expect(cliProcess(1000, [p(1000, 1, '/bin/zsh -l'), p(1001, 1000, 'node build.js qwen')], 'qwen')).toBeUndefined();
+    expect(cliProcess(1100, [p(1100, 1, '/bin/zsh -l'), p(1101, 1100, 'node /tmp/lib/cli-entry.js')], 'qwen')).toBeUndefined();
   });
 });
 

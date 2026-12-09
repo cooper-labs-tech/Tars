@@ -105,6 +105,7 @@ import {
 import { configureStatusHooks, removeLegacyHookLogs } from './services/hooks-manager';
 import { loadCatalog } from './services/model-catalog';
 import { startAgentAutosave, stopAgentAutosave, wireDialogProbe, stopStatusNotifications } from './core/agent-manager';
+import { wireAccountPicker } from './services/account-picker';
 import {
   setupMcpOrchestrator,
   setupMemoryBackends,
@@ -951,6 +952,9 @@ app.whenReady().then(async () => {
   // And nothing is typed into a dialog its CLI shows: a permission, an
   // AskUserQuestion. Its Enter would answer it (the Audit, 2026-09-24).
   wireDialogProbe();
+  // And Claude Code's account picker on a resumed conversation, which sends no
+  // hook: answered with its own copy, or the agent started over with a note.
+  wireAccountPicker();
   // And a turn ended by Esc, which sends no hook, ends here from the transcript.
   watchInterruptedTurns();
 

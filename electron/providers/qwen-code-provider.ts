@@ -34,6 +34,11 @@ export class QwenCodeProvider implements CLIProvider {
   readonly displayName = 'Qwen Code';
   readonly binaryName = 'qwen';
   readonly configDir = path.join(os.homedir(), '.qwen');
+  /**
+   * Measured on 0.25.2 (2026-12-08): what is typed before its SessionStart hooks have ended is dropped, while they
+   * run too, and its field, "Type your message or @path/to/file", is drawn about 80 ms after they end.
+   */
+  readonly takesKeys = { field: /Type your message/ };
 
   /** The user's own models (~/.qwen/settings.json modelProviders), read, never written. */
   getModels(): ProviderModel[] {

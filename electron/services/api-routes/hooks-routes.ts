@@ -33,6 +33,42 @@ function setAsideForMod(agentId: string, sessionId: string | undefined, body: { 
   return typeof body.hook === 'string' && MOD_HOOKS.has(body.hook) && modRunsSession(agentId, sessionId);
 }
 
+/**
+ * The CLI's pid each agent's last shell SessionStart named, with the session and the terminal it was for, checked
+ * against that terminal (#862, the Audit's M1). Only the shell hook's SessionStart names it (CLAUDE_PID): the state
+ * mod's names none, and for a session the mod runs the shell's is set aside, before or after the mod's registration,
+ * in the same terminal or in a new one the session resumed in. A registration takes the pid remembered for its session
+ * in its terminal, and never another session's or another terminal's. In memory only, one map for the routes'
+ * lifetime (registerHooksRoutes).
+ */
+type CliPids = Map<string, { sessionId: string; ptyId: string; pid: number }>;
+
+function rememberedCliPid(shellCliPids: CliPids, agent: AgentStatus, sessionId: string): number | undefined {
+  const known = shellCliPids.get(agent.id);
+  return known && known.sessionId === sessionId && known.ptyId === agent.ptyId ? known.pid : undefined;
+}
+
+/**
+ * A set-aside shell SessionStart's pid: remembered once its CLI is the terminal's own, checked as a registration
+ * checks it, and the agent's at once if the session already registered in that terminal.
+ */
+function keepCliPid(shellCliPids: CliPids, agent: AgentStatus, sessionId: string, cliPid: unknown): void {
+  const ptyId = agent.ptyId;
+  if (!ptyId || !/^[0-9]+$/.test(String(cliPid ?? ''))) return;
+  const pid = Number(cliPid);
+  const take = () => {
+    // Asked again once the process table answered: the terminal may have gone meanwhile.
+    if (agent.ptyId !== ptyId) return;
+    shellCliPids.set(agent.id, { sessionId, ptyId, pid });
+    if (agent.currentSessionId === sessionId && agent.sessionPtyId === ptyId) agent.sessionCliPid = pid;
+  };
+  const terminal = ptyProcesses.get(ptyId);
+  const execLaunch = terminalIsTheCli(terminal) === true;
+  const atOnce = ownCliAtOnce(terminal?.pid, cliPid, process.platform, execLaunch);
+  if (atOnce === true) take();
+  else if (atOnce === undefined) void isTerminalsOwnCli(terminal?.pid, cliPid, { execLaunch }).then((own) => { if (own) take(); });
+}
+
 /** The mod's cap on one asked field: a call whose field is longer is left to the terminal's dialog, which shows it whole. */
 const ASKED_FIELD_CAP = 2000;
 
@@ -246,6 +282,7 @@ function describeTurnFailure(message: string | undefined, kind: string | undefin
 }
 
 export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
+  const shellCliPids: CliPids = new Map();
   // POST /api/hooks/output: capture clean text output from agent transcript
   app.post('/api/hooks/output', async (req, sendJson) => {
     const { agent_id, session_id, output } = req.body as {
@@ -340,6 +377,9 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     }
 
     if (setAsideForMod(agent.id, session_id, req.body as { hook?: unknown })) {
+      // Its CLI's pid is still taken: only this post names it (the mod's engine gives none), and start-over ends a
+      // CLI on Claude Code's account picker by it (services/account-picker.ts).
+      if ((req.body as { hook?: unknown }).hook === 'SessionStart') keepCliPid(shellCliPids, agent, session_id, cli_pid);
       sendJson({ success: true, ignored: 'state-mod', agent: { id: agent.id, status: agent.status } });
       return;
     }
@@ -395,6 +435,12 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
       // What the task-start watch reads, instead of an emptied ownership field.
       agent.sessionRegisteredAt = new Date().toISOString();
       agent.sessionPtyId = agent.ptyId;
+      // The CLI's own pid, as its hook said it and as checked just above against the terminal: what a CLI stopped on
+      // Claude Code's account picker, which ignores SIGTERM, is ended by (services/account-picker.ts). The mod's post
+      // names none: it takes the one the shell hook's gave for this session in this terminal (shellCliPids).
+      const pid = /^[0-9]+$/.test(String(cli_pid ?? '')) ? Number(cli_pid) : undefined;
+      if (pid !== undefined && agent.ptyId) shellCliPids.set(agent.id, { sessionId: session_id, ptyId: agent.ptyId, pid });
+      agent.sessionCliPid = pid ?? rememberedCliPid(shellCliPids, agent, session_id);
       // Remembered separately so a restart can resume it: currentSessionId is
       // ownership and gets cleared on load, this is where the work got to.
       agent.resumableSessionId = session_id;

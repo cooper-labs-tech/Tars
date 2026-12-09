@@ -25,9 +25,33 @@
  *    it is not a usage.
  * 7. It is refused when it arrives after the Stop that ended its task: it
  *    always does (measured: 8 to 14 ms after).
+ * 8. (#862, the Audit's M1, 2026-12-09) The CLI's pid, by which start-over
+ *    kills a CLI stopped on Claude Code's account picker, is lost when the mod
+ *    runs the session: only the shell hook's SessionStart carries it (the
+ *    mod's engine gives none), and
+ *    - registered by the mod first, the shell hook's SessionStart is set aside
+ *      and its pid with it;
+ *    - registered by the shell hook first, the mod's registration of the same
+ *      session, which names no pid, wipes it;
+ *    - the same session resumed in a new terminal: the mod's record of it
+ *      outlives the old terminal, so the shell hook's SessionStart is set
+ *      aside there too, and when it lands before the mod's registration from
+ *      the new terminal, its pid has nothing to attach to yet.
+ *    Kept from a set-aside post, the pid must still not be taken:
+ *    - when it is not the terminal's own CLI (a claude run from the agent's
+ *      Bash tool posts with the agent's id and token);
+ *    - from a set-aside post of another hook than SessionStart;
+ *    - for a session that is not the agent's current one.
+ *    Nor may a registration with no pid keep a pid that is not this run's:
+ *    - a new session's;
+ *    - the same session's, registered again from another terminal;
+ *    - the old terminal's, when the process table's answer about its CLI
+ *      lands after the session's SessionStart from the new terminal (added
+ *      after the guard it tests; mutant m11 of the bench turns it red).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
+import { spawn } from 'child_process';
 
 vi.mock('../../../../electron/core/agent-manager', () => ({
   agents: new Map(),
@@ -39,6 +63,7 @@ vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: vi.fn(() => []) } }
 
 import { registerHooksRoutes } from '../../../../electron/services/api-routes/hooks-routes';
 import { agents } from '../../../../electron/core/agent-manager';
+import { ptyProcesses } from '../../../../electron/core/pty-manager';
 import { modRunsSession, modBeatFor, resetStateMod } from '../../../../electron/services/state-mod';
 import type { RouteApp, RouteContext, RouteRequest } from '../../../../electron/services/api-routes/types';
 import type { AgentStatus, AppSettings } from '../../../../electron/types';
@@ -170,6 +195,118 @@ describe('a session the mod did not register', () => {
     await register('hook', S2);
     expect(modRunsSession('a1', S2)).toBe(false);
     expect(await post('/api/hooks/status', { agent_id: 'a1', session_id: S2, status: 'running', event: 'UserPromptSubmit', current_task: 'x', hook: 'UserPromptSubmit' })).not.toMatchObject({ ignored: 'state-mod' });
+  });
+});
+
+describe("8. the CLI's pid, by which start-over ends a CLI on Claude Code's account picker (#862)", () => {
+  /** The terminal's own process: a CLI posting this pid is the terminal's at once (core/terminal-cli.ts ownCliAtOnce). */
+  const TERMINAL = 4242;
+  /** A pid no process has: its parent cannot be read, so it is not the terminal's CLI. */
+  const NESTED = 3_999_999;
+  /** The shell hook's SessionStart (hooks/session-start.sh): the only post that names the CLI, by CLAUDE_PID. */
+  const shellStart = (session = S1, pid = TERMINAL) => post('/api/hooks/status', {
+    agent_id: 'a1', session_id: session, status: 'idle', source: 'startup', hook: 'SessionStart', cli_pid: String(pid),
+  });
+  /** Long enough for the process table's answer about a pid that is not the terminal's. */
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+
+  beforeEach(() => { ptyProcesses.set('pty-1', { pid: TERMINAL, write: vi.fn(), kill: vi.fn() } as never); });
+  afterEach(() => { ptyProcesses.delete('pty-1'); ptyProcesses.delete('pty-2'); });
+
+  it('8. registered by the mod first: the shell hook\'s SessionStart, set aside, still gives the pid', async () => {
+    const a = agent();
+    await register('mod');
+    expect(a.sessionCliPid).toBeUndefined();
+    expect(await shellStart()).toMatchObject({ ignored: 'state-mod' });
+    expect(a.currentSessionId).toBe(S1);
+    expect(a.sessionCliPid).toBe(TERMINAL);
+  });
+
+  it('8. registered by the shell hook first: the mod\'s registration of the same session keeps the pid', async () => {
+    const a = agent();
+    await shellStart();
+    expect(a.sessionCliPid).toBe(TERMINAL);
+    await register('mod');
+    expect(modRunsSession('a1', S1)).toBe(true);
+    expect(a.sessionCliPid).toBe(TERMINAL);
+  });
+
+  it('8. the same session resumed in a new terminal: its shell SessionStart, set aside before the mod registers it there, gives the pid', async () => {
+    const a = agent();
+    await register('mod', S1);
+    a.ptyId = 'pty-2';
+    ptyProcesses.set('pty-2', { pid: 5151, write: vi.fn(), kill: vi.fn() } as never);
+    expect(await shellStart(S1, 5151)).toMatchObject({ ignored: 'state-mod' });
+    await register('mod', S1);
+    expect(a.sessionPtyId).toBe('pty-2');
+    expect(a.sessionCliPid).toBe(5151);
+  });
+
+  it('8. a set-aside SessionStart whose CLI is not the terminal\'s gives no pid', async () => {
+    const a = agent();
+    await register('mod');
+    await shellStart(S1, NESTED);
+    await settle();
+    expect(a.sessionCliPid).toBeUndefined();
+  });
+
+  it('8. a set-aside post of another hook gives no pid, whatever it carries', async () => {
+    const a = agent();
+    await register('mod');
+    expect(await post('/api/hooks/status', { agent_id: 'a1', session_id: S1, status: 'idle', source: 'startup', hook: 'Stop', cli_pid: String(TERMINAL) })).toMatchObject({ ignored: 'state-mod' });
+    expect(a.sessionCliPid).toBeUndefined();
+  });
+
+  it('8. a set-aside SessionStart of a session that is no longer the agent\'s gives no pid', async () => {
+    const a = agent();
+    await register('mod', S1);
+    await register('hook', S2);
+    expect(a.currentSessionId).toBe(S2);
+    expect(await shellStart(S1)).toMatchObject({ ignored: 'state-mod' });
+    expect(a.sessionCliPid).toBeUndefined();
+  });
+
+  it('8. a registration with no pid keeps none of a new session\'s', async () => {
+    const a = agent();
+    await shellStart(S1);
+    expect(a.sessionCliPid).toBe(TERMINAL);
+    await register('mod', S2);
+    expect(a.currentSessionId).toBe(S2);
+    expect(a.sessionCliPid).toBeUndefined();
+  });
+
+  // No process table is read on Windows (ownCliAtOnce answers at once there), so there is no late answer to race.
+  it.skipIf(process.platform === 'win32')('8. the process table\'s late answer about the old terminal\'s CLI does not replace the new terminal\'s pid', async () => {
+    const a = agent();
+    // The old terminal is this test's process, and its CLI a child of it: only the process table can tell.
+    ptyProcesses.set('pty-1', { pid: process.pid, write: vi.fn(), kill: vi.fn() } as never);
+    const oldCli = spawn('sleep', ['30'], { stdio: 'ignore' });
+    try {
+      await register('mod', S1);
+      expect(await shellStart(S1, oldCli.pid!)).toMatchObject({ ignored: 'state-mod' });
+      // Before the table answers: the session resumes in a new terminal, and its SessionStart lands first.
+      a.ptyId = 'pty-2';
+      ptyProcesses.set('pty-2', { pid: 5151, write: vi.fn(), kill: vi.fn() } as never);
+      expect(await shellStart(S1, 5151)).toMatchObject({ ignored: 'state-mod' });
+      // One `ps` read, given room on a loaded machine.
+      await new Promise((r) => setTimeout(r, 2000));
+      await register('mod', S1);
+      expect(a.sessionPtyId).toBe('pty-2');
+      expect(a.sessionCliPid).toBe(5151);
+    } finally {
+      oldCli.kill('SIGKILL');
+    }
+  });
+
+  it('8. a registration with no pid keeps none of the same session\'s in another terminal', async () => {
+    const a = agent();
+    await shellStart(S1);
+    expect(a.sessionCliPid).toBe(TERMINAL);
+    a.ptyId = 'pty-2';
+    ptyProcesses.set('pty-2', { pid: 5151, write: vi.fn(), kill: vi.fn() } as never);
+    await register('mod', S1);
+    expect(a.sessionPtyId).toBe('pty-2');
+    expect(a.sessionCliPid).toBeUndefined();
   });
 });
 

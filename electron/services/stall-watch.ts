@@ -88,11 +88,23 @@ const isCodex = (command: string) => {
 };
 
 /**
- * The CLI process of a terminal, claude's unless `binary` says codex's (the sleep pass, 2.0.4): the terminal's own
- * process when the shell exec'd it, else the first under it.
+ * A Qwen Code process: its binary, node running npm's script (`node .../qwen`), or its standalone install's own node
+ * running its entry, `<root>/node/bin/node <root>/lib/cli-entry.js` under a `qwen-code` folder (its launcher, 0.25.2).
  */
-export function cliProcess(terminalPid: number, procs: Proc[], binary: 'claude' | 'codex' = 'claude'): Proc | undefined {
-  const isCli = binary === 'codex' ? isCodex : isClaude;
+const isQwen = (command: string) => {
+  const [first, second] = command.split(/\s+/);
+  const [firstName, secondName] = [first, second].map(word => path.basename(word ?? ''));
+  return firstName === 'qwen'
+    || (firstName === 'node' && (secondName === 'qwen' || /\/qwen-code\/lib\/cli-entry\.js$/.test(second ?? '')));
+};
+
+/**
+ * The CLI process of a terminal, claude's unless `binary` says codex's (the sleep pass, 2.0.4) or Qwen Code's
+ * (2026-12-08: never found until then, a Qwen Code agent was never put to sleep): the terminal's own process when the
+ * shell exec'd it, else the first under it.
+ */
+export function cliProcess(terminalPid: number, procs: Proc[], binary: 'claude' | 'codex' | 'qwen' = 'claude'): Proc | undefined {
+  const isCli = binary === 'codex' ? isCodex : binary === 'qwen' ? isQwen : isClaude;
   const queue = procs.filter(proc => proc.pid === terminalPid);
   for (let i = 0; i < queue.length && i < 64; i++) {
     if (isCli(queue[i].command)) return queue[i];

@@ -126,6 +126,14 @@ export interface CLIProvider {
   /** With taskTypedAfterLaunch: the text a launch types in for this task ('' for none). */
   typedTask?(params: Pick<InteractiveCommandParams, 'prompt' | 'skills' | 'isSuperAgent'>): string;
 
+  /**
+   * When this CLI, just launched, takes typed keys: what a message sent while it starts waits for
+   * (core/agent-launch.ts sessionUp). `'running'`: as soon as its process runs. `{ field }`: once its session
+   * registered (its SessionStart) and its input field, this text, is drawn among the last rows of its screen.
+   * Absent: its SessionStart for the CLIs with Claude Code's hooks (the claude binary), else a settle once it runs.
+   */
+  readonly takesKeys?: 'running' | { field: RegExp };
+
   /** Build command string for quick one-shot prompts */
   buildOneShotCommand(params: OneShotCommandParams): string;
 

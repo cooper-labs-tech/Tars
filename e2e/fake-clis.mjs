@@ -51,8 +51,11 @@ export const FAKE_KINDS = {
 /**
  * Writes the stand-ins into <home>/bin: one executable per kind (and codex's, which runs e2e/fake-codex.mjs).
  * Returns the path of each, by kind. Logs go to <home>/fake-cli.jsonl and <home>/fake-codex.jsonl.
+ *
+ * `readiness`: each stand-in drops what is typed into it before its interactive screen takes keys, as its real CLI
+ * does (READY, below), and logs each drop. Off, every stand-in takes keys from its start (the matrix's specs).
  */
-export function writeFakeClis(home, kinds = [...Object.keys(FAKE_KINDS), 'codex'], { delegateTimeoutS } = {}) {
+export function writeFakeClis(home, kinds = [...Object.keys(FAKE_KINDS), 'codex'], { delegateTimeoutS, readiness } = {}) {
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   const paths = {};
@@ -70,6 +73,7 @@ export function writeFakeClis(home, kinds = [...Object.keys(FAKE_KINDS), 'codex'
       `process.env.FAKE_CLI_KIND = ${JSON.stringify(kind)};`,
       `process.env.FAKE_CLI_LOG = ${JSON.stringify(path.join(home, 'fake-cli.jsonl'))};`,
       ...(delegateTimeoutS ? [`process.env.FAKE_DELEGATE_TIMEOUT_S = '${delegateTimeoutS}';`] : []),
+      ...(readiness ? ["process.env.FAKE_READINESS = '1';"] : []),
       `import(${JSON.stringify(path.join(HERE, 'fake-clis.mjs'))}).then((m) => m.run());`,
       '',
     ].join('\n'), { mode: 0o755 });
@@ -108,8 +112,28 @@ function addTomlServer(file, name, command, args) {
 
 const GEMINI_REDACTED = /TOKEN|SECRET|PASSWORD|KEY|AUTH|CREDENTIAL/i;
 
+/**
+ * When each CLI's interactive screen takes typed keys, with `readiness` on (writeFakeClis). Keys typed earlier are
+ * lost, as measured on qwen; the others keep them:
+ * - claude: at once. Measured on 2.1.339 (2026-12-08): a marker typed 0 ms after the start is in its field.
+ * - qwen-code: once its field is drawn, about 80 ms after its SessionStart hooks end, "Type your message or
+ *   @path/to/file". Measured on 0.25.2 (2026-12-08): typed at 1000 ms, before SessionStart (1993 ms), lost; typed
+ *   while a SessionStart hook still ran (1753 ms, hook 1635 to 2692 ms), lost; after it, kept; the field drawn at 2828
+ *   and 3450 ms for hooks ending at 2751 and 3368 ms.
+ * - gemini: as qwen-code, its fork, with the same field. Assumed, not measured: not installed here.
+ * - opencode, pi, grok, amp: BOOT_MS after the start. Assumed, not measured: not installed here, and amp and grok
+ *   reach no prompt without a login or a key.
+ * codex's is e2e/fake-codex.mjs: at once, at its prompt (measured on 0.163).
+ */
+const READY = { claude: 'at-once', 'qwen-code': 'field', gemini: 'field', opencode: 'boot', pi: 'boot', grok: 'boot', amp: 'boot' };
+const BOOT_MS = 1200;
+const FIELD = '> Type your message or @path/to/file';
+
 export async function run() {
   const kind = process.env.FAKE_CLI_KIND;
+  const startedAt = Date.now();
+  const readiness = process.env.FAKE_READINESS === '1' ? READY[kind] ?? 'at-once' : 'at-once';
+  let ready = readiness === 'at-once';
   const spec = FAKE_KINDS[kind];
   const argv = process.argv.slice(2);
   const HOME = process.env.HOME || '';
@@ -447,7 +471,7 @@ export async function run() {
   }
 
   async function turn(text) {
-    log({ turn: true, text: text.slice(-600) });
+    log({ turn: true, text: text.slice(-600), head: text.slice(0, 300) });
     if (kind === 'gemini') hook('BeforeAgent', { prompt: text });
     else hook('UserPromptSubmit', { prompt: text, permission_mode: permissionMode });
     record('user', text);
@@ -492,7 +516,12 @@ export async function run() {
   }
   if (question === 'trust') out('\nDo you trust the files in this folder?\n> 1. Yes, proceed\n  2. No, exit\n');
   else if (question === 'api-key') out('\nDetected a custom API key in your environment\nDo you want to use this API key?\n  1. Yes\n> 2. No (recommended)\n');
+  else if (readiness === 'field') out(`${kind} stand-in starting\n`);
   else out(`${kind} stand-in ready\n> `);
+  // Its screen takes keys (READY): the SessionStart hooks above have run, and keys typed while they ran, queued until
+  // now, are read and dropped before the field is drawn.
+  if (readiness === 'field') setTimeout(() => { ready = true; log({ ready: true }); out(`${FIELD}\n`); }, 80);
+  else if (readiness === 'boot') setTimeout(() => { ready = true; log({ ready: true }); }, Math.max(0, BOOT_MS - (Date.now() - startedAt)));
   if (opts.prompt && !question) queue(opts.prompt);
   else if (opts.prompt) log({ lost: 'the first prompt went to the question', question });
 
@@ -523,6 +552,7 @@ export async function run() {
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdin.on('data', (chunk) => {
     let data = chunk.toString('utf8');
+    if (!ready) { log({ dropped: data.slice(0, 120), afterMs: Date.now() - startedAt }); return; }
     if (dialog) {
       if (/[1y\r]/.test(data)) { const d = dialog; dialog = null; d(true); }
       else if (/[2n\x1b]/.test(data)) { const d = dialog; dialog = null; d(false); }

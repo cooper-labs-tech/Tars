@@ -39,6 +39,8 @@ export class CodexProvider implements CLIProvider {
   readonly displayName = 'Codex CLI';
   readonly binaryName = 'codex';
   readonly configDir = codexHome();
+  /** Measured on 0.163 (2026-12-08): what is typed 0 ms after its start is in its composer. */
+  readonly takesKeys = 'running' as const;
 
   /** The account's models from codex's own list, else the floor above. */
   getModels(): ProviderModel[] {

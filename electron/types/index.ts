@@ -297,6 +297,9 @@ export interface AgentStatus {
    *  over from a session that died with an older pty", which look identical
    *  on the agent otherwise. */
   sessionPtyId?: string;
+  /** The pid of the CLI whose session registered last, as its SessionStart hook sent it (Claude Code's CLAUDE_PID)
+   *  and the registration checked against the terminal; read only with sessionPtyId still the agent's ptyId. */
+  sessionCliPid?: number;
   /**
    * A task handed to a session that has not started a turn yet, cleared the
    * moment one starts. If none does within the bound, the task is typed into
@@ -310,8 +313,27 @@ export interface AgentStatus {
    *  which a CLI still running its hooks never says. Read by the delivery check (core/delivery-proof.ts). */
   idlePromptAt?: string;
   /** Why the agent is 'waiting': 'permission' = blocking permission dialog
-   *  (auto-continue must NOT type into it), 'idle' = waiting for next prompt. */
+   *  (auto-continue must NOT type into it), 'idle' = waiting for next prompt,
+   *  'account' = Claude Code's account picker, on a conversation another
+   *  Claude account started (services/account-picker.ts). */
   waitingReason?: string;
+  /**
+   * The last time the agent's CLI stopped on Claude Code's account picker, and
+   * what Tars did about it (services/account-picker.ts): `copying` while it
+   * answers with Claude Code's own copy, `copied` once the copy's session took
+   * over (`copy`), `new-conversation` when it started the agent over on a new
+   * conversation opening with a note, `failed` when that start failed. `from`
+   * is Tars's name for the account the conversation was started on, null for
+   * one Tars does not have. Never an address. Saved, for the window to read.
+   */
+  accountPicker?: {
+    since: string;
+    session: string;
+    from: string | null;
+    outcome: 'copying' | 'copied' | 'new-conversation' | 'failed';
+    copy?: string;
+    at?: string;
+  };
   /** What the agent started that still runs while it has no live session (services/born-watch.ts, 2.0.5): its
    *  processes found by their birth tag and its containers labelled `tars.agent=<id>`, since when they were first
    *  seen so, and when the project's orchestrator was told (once, an hour on). Never ended by Tars: said. Saved. */

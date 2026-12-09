@@ -81,10 +81,15 @@ export interface SleepFacts {
   fieldInUse: boolean;
   procs: Proc[] | undefined;
   terminalPid: number | undefined;
-  /** Which CLI runs in the terminal, as the process table names it: claude, unless codex (2.0.4). */
-  binary?: 'claude' | 'codex';
+  /** Which CLI runs in the terminal, as the process table names it: claude, unless codex (2.0.4) or Qwen Code. */
+  binary?: 'claude' | 'codex' | 'qwen';
   /** What it started that runs outside its terminal's tree (bornOutsideOf); undefined where it cannot be read (Windows). */
   bornOutside?: number[];
+}
+
+/** The CLI the process table is searched for: Qwen Code was searched as claude, never found, never put to sleep. */
+function binaryOf(binaryName: string): 'claude' | 'codex' | 'qwen' {
+  return binaryName === 'codex' ? 'codex' : binaryName === 'qwen' ? 'qwen' : 'claude';
 }
 
 function atRest(agent: SleepFacts['agent']): boolean {
@@ -165,7 +170,7 @@ export function factsOf(agent: AgentStatus, procs: Proc[] | undefined, now: numb
     fieldInUse: !!terminal && !!fieldInUse(terminal),
     procs,
     terminalPid: terminal?.pid,
-    binary: getProvider(agent.provider).binaryName === 'codex' ? 'codex' : 'claude',
+    binary: binaryOf(getProvider(agent.provider).binaryName),
     bornOutside: bornOutsideOf(agent.id, terminal?.pid, procs, born),
   };
 }

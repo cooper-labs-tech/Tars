@@ -24,6 +24,12 @@ export class GeminiProvider implements CLIProvider {
   readonly displayName = 'Gemini CLI';
   readonly binaryName = 'gemini';
   readonly configDir = path.join(os.homedir(), '.gemini');
+  /**
+   * As Qwen Code, its fork, measured on 0.25.2: its session (its SessionStart registers it), then its field
+   * "Type your message or @path/to/file". Assumed, not measured (not installed where this was written): a field
+   * that reads otherwise costs a message FIELD_WAIT_MS of wait, no more (core/agent-launch.ts).
+   */
+  readonly takesKeys = { field: /Type your message/ };
 
   getModels(): ProviderModel[] {
     return [

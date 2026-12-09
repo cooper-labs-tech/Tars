@@ -7,6 +7,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'An agent woken on a conversation that another Claude account started no longer stops on Claude Code\'s account question with its task never run. When that account is one of yours in Tars, Tars answers with Claude Code\'s own copy: the conversation (its last summary and every message since) goes on, on the account the agent runs on, the original stays with the other account, and the task runs. When it is not, Tars starts the agent on a new conversation that opens with a note: who it is, where it works, its last answer there, then its task. Nothing is typed into the question meanwhile, and the agent reads waiting on it.',
+      'A message sent to an agent while its CLI starts is typed once that CLI takes keys, whichever CLI it is. Qwen Code dropped what was typed before its field came up, and Tars typed too soon: it now waits for that field, Gemini CLI for the same field, and OpenCode, Pi, Grok and Amp for their screen to settle. A message never goes into Amp before the task Tars types into it at its start.',
+      'A Qwen Code agent with no turn for 30 minutes is now put to sleep and woken on its own conversation, as Claude Code and codex agents are.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',
