@@ -7,7 +7,7 @@ import {
   ArrowDownToLine, CalendarClock, Ellipsis, FolderPlus, House, LayoutGrid, Search, Settings, SquareKanban, SquarePen, X,
 } from 'lucide-react';
 import { ChatList } from './ChatList';
-import { BrandGrid } from '@/components/Brand';
+import { BrandGrid, BrandWordmark } from '@/components/Brand';
 import { useWhatsNewBadge } from '@/hooks/useWhatsNewBadge';
 import { useAppPathname } from '@/hooks/useAppPathname';
 import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
@@ -133,7 +133,7 @@ export default function NewSidebar({ onOpenPage, openPage }: { onOpenPage: (id: 
     <aside aria-label="Sidebar" className="fixed left-0 top-0 h-screen w-[264px] bg-background flex flex-col gap-4 pt-6 px-3 z-50">
       <div className="window-drag flex items-center gap-3 h-9 pl-3 pr-1 shrink-0">
         <BrandGrid />
-        <span className="font-serif text-[28px] leading-none text-foreground">Tars</span>
+        <BrandWordmark />
         <span className="flex-1" />
         <button
           type="button"

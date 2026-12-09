@@ -86,8 +86,7 @@ export default function TrayPanel() {
       {/* Header - brand mark on the left, running count on the right */}
       <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3 flex-shrink-0">
         <Brand
-          markClassName="w-2.5 h-2.5"
-          wordmarkClassName="font-serif text-base text-foreground"
+          wordmarkClassName="font-sans font-semibold text-base text-foreground"
           gapClassName="gap-2"
         />
         {runningCount > 0 && (

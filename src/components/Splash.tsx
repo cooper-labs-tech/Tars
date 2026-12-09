@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { BRAND_NAME } from '@/components/Brand';
+import { BrandWordmark } from '@/components/Brand';
 import type { ElectronAPI } from '@/types/electron';
 
 /**
@@ -154,7 +154,7 @@ export function Splash({ onDone }: { onDone?: () => void }) {
     >
       <SquareGrid filled={filled} size={56} />
 
-      <span className="font-serif text-4xl text-foreground">{BRAND_NAME}</span>
+      <BrandWordmark className="text-4xl" />
 
       <span className="font-mono text-[11px] text-muted-foreground">
         {waitingOn.label}

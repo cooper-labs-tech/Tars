@@ -245,7 +245,7 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-3 mb-4">
-                <BrandMark className="w-3 h-3" />
+                <BrandMark />
                 <div>
                   <h3 className="font-semibold text-foreground">Update Available</h3>
                   <p className="text-sm text-muted-foreground">

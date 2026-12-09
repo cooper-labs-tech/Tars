@@ -42,7 +42,7 @@ function ChatsPageInner() {
     <div className="h-[calc(100vh-92px)] flex flex-col">
       <PageHeader title="Chats" subtitle="A conversation with the orchestrator of a project, on one topic." />
       <div className="flex-1 min-h-0 border border-border bg-card flex flex-col items-center justify-center gap-3 pb-[60px]">
-        <BrandMark className="w-2.5 h-2.5" />
+        <BrandMark />
         <h2 className="font-serif text-[22px] leading-[1.15] text-foreground">No chats yet</h2>
         <p className="max-w-[460px] text-center text-[12.5px] leading-[1.5] text-text-secondary">
           A project gets its chat Main once it has an orchestrator. Meanwhile, talk to Tars, all projects.

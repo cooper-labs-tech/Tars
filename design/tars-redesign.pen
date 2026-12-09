@@ -8791,9 +8791,10 @@
           "fill": "#F5F4F2",
           "content": "Tars",
           "lineHeight": 1.1,
-          "fontFamily": "$font-display",
-          "fontSize": 32,
-          "fontWeight": "normal"
+          "fontFamily": "Geist",
+          "fontSize": 36,
+          "fontWeight": "600",
+          "letterSpacing": -0.3
         },
         {
           "type": "text",
@@ -9003,9 +9004,10 @@
           "fill": "#F5F4F2",
           "content": "Tars",
           "lineHeight": 1.1,
-          "fontFamily": "$font-display",
-          "fontSize": 32,
-          "fontWeight": "normal"
+          "fontFamily": "Geist",
+          "fontSize": 36,
+          "fontWeight": "600",
+          "letterSpacing": -0.3
         },
         {
           "type": "text",
@@ -9214,9 +9216,10 @@
           "fill": "#F5F4F2",
           "content": "Tars",
           "lineHeight": 1.1,
-          "fontFamily": "$font-display",
-          "fontSize": 32,
-          "fontWeight": "normal"
+          "fontFamily": "Geist",
+          "fontSize": 36,
+          "fontWeight": "600",
+          "letterSpacing": -0.3
         },
         {
           "type": "text",
@@ -9425,9 +9428,10 @@
           "fill": "#F5F4F2",
           "content": "Tars",
           "lineHeight": 1.1,
-          "fontFamily": "$font-display",
-          "fontSize": 32,
-          "fontWeight": "normal"
+          "fontFamily": "Geist",
+          "fontSize": 36,
+          "fontWeight": "600",
+          "letterSpacing": -0.3
         },
         {
           "type": "text",
