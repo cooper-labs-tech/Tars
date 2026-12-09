@@ -51,6 +51,20 @@
  * mutant, red first, or failing before the grace, they outlived the run: two
  * from #303's bench were still running 43 h on, and QA ended one at 17 h.
  * 13. A test leaves a stand-in, or what it started, running after it ends.
+ *
+ * And from the Audit's I-1 on #740 (02/12): the probe ended its claude with a
+ * function of its own, which signalled the group's id whenever it was called:
+ * at the close, after the grace, at the quit, whatever had become of claude.
+ * Once Node has read claude's exit, its id is free, and the system may hand it
+ * to another group, an agent's shell included (the Audit's M1 on #740). The
+ * other probes (version, auth, execCli) end their group once, at the exit, and
+ * never signal it after (core/version-probe.ts watchProbe and endProbe).
+ * 14. A claude that exits without answering, while a descendant that left its
+ *     group (setsid, a daemon) holds its output, is waited for until that
+ *     descendant lets go, and its group's id is then signalled.
+ * 15. A claude that answered and exits, while such a descendant holds its
+ *     output, stays among the running, and its group's id is signalled at the
+ *     grace's end or at the quit.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
@@ -161,6 +175,7 @@ describe.skipIf(claudeAccountsNotPorted())('a probe of the real protocol, agains
   let dir: string;
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-usage-probe-')); });
   afterEach(() => {
+    vi.restoreAllMocks();
     // 13. Whatever the code under test did, each test ends what it started: every
     // process whose argv names this test's own folder (the stand-in, and what it
     // spawned), by PID, before the folder goes.
@@ -280,6 +295,69 @@ describe.skipIf(claudeAccountsNotPorted())('a probe of the real protocol, agains
     await expect(probeUsage(bin, process.env, 15_000)).rejects.toThrow(/exited/);
     expect(Date.now() - began).toBeLessThan(5000);
   });
+
+  /** A descendant that leaves claude's group (setsid) and holds its output for `ms`. */
+  const holder = (ms: number) => `const holder = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${ms})', __filename + '.holder'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] });
+    holder.unref();
+    fs.writeFileSync(__filename + '.pid', String(process.pid));`;
+
+  /** Every signal sent to a negative id (a group) from now on, with when. */
+  function groupSignals(): Array<{ pid: number; at: number }> {
+    const sent: Array<{ pid: number; at: number }> = [];
+    const kill = process.kill.bind(process);
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
+      if (pid < 0) sent.push({ pid, at: Date.now() });
+      return kill(pid, signal);
+    });
+    return sent;
+  }
+
+  /** When the stand-in's id stopped answering: Node has read its exit by then, and its exit handlers have run. */
+  async function exitOf(bin: string): Promise<{ pid: number; at: number }> {
+    for (const until = Date.now() + 10_000; Date.now() < until && !fs.existsSync(`${bin}.pid`);) await new Promise(r => setTimeout(r, 50));
+    const pid = Number(fs.readFileSync(`${bin}.pid`, 'utf8'));
+    const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } };
+    for (const until = Date.now() + 10_000; Date.now() < until && !gone();) await new Promise(r => setTimeout(r, 50));
+    expect(gone(), 'the stand-in never exited').toBe(true);
+    return { pid, at: Date.now() };
+  }
+
+  it('14. a claude that exits without answering, while what left its group holds its output, settles then, and its group is never signalled after', async () => {
+    vi.resetModules();
+    const probe = await import('../../../electron/services/claude-accounts/usage-probe');
+    const bin = standIn(`function onRequest() {
+    ${holder(8000)}
+    process.exit(3);
+    }`);
+    const sent = groupSignals();
+    // Its end read from the start: it may come while the test still waits for the stand-in's exit.
+    const asked = probe.probeUsage(bin, process.env, 15_000).then(() => 'answered', (err: Error) => err.message);
+    const exited = await exitOf(bin);
+    const outcome = await Promise.race([
+      asked,
+      new Promise(resolve => setTimeout(() => resolve('still waiting'), 2_000)),
+    ]);
+    expect(outcome).toMatch(/exited/);
+    probe.endUsageProbes();
+    await new Promise(r => setTimeout(r, 300));
+    expect(sent.filter(s => s.pid === -exited.pid && s.at >= exited.at)).toEqual([]);
+  }, 30_000);
+
+  it('15. a claude that answered and exits, while what left its group holds its output, is never signalled after, at the grace or the quit', async () => {
+    vi.resetModules();
+    const probe = await import('../../../electron/services/claude-accounts/usage-probe');
+    const bin = standIn(`${answers}
+    ${holder(10_000)}
+    process.stdin.on('end', () => process.exit(0));`);
+    const sent = groupSignals();
+    await expect(probe.probeUsage(bin, process.env)).resolves.toMatchObject({ available: true });
+    const exited = await exitOf(bin);
+    // Past the 3 s grace, then the quit.
+    await new Promise(r => setTimeout(r, 4_000));
+    probe.endUsageProbes();
+    await new Promise(r => setTimeout(r, 300));
+    expect(sent.filter(s => s.pid === -exited.pid && s.at >= exited.at)).toEqual([]);
+  }, 30_000);
 
   it('8. starts nothing during the quit', async () => {
     vi.resetModules();

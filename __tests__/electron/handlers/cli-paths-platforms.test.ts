@@ -87,6 +87,20 @@ vi.mock('child_process', () => ({
   },
 }));
 
+// The login shell goes through execCli (a spawn in a group of its own, ended at its time and at the quit): it answers
+// from the same table, in the same order, so no real shell of the user's runs.
+vi.mock('../../../electron/providers/cli-exec', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../electron/providers/cli-exec')>();
+  return {
+    ...mod,
+    execCli: async (file: string, args: readonly string[], opts: unknown) => {
+      const out = answer(file, [...args], opts);
+      if (out === undefined) throw new Error(`${file} ${args.join(' ')}: not found`);
+      return { stdout: out, stderr: '' };
+    },
+  };
+});
+
 async function register() {
   const mod = await import('../../../electron/handlers/cli-paths-handlers');
   mod.registerCLIPathsHandlers({ getAppSettings: () => ({}) as never, setAppSettings: () => {}, saveAppSettings: () => {} });

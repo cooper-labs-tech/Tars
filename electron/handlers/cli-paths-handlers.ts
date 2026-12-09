@@ -3,15 +3,14 @@ import { defaultShell } from '../utils/default-shell';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { exec, execFile } from 'child_process';
+import { exec } from 'child_process';
 import { promisify } from 'util';
 import type { AppSettings, CLIPaths } from '../types';
 import { dataPath } from '../constants';
 import { getPath, joinPathEntries, pathEntries, realFs, type Env, type FsProbe } from '../platform';
-import { findWindowsCli, windowsCliDirs, windowsCliFile, windowsGcloudDirs, type CliLookup } from '../providers/cli-exec';
+import { execCli, findWindowsCli, windowsCliDirs, windowsCliFile, windowsGcloudDirs, type CliLookup } from '../providers/cli-exec';
 
 const execAsync = promisify(exec);
-const execFileAsync = promisify(execFile);
 
 // Shared config file path that MCP can read
 const CLI_PATHS_CONFIG_FILE = dataPath('cli-paths.json');
@@ -50,9 +49,14 @@ async function detectCLIPaths(savedPaths?: Partial<CLIPaths>): Promise<DetectedP
   let shellPath = process.env.PATH || '';
   try {
     // The user's shell as a file and its script as an argument: $SHELL is
-    // never parsed by another shell.
+    // never parsed by another shell. Through execCli, in a group of its own:
+    // ended with what its rc files started at its time and at the quit
+    // (endCliProbes), never started once the quit has begun. execFile's timeout
+    // sent SIGTERM to the shell alone, which an interactive zsh ignores, and
+    // its timer died with the app. An rc file that asks something reads the
+    // end of its input, not a pipe nobody writes to.
     const shell = defaultShell();
-    const { stdout } = await execFileAsync(shell, ['-ilc', 'echo $PATH'], { timeout: 5000 });
+    const { stdout } = await execCli(shell, ['-ilc', 'echo $PATH'], { encoding: 'utf-8', timeout: 5000 });
     if (stdout.trim()) {
       shellPath = stdout.trim();
     }

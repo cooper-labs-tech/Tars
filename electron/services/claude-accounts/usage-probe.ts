@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'child_process';
 import type { ClaudeAccountWindow } from '../../types';
 import { refuseWhileQuitting } from '../../core/quit-state';
+import { endProbe, watchProbe } from '../../core/version-probe';
 import { accountEnv } from './auth';
 import { buildFullPath } from '../../utils/path-builder';
 
@@ -102,18 +103,11 @@ export function usageProbeEnv(configDir: string | null, base: NodeJS.ProcessEnv 
   return env;
 }
 
-/** The probe's whole group, then the probe itself should it have left it. */
-function end(child: ChildProcess): void {
-  if (child.pid === undefined) return;
-  try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
-  try { child.kill('SIGKILL'); } catch { /* already gone */ }
-}
-
 const running = new Set<ChildProcess>();
 
 /** Ends every probe still running. For the quit. */
 export function endUsageProbes(): void {
-  for (const child of running) end(child);
+  for (const child of running) endProbe(child);
   running.clear();
 }
 
@@ -129,7 +123,10 @@ export function probeUsage(binary: string, env: NodeJS.ProcessEnv, timeoutMs = P
     return Promise.reject(err);
   }
   return new Promise((resolve, reject) => {
-    // detached: a group of its own, which end() signals whole.
+    // detached: a group of its own, which endProbe() signals whole while claude
+    // runs, and watchProbe() once at its exit, never after (the Audit's I-1 on
+    // #740: its id may be another group's by then). Not on Windows, where it
+    // would open a console of its own and taskkill ends the tree.
     // No settings and no MCP server of the account's: a probe is one control
     // request, and a whole session ran the account's SessionStart hooks (Tars's
     // session-start.sh then asked Hermes for memory) and started its MCP
@@ -139,8 +136,9 @@ export function probeUsage(binary: string, env: NodeJS.ProcessEnv, timeoutMs = P
       '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--strict-mcp-config', '--setting-sources', '',
     ], {
-      env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
+      env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
     });
+    watchProbe(child);
     running.add(child);
     const requestId = `tars-usage-${Date.now()}`;
     let settled = false;
@@ -150,16 +148,18 @@ export function probeUsage(binary: string, env: NodeJS.ProcessEnv, timeoutMs = P
       clearTimeout(timer);
       if (err) {
         running.delete(child);
-        end(child);
+        endProbe(child);
         reject(err);
         return;
       }
       // It answered: its input closed, claude exits by itself and removes what
       // it registered on start (~/.claude/sessions/<pid>.json, its key and
       // /tmp/cc-socks/<pid>.sock), which a SIGKILL left behind, 144 a day per
-      // account (QA's gate: out in 0.57 s, all three gone). One still there
+      // account (QA's gate: out in 0.57 s, all three gone). One still running
       // after the grace is ended, group and all; the quit ends it meanwhile.
-      const grace = setTimeout(() => { running.delete(child); end(child); }, CLOSE_GRACE_MS);
+      // One that exited is never signalled again: its group was ended at its
+      // exit, and a descendant that left it holds its output 200 ms at most.
+      const grace = setTimeout(() => { running.delete(child); endProbe(child); }, CLOSE_GRACE_MS);
       child.once('close', () => { clearTimeout(grace); running.delete(child); });
       child.stdin?.end();
       resolve(usage!);
