@@ -1171,8 +1171,11 @@ function skeletons(line: string): string[] {
  * one letter the fold did not know (the Audit's recheck of #240). A line
  * that only uses the words, "Message from QA was good", is quoted too, which
  * changes nothing a reader needs.
+ *
+ * Exported for the agent's inbox, which keeps a message's body as the terminal
+ * got it (services/agent-inbox-recorder.ts; the Audit's M3 on #713).
  */
-function quoteSenderLookAlikes(data: string): string {
+export function quoteSenderLookAlikes(data: string): string {
   return data.replace(/^[^\n\u2028\u2029]*/gm, line => (skeletons(line).some(spelt => spelt.startsWith('messagefrom') || spelt.includes(OWNER_MARK_SPELT)) ? `> ${line}` : line));
 }
 

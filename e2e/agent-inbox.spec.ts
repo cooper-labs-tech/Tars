@@ -21,7 +21,12 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * c. X's terminal token, the shared token, and a delegated run's token of W read nothing of W's inbox (C9);
  * d. the window lists it for W over IPC (agent.inbox), typed into W's session, read twice by that session; X's inbox
  *    holds nothing of it.
- * Red on #656's head (58731d745): no inbox, no inbox_read, no agent.inbox.
+ * e. (the Audit's M1 on #713) Z, asleep, is woken by Lead's send_message: the message is its session's prompt, never
+ *    typed, and Z's inbox_read returns it all the same, as the prompt its session started on; and again on a second
+ *    read, though Z's stand-in registers no session (M2: kept on Z's terminal);
+ * f. (M3) each body comes back between a "BODY <mark>" and an "END <mark>" line, the mark that read's alone.
+ * Red on #656's head (58731d745): no inbox, no inbox_read, no agent.inbox. Steps e and f red on #713's a5d5b9d9a5:
+ * Z's inbox empty, no frame.
  * The artefact: values.json (the bytes W received, the tool's answers, the HTTP refusals, the window's listing).
  */
 
@@ -33,7 +38,18 @@ const RECORDER = (file: string) => [
   '',
 ].join('\n');
 
-type Entry = { state: string; header: string; text: string; typedIntoSession?: string; reads: Array<{ session: string }> };
+type Entry = {
+  state: string; header: string; text: string; typedIntoSession?: string; typedIntoTerminal?: string; launch?: boolean;
+  reads: Array<{ session: string }>;
+};
+
+/** inbox_read's answer cut at its frames (the Audit's M3 on #713): each message's header, status line and body. */
+function framesOf(out: string): Array<{ header: string; status: string; body: string }> {
+  const mark = /"BODY ([0-9a-f]{16})"/.exec(out)?.[1];
+  if (!mark) return [];
+  const re = new RegExp(`Message \\d+ of \\d+\\n([^\\n]*)\\n(\\[[^\\n]*\\])\\nBODY ${mark}\\n([\\s\\S]*?)\\nEND ${mark}`, 'g');
+  return [...out.matchAll(re)].map((m) => ({ header: m[1], status: m[2], body: m[3] }));
+}
 type Api = { electronAPI: { agent: {
   start(p: { id: string; prompt: string }): Promise<unknown>;
   list(): Promise<Array<{ id: string; cliRunning?: boolean }>>;
@@ -96,12 +112,15 @@ test('a message one agent sends another is kept in the receiver\'s inbox, read a
     id, name, character: 'robot', provider: 'claude', status: 'idle', role, projectPath: project, skills: [], permissionMode: 'auto', cliPath: cliOf(id),
     createdAt: '2026-12-01T08:00:00.000Z', lastActivity: '2026-12-01T08:00:00.000Z',
   });
-  fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([agent('lead', 'Lead', 'orchestrator'), agent('w', 'W', 'worker'), agent('x', 'X', 'worker')], null, 2));
+  // Z sleeps on a conversation of its own, as the sleep pass leaves an agent at rest (core/agent-asleep.ts).
+  const z = { ...agent('z', 'Z', 'worker'), status: 'asleep', asleepSince: '2026-12-01T09:00:00.000Z', resumableSessionId: '5e551011-0000-4000-8000-0000000000d4' };
+  fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([agent('lead', 'Lead', 'orchestrator'), agent('w', 'W', 'worker'), agent('x', 'X', 'worker'), z], null, 2));
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([project]));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9' }));
   const port = apiPort(31389);
   const dist = path.resolve('electron', 'dist');
   const MESSAGE = `INBOX-E2E run the suite ${Date.now().toString(36)}`;
+  const WAKE = `INBOX-E2E wake and rebase ${Date.now().toString(36)}`;
   const values: Record<string, unknown> = {};
   const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
 
@@ -162,12 +181,39 @@ test('a message one agent sends another is kept in the receiver\'s inbox, read a
     const listedX = await page.evaluate(() => (window as unknown as Api).electronAPI.agent.inbox('x'));
     keep({ sent, typedHeader, wBytes: bytes('w'), first, second, byX, byShared, byRun, listed, listedX });
 
+    // e. Z, asleep, woken by Lead's message: its session's prompt, read back from its inbox, twice.
+    const woke = await lead.call('send_message', { id: 'z', message: WAKE });
+    await expect.poll(() => running('z'), { timeout: 30_000 }).toBe(true);
+    const zIds = await app.evaluate((_e, { dist }) => {
+      const req = process.mainModule!.require;
+      const { agents } = req(`${dist}/core/agent-manager.js`);
+      return { token: req(`${dist}/core/agent-tokens.js`).terminalTokenOf('z') as string, ptyId: agents.get('z')?.ptyId as string, session: agents.get('z')?.currentSessionId ?? null };
+    }, { dist });
+    const zMcp = mcpAs(home, project, port, 'z', zIds.token, ids.instance);
+    servers.push(zMcp);
+    const zFirst = await zMcp.call('inbox_read', {});
+    const zSecond = await zMcp.call('inbox_read', {});
+    const listedZ = await page.evaluate(() => (window as unknown as Api).electronAPI.agent.inbox('z'));
+    keep({ woke, zIds: { ptyId: zIds.ptyId, session: zIds.session }, zFirst, zSecond, listedZ, zBytes: bytes('z') });
+
     expect.soft(sent.isError, sent.text).toBe(false);
     expect.soft(typedHeader, 'the line typed before the message').toMatch(/^Message from agent "Lead" \("lead"\)/);
     expect.soft(first.isError, first.text).toBe(false);
-    expect.soft(first.text.split('\n').slice(0, 2), 'the line typed, then the message').toEqual([typedHeader, MESSAGE]);
-    expect.soft(first.text).toContain('typed into your terminal');
-    expect.soft(second.text, 'read again in the same session (C6)').toContain(MESSAGE);
+    // f. Each body in its frame (M3), under the line typed.
+    expect.soft(framesOf(first.text).map((f) => [f.header, f.body]), 'the line typed, then the message, in its frame').toEqual([[typedHeader, MESSAGE]]);
+    expect.soft(framesOf(first.text)[0]?.status).toContain('typed into your terminal');
+    expect.soft(framesOf(second.text).map((f) => f.body), 'read again in the same session (C6)').toEqual([MESSAGE]);
+    expect.soft(woke.isError, woke.text).toBe(false);
+    expect.soft(zIds.session, 'Z\'s stand-in registers no session').toBeNull();
+    // A stand-in starts no turn, so the delivery check may type the task in again later: the launch's own entry is
+    // the one asked for here.
+    for (const [n, answer] of [[1, zFirst], [2, zSecond]] as const) {
+      const f = framesOf(answer.text).find((x) => x.status.includes('the prompt this session of yours started on'));
+      expect.soft(f?.body, `Z's read ${n}: the message it woke on, as its session's prompt (M1, M2)`).toBe(WAKE);
+      expect.soft(f?.header, `Z's read ${n}: under Lead's line`).toMatch(/^Message from agent "Lead" \("lead"\)/);
+    }
+    const zEntry = listedZ.find((e) => e.text === WAKE && e.launch);
+    expect.soft(zEntry, 'listed in the window for Z').toMatchObject({ state: 'typed', launch: true, typedIntoTerminal: zIds.ptyId });
     expect.soft(byX.status, 'X\'s terminal token').toBe(403);
     expect.soft(byX.body).not.toContain(MESSAGE);
     expect.soft(byShared.status, 'the shared token').toBe(403);
