@@ -34,16 +34,32 @@ function setAsideForMod(agentId: string, sessionId: string | undefined, body: { 
 }
 
 /**
- * The CLI's pid from the shell hook's SessionStart of a session the mod registered, which is set aside: the mod's
- * own post names no pid (#862, the Audit's M1). Taken only for the agent's current session in the terminal that
- * registered it, and only when the pid is that terminal's own CLI, checked as a registration checks it.
+ * The CLI's pid each agent's last shell SessionStart named, with the session and the terminal it was for, checked
+ * against that terminal (#862, the Audit's M1). Only the shell hook's SessionStart names it (CLAUDE_PID): the state
+ * mod's names none, and for a session the mod runs the shell's is set aside, before or after the mod's registration,
+ * in the same terminal or in a new one the session resumed in. A registration takes the pid remembered for its session
+ * in its terminal, and never another session's or another terminal's. In memory only, like the mod's sessions.
+ */
+const shellCliPids = new Map<string, { sessionId: string; ptyId: string; pid: number }>();
+
+function rememberedCliPid(agent: AgentStatus, sessionId: string): number | undefined {
+  const known = shellCliPids.get(agent.id);
+  return known && known.sessionId === sessionId && known.ptyId === agent.ptyId ? known.pid : undefined;
+}
+
+/**
+ * A set-aside shell SessionStart's pid: remembered once its CLI is the terminal's own, checked as a registration
+ * checks it, and the agent's at once if the session already registered in that terminal.
  */
 function keepCliPid(agent: AgentStatus, sessionId: string, cliPid: unknown): void {
-  if (!/^[0-9]+$/.test(String(cliPid ?? ''))) return;
   const ptyId = agent.ptyId;
-  if (!ptyId || agent.currentSessionId !== sessionId || agent.sessionPtyId !== ptyId) return;
+  if (!ptyId || !/^[0-9]+$/.test(String(cliPid ?? ''))) return;
+  const pid = Number(cliPid);
   const take = () => {
-    if (agent.currentSessionId === sessionId && agent.ptyId === ptyId && agent.sessionPtyId === ptyId) agent.sessionCliPid = Number(cliPid);
+    // Asked again once the process table answered: the terminal may have gone meanwhile.
+    if (agent.ptyId !== ptyId) return;
+    shellCliPids.set(agent.id, { sessionId, ptyId, pid });
+    if (agent.currentSessionId === sessionId && agent.sessionPtyId === ptyId) agent.sessionCliPid = pid;
   };
   const terminal = ptyProcesses.get(ptyId);
   const execLaunch = terminalIsTheCli(terminal) === true;
@@ -413,17 +429,16 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
 
     function registerSession(): void {
       if (!agent) return;
-      // The same session registered again in the same terminal: the state mod's post after the shell hook's.
-      const sameRun = agent.currentSessionId === session_id && agent.sessionPtyId === agent.ptyId;
       agent.currentSessionId = session_id;
       // What the task-start watch reads, instead of an emptied ownership field.
       agent.sessionRegisteredAt = new Date().toISOString();
       agent.sessionPtyId = agent.ptyId;
       // The CLI's own pid, as its hook said it and as checked just above against the terminal: what a CLI stopped on
       // Claude Code's account picker, which ignores SIGTERM, is ended by (services/account-picker.ts). The mod's post
-      // names none, and keeps the one the shell hook's gave this run; a new session or terminal keeps none.
+      // names none: it takes the one the shell hook's gave for this session in this terminal (shellCliPids).
       const pid = /^[0-9]+$/.test(String(cli_pid ?? '')) ? Number(cli_pid) : undefined;
-      agent.sessionCliPid = pid ?? (sameRun ? agent.sessionCliPid : undefined);
+      if (pid !== undefined && agent.ptyId) shellCliPids.set(agent.id, { sessionId: session_id, ptyId: agent.ptyId, pid });
+      agent.sessionCliPid = pid ?? rememberedCliPid(agent, session_id);
       // Remembered separately so a restart can resume it: currentSessionId is
       // ownership and gets cleared on load, this is where the work got to.
       agent.resumableSessionId = session_id;
