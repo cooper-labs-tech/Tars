@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-08',
+    updates: [
+      'On a Mac, Tars stopped from a terminal (kill, or Ctrl+C where it was started) while none of its agents had a terminal open now quits, instead of staying open with no window. Closing its window still leaves it running, as before.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

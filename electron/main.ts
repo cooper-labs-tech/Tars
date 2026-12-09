@@ -1105,10 +1105,19 @@ app.on('before-quit', (event) => {
       .catch(err => console.error('Failed to end the terminals on quit:', err))
       .finally(() => {
         terminalsEnded = true;
-        app.quit();
+        // In a turn of its own. With no terminal open, endAllTerminals resolves
+        // at once, and this ran before Electron was done with a quit it began on
+        // a signal (SIGTERM, SIGINT): the quit asked inside that one closed the
+        // window, then Electron, its own quit held, stopped counting itself
+        // quitting and emitted window-all-closed instead of will-quit, which on
+        // macOS keeps Tars running, windowless (2.0.6, 09/12). With a terminal to
+        // end, or a quit from Tars's own code, it already went through; the
+        // system's quit Apple Event did 6 times of 7. e2e/quit-on-signal.spec.ts
+        setImmediate(() => app.quit());
       });
     return;
   }
+  console.log('App quit: closing what the terminals no longer need');
   runShutdownSteps([
     ['closeVaultDb', closeVaultDb],
     ['stopOpenAIBridgeServer', stopOpenAIBridgeServer],
