@@ -30,6 +30,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * - stranger: its conversation was started on an account Tars does not have. Tars does not answer for it: it ends that
  *   CLI and starts the agent on a new conversation that opens with a note from Tars (who it is, its last answer), then
  *   the message. Nothing is typed into the picker, and the old conversation is left as it was.
+ *   Its session is registered by the state mod first, as in every claude Tars starts at 2.1.289 or newer, so the shell
+ *   hook's SessionStart, the one post that names the CLI's pid, is set aside: the CLI on the picker must still be ended
+ *   by that pid, before the terminal's hangup (#862, the Audit's M1). On the PR's 534ab81f21 the pid was lost, and the
+ *   CLI got the hangup first and was left to the terminal tree's kill, which a loaded machine can miss.
  * Both keep a record the window reads (accountPicker), and a line in their terminal.
  *
  * The CLIs are stand-ins named `claude` that run Tars's own hook scripts and draw the picker as measured.
@@ -157,6 +161,15 @@ function confirm() {
 
 // Raw before the session registers, which is when Tars may start typing.
 process.stdin.setRawMode(true);
+// The state mod's registration, as Tars's mod posts it from inside every claude at 2.1.289 or newer, 2.1.339 included
+// (mods/tars-state/hooks/register.ts report): marked via 'mod', and naming no pid. The stranger's resumed CLI posts it
+// before its shell hook, so Tars sets aside the shell hook's SessionStart, the one post that names the CLI's pid
+// (#862, the Audit's M1). Posted by a child node, so the token stays out of any command line.
+if (id === 'stranger' && resumeId) {
+  spawnSync(process.execPath, ['-e', "let b='';process.stdin.on('data',(d)=>{b+=d;}).on('end',()=>fetch(process.env.CLAUDE_MGR_API_URL+'/api/hooks/status',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.CLAUDE_MGR_API_TOKEN},body:b}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(2)));"], {
+    input: JSON.stringify({ agent_id: id, session_id: sid, status: 'idle', source: 'resume', via: 'mod' }), timeout: 15000,
+  });
+}
 hook('session-start.sh', { hook_event_name: 'SessionStart', source: resumeId ? 'resume' : 'startup' });
 if (resumeId && owner && owner.accountUuid !== signedIn.accountUuid) {
   mode = 'picker';
@@ -304,6 +317,8 @@ test('an agent woken on a conversation another account started: Tars copies it t
       stranger: { status: stranger.status, resumableSessionId: stranger.resumableSessionId, accountPicker: stranger.accountPicker ?? null },
       workerTarsLine: kept.worker.split(/\r?\n/).filter((l) => l.includes('[Tars]')).slice(-3),
       strangerTarsLine: kept.stranger.split(/\r?\n/).filter((l) => l.includes('[Tars]')).slice(-3),
+      // The signals the stranger's first CLI, on the picker, caught and ignored: a hangup means it was not ended by its pid.
+      strangerHangups: keys.filter((k) => k.id === 'stranger' && k.sid === STRANGER_SESSION && ['SIGTERM', 'SIGHUP'].includes(k.key)),
     };
     recordValues(values);
 
@@ -334,6 +349,7 @@ test('an agent woken on a conversation another account started: Tars copies it t
     expect(strangerRan.prompt.indexOf('LAST-ANSWER>>'), 'the note comes before the message').toBeLessThan(strangerRan.prompt.indexOf('MSG>> finish the parser'));
     expect(keys.filter((k) => k.id === 'stranger' && !['SIGTERM', 'SIGHUP'].includes(k.key)), 'nothing typed into its picker, no key pressed').toEqual([]);
     await expect.poll(() => alive(strangerLaunches[0].pid), { timeout: 15_000, message: 'the CLI left on the picker, which ignores SIGTERM and the hangup, is ended' }).toBe(false);
+    expect(values.strangerHangups, 'the CLI on the picker, its session the mod\'s, ended by its pid before any hangup reached it').toEqual([]);
     expect(copies.filter((c) => c.id === 'stranger'), 'no copy to an account it was not started on').toEqual([]);
     expect(fs.readFileSync(strangerFile, 'utf8'), 'its old conversation is left as it was').toBe(before.stranger);
     expect(stranger.accountPicker).toMatchObject({ outcome: 'new-conversation', session: STRANGER_SESSION });
