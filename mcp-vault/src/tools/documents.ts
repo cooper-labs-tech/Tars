@@ -78,11 +78,11 @@ export function registerDocumentTools(server: McpServer): void {
       name: "vault_update_document",
       description: "Update an existing document in the Vault.",
       schema: {
-        document_id: z.string().describe("The document ID to update"),
+        document_id: z.string().describe("The document ID to update: the whole id, or the 8 characters vault_list_documents and vault_search print"),
         title: z.string().optional().describe("New title"),
         content: z.string().optional().describe("New content (replaces entire content)"),
         tags: z.array(z.string()).optional().describe("New tags (replaces existing tags)"),
-        folder_id: z.string().optional().describe("Move to a different folder"),
+        folder_id: z.string().optional().describe("Move to a different folder: its ID, whole or the 8 characters vault_list_folders prints"),
       },
       failure: "updating document",
       async run({ document_id, title, content, tags, folder_id }) {
@@ -102,7 +102,7 @@ export function registerDocumentTools(server: McpServer): void {
       name: "vault_get_document",
       description: "Read a document from the Vault.",
       schema: {
-        document_id: z.string().describe("The document ID to read"),
+        document_id: z.string().describe("The document ID to read: the whole id, or the 8 characters vault_list_documents and vault_search print"),
       },
       failure: "reading document",
       async run({ document_id }) {
@@ -125,7 +125,7 @@ export function registerDocumentTools(server: McpServer): void {
       name: "vault_list_documents",
       description: "List documents in the Vault. Optionally filter by folder or tags.",
       schema: {
-        folder_id: z.string().optional().describe("Filter by folder ID"),
+        folder_id: z.string().optional().describe("Filter by folder ID: whole, or the 8 characters vault_list_folders prints"),
         tags: z.array(z.string()).optional().describe("Filter by tags (matches any)"),
       },
       failure: "listing documents",
@@ -155,7 +155,7 @@ export function registerDocumentTools(server: McpServer): void {
       name: "vault_delete_document",
       description: "Delete a document from the Vault.",
       schema: {
-        document_id: z.string().describe("The document ID to delete"),
+        document_id: z.string().describe("The document ID to delete: the whole id, or the 8 characters vault_list_documents and vault_search print"),
       },
       failure: "deleting document",
       async run({ document_id }) {
@@ -168,7 +168,7 @@ export function registerDocumentTools(server: McpServer): void {
       name: "vault_attach_file",
       description: "Attach a file to a Vault document.",
       schema: {
-        document_id: z.string().describe("The document ID to attach the file to"),
+        document_id: z.string().describe("The document ID to attach the file to: the whole id, or the 8 characters vault_list_documents and vault_search print"),
         file_path: z.string().describe("Absolute path to the file to attach"),
       },
       failure: "attaching file",

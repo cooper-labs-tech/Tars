@@ -10921,7 +10921,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to update"
+                  "description": "The document ID to update: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "title": {
                   "type": "string",
@@ -10940,7 +10940,7 @@
                 },
                 "folder_id": {
                   "type": "string",
-                  "description": "Move to a different folder"
+                  "description": "Move to a different folder: its ID, whole or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -10961,7 +10961,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to read"
+                  "description": "The document ID to read: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -10982,7 +10982,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "Filter by folder ID"
+                  "description": "Filter by folder ID: whole, or the 8 characters vault_list_folders prints"
                 },
                 "tags": {
                   "type": "array",
@@ -11007,7 +11007,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to delete"
+                  "description": "The document ID to delete: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -11028,7 +11028,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to attach the file to"
+                  "description": "The document ID to attach the file to: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "file_path": {
                   "type": "string",
@@ -11058,7 +11058,7 @@
                 },
                 "parent_id": {
                   "type": "string",
-                  "description": "Parent folder ID for nesting"
+                  "description": "Parent folder ID for nesting: whole, or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -11091,7 +11091,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "The folder ID to delete"
+                  "description": "The folder ID to delete: whole, or the 8 characters vault_list_folders prints"
                 },
                 "recursive": {
                   "type": "boolean",
@@ -12360,7 +12360,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to update"
+                  "description": "The document ID to update: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "title": {
                   "type": "string",
@@ -12379,7 +12379,7 @@
                 },
                 "folder_id": {
                   "type": "string",
-                  "description": "Move to a different folder"
+                  "description": "Move to a different folder: its ID, whole or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -12400,7 +12400,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to read"
+                  "description": "The document ID to read: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -12421,7 +12421,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "Filter by folder ID"
+                  "description": "Filter by folder ID: whole, or the 8 characters vault_list_folders prints"
                 },
                 "tags": {
                   "type": "array",
@@ -12446,7 +12446,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to delete"
+                  "description": "The document ID to delete: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -12467,7 +12467,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to attach the file to"
+                  "description": "The document ID to attach the file to: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "file_path": {
                   "type": "string",
@@ -12497,7 +12497,7 @@
                 },
                 "parent_id": {
                   "type": "string",
-                  "description": "Parent folder ID for nesting"
+                  "description": "Parent folder ID for nesting: whole, or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -12530,7 +12530,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "The folder ID to delete"
+                  "description": "The folder ID to delete: whole, or the 8 characters vault_list_folders prints"
                 },
                 "recursive": {
                   "type": "boolean",
@@ -12683,7 +12683,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to update"
+                  "description": "The document ID to update: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "title": {
                   "type": "string",
@@ -12702,7 +12702,7 @@
                 },
                 "folder_id": {
                   "type": "string",
-                  "description": "Move to a different folder"
+                  "description": "Move to a different folder: its ID, whole or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -12723,7 +12723,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to read"
+                  "description": "The document ID to read: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -12744,7 +12744,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "Filter by folder ID"
+                  "description": "Filter by folder ID: whole, or the 8 characters vault_list_folders prints"
                 },
                 "tags": {
                   "type": "array",
@@ -12769,7 +12769,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to delete"
+                  "description": "The document ID to delete: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -12790,7 +12790,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to attach the file to"
+                  "description": "The document ID to attach the file to: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "file_path": {
                   "type": "string",
@@ -12820,7 +12820,7 @@
                 },
                 "parent_id": {
                   "type": "string",
-                  "description": "Parent folder ID for nesting"
+                  "description": "Parent folder ID for nesting: whole, or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -12853,7 +12853,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "The folder ID to delete"
+                  "description": "The folder ID to delete: whole, or the 8 characters vault_list_folders prints"
                 },
                 "recursive": {
                   "type": "boolean",
@@ -13006,7 +13006,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to update"
+                  "description": "The document ID to update: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "title": {
                   "type": "string",
@@ -13025,7 +13025,7 @@
                 },
                 "folder_id": {
                   "type": "string",
-                  "description": "Move to a different folder"
+                  "description": "Move to a different folder: its ID, whole or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -13046,7 +13046,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to read"
+                  "description": "The document ID to read: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -13067,7 +13067,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "Filter by folder ID"
+                  "description": "Filter by folder ID: whole, or the 8 characters vault_list_folders prints"
                 },
                 "tags": {
                   "type": "array",
@@ -13092,7 +13092,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to delete"
+                  "description": "The document ID to delete: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 }
               },
               "required": [
@@ -13113,7 +13113,7 @@
               "properties": {
                 "document_id": {
                   "type": "string",
-                  "description": "The document ID to attach the file to"
+                  "description": "The document ID to attach the file to: the whole id, or the 8 characters vault_list_documents and vault_search print"
                 },
                 "file_path": {
                   "type": "string",
@@ -13143,7 +13143,7 @@
                 },
                 "parent_id": {
                   "type": "string",
-                  "description": "Parent folder ID for nesting"
+                  "description": "Parent folder ID for nesting: whole, or the 8 characters vault_list_folders prints"
                 }
               },
               "required": [
@@ -13176,7 +13176,7 @@
               "properties": {
                 "folder_id": {
                   "type": "string",
-                  "description": "The folder ID to delete"
+                  "description": "The folder ID to delete: whole, or the 8 characters vault_list_folders prints"
                 },
                 "recursive": {
                   "type": "boolean",

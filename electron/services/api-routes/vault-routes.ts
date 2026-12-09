@@ -4,24 +4,38 @@ import { v4 as uuidv4 } from 'uuid';
 import { VAULT_DIR, MIME_TYPES, PRIVATE_DIR } from '../../constants';
 import { deleteVaultFolder } from '../vault-folder-delete';
 import { getVaultDb, ftsSearch } from '../vault-db';
-import { RouteApp, RouteContext } from './types';
+import { RouteApp, RouteContext, SendJson } from './types';
 import { isHardLinkInto, isWithinDir } from '../../utils/path-identity';
 import { landsUnderSafeRoot } from '../../utils/real-target';
 import { unlinkRetryingSync } from '../../platform/rename-replacing';
+import { resolveVaultId } from '../vault-ids';
+
+/**
+ * The whole id of the document or folder `given` names (its whole id, or the 8 characters the Vault's tools print,
+ * vault-ids.ts); undefined once the refusal is sent: not found, or a prefix several ids start.
+ */
+function idOf(db: ReturnType<typeof getVaultDb>, kind: 'document' | 'folder', given: string, sendJson: SendJson): string | undefined {
+  const found = resolveVaultId(db, kind, given);
+  if ('id' in found) return found.id;
+  sendJson({ error: found.error }, found.status);
+  return undefined;
+}
 
 export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   // GET /api/vault/documents
   app.get('/api/vault/documents', (req, sendJson) => {
     try {
       const db = getVaultDb();
-      const folderId = req.url.searchParams.get('folder_id');
+      const folderParam = req.url.searchParams.get('folder_id');
       const tagsParam = req.url.searchParams.get('tags');
 
       let query = 'SELECT * FROM documents';
       const conditions: string[] = [];
       const queryParams: unknown[] = [];
 
-      if (folderId) {
+      if (folderParam) {
+        const folderId = idOf(db, 'folder', folderParam, sendJson);
+        if (!folderId) return;
         conditions.push('folder_id = ?');
         queryParams.push(folderId);
       }
@@ -57,6 +71,12 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
         sendJson({ error: 'title is required' }, 400);
         return;
       }
+      let folderId: string | null = null;
+      if (folder_id) {
+        const found = idOf(db, 'folder', folder_id, sendJson);
+        if (!found) return;
+        folderId = found;
+      }
 
       const id = uuidv4();
       const now = new Date().toISOString();
@@ -65,7 +85,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       db.prepare(`
         INSERT INTO documents (id, title, content, folder_id, author, agent_id, tags, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(id, title, content || '', folder_id || null, author || 'api', agent_id || null, tagsJson, now, now);
+      `).run(id, title, content || '', folderId, author || 'api', agent_id || null, tagsJson, now, now);
 
       const document = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
 
@@ -83,12 +103,10 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   app.get(/^\/api\/vault\/documents\/([^/]+)$/, (req, sendJson) => {
     try {
       const db = getVaultDb();
-      const document = db.prepare('SELECT * FROM documents WHERE id = ?').get(req.params.id);
-      if (!document) {
-        sendJson({ error: 'Document not found' }, 404);
-        return;
-      }
-      const attachments = db.prepare('SELECT * FROM attachments WHERE document_id = ? ORDER BY created_at DESC').all(req.params.id);
+      const docId = idOf(db, 'document', req.params.id, sendJson);
+      if (!docId) return;
+      const document = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
+      const attachments = db.prepare('SELECT * FROM attachments WHERE document_id = ? ORDER BY created_at DESC').all(docId);
       sendJson({ document, attachments });
     } catch (err) {
       sendJson({ error: String(err) }, 500);
@@ -99,16 +117,19 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   app.put(/^\/api\/vault\/documents\/([^/]+)$/, (req, sendJson) => {
     try {
       const db = getVaultDb();
-      const docId = req.params.id;
-      const existing = db.prepare('SELECT * FROM documents WHERE id = ?').get(docId);
-      if (!existing) {
-        sendJson({ error: 'Document not found' }, 404);
-        return;
-      }
+      const docId = idOf(db, 'document', req.params.id, sendJson);
+      if (!docId) return;
 
       const { title, content, tags, folder_id } = req.body as {
         title?: string; content?: string; tags?: string[]; folder_id?: string | null;
       };
+      // A move names its folder as the tools print it; null (or nothing) is the root.
+      let folderId: string | null | undefined = folder_id === undefined ? undefined : null;
+      if (folder_id) {
+        const found = idOf(db, 'folder', folder_id, sendJson);
+        if (!found) return;
+        folderId = found;
+      }
 
       const now = new Date().toISOString();
       const updates: string[] = ['updated_at = ?'];
@@ -117,7 +138,7 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       if (title !== undefined) { updates.push('title = ?'); values.push(title); }
       if (content !== undefined) { updates.push('content = ?'); values.push(content); }
       if (tags !== undefined) { updates.push('tags = ?'); values.push(JSON.stringify(tags)); }
-      if (folder_id !== undefined) { updates.push('folder_id = ?'); values.push(folder_id); }
+      if (folderId !== undefined) { updates.push('folder_id = ?'); values.push(folderId); }
 
       values.push(docId);
       db.prepare(`UPDATE documents SET ${updates.join(', ')} WHERE id = ?`).run(...values);
@@ -138,7 +159,8 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   app.delete(/^\/api\/vault\/documents\/([^/]+)$/, (req, sendJson) => {
     try {
       const db = getVaultDb();
-      const docId = req.params.id;
+      const docId = idOf(db, 'document', req.params.id, sendJson);
+      if (!docId) return;
 
       const attachments = db.prepare('SELECT filepath FROM attachments WHERE document_id = ?').all(docId) as { filepath: string }[];
       for (const att of attachments) {
@@ -197,10 +219,16 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
         sendJson({ error: 'name is required' }, 400);
         return;
       }
+      let parentId: string | null = null;
+      if (parent_id) {
+        const found = idOf(db, 'folder', parent_id, sendJson);
+        if (!found) return;
+        parentId = found;
+      }
 
       const id = uuidv4();
       const now = new Date().toISOString();
-      db.prepare('INSERT INTO folders (id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, name, parent_id || null, now, now);
+      db.prepare('INSERT INTO folders (id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, name, parentId, now, now);
 
       const folder = db.prepare('SELECT * FROM folders WHERE id = ?').get(id);
       sendJson({ success: true, folder });
@@ -213,7 +241,8 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   app.delete(/^\/api\/vault\/folders\/([^/]+)$/, (req, sendJson) => {
     try {
       const db = getVaultDb();
-      const folderId = req.params.id;
+      const folderId = idOf(db, 'folder', req.params.id, sendJson);
+      if (!folderId) return;
 
       // The window's own delete (vault-folder-delete.ts), and what it did, for the tool to say.
       const recursive = req.url.searchParams.get('recursive') === 'true';
@@ -232,14 +261,9 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
   app.post(/^\/api\/vault\/documents\/([^/]+)\/attach$/, (req, sendJson) => {
     try {
       const db = getVaultDb();
-      const docId = req.params.id;
+      const docId = idOf(db, 'document', req.params.id, sendJson);
+      if (!docId) return;
       const { file_path } = req.body as { file_path: string };
-
-      const doc = db.prepare('SELECT id FROM documents WHERE id = ?').get(docId);
-      if (!doc) {
-        sendJson({ error: 'Document not found' }, 404);
-        return;
-      }
 
       if (!file_path || !fs.existsSync(file_path)) {
         sendJson({ error: 'File not found' }, 400);
