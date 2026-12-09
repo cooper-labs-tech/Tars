@@ -22,9 +22,7 @@
   --background: #FBFAF7;
   --foreground: #171614;
   --card: #F3F0EA;
-  --card-foreground: #171614;
   --popover: #F3F0EA;
-  --popover-foreground: #171614;
   --term-bg: #F3F0EA;              /* terminal canvas: xterm needs the literal, see lib/terminal-theme.ts */
   --scrim: #17161466;              /* the only legal modal backdrop */
   --knob: #171614;                 /* toggle knob fill, the on-accent ink: 4.73:1 on the accent */
@@ -35,7 +33,6 @@
 
   /* Secondary */
   --secondary: #EAE6DE;
-  --secondary-foreground: #171614;
 
   /* Muted */
   --muted: #EAE6DE;
@@ -47,7 +44,6 @@
      hover state. Use `hover:bg-secondary`. --accent-dim is the 8% wash used
      for active rows and boxes (R2a). */
   --accent: #C76A0E;
-  --accent-foreground: #171614;
   --accent-dim: #F8EBDC;          /* the tint: an opaque fill for the current item and an ask (B) */
   --accent-ink: #8F4C06;          /* text and icons on the tint: 5.59:1 on it */
 
@@ -63,7 +59,7 @@
   --bg-primary: #FBFAF7;
   --bg-secondary: #F3F0EA;
   --bg-tertiary: #EAE6DE;
-  --bg-elevated: #F3F0EA;
+  --bg-elevated: var(--bg-secondary);  /* B has one surface level: elevated is the surface, in both themes */
   --border-primary: #E3DED5;
   --border-accent: #CBC4B8;
   --text-primary: #171614;
@@ -74,13 +70,9 @@
      each clears AA there, 4.53, 4.52 and 4.51 on a raised surface (#1A7F37, #9A6700 and
      #CF222E measured 4.08, 3.91 and 4.30). */
   --success: #187734;
-  --success-muted: rgba(24, 119, 52, 0.10);
   --warning: #8D5E00;
-  --warning-muted: rgba(141, 94, 0, 0.10);
   --danger: #C9212D;
-  --danger-muted: rgba(201, 33, 45, 0.10);
   --info: #C76A0E;
-  --info-muted: rgba(199, 106, 14, 0.10);
   /* Idle is --text-muted, and the old argument for keeping them apart ("an idle
      mark does not have to clear AA") did not hold: StatusBadge paints the WORD
      "idle" with this token as well as the square, so it is body copy. At
@@ -89,20 +81,10 @@
      DESIGN.md has claimed this binding shipped for a while; now it has. */
   --status-idle: var(--text-muted);
 
-  /* Accent colors */
-  --accent-green: #187734;
-  --accent-green-dim: #166B2E;
-  --accent-amber: #8D5E00;
-  --accent-amber-dim: #7A5200;
-  --accent-red: #C9212D;
-  --accent-red-dim: #A31C28;
-
-  /* Charts */
-  --chart-1: #C76A0E;
-  --chart-2: #5E5E5E;
-  --chart-3: #1A7F37;
-  --chart-4: #CF222E;
-  --chart-5: #171614;
+  /* The state colours under their older names, read off the states so they cannot drift (both themes) */
+  --accent-green: var(--success);
+  --accent-amber: var(--warning);
+  --accent-red: var(--danger);
 }
 
 /* ============================================
@@ -113,9 +95,7 @@
   --background: #0E0E0D;
   --foreground: #F4F2EE;
   --card: #161615;
-  --card-foreground: #F4F2EE;
   --popover: #161615;
-  --popover-foreground: #F4F2EE;
   --term-bg: #0A0A09;
   --scrim: #000000B3;
   --knob: #141210;
@@ -126,7 +106,6 @@
 
   /* Secondary */
   --secondary: #1F1E1C;
-  --secondary-foreground: #F4F2EE;
 
   /* Muted */
   --muted: #1F1E1C;
@@ -134,7 +113,6 @@
 
   /* Accent - Tangerine */
   --accent: #FF9E42;
-  --accent-foreground: #141210;
   --accent-dim: #2A1C0F;
   --accent-ink: #FFB066;          /* 9.17:1 on the tint */
 
@@ -150,7 +128,6 @@
   --bg-primary: #0E0E0D;
   --bg-secondary: #161615;
   --bg-tertiary: #1F1E1C;
-  --bg-elevated: #1F1E1C;
   --border-primary: #2A2926;
   --border-accent: #3B3935;
   --text-primary: #F4F2EE;
@@ -159,31 +136,12 @@
 
   /* Status colors */
   --success: #4CC38A;
-  --success-muted: rgba(76, 195, 138, 0.12);
   --warning: #E8C547;
-  --warning-muted: rgba(232, 197, 71, 0.12);
   --danger: #EC625A;
-  --danger-muted: rgba(236, 98, 90, 0.12);
   --info: #FF9E42;
-  --info-muted: rgba(255, 158, 66, 0.12);
   /* Same binding as light. #727272 cleared 3.0 for the square but only 3.62 on
      a card for the word, under the 4.5 text floor. */
   --status-idle: var(--text-muted);
-
-  /* Accent colors */
-  --accent-green: #4CC38A;
-  --accent-green-dim: #3AA476;
-  --accent-amber: #E8C547;
-  --accent-amber-dim: #C7A62E;
-  --accent-red: #EC625A;
-  --accent-red-dim: #C43E37;
-
-  /* Charts */
-  --chart-1: #FF9E42;
-  --chart-2: #ABA79F;
-  --chart-3: #4CC38A;
-  --chart-4: #EC625A;
-  --chart-5: #F4F2EE;
 }
 
 /* Scrollbars read the tokens directly (see SCROLLBAR STYLING below), so there
@@ -203,17 +161,13 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
   --color-accent-dim: var(--accent-dim);
   --color-accent-ink: var(--accent-ink);
   --color-destructive: var(--destructive);
@@ -248,11 +202,8 @@
   --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
   --color-accent-green: var(--accent-green);
-  --color-accent-green-dim: var(--accent-green-dim);
   --color-accent-amber: var(--accent-amber);
-  --color-accent-amber-dim: var(--accent-amber-dim);
   --color-accent-red: var(--accent-red);
-  --color-accent-red-dim: var(--accent-red-dim);
 
   /* Typography */
   --font-sans: var(--font-sans-loaded), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -340,7 +291,7 @@
     letter-spacing: 0;
   }
   /* Use retro serif only where explicitly applied via .font-serif class */
-  /* Display serif (PP Eiko stand-in): wordmark and large titles only */
+  /* Display serif: a card of More's name and the few large titles that ask for it, never the wordmark */
   .font-serif {
     font-family: var(--font-serif);
   }
