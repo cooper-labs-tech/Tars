@@ -794,6 +794,10 @@ app.whenReady().then(async () => {
   // handed over, and followed to its end; the agent reads it again with inbox_read, the window lists it.
   setMessageRecorder(inboxRecorder(agentInbox(), {
     sessionOf: (id) => agents.get(id)?.currentSessionId ?? undefined,
+    terminalOf: (id, terminal) => {
+      const ptyId = agents.get(id)?.ptyId;
+      return ptyId && ptyProcesses.get(ptyId) === terminal ? ptyId : undefined;
+    },
     dialogOn: (id, terminal) => {
       const agent = agents.get(id);
       return agent ? dialogShown(agent, terminal) : false;

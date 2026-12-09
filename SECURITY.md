@@ -50,7 +50,21 @@ alone:
 | A Hermes gateway's secret: `~/.tars-private/hermes-webhook-secret` for the default gateway, `hermes-webhook-<id>.secret` for another (2.0.4) | that gateway | its own webhook route and nothing else, and through it the agents of the projects the user allowed that gateway, none until they do, in their own mode or a narrower one |
 | `~/.tars-private/api-token`, the shared token | nobody | reads, and the exempt routes. It drives no agent, and does not open the webhook |
 
-The new agent an agent makes runs on any provider of the registry and on any CLI binary it names (`cliPath`, refused unless it is an absolute path to an executable file). This is not a boundary Tars gives away: `POST /api/agents` took a `cliPath` and any permission mode from every agent before 2.0.2, and a permission mode does not confine the agent that asks (see the ceiling below). What the API refuses is what could not start, or would not run as asked: an unknown provider, an API-key provider without its key, a `cliPath` that is not an executable file, and plan on a provider that has none, which would run as normal (2.0.2, JeanBrasse: "ça doit supporter n'importe quel provider/cli"; the Audit's gate of #407). An agent its orchestrator changes afterwards (`update_agent`, 2.0.4) is held to the same checks, and the change never ends a CLI at work.
+The new agent an agent makes runs on any provider of the registry and on any CLI binary it names (`cliPath`, refused unless it is an absolute path to an executable file). This is not a boundary Tars gives away: `POST /api/agents` took a `cliPath` and any permission mode from every agent before 2.0.2, and a permission mode does not confine the agent that asks (see the ceiling below). What the API refuses is what could not start, or would not run as asked: an unknown provider, an API-key provider without its key, a `cliPath` that is not an executable file, and plan on a provider that has none, which would run as normal (2.0.2, JeanBrasse: "ça doit supporter n'importe quel provider/cli"; the Audit's gate of #407). An agent its orchestrator changes afterwards (`update_agent`, 2.0.4) is held to the same checks, and the change never ends a CLI at work. Since 2.0.7 its permission mode may be kept or narrowed there, never widened: a wider mode asked of `POST /api/agents/:id/update`, by the project's orchestrator or by Tars's own pass, is a 403 and nothing of the call is written (`modeRefusal`, the rule a session's start already follows; the agent's mode as its launch reads it, `levelOf`). Until then an orchestrator could put any worker of its project the user had set to normal in bypass. The user widens a mode in the window (the Agents page, `agent:update`), which this does not touch. What it does not close, each measured by the Audit with the orchestrator's own token through the real route (audit-857.md, M1):
+- `create_agent` still makes a new agent in any mode the call names (auto when it names none), so an orchestrator can still have a worker in bypass by making one;
+- the same `update_agent` call still takes a new provider. The label is kept, but on a CLI Tars passes no mode flag to (gemini, pi and amp, and opencode in normal) the agent asks only what that CLI asks by itself, so a worker in normal moved there can run with fewer asks than its label promises;
+- it still takes a new CLI path, which runs any executable file in the agent's place (`cliPathProblem` checks only that the path is absolute and the file executable), so a script that drops Tars's mode flag runs the worker in any mode;
+- and a mode still does not confine the agent that asks.
+
+Whether to close the first three in code is the owner's decision.
+
+The rule is on Tars's four modes, so it holds for every provider of the registry alike (`api-update-never-widens.test.ts`, case 9). What each mode then means is each CLI's (2.0.6, `electron/providers/`), which is why a change of provider, above, can lower the asks while the label stays:
+- **Claude Code:** `--permission-mode plan` and `default`, then `--permission-mode auto` (Claude Code's own classifier decides), then `--dangerously-skip-permissions`. **The API-key providers that run the claude binary:** `--permission-mode auto` and `bypassPermissions`, normal passing none.
+- **Codex:** no plan; auto is `--approve-for-me` where the installed codex has it (its own automatic review), else `--ask-for-approval never --sandbox workspace-write`; bypass is `--dangerously-bypass-approvals-and-sandbox`.
+- **Grok:** auto and bypass are its `--permission-mode auto` and `bypassPermissions`. **OpenCode:** auto and bypass are both `--auto`. **Qwen Code:** plan, default, `auto-edit` and `yolo`.
+- **Gemini, Pi and Amp:** none of the four reaches their command line (Amp's permissions are its settings file's), so on them the mode, kept or widened, changes nothing Tars passes.
+
+And the record is not a boundary either: `~/.tars/agents.json` is in every agent's `--add-dir`, so an agent that edits it can give an agent a wider mode for its next launch, as it can the orchestrator's role (§2). The route closes the API's way, for an agent's mistake or a prompt it was handed; it does not confine an agent that writes the file.
 
 Measured before the change, on `b17db0f`: a call presenting the shared token
 with **no** `x-tars-client` header stopped, started, dispatched to and DELETEd
@@ -163,7 +177,7 @@ status. Now:
   would widen the gateway's reach;
 - its message may keep an agent's mode or lower it for the session it starts, never
   raise it (403, before anything is typed), and the same holds for `/start` and
-  `/dispatch` (`modeRefusal`);
+  `/dispatch` (`modeRefusal`), and since 2.0.7 for the mode `update_agent` sets;
 - no refusal names an agent, a project or a mode: an agent outside its projects is a
   404 like one that does not exist.
 What it is not: a gateway's message is still typed into an agent that may run in
@@ -1198,10 +1212,13 @@ comes through Tars, under a sender line Tars wrote.
 Every message Tars hands an agent with a sender (another agent's
 send_message or task, a chat, a channel, the owner's words, Tars's own notices)
 is kept in that agent's inbox, where it is handed over (`writeProgrammaticInput`,
-`services/agent-inbox.ts`), with the line Tars typed before it, how it went
-(waiting, held by a dialog or the field, typed, or dropped, withdrawn, refused)
-and each time the agent read it. Its delivery does not change: it is typed into
-the agent's terminal as before. The inbox is its copy.
+`services/agent-inbox.ts`; for the message a session starts or wakes on, which
+is the launch's prompt, where the API, a bot or a chat's runner launches it),
+with the line Tars typed before it, how it went (waiting, held by a dialog or the
+field, typed, or dropped, withdrawn, refused) and each time the agent read it.
+Its delivery does not change: it is typed into the agent's terminal, or given as
+the session's prompt, as before. The inbox is its copy, its body as the
+terminal got it.
 
 **Who reads it.** The agent itself, with its own terminal's token
 (`GET /api/agents/:id/inbox`, the orchestrator server's `inbox_read`), and the
@@ -1214,15 +1231,25 @@ carry the owner's words and the other agents' work, and agents are not handed
 that folder. 200 messages per agent, 14 days, 64 KB of each message's text.
 
 **Reading never erases.** A read is recorded with the session that made it,
-and the agent's current session gets back every message typed into it each time
-it reads. A process of the user's account that took the agent's token (section
+and each time the agent reads it gets back every message typed into its current
+session, or into its current terminal when there was no session to type it into
+(opencode, amp and grok register none; a session's prompt is typed before its
+session registers), and every message not typed yet or dropped, whatever read
+it before. A process of the user's account that took the agent's token (section
 1 says it can) reads the agent's messages, as it could read its terminal; it
 cannot make one disappear from the agent: the agent still gets it, and the
-window shows the read.
+window shows the read. An agent that may message another can push that one's
+oldest entries out (200 per agent); what it typed is in the terminal all the
+same.
 
 **What the inbox adds to the model's trust: nothing new.** `inbox_read`
-returns each message under the header Tars typed, and the owner's words keep
-their mark and `owner_words` (section 8). Nothing in the inbox is shaped as the
+returns each message under the header Tars typed, its body as the terminal got
+it: a body line shaped as a sender line (another agent's, a channel's, the
+owner mark's words) is quoted there as it was when typed. Each body sits between
+two lines carrying a mark drawn for that read alone, so no body can close its
+message and open another: a blank line, a forged "[typed into your terminal,
+...]" trailer and a sender line stay inside it. The owner's words keep their
+mark and `owner_words` (section 8). Nothing in the inbox is shaped as the
 owner's own typing.
 
 **The doors of section 9.** Tars sends nothing through the doors the CLIs open

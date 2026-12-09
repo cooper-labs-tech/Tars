@@ -53,7 +53,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
       'A `model` given to delegate_task applies only when Tars starts the agent\'s session for the task; an open session keeps its own, and the answer says so.',
       '`start_agent` is deprecated: it hands the task the same way and answers with its taskId without waiting. Use delegate_task. `wait_for_agent` waits on an agent\'s status, `get_agent_output` reads its terminal, `get_agent` gives its whole record.',
       '`create_agent` adds an agent to your project, on any provider; `stop_agent` stops one with a reason the user reads; `remove_agent` deletes one for good.',
-      '`update_agent` changes one of your agents afterwards (name, provider, model, effort, permission mode, CLI path, skills), never its role, and never your own settings: those stay the user\'s, in the Agents page. A running turn is never cut: a new model or effort restarts a claude agent once its turn ends, on the same conversation, and another CLI takes it at its next start; a new provider or CLI path waits until you stop the agent with `stop_agent` (cli_running until then), and its next start is on a new conversation. The answer says when the change applies.',
+      '`update_agent` changes one of your agents afterwards (name, provider, model, effort, permission mode, CLI path, skills), never its role, and never your own settings: those stay the user\'s, in the Agents page. A permission mode may be kept or narrowed there, never widened: a wider one is refused (403), and the user sets it in the Agents page. A running turn is never cut: a new model or effort restarts a claude agent once its turn ends, on the same conversation, and another CLI takes it at its next start; a new provider or CLI path waits until you stop the agent with `stop_agent` (cli_running until then), and its next start is on a new conversation. The answer says when the change applies.',
       'An orchestrator only orchestrates: development, research, investigation, reading code or logs to diagnose, QA and audit are its agents\' work. It splits the work, delegates, follows, and reports. Its sessions are denied the tools of that work where its CLI allows it (claude and its kin: editing, subagents, searching the code and the web; Qwen Code the same); it keeps reading files and its shell, for its agents\' reports and to merge.',
     ].join('\n'),
   },
@@ -121,8 +121,10 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     roles: ['orchestrator', 'worker'],
     text: [
       'Tars keeps a folder for your project, outside the repository: {folder}',
-      'tools/ for scripts and benches worth running again, reports/ for what you hand over and what the next session should know. The user reads and edits both in Tars\'s Vault. Every agent of the project shares it, and Tars never deletes it.',
+      'tools/ for scripts and benches worth running again, reports/ for working notes and what the next session should know. The user reads and edits both in Tars\'s Vault. Every agent of the project shares it, and Tars never deletes it.',
       'Durable files go there: never create folders at the top of your home folder. Keep nothing there that belongs in the repository, and nothing secret.',
+      'What a person reads (decisions, plans, verdicts, reports meant for the user, design notes) goes in the Tars Vault instead, with the vault tools (the topic memory-and-vault), under one folder named after the project with subfolders by kind: the documents you chose, never run artefacts, logs or test snapshots.',
+      'Each task sorts its own files when it ends: delete its runs and benches, and keep what someone will read or run again.',
       'Your temporary folder ($TMPDIR) is scratch: a session or a cleanup can empty it. Do not keep work under ~/Documents either: it can be evicted to the cloud and a read then blocks.',
     ].join('\n'),
   },
@@ -295,8 +297,8 @@ export function identitySection(role: GuideRole, folder: string | null, why?: st
   // (QA's fresh-install report, H3, 10/11). With one, as before.
   const hermes = opts.hermes !== false;
   const where = folder
-    ? `- Your project folder, kept by Tars outside the repository: ${folder} (tools/, reports/). Keep scripts and reports worth keeping there, never in a temporary folder, under ~/Documents or in a folder you create at the top of your home folder.`
-    : `- Your project has no folder kept by Tars (${why ?? NOT_ABSOLUTE}): keep what must last in the repository or ask your requester.`;
+    ? `- Your project folder, kept by Tars outside the repository: ${folder} (tools/, reports/). Keep scripts and working files worth keeping there, never in a temporary folder, under ~/Documents or in a folder you create at the top of your home folder. What a person reads (plans, verdicts, reports for the user) goes in the Tars Vault instead, with the vault tools.`
+    : `- Your project has no folder kept by Tars (${why ?? NOT_ABSOLUTE}): keep what must last in the repository or ask your requester. What a person reads (plans, verdicts, reports for the user) goes in the Tars Vault, with the vault tools.`;
   const lines = [`## How Tars works`];
   if (role === 'orchestrator') {
     lines.push(

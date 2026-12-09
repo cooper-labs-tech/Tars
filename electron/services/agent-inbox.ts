@@ -7,15 +7,18 @@ import type { MessageSender } from '../core/pty-manager';
  * An agent's inbox (the agent inbox, PR 1): every message Tars hands an agent with a sender, kept with how it went and
  * who read it (reports/agent-inbox/PLAN.md; the Audit's C6 and C9).
  *
- * Recorded at the one place every such message passes, writeProgrammaticInput (core/pty-manager.ts), and followed
+ * Recorded at the one place every typed message passes, writeProgrammaticInput (core/pty-manager.ts), and followed
  * through its callbacks: `waiting` when handed over, `held` while it waits for a person (a dialog, or the field),
  * `typed` once it is in, or `dropped` (its terminal went), `withdrawn` (its request was cancelled), `refused`. It only
- * goes forward. Delivery does not change: a message is still typed as before; the inbox is its copy, which the agent
- * reads again with its own terminal's token (GET /api/agents/:id/inbox, the orchestrator server's inbox_read), and the
- * window lists.
+ * goes forward. A message that starts or wakes a session is the launch's prompt instead, recorded where the launch hands
+ * it over (services/agent-inbox-recorder.ts recordLaunched; the Audit's M1 on #713). Delivery does not change: a
+ * message is still typed as before; the inbox is its copy, kept as the terminal had it (its look-alike sender lines
+ * quoted, M3), which the agent reads again with its own terminal's token (GET /api/agents/:id/inbox, the orchestrator
+ * server's inbox_read), and the window lists.
  *
- * Reading never erases (C6): a read is recorded with the session that made it, and the agent's current session always
- * gets back every message typed into it, read or not. Whoever took the agent's token and reads with it hides nothing.
+ * Reading never erases (C6, M2): a read is recorded with the session that made it, and the agent always gets back every
+ * message typed into its current session, or into its current terminal when there was no session to type it into, read
+ * or not, and every message not typed yet or dropped. Whoever took the agent's token and reads with it hides nothing.
  *
  * Kept in ~/.tars-private (agents are not handed it: the messages carry the owner's words and the other agents' work),
  * written as the queue is (writeSecretFileSync: 0600, closed on Windows), a moment after the last change. Bounded per
@@ -53,6 +56,13 @@ export interface InboxEntry {
   typedAt?: string;
   /** The agent's session when it was typed in. */
   typedIntoSession?: string;
+  /**
+   * The terminal it was typed into: what finds it again for a CLI that registers no session (opencode, amp, grok), and
+   * for the prompt a session started on, typed before its session registered (the Audit's M1 and M2 on #713).
+   */
+  typedIntoTerminal?: string;
+  /** The prompt a session started on, handed over with the launch rather than typed (the Audit's M1 on #713). */
+  launch?: boolean;
   endedAt?: string;
   reads: Array<{ at: string; session: string }>;
 }
@@ -106,7 +116,7 @@ export function createAgentInbox(deps: InboxDeps) {
   }
 
   return {
-    add(to: string, m: { sender: MessageSender; header: string; text: string; taskRef?: string; note?: boolean }): string {
+    add(to: string, m: { sender: MessageSender; header: string; text: string; taskRef?: string; note?: boolean; launch?: boolean }): string {
       const id = `in-${now().toString(36)}-${(seq++).toString(36)}`;
       const cut = m.text.length > INBOX_TEXT_MAX;
       entries.push({
@@ -115,6 +125,7 @@ export function createAgentInbox(deps: InboxDeps) {
         ...(cut ? { cut: true } : {}),
         ...(m.taskRef ? { taskRef: m.taskRef } : {}),
         ...(m.note ? { note: true } : {}),
+        ...(m.launch ? { launch: true } : {}),
         createdAt: iso(), state: 'waiting', reads: [],
       });
       prune();
@@ -124,20 +135,28 @@ export function createAgentInbox(deps: InboxDeps) {
     held(id: string, by: 'dialog' | 'field'): void {
       move(id, e => { e.state = 'held'; e.heldAt = iso(); e.heldBy = by; });
     },
-    typed(id: string, session: string | undefined): void {
-      move(id, e => { e.state = 'typed'; e.typedAt = iso(); if (session) e.typedIntoSession = session; });
+    typed(id: string, session: string | undefined, terminal?: string): void {
+      move(id, e => {
+        e.state = 'typed';
+        e.typedAt = iso();
+        if (session) e.typedIntoSession = session;
+        if (terminal) e.typedIntoTerminal = terminal;
+      });
     },
     ended(id: string, how: 'dropped' | 'withdrawn' | 'refused'): void {
       move(id, e => { e.state = how; e.endedAt = iso(); });
     },
     /**
-     * What the agent reads (its own terminal's token, its current session): every message typed into that session,
-     * read or not, and every one nobody has read yet. Each read is recorded; none is hidden by it (C6).
+     * What the agent reads (its own terminal's token, its current session and terminal): every message typed into that
+     * session, or into that terminal when it was typed with no session (a CLI that registers none, a session's prompt),
+     * read or not; every one not typed yet, or dropped, whatever its reads; and every one nobody has read yet. Each read
+     * is recorded; none is hidden by it (C6, and the Audit's M2 on #713).
      */
-    read(agentId: string, session: string): InboxEntry[] {
+    read(agentId: string, session: string, terminal = ''): InboxEntry[] {
       const at = iso();
-      const out = entries.filter(e => e.to === agentId && (e.typedIntoSession === session || e.reads.length === 0)
-        && e.state !== 'withdrawn' && e.state !== 'refused');
+      const ours = (e: InboxEntry) => e.state !== 'typed' || e.reads.length === 0
+        || (e.typedIntoSession ? e.typedIntoSession === session : !!terminal && e.typedIntoTerminal === terminal);
+      const out = entries.filter(e => e.to === agentId && e.state !== 'withdrawn' && e.state !== 'refused' && ours(e));
       for (const e of out) e.reads.push({ at, session });
       if (out.length) changed();
       return out.map(e => ({ ...e, reads: [...e.reads] }));
