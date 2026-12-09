@@ -8,6 +8,8 @@ export type AgentCharacter = 'robot' | 'ninja' | 'wizard' | 'astronaut' | 'knigh
 
 export type AgentProvider =
   | 'amp'
+  /** Google's Antigravity CLI, the binary `agy` (2.0.7); `gemini` is the Gemini CLI. */
+  | 'antigravity'
   | 'claude'
   | 'codex'
   | 'gemini'
@@ -374,6 +376,7 @@ export interface AgentStatus {
  */
 export const CLI_PATH_KEYS = [
   'amp',
+  'antigravity',
   'claude',
   'codex',
   'gemini',

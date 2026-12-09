@@ -1112,7 +1112,8 @@ function followTask(workerId: string, askerId: string): () => void {
  * UserPromptSubmit post, which opens the ledger's task) and end: every CLI
  * whose hooks say both, or whose turns Tars reads and posts as those hooks
  * would (core/end-of-turn.ts): claude, the providers that run it, Qwen Code (Claude Code's hooks), gemini
- * (BeforeAgent and AfterAgent, hooks/gemini/, since 2.0.4), and codex, from
+ * (BeforeAgent and AfterAgent, hooks/gemini/, since 2.0.4), the Antigravity CLI (PreInvocation and Stop,
+ * hooks/antigravity/, 2.0.7), and codex, from
  * its session log (services/codex-sessions.ts). opencode, amp, pi and grok
  * have no such hook.
  */
@@ -1120,9 +1121,9 @@ function turnsHeard(agent: AgentStatus): boolean {
   return hasEndOfTurn(agent);
 }
 
-/** Whether its final answer can be read from a transcript Tars knows: Claude Code's, Qwen Code's. */
+/** Whether its final answer can be read from a transcript Tars knows: Claude Code's, Qwen Code's, the Antigravity CLI's. */
 function transcriptRead(agent: AgentStatus): boolean {
-  return hasClaudeHooks(agent);
+  return hasClaudeHooks(agent) || agent.provider === 'antigravity';
 }
 
 /** What the asker is told of a task typed into a CLI whose turns Tars cannot see. */

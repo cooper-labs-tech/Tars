@@ -61,6 +61,7 @@ export function AgentOptionsBody(props: {
         { key: 'claude', label: 'Claude' },
         { key: 'codex', label: 'Codex' },
         { key: 'gemini', label: 'Gemini' },
+        { key: 'antigravity', label: 'Antigravity' },
         { key: 'grok', label: 'Grok' },
         { key: 'opencode', label: 'OpenCode' },
         { key: 'amp', label: 'Amp' },

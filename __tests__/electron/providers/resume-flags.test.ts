@@ -71,7 +71,8 @@ describe('the resume a restart asks for', () => {
 
   it('reaches no other CLI, whose resume flag nobody has verified', async () => {
     const { getAllProviders } = await import('../../../electron/providers');
-    for (const provider of getAllProviders().filter(p => p.binaryName !== 'claude' && p.binaryName !== 'codex' && p.id !== 'qwen-code')) {
+    // agy's --conversation is verified (1.5.27): antigravity-provider.test.ts A6.
+    for (const provider of getAllProviders().filter(p => p.binaryName !== 'claude' && p.binaryName !== 'codex' && p.id !== 'qwen-code' && p.id !== 'antigravity')) {
       const command = await commandFor(provider.id, { resumeSessionId: SESSION, forkSession: true });
       expect(command, provider.id).not.toContain(SESSION);
     }

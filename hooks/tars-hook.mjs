@@ -461,6 +461,52 @@ async function geminiNotification(input) {
   return CONTINUE;
 }
 
+/**
+ * `$DOROTHY_AGENT_ID`, the Antigravity scripts' only name for the agent. Their hooks are agy's global ones: an agy the
+ * user runs by hand runs them too, has no agent id, and posts nothing.
+ */
+const agyAgent = () => env.DOROTHY_AGENT_ID || '';
+
+// antigravity/session-start.sh: a conversation's first prompt (not sent on a resume, agy 1.5.27)
+async function agySessionStart(input) {
+  const agentId = agyAgent();
+  if (!agentId) return '';
+  const { hookLog } = logPaths();
+  const sessionId = jqRaw(input, ['conversationId']);
+  appendLog(hookLog, `[${stamp()}] AGY SESSION_START hook. AGENT_ID=${agentId} SESSION_ID=${sessionId}`);
+  await postJson(`${apiUrl()}/api/hooks/status`, token(),
+    JSON.stringify({ agent_id: agentId, session_id: sessionId, status: 'running', source: 'startup' }));
+  return '';
+}
+
+// antigravity/turn-start.sh (wired on PreInvocation): the first call of a turn opens it, with its prompt
+async function agyTurnStart(input) {
+  const agentId = agyAgent();
+  if (!agentId) return '';
+  if (jqRaw(input, ['invocationNum'], '0') !== '0') return '';
+  const { hookLog } = logPaths();
+  const sessionId = jqRaw(input, ['conversationId']);
+  appendLog(hookLog, `[${stamp()}] AGY TURN_START hook. AGENT_ID=${agentId} SESSION_ID=${sessionId}`);
+  await postJson(`${apiUrl()}/api/hooks/status`, token(),
+    JSON.stringify({
+      agent_id: agentId, session_id: sessionId, status: 'running', event: 'UserPromptSubmit', hook: 'UserPromptSubmit',
+      current_task: headBytes(jqRaw(input, ['lastUserInput']), 200),
+    }));
+  return '';
+}
+
+// antigravity/on-stop.sh: the turn's end (its answer is read from agy's transcript by Tars)
+async function agyOnStop(input) {
+  const agentId = agyAgent();
+  if (!agentId) return '';
+  const { hookLog } = logPaths();
+  const sessionId = jqRaw(input, ['conversationId']);
+  appendLog(hookLog, `[${stamp()}] AGY STOP hook. AGENT_ID=${agentId} SESSION_ID=${sessionId}`);
+  await postJson(`${apiUrl()}/api/hooks/status`, token(),
+    JSON.stringify({ agent_id: agentId, hook: 'Stop', session_id: sessionId, status: 'idle' }));
+  return '';
+}
+
 const EVENTS = {
   'session-start': sessionStart,
   'user-prompt-submit': userPromptSubmit,
@@ -477,6 +523,9 @@ const EVENTS = {
   'gemini/on-stop': geminiOnStop,
   'gemini/session-end': geminiSessionEnd,
   'gemini/notification': geminiNotification,
+  'antigravity/session-start': agySessionStart,
+  'antigravity/turn-start': agyTurnStart,
+  'antigravity/on-stop': agyOnStop,
 };
 
 const event = process.argv[2];

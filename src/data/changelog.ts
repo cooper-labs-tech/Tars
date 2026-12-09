@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 64,
+    version: '2.0.7',
+    date: '2026-12-10',
+    updates: [
+      'Agents can run on Google\'s Antigravity CLI (agy) and its Gemini 4 models. Sign in with your Google account in the agent\'s terminal the first time: Tars types nothing there until you have. A task given to it is answered with its report, read from its own transcript.',
+    ],
+  },
+  {
     id: 63,
     version: '2.0.6',
     date: '2026-10-29',

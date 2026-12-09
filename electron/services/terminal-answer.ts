@@ -4,6 +4,7 @@ import * as readline from 'readline';
 import * as path from 'path';
 import { encodeProjectDirName, transcriptPath, transcriptRoots } from '../utils/resume-session';
 import { QWEN_PROVIDER_ID, qwenTranscriptPath } from './qwen-code';
+import { ANTIGRAVITY_PROVIDER_ID, agyStep, agyTranscriptPath } from './antigravity';
 
 /**
  * The answer delegate_task returns for a task typed into an agent's permanent
@@ -88,10 +89,38 @@ export function finalAnswerOf(lines: Iterable<string>, window: Window): string |
   return reader.answer();
 }
 
+/**
+ * The same for the Antigravity CLI's transcript (services/antigravity.ts): each reply of the model's in the task is one
+ * message, its `content`; the user's input, the system's errors and the tool steps are not. agy writes its times to
+ * the second, so the task is opened in the file by its prompt: the first prompt written in or after the second the
+ * task began, the replies after it in the file being the task's (a reply of the task before, written in that same
+ * second, comes before it). Without that prompt, the replies from that second on.
+ */
+function agyAnswerReader(window: Window) {
+  const messages: string[] = [];
+  const fromSecond = Math.floor(window.since / 1000) * 1000;
+  let opened = false;
+  const early: string[] = [];
+  return {
+    line(line: string): void {
+      const step = agyStep(line);
+      if (!step || step.at < fromSecond || step.at > window.until) return;
+      if (step.kind === 'prompt') {
+        opened = true;
+        return;
+      }
+      (opened ? messages : early).push(step.text);
+    },
+    answer(): string | null {
+      return reportOf(opened ? messages : early);
+    },
+  };
+}
+
 /** One transcript, streamed: only the answer is kept, never a line of it. */
-async function answerInFile(file: string, window: Window): Promise<string | null> {
+async function answerInFile(file: string, window: Window, agy = false): Promise<string | null> {
   if (!fs.existsSync(file)) return null;
-  const reader = answerReader(window);
+  const reader = agy ? agyAnswerReader(window) : answerReader(window);
   const input = fs.createReadStream(file, { encoding: 'utf-8' });
   const lines = readline.createInterface({ input, crlfDelay: Infinity });
   try {
@@ -106,7 +135,8 @@ async function answerInFile(file: string, window: Window): Promise<string | null
 }
 
 /**
- * The final answer of a terminal task, from its sessions' transcripts, the
+ * The final answer of a terminal task, from its sessions' transcripts (Claude
+ * Code's, Qwen Code's, the Antigravity CLI's), the
  * latest session that answered first; null when none is there to read (a CLI
  * that writes no such transcript, a session never written). `configDir` is
  * the CLAUDE_CONFIG_DIR its CLI ran with (a Claude account after the first),
@@ -117,6 +147,14 @@ export async function readFinalAnswer(
   homeDir = os.homedir(),
 ): Promise<string | null> {
   const window = { since: task.startedAt, until: (task.endedAt ?? Date.now()) + END_SLACK_MS };
+  // agy keeps its conversations under its own home, whatever the folder.
+  if (task.provider === ANTIGRAVITY_PROVIDER_ID) {
+    for (const sessionId of [...task.sessionIds].reverse()) {
+      const answer = await answerInFile(agyTranscriptPath(sessionId, homeDir), window, true);
+      if (answer !== null) return answer;
+    }
+    return null;
+  }
   const roots = transcriptRoots(task.worktreePath ?? undefined, task.projectPath ?? undefined);
   for (const sessionId of [...task.sessionIds].reverse()) {
     for (const root of roots) {

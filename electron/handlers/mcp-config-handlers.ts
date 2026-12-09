@@ -35,6 +35,9 @@ function getConfigPath(provider: string): string {
       return path.join(os.homedir(), '.codex', 'config.toml');
     case 'gemini':
       return path.join(os.homedir(), '.gemini', 'settings.json');
+    case 'antigravity':
+      // The Antigravity CLI's own, beside the Gemini CLI's settings and never in them (services/antigravity.ts).
+      return path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
     case 'grok':
       return path.join(os.homedir(), '.grok', 'config.toml');
     case 'opencode':
@@ -313,7 +316,8 @@ function listServers(provider: string): McpServer[] {
     case 'gemini': return readGeminiMcp();
     case 'grok': return readCodexMcp('grok');
     case 'opencode':
-    case 'pi': return readJsonMcp(provider);
+    case 'pi':
+    case 'antigravity': return readJsonMcp(provider);
     case 'minimax':
     case 'nvidia':
     case 'nous-portal':
@@ -333,7 +337,8 @@ function updateServer(provider: string, server: McpServer): void {
     case 'gemini': writeGeminiMcp('update', server); break;
     case 'grok': writeCodexMcp('update', server, undefined, 'grok'); break;
     case 'opencode':
-    case 'pi': writeJsonMcp(provider, 'update', server); break;
+    case 'pi':
+    case 'antigravity': writeJsonMcp(provider, 'update', server); break;
     case 'minimax':
     case 'nvidia':
     case 'nous-portal':
@@ -352,7 +357,8 @@ function deleteServer(provider: string, name: string): void {
     case 'gemini': writeGeminiMcp('delete', undefined, name); break;
     case 'grok': writeCodexMcp('delete', undefined, name, 'grok'); break;
     case 'opencode':
-    case 'pi': writeJsonMcp(provider, 'delete', undefined, name); break;
+    case 'pi':
+    case 'antigravity': writeJsonMcp(provider, 'delete', undefined, name); break;
     case 'minimax':
     case 'nvidia':
     case 'nous-portal':

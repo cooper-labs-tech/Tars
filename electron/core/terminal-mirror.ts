@@ -247,7 +247,8 @@ export function terminalSnapshot(pty: IPty | undefined): string | undefined {
 
 /**
  * True when the screen of `pty` ends on a dialog's footer: "Esc to cancel" in
- * one of its last three non-blank rows. Both dialogs measured with claude
+ * one of its last three non-blank rows, or the footer of the Antigravity CLI's
+ * pickers (AGY_PICKER_FOOTER). Both dialogs measured with claude
  * 2.1.280 end on it: "Enter to select · ↑/↓ to navigate · Esc to cancel" (an
  * AskUserQuestion) and " Esc to cancel · Tab to amend" (a permission); so do
  * its pickers, which read keys the same way. A running turn ends on "esc to
@@ -268,8 +269,16 @@ export function dialogOnScreen(pty: IPty | undefined): boolean {
     const text = buffer.getLine(y)?.translateToString(true).trim() ?? '';
     if (text) rows.push(text);
   }
-  return rows.some(row => /\bEsc\s+to\s+cancel\b/.test(row)) || codexDialogOnScreen(pty) !== undefined;
+  return rows.some(row => /\bEsc\s+to\s+cancel\b/.test(row) || AGY_PICKER_FOOTER.test(row)) || codexDialogOnScreen(pty) !== undefined;
 }
+
+/**
+ * The footer of the Antigravity CLI's pickers (agy 1.5.27, measured): `↑/↓ Navigate · enter Select` under its sign-in
+ * picker, where an Enter picks Google OAuth, `enter Confirm` under its first-run colour scheme, and `enter Toggle` under
+ * its Terms of Service, where an Enter ticks or unticks the box that lets Google use the user's data. Each is the
+ * user's to answer: nothing Tars would type goes in while one is drawn. Its model and effort may follow on the same row.
+ */
+const AGY_PICKER_FOOTER = /^↑\/↓ Navigate · enter (?:Select|Confirm|Toggle)\b/;
 
 /**
  * codex's approval dialogs, by their titles (codex-cli 0.163.0's own strings), and the form it draws before each

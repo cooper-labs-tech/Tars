@@ -85,7 +85,7 @@ function profileDirs(env: Env) {
  * Where CLIs land on Windows, before the PATH is searched (macOS's
  * /opt/homebrew/bin and ~/.local/bin have no meaning there): the native
  * claude installer, npm -g, per-user installers, scoop, winget, the grok
- * installer, pnpm -g.
+ * installer, pnpm -g, the Antigravity CLI's installer.
  */
 export function windowsCliDirs(env: Env): string[] {
   const { home, appData, localAppData } = profileDirs(env);
@@ -97,6 +97,8 @@ export function windowsCliDirs(env: Env): string[] {
     w.join(localAppData, 'Microsoft', 'WinGet', 'Links'),
     w.join(home, '.grok', 'bin'),
     w.join(localAppData, 'pnpm'),
+    // The Antigravity CLI's installer (install.ps1, install.cmd): %LOCALAPPDATA%\agy\bin\agy.exe.
+    w.join(localAppData, 'agy', 'bin'),
   ];
 }
 
