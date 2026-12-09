@@ -26,7 +26,7 @@
     "check:names": "node scripts/check-private-names.mjs",
     "sandbox": "bash scripts/sandbox.sh",
     "build:renderer": "node scripts/build-renderer.mjs",
-    "lint:design": "node scripts/design-lint.mjs"
+    "lint:design": "node scripts/design-lint.mjs && node scripts/design-coherence.mjs"
   },
   "build": {
     "appId": "xyz.cooperlabs.tars",

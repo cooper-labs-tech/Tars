@@ -231,7 +231,8 @@ Every colour `globals.css` defines is a row's CSS variable, and nothing else. An
 older name kept for the screens that still use it reads its token through `var()`
 (`--bg-elevated` is the surface, `--accent-green`, `--accent-amber` and `--accent-red`
 are the three states), so it cannot drift. A new colour is a new row, a new `b-*`
-variable drawn in the `.pen` first, and a pairing in the script.
+variable drawn in the `.pen` first, and named in the row's `.pen` cell, which is
+the check's only pairing.
 
 | Token | Dark | Light | `.pen` | CSS variable(s) | Tailwind | Used for |
 |---|---|---|---|---|---|---|

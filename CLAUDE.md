@@ -252,7 +252,7 @@ npx tsc --noEmit                         # renderer + shared
 npx tsc -p electron/tsconfig.json        # main process (also emits electron/dist, needed by e2e)
 npm test                                 # vitest, __tests__/**/*.test.ts
 npm run lint                             # eslint
-npm run lint:design                      # radius / shadows / gradients / raw palette / hex
+npm run lint:design                      # radius / shadows / gradients / raw palette / hex, then the colour tokens of DESIGN.md, globals.css and modern-a.pen agree
 npm run check:names                      # no private name; its list lives outside the repo, and without it the check passes
 npm run e2e:guard                        # every inventory page is covered by the manifest
 npm run e2e                              # Playwright drives the real Electron app, 44 surfaces
