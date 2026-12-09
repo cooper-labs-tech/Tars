@@ -33,6 +33,25 @@ function setAsideForMod(agentId: string, sessionId: string | undefined, body: { 
   return typeof body.hook === 'string' && MOD_HOOKS.has(body.hook) && modRunsSession(agentId, sessionId);
 }
 
+/**
+ * The CLI's pid from the shell hook's SessionStart of a session the mod registered, which is set aside: the mod's
+ * own post names no pid (#862, the Audit's M1). Taken only for the agent's current session in the terminal that
+ * registered it, and only when the pid is that terminal's own CLI, checked as a registration checks it.
+ */
+function keepCliPid(agent: AgentStatus, sessionId: string, cliPid: unknown): void {
+  if (!/^[0-9]+$/.test(String(cliPid ?? ''))) return;
+  const ptyId = agent.ptyId;
+  if (!ptyId || agent.currentSessionId !== sessionId || agent.sessionPtyId !== ptyId) return;
+  const take = () => {
+    if (agent.currentSessionId === sessionId && agent.ptyId === ptyId && agent.sessionPtyId === ptyId) agent.sessionCliPid = Number(cliPid);
+  };
+  const terminal = ptyProcesses.get(ptyId);
+  const execLaunch = terminalIsTheCli(terminal) === true;
+  const atOnce = ownCliAtOnce(terminal?.pid, cliPid, process.platform, execLaunch);
+  if (atOnce === true) take();
+  else if (atOnce === undefined) void isTerminalsOwnCli(terminal?.pid, cliPid, { execLaunch }).then((own) => { if (own) take(); });
+}
+
 /** The mod's cap on one asked field: a call whose field is longer is left to the terminal's dialog, which shows it whole. */
 const ASKED_FIELD_CAP = 2000;
 
@@ -340,6 +359,9 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
     }
 
     if (setAsideForMod(agent.id, session_id, req.body as { hook?: unknown })) {
+      // Its CLI's pid is still taken: only this post names it (the mod's engine gives none), and start-over ends a
+      // CLI on Claude Code's account picker by it (services/account-picker.ts).
+      if ((req.body as { hook?: unknown }).hook === 'SessionStart') keepCliPid(agent, session_id, cli_pid);
       sendJson({ success: true, ignored: 'state-mod', agent: { id: agent.id, status: agent.status } });
       return;
     }
@@ -391,13 +413,17 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
 
     function registerSession(): void {
       if (!agent) return;
+      // The same session registered again in the same terminal: the state mod's post after the shell hook's.
+      const sameRun = agent.currentSessionId === session_id && agent.sessionPtyId === agent.ptyId;
       agent.currentSessionId = session_id;
       // What the task-start watch reads, instead of an emptied ownership field.
       agent.sessionRegisteredAt = new Date().toISOString();
       agent.sessionPtyId = agent.ptyId;
       // The CLI's own pid, as its hook said it and as checked just above against the terminal: what a CLI stopped on
-      // Claude Code's account picker, which ignores SIGTERM, is ended by (services/account-picker.ts).
-      agent.sessionCliPid = /^[0-9]+$/.test(String(cli_pid ?? '')) ? Number(cli_pid) : undefined;
+      // Claude Code's account picker, which ignores SIGTERM, is ended by (services/account-picker.ts). The mod's post
+      // names none, and keeps the one the shell hook's gave this run; a new session or terminal keeps none.
+      const pid = /^[0-9]+$/.test(String(cli_pid ?? '')) ? Number(cli_pid) : undefined;
+      agent.sessionCliPid = pid ?? (sameRun ? agent.sessionCliPid : undefined);
       // Remembered separately so a restart can resume it: currentSessionId is
       // ownership and gets cleared on load, this is where the work got to.
       agent.resumableSessionId = session_id;
