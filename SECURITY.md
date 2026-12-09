@@ -95,9 +95,21 @@ release (the Audit's H1 to H8 on #591):
   took.
   - **On macOS the Mach-O files are left out of the manifest** (the native modules,
     `spawn-helper`, sharp's dylibs): the Developer ID signing rewrites each of them
-    after the manifest is written. Their own signatures cover them: the app's
-    signature seals the nested code, and library validation checks each one when it
-    loads (`allow-jit` alone, so library validation is on).
+    after the manifest is written, and the manifest's anchor in `Info.plist` must be
+    sealed before signing, so their signed hashes cannot be in it. What covers them
+    instead differs:
+    - **What Tars loads** (`pty.node`, `better_sqlite3.node`, sharp's `.node` and
+      dylibs): library validation checks each one when it loads, and refuses one not
+      signed by Tars's team (`allow-jit` alone, so library validation is on).
+    - **What Tars executes:** node-pty's `spawn-helper`, run for every terminal, is not
+      loaded, so library validation does not check it. The kernel only requires that
+      executed code carry a valid signature, of any team or none. Measured (09/12, on
+      a copy): one byte changed with its signature broken, it is killed at exec
+      (`Killed: 9`); the same change re-signed ad hoc, it runs. So a `spawn-helper`
+      replaced and re-signed by a process of the account runs in every terminal. The
+      app's signature seals it, but macOS assesses that seal when a downloaded app is
+      first opened, not at each exec. Checking its team at start (its designated
+      requirement against Tars's own) would close this, and is not done yet.
   - **On Windows and Linux they stay in the manifest.** A Windows build signed later
     with Authenticode would rewrite its `.node` and `.dll` files the same way, and
     would have to leave them out too.
@@ -128,6 +140,8 @@ release (the Audit's H1 to H8 on #591):
 - **A process of the user's account** (section 1): it can replace the whole app, or
   run the signed binary as Node through RunAsNode. This protects against other apps
   and scripts changing Tars's files, not against code that runs as the user.
+- **A `spawn-helper` re-signed ad hoc** (above): it is outside the manifest on macOS,
+  and the kernel takes any valid signature at exec.
 - **The agents:** they are Tars's own children. macOS most likely counts their
   writes as Tars's, so its protection of signed apps would not stop an agent
   changing `Tars.app` (not measured). The start-up check would catch a changed hook
