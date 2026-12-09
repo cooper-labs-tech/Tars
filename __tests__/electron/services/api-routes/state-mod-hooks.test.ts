@@ -44,10 +44,14 @@
  *    - for a session that is not the agent's current one.
  *    Nor may a registration with no pid keep a pid that is not this run's:
  *    - a new session's;
- *    - the same session's, registered again from another terminal.
+ *    - the same session's, registered again from another terminal;
+ *    - the old terminal's, when the process table's answer about its CLI
+ *      lands after the session's SessionStart from the new terminal (added
+ *      after the guard it tests; mutant m11 of the bench turns it red).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
+import { spawn } from 'child_process';
 
 vi.mock('../../../../electron/core/agent-manager', () => ({
   agents: new Map(),
@@ -269,6 +273,29 @@ describe("8. the CLI's pid, by which start-over ends a CLI on Claude Code's acco
     await register('mod', S2);
     expect(a.currentSessionId).toBe(S2);
     expect(a.sessionCliPid).toBeUndefined();
+  });
+
+  // No process table is read on Windows (ownCliAtOnce answers at once there), so there is no late answer to race.
+  it.skipIf(process.platform === 'win32')('8. the process table\'s late answer about the old terminal\'s CLI does not replace the new terminal\'s pid', async () => {
+    const a = agent();
+    // The old terminal is this test's process, and its CLI a child of it: only the process table can tell.
+    ptyProcesses.set('pty-1', { pid: process.pid, write: vi.fn(), kill: vi.fn() } as never);
+    const oldCli = spawn('sleep', ['30'], { stdio: 'ignore' });
+    try {
+      await register('mod', S1);
+      expect(await shellStart(S1, oldCli.pid!)).toMatchObject({ ignored: 'state-mod' });
+      // Before the table answers: the session resumes in a new terminal, and its SessionStart lands first.
+      a.ptyId = 'pty-2';
+      ptyProcesses.set('pty-2', { pid: 5151, write: vi.fn(), kill: vi.fn() } as never);
+      expect(await shellStart(S1, 5151)).toMatchObject({ ignored: 'state-mod' });
+      // One `ps` read, given room on a loaded machine.
+      await new Promise((r) => setTimeout(r, 2000));
+      await register('mod', S1);
+      expect(a.sessionPtyId).toBe('pty-2');
+      expect(a.sessionCliPid).toBe(5151);
+    } finally {
+      oldCli.kill('SIGKILL');
+    }
   });
 
   it('8. a registration with no pid keeps none of the same session\'s in another terminal', async () => {
