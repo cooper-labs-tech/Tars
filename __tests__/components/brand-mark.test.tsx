@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import * as path from 'path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Brand, BrandGrid, BrandMark, BrandWordmark, BRAND_NAME } from '../../src/components/Brand';
+import { Splash } from '../../src/components/Splash';
 
 /**
  * Tars's mark and its name, wherever the window shows them: the sidebar, a chat
@@ -20,6 +21,9 @@ import { Brand, BrandGrid, BrandMark, BrandWordmark, BRAND_NAME } from '../../sr
  * 7. a mark is drawn at a size its 4 squares and 3 one-pixel gaps do not
  *    divide, so its squares fall on fractions of a pixel and blur (10px gave
  *    1.75px squares, 12px 2.25px): the Audit's S2 on #840.
+ * 8. the splash, the first thing a launch shows, still sets the name in the
+ *    serif: the sidebar and the tray moved to sans, the splash did not (found
+ *    against DESIGN.md on #777, 09/12).
  */
 
 const ACCENT = '#FF9E42';
@@ -93,6 +97,12 @@ describe("Tars's mark", () => {
 describe("Tars's name", () => {
   it('is set in sans serif in the sidebar', () => {
     const html = renderToStaticMarkup(<BrandWordmark />);
+    expect(html).toContain(`>${BRAND_NAME}<`);
+    expect(html).not.toMatch(/font-serif/);
+  });
+
+  it('is set in sans serif on the splash', () => {
+    const html = renderToStaticMarkup(<Splash />);
     expect(html).toContain(`>${BRAND_NAME}<`);
     expect(html).not.toMatch(/font-serif/);
   });

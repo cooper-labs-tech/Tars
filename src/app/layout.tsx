@@ -4,8 +4,8 @@ import "./globals.css";
 
 // Self-hosted at build time: no render-blocking request to Google at runtime,
 // and the type system still works offline.
-// Direction B: Geist for the interface, Geist Mono for what a machine writes, the
-// serif for the wordmark only.
+// Direction B: Geist for the interface and Tars's name, Geist Mono for what a
+// machine writes, the serif for the large titles that ask for it.
 const sans = Geist({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-sans-loaded", display: "swap" });
 const mono = Geist_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono-loaded", display: "swap" });
 const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif-loaded", display: "swap" });
