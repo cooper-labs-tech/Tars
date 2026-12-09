@@ -11,7 +11,7 @@ export const CHANGELOG: Release[] = [
     version: '2.0.7',
     date: '2026-12-08',
     updates: [
-      'On a Mac, Tars stopped from a terminal (kill, or Ctrl+C where it was started) now quits after saving its agents and ending their terminals, instead of staying open with no window. Closing its window still leaves it running, as before.',
+      'On a Mac, Tars stopped from a terminal (kill, or Ctrl+C where it was started) while none of its agents had a terminal open now quits, instead of staying open with no window. Closing its window still leaves it running, as before.',
     ],
   },
   {
