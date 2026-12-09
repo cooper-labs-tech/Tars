@@ -132,12 +132,14 @@ describe('inbox_read', () => {
     expect(item.status).not.toContain('typed into your terminal');
   });
 
-  it('T6: each message\'s id is on its status line, after the message', async () => {
+  it('T9: each message\'s id is on its status line, in its frame', async () => {
     mockApiRequest = vi.fn(async () => ({
       messages: [{ id: 'in-mio1x2-3', header: 'Message from agent "Audit" ("audit"): ', text: 'Check the PR first.', state: 'typed', createdAt: '2026-12-01T12:00:00.000Z' }],
     }));
     const out = (await (await loadInboxRead())!.run()).content[0].text;
-    expect(out.split('\n')).toEqual(['Message from agent "Audit" ("audit"): ', 'Check the PR first.', '[typed into your terminal, 2026-12-01T12:00:00.000Z, id in-mio1x2-3]']);
+    expect(frames(out).items.map(i => [i.header, i.status, i.body])).toEqual([
+      ['Message from agent "Audit" ("audit"): ', '[typed into your terminal, 2026-12-01T12:00:00.000Z, id in-mio1x2-3]', 'Check the PR first.'],
+    ]);
   });
 
   it('T5: an empty inbox says it holds nothing, as an answer, not an error', async () => {
