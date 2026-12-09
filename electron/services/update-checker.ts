@@ -2,6 +2,7 @@ import { autoUpdater, UpdateInfo } from 'electron-updater';
 import { BrowserWindow, app } from 'electron';
 import { GITHUB_REPO } from '../constants';
 import { installerAssetFor, offersUpdate } from '../platform';
+import { answerError, type ErrorCode } from '../utils/answer-error';
 
 // Don't download until user clicks "Download"
 autoUpdater.autoDownload = false;
@@ -159,13 +160,11 @@ export function downloadUpdate() {
  * to die, so the caller cannot treat "returned" as "worked". What it can do is
  * report a throw, which is the case that leaves the user staring at a spinner.
  */
-export function quitAndInstall(): { started: boolean; error?: string } {
+export function quitAndInstall(): { started: boolean; error?: string; code?: ErrorCode } {
   try {
     autoUpdater.quitAndInstall();
     return { started: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('quitAndInstall refused:', message);
-    return { started: false, error: message };
+    return { started: false, ...answerError('update', err, 'Tars could not install the update.') };
   }
 }

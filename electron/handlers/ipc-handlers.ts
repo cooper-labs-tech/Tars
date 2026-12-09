@@ -2432,7 +2432,7 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
       }
       return { success: true, projects: list };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, ...answerError('projects', err, 'Tars could not add this project to the list.') };
     }
   });
 
@@ -2442,7 +2442,7 @@ function registerFileSystemHandlers(deps: IpcHandlerDependencies): void {
       writeCustomProjects(list);
       return { success: true, projects: list };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, ...answerError('projects', err, 'Tars could not take this project off the list.') };
     }
   });
 

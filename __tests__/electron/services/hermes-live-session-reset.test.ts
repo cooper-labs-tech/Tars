@@ -31,6 +31,9 @@ afterAll(() => restoreProfile());
  * 3. importing Hermes Desktop's connection leaves it there;
  * 4. signing out leaves the socket opened before it in use, open;
  * 5. the attempt is made again on every turn, which an install with no live transport pays each time.
+ * 6. (Batch 9, 2026-12-07, written before the code.) A check-in whose live conversation could not be opened answers
+ *    the opening error's own text inside its sentence: a host and its port, a path. It must say the cause in words
+ *    when Tars can name one, or that the conversation could not be opened, and the error must reach the log.
  *
  * The overseer and the Hermes handlers are the real ones; the live transport
  * and the gateway calls are fakes that count what is asked of them.
@@ -44,6 +47,8 @@ vi.mock('../../../electron/core/agent-manager', () => ({ agents: new Map() }));
 vi.mock('../../../electron/services/git-review', () => ({ repoSummary: async () => ({ branch: 'main', status: [] }) }));
 
 const live = vi.hoisted(() => ({
+  /** An opening that failed for another reason than a refused socket: tried again on the next turn. */
+  fail: undefined as unknown,
   refuse: true,
   attempts: 0,
   closed: 0,
@@ -53,6 +58,7 @@ vi.mock('../../../electron/services/hermes-session', () => ({
   conversationRefused: (err: unknown) => (err as { refused?: unknown })?.refused === true,
   openConversation: async () => {
     live.attempts++;
+    if (live.fail) throw live.fail;
     if (live.refuse) throw Object.assign(new Error('the gateway refused the socket'), { refused: true });
     const id = `s${live.attempts}`;
     return {
@@ -92,6 +98,7 @@ beforeAll(async () => {
 beforeEach(() => {
   // A session the last test left open is closed here, before the count starts.
   overseer.resetLiveSession();
+  live.fail = undefined;
   live.refuse = true;
   live.attempts = 0;
   live.closed = 0;
@@ -120,6 +127,29 @@ describe('after the live session was refused', () => {
       expect(live.attempts).toBe(2);
     });
   }
+});
+
+describe('a check-in whose live conversation could not be opened', () => {
+  it('6. says why in words, nothing of the error, and logs the error', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const checkIn = () => overseer.askOverseer('Fleet change since the last check: planted.', { isBriefing: true });
+      const tail = ', and an automatic check-in never runs the cron job: each run would be a Hermes session of its own.';
+      const gone = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:8642'), { code: 'ECONNREFUSED', address: '127.0.0.1', port: 8642 });
+      live.fail = gone;
+      expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (the server could not be reached)${tail}` });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), gone);
+
+      live.fail = new Error(`${os.homedir()}/.hermes/gateway.sock: handshake failed`);
+      expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (it could not be opened)${tail}` });
+
+      // A socket the gateway refused is said on its first turn as the next turns say it.
+      live.fail = undefined;
+      expect(await checkIn()).toEqual({ ok: false, reason: 'error', error: `No live conversation with Hermes (the gateway refused the conversation socket)${tail}` });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });
 
 describe('a live session opened before a sign-out', () => {

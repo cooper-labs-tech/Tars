@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { answerError, type ErrorCode } from '../utils/answer-error';
 
 export interface ObsidianFile {
   name: string;
@@ -148,7 +149,7 @@ export function scanVault(vaultPath: string): { files: (Omit<ObsidianFile, 'cont
 /**
  * Read a single file from the vault with path validation.
  */
-export function readVaultFile(filePath: string, vaultPath: string): { file?: ObsidianFile; error?: string } {
+export function readVaultFile(filePath: string, vaultPath: string): { file?: ObsidianFile; error?: string; code?: ErrorCode } {
   if (!vaultPath) {
     return { error: 'No Obsidian vault configured' };
   }
@@ -174,6 +175,6 @@ export function readVaultFile(filePath: string, vaultPath: string): { file?: Obs
       },
     };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : 'Failed to read file' };
+    return answerError('obsidian', err, 'Tars could not read this file of the vault.');
   }
 }

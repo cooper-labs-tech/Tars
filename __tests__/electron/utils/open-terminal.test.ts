@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -43,6 +43,20 @@ import { openTerminal, LINUX_TERMINALS, type OpenTerminalDeps } from '../../../e
  *     of a Tars started from PowerShell 7: it finds pwsh 7's modules first and
  *     loses core cmdlets (platform/child-env.ts). pwsh keeps it, and so does
  *     wt.exe, which is started as it was.
+ *
+ * What it answers when a start fails (batch 9, 2026-12-07), written before
+ * the code. The window does not show it today; it is held to Tars's words all
+ * the same (__tests__/electron/no-raw-error-answers.test.ts):
+ * 15. macOS: osascript failed, and the answer is its error's own text: the
+ *     command line with the directory in it (so the home folder), and what
+ *     osascript wrote. It must be Tars's sentence, with the cause in words when
+ *     one fits, and the error must reach the log.
+ * 16. Linux: a terminal that is installed but would not start answers its
+ *     error's text after its name. The same.
+ * 17. Windows: each start that failed adds its error's text to what was tried,
+ *     after wt.exe's full path, which is under the home folder. Each must name
+ *     its program alone and say the cause in words, or that it did not start,
+ *     and each error must reach the log.
  */
 
 type Spawned = { file: string; args: string[]; options: Record<string, unknown> };
@@ -152,6 +166,38 @@ describe('opening a terminal in a directory', () => {
     expect(deps.spawned).toEqual([]);
     expect(deps.executed).toEqual([]);
   });
+
+  it('15. macOS: osascript failed: Tars\'s sentence and the cause in words, nothing of the error, the error in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // What osascript's failure says: the command line, the directory in it, and what osascript wrote.
+      const refused = Object.assign(new Error(`Command failed: osascript -e tell application "Terminal" to do script "cd '${dir}'"\n${os.homedir()}/x: execution error: Not authorized to send Apple events to Terminal. (-1743)`), { code: 1 });
+      const deps = { ...fakeDeps('darwin', []), execFile: async () => { throw refused; } };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not open Terminal.' });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), refused);
+
+      const gone = Object.assign(new Error(`spawn osascript ENOENT`), { code: 'ENOENT', syscall: 'spawn osascript', path: 'osascript' });
+      deps.execFile = async () => { throw gone; };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not open Terminal: the program is not installed.', code: 'not-installed' });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('16. Linux: a terminal that would not start: the same, after its name', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const refused = Object.assign(new Error(`spawn x-terminal-emulator EACCES: ${os.homedir()}/.local/bin/x-terminal-emulator`), { code: 'EACCES', syscall: 'spawn x-terminal-emulator' });
+      const deps = { ...fakeDeps('linux', ['x-terminal-emulator']), launch: async () => { throw refused; } };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not start x-terminal-emulator: the system did not allow it.', code: 'denied' });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), refused);
+
+      deps.launch = async () => { throw new Error(`${os.homedir()}/.local/bin/x-terminal-emulator: exec format error`); };
+      expect(await openTerminal(dir, deps)).toEqual({ success: false, error: 'Tars could not start x-terminal-emulator.' });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });
 
 const SYS = 'C:\\Windows\\System32';
@@ -217,6 +263,20 @@ describe('opening a terminal on Windows', () => {
     expect(r.success).toBe(false);
     expect(r.error).toContain('wt.exe');
     expect(r.error).toContain('conhost.exe');
+  });
+
+  it('17. each start that failed: its program by name and the cause in words, nothing of the error, each error in the log', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const refused = Object.assign(new Error(`spawn ${WT} EACCES`), { code: 'EACCES', syscall: `spawn ${WT}`, path: WT });
+      const broken = new Error(`${CONHOST}: the console could not attach (0xc0000142)`);
+      const deps = { ...winDeps([]), launch: async (file: string) => { throw file === WT ? refused : broken; } };
+      expect(await openTerminal(winDir, deps)).toEqual({ success: false, error: 'No terminal could be started: wt.exe: the system did not allow it; conhost.exe: it did not start.' });
+      expect(logged).toHaveBeenCalledWith(expect.any(String), refused);
+      expect(logged).toHaveBeenCalledWith(expect.any(String), broken);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('14. the console gives Windows PowerShell no PSModulePath, and pwsh and wt the parent\'s', async () => {

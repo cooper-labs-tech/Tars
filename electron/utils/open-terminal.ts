@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFile, spawn } from 'child_process';
 import { childEnv, envValue, findOnPath, realFs, resolveShell, shellArgs, type Env, type FsProbe } from '../platform';
+import { answerError, because, type ErrorCode } from './answer-error';
 
 /**
  * Open a terminal in a directory, on the platforms Tars runs on.
@@ -26,6 +27,10 @@ import { childEnv, envValue, findOnPath, realFs, resolveShell, shellArgs, type E
  * command line at `;`, so a directory holding one goes to the console instead.
  *
  * Anything else: a clear refusal.
+ *
+ * A start that failed answers Tars's sentence, the cause in words when one fits,
+ * and its error goes to the log (utils/answer-error.ts): never the error's own
+ * text, which holds the command line with the directory, so the home folder.
  */
 
 export interface LinuxTerminal {
@@ -66,7 +71,7 @@ export const nodeExecFile: OpenTerminalDeps['execFile'] = (file, args, options) 
 
 const realDeps: OpenTerminalDeps = { platform: process.platform, launch: nodeLaunch, execFile: nodeExecFile };
 
-export type OpenTerminalResult = { success: true; terminal: string } | { success: false; error: string; terminal?: undefined };
+export type OpenTerminalResult = { success: true; terminal: string } | { success: false; error: string; code?: ErrorCode; terminal?: undefined };
 
 export async function openTerminal(cwd: string, deps: OpenTerminalDeps = realDeps): Promise<OpenTerminalResult> {
   const dir = String(cwd || '');
@@ -85,7 +90,7 @@ export async function openTerminal(cwd: string, deps: OpenTerminalDeps = realDep
       await deps.execFile('osascript', ['-e', `tell application "Terminal" to do script ${appleQuoted}`], { timeout: 15000 });
       return { success: true, terminal: 'Terminal' };
     } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+      return { success: false, ...answerError('open terminal', err, 'Tars could not open Terminal.') };
     }
   }
 
@@ -96,7 +101,7 @@ export async function openTerminal(cwd: string, deps: OpenTerminalDeps = realDep
         return { success: true, terminal: terminal.file };
       } catch (err) {
         if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
-        return { success: false, error: `${terminal.file}: ${err instanceof Error ? err.message : String(err)}` };
+        return { success: false, ...answerError('open terminal', err, `Tars could not start ${terminal.file}.`) };
       }
     }
     return { success: false, error: `No terminal found: looked for ${LINUX_TERMINALS.map(t => t.file).join(', ')}.` };
@@ -112,7 +117,11 @@ async function openOnWindows(dir: string, deps: OpenTerminalDeps): Promise<OpenT
   const probe = deps.fs ?? realFs;
   const options: Options = { cwd: dir, detached: true, stdio: 'ignore' };
   const tried: string[] = [];
-  const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  // A start that failed: its program by name and the cause in words. Its error, and the full path, go to the log
+  // (answerError, at each catch).
+  const failed = (file: string, code: ErrorCode | undefined) => {
+    tried.push(`${path.win32.basename(file)}: ${code ? because(code) : 'it did not start'}`);
+  };
 
   const wt = findOnPath('wt.exe', env, probe);
   if (!wt) tried.push('wt.exe: not on the PATH');
@@ -122,7 +131,7 @@ async function openOnWindows(dir: string, deps: OpenTerminalDeps): Promise<OpenT
       await deps.launch(wt, ['-d', path.win32.resolve(dir)], options);
       return { success: true, terminal: 'Windows Terminal' };
     } catch (err) {
-      tried.push(`${wt}: ${reason(err)}`);
+      failed(wt, answerError('open terminal', err, `${wt} did not start.`).code);
     }
   }
 
@@ -135,7 +144,7 @@ async function openOnWindows(dir: string, deps: OpenTerminalDeps): Promise<OpenT
     await deps.launch(conhost, [shell, ...shellArgs(shell, 'win32')], { ...options, env: shellEnv });
     return { success: true, terminal: path.win32.basename(shell) };
   } catch (err) {
-    tried.push(`${conhost}: ${reason(err)}`);
+    failed(conhost, answerError('open terminal', err, `${conhost} did not start.`).code);
   }
   return { success: false, error: `No terminal could be started: ${tried.join('; ')}.` };
 }
