@@ -20,8 +20,9 @@
  *
  * What differs from run to run is written as a placeholder: the sandbox paths,
  * the fake's port, a multipart boundary, the request id the orchestrator's
- * calls carry (clientRequestId), and X's OAuth nonce, time and
- * signature, the signature after being checked against the credentials.
+ * calls carry (clientRequestId), X's OAuth nonce, time and
+ * signature, the signature after being checked against the credentials, and
+ * the mark inbox_read draws for each read, after checking the read has one.
  * Needs Node 22 (`nvm use`) and, the first time, the network for `npm ci`.
  */
 import { spawn, execFileSync } from "node:child_process";
@@ -226,7 +227,7 @@ async function runVariant(server, variant, fake, sandbox) {
       call: { tool: scenario.tool, arguments: scenario.args ?? {} },
       requests: fake.state.requests.map(r => withOAuthChecked(r, scenario.settings ?? variant.settings)),
       ...(session.notifications.length ? { notifications: session.notifications } : {}),
-      answer: answer.result ?? (answer.error ? { error: answer.error } : answer),
+      answer: withReadMarkChecked(answer.result ?? (answer.error ? { error: answer.error } : answer)),
       ...(fake.state.answers.length ? { unansweredScripts: fake.state.answers.length } : {}),
     });
   }
@@ -260,6 +261,28 @@ function withOAuthChecked(request, settings) {
     .replace(/oauth_timestamp="[^"]*"/, 'oauth_timestamp="<time>"')
     .replace(/oauth_signature="[^"]*"/, `oauth_signature="<${valid ? "valid" : "INVALID"} signature>"`);
   return { ...request, headers };
+}
+
+/**
+ * inbox_read sets each body between a line "BODY <mark>" and a line
+ * "END <mark>", and names the mark in its first line: 16 hex digits drawn
+ * for each read (the Audit's M3 on #713). One read's marks become one
+ * placeholder once they are checked to be one mark, as many BODY lines as
+ * END lines; a read with two marks, or a body left open, is written as such.
+ */
+function withReadMarkChecked(answer) {
+  if (!Array.isArray(answer?.content)) return answer;
+  const frame = /\b(BODY|END) ([0-9a-f]{16})\b/g;
+  const content = answer.content.map(part => {
+    if (part?.type !== "text" || typeof part.text !== "string") return part;
+    const found = [...part.text.matchAll(frame)];
+    if (!found.length) return part;
+    const one = new Set(found.map(m => m[2])).size === 1;
+    const closed = found.filter(m => m[1] === "BODY").length === found.filter(m => m[1] === "END").length;
+    const placeholder = one && closed ? "<mark>" : `<${one ? "UNCLOSED" : "MIXED"} mark>`;
+    return { ...part, text: part.text.replace(frame, `$1 ${placeholder}`) };
+  });
+  return { ...answer, content };
 }
 
 function normalize(text, sandbox, port) {
