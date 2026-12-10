@@ -202,6 +202,12 @@ const orchestratorAgent = [
   // The Audit's M1 on #569: a receiver checks a mark's id against what was relayed to it.
   { name: "owner_words, relayed to you", tool: "owner_words", args: {}, tars: [ok({ words: [], relayedToYou: [{ id: "ow-ba9876543210", at: "2026-10-29T19:03:00.000Z", when: "19:03 UTC (23:03 +04)", via: "Telegram", about: "an answer to a question", text: "In answer to the question \"Deploy tonight?\" that \"Alpha Lead\" asked at 18:00 UTC (22:00 +04):\nyes", by: { id: "orch-a", name: "Alpha Lead" }, relayedAt: "2026-10-29T19:05:00.000Z" }] })] },
   { name: "owner_words, none", tool: "owner_words", args: {}, tars: [ok({ words: [] })] },
+  { name: "inbox_read, messages", tool: "inbox_read", args: {}, tars: [ok({ messages: [
+    { id: "in-1", header: "Message from agent \"Alpha Lead\" (\"orch-a\"), task t-1a2b3c4d: ", text: "Run the suite.", state: "typed", createdAt: "2026-12-01T12:00:00.000Z", typedAt: "2026-12-01T12:00:01.000Z", taskRef: "t-1a2b3c4d", readBefore: false },
+    { id: "in-2", header: "Message from Tars: ", text: "A notice.", state: "held", heldBy: "dialog", createdAt: "2026-12-01T12:01:00.000Z", readBefore: true },
+  ] })] },
+  { name: "inbox_read, none", tool: "inbox_read", args: {}, tars: [ok({ messages: [] })] },
+  { name: "inbox_read, not yours", tool: "inbox_read", args: {}, tars: [fail(403, { error: "An agent reads its own inbox, with its own terminal's token: this one is not yours to read.", code: "inbox_not_yours" })] },
   { name: "owner_words, a worker", tool: "owner_words", args: {}, tars: [fail(403, { error: "Only an orchestrator of the project the owner wrote to reads the owner's words.", code: "owner_words_not_yours" })] },
   { name: "relay_owner_words, relayed", tool: "relay_owner_words", args: { id: "ow-0123456789ab", to: "orch-b" }, tars: [ok({ success: true, mode: "message", relayed: true, wordsId: "ow-0123456789ab", to: { id: "orch-b", name: "Beta Lead" } })] },
   { name: "relay_owner_words, waits for its rest", tool: "relay_owner_words", args: { id: "ow-0123456789ab", to: "orch-b" }, tars: [ok({ success: true, mode: "message", queued: true, relayed: true, wordsId: "ow-0123456789ab", to: { id: "orch-b", name: "Beta Lead" } })] },

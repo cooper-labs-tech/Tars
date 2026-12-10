@@ -486,6 +486,54 @@ export function senderLine(sender: MessageSender, taskRef?: string): string {
   return `Message from Tars${task}: `;
 }
 
+/**
+ * The whole line typed before a message that has a sender: its sender line, then the mark of a narrower mode
+ * (core/permission-ceiling.ts), Tars's own words. What writeBody types, and what the agent's inbox keeps as the
+ * message's header (services/agent-inbox.ts): one expression, so the two never differ.
+ */
+export function headerOf(sender: MessageSender, taskRef?: string, mark?: string): string {
+  return senderLine(sender, taskRef) + (mark && /^\([a-z ,]+\) $/.test(mark) ? mark : '');
+}
+
+/** What the agent's inbox does with one message as it goes: services/agent-inbox-recorder.ts. */
+export interface MessageTrack {
+  written(): void;
+  held(): void;
+  dropped(): void;
+  withdrawn(): void;
+  refused(): void;
+}
+type MessageRecorder = (origin: WriteOrigin & { sender: MessageSender }, data: string, ptyProcess: pty.IPty) => MessageTrack | undefined;
+let recordMessage: MessageRecorder | undefined;
+
+/**
+ * Who records each message with a sender that writeProgrammaticInput is handed (main.ts: the agent inbox). Unset, a
+ * message goes as before, recorded by nobody.
+ */
+export function setMessageRecorder(recorder: MessageRecorder | undefined): void {
+  recordMessage = recorder;
+}
+
+/** A recorder's step, which can never stop the message or its caller's own callback. */
+function step(track: MessageTrack, what: keyof MessageTrack): void {
+  try {
+    track[what]();
+  } catch (err) {
+    console.error(`[pty] the inbox could not record a message as ${what}:`, err);
+  }
+}
+
+/** The origin with the recorder's steps before the caller's own callbacks, which keep their order and their return. */
+function tracked(origin: WriteOrigin, track: MessageTrack): WriteOrigin {
+  return {
+    ...origin,
+    onWritten: () => { step(track, 'written'); origin.onWritten?.(); },
+    onHeld: () => { step(track, 'held'); origin.onHeld?.(); },
+    onDropped: () => { step(track, 'dropped'); origin.onDropped?.(); },
+    onWithdrawn: () => { step(track, 'withdrawn'); origin.onWithdrawn?.(); },
+  };
+}
+
 export interface WriteOrigin {
   /** The agent whose terminal this is. */
   agentId: string;
@@ -1123,8 +1171,11 @@ function skeletons(line: string): string[] {
  * one letter the fold did not know (the Audit's recheck of #240). A line
  * that only uses the words, "Message from QA was good", is quoted too, which
  * changes nothing a reader needs.
+ *
+ * Exported for the agent's inbox, which keeps a message's body as the terminal
+ * got it (services/agent-inbox-recorder.ts; the Audit's M3 on #713).
  */
-function quoteSenderLookAlikes(data: string): string {
+export function quoteSenderLookAlikes(data: string): string {
   return data.replace(/^[^\n\u2028\u2029]*/gm, line => (skeletons(line).some(spelt => spelt.startsWith('messagefrom') || spelt.includes(OWNER_MARK_SPELT)) ? `> ${line}` : line));
 }
 
@@ -1198,7 +1249,7 @@ function writeBody(ptyProcess: pty.IPty, state: TerminalInput, data: string, sen
     // body's first line read as the sender line's own, and a message Tars types
     // as itself whose first line an agent wrote read as the owner mark, one
     // look-alike letter aside (the Audit's M1 on #569).
-    paste(senderLine(sender, taskRef) + (mark && /^\([a-z ,]+\) $/.test(mark) ? mark : '') + '\n');
+    paste(headerOf(sender, taskRef, mark) + '\n');
     data = quoteSenderLookAlikes(data);
   }
   paste(data);
@@ -1342,11 +1393,26 @@ export function writeProgrammaticInput(
     ptyProcess.write(shellLine(data) + '\r');
     return 'written';
   }
+  // A message with a sender goes into its agent's inbox here, the one place every such message passes, and is followed
+  // through its callbacks to its end (services/agent-inbox.ts). Its delivery does not change.
+  let track: MessageTrack | undefined;
+  if (origin?.sender && recordMessage) {
+    try {
+      track = recordMessage(origin as WriteOrigin & { sender: MessageSender }, data, ptyProcess);
+    } catch (err) {
+      console.error('[pty] the inbox could not record a message:', err);
+    }
+    if (track) origin = tracked(origin, track);
+  }
   const state = inputOf(ptyProcess);
-  if (state.gone) return 'refused';
+  if (state.gone) {
+    if (track) step(track, 'refused');
+    return 'refused';
+  }
   if (state.queue.length >= MAX_WAITING_MESSAGES) {
     console.warn(`[pty] a terminal already holds ${MAX_WAITING_MESSAGES} messages it cannot write, refusing another`);
     announce(ptyProcess, state);
+    if (track) step(track, 'refused');
     return 'refused';
   }
   const item: Waiting = { data, origin };

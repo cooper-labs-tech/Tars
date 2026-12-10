@@ -1,3 +1,27 @@
+/**
+ * A message in an agent's inbox (agent.inbox; electron/services/agent-inbox.ts InboxEntry). `header` is the line Tars
+ * typed before it, its sender as Tars verified it; `reads`, each time the agent read it with inbox_read, and in which
+ * of its sessions.
+ */
+export interface AgentInboxEntry {
+  id: string;
+  to: string;
+  sender: { kind: 'agent' | 'tars' | 'channel' | 'user' | 'owner-relay'; id?: string; name?: string; channel?: string; via?: string };
+  header: string;
+  text: string;
+  cut?: boolean;
+  taskRef?: string;
+  note?: boolean;
+  createdAt: string;
+  state: 'waiting' | 'held' | 'typed' | 'dropped' | 'withdrawn' | 'refused';
+  heldAt?: string;
+  heldBy?: 'dialog' | 'field';
+  typedAt?: string;
+  typedIntoSession?: string;
+  endedAt?: string;
+  reads: Array<{ at: string; session: string }>;
+}
+
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
 export interface ErrorReportsLast {
@@ -1683,6 +1707,12 @@ export interface ElectronAPI {
      * not there, a task that is not text, past 20,000 characters.
      */
     setFirstTask: (params: { id: string; task: string | null }) => Promise<{ success: true } | { success: false; error: string }>;
+    /**
+     * The agent's inbox (electron/services/agent-inbox.ts): every message Tars handed it with a sender, oldest first,
+     * with how it went (waiting, held by a dialog or the field, typed, or dropped, withdrawn, refused) and each read,
+     * with the session that made it. The window's listing: it marks nothing read. An unknown id: an empty list.
+     */
+    inbox: (id: string) => Promise<AgentInboxEntry[]>;
     resize: (params: { id: string; cols: number; rows: number }) => Promise<{ success: boolean }>;
     setSecondaryProject: (params: { id: string; secondaryProjectPath: string | null }) => Promise<{ success: boolean; error?: string; agent?: AgentStatus }>;
     onOutput: (callback: (event: AgentEvent) => void) => () => void;

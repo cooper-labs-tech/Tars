@@ -91,6 +91,7 @@ import { isSecretFile, mayBeProject, windowMayRead, windowMayWrite } from '../ut
 import { mcpConfigPathFor } from '../services/mcp-roles';
 import { registerFirstRunHandlers } from './first-run-handlers';
 import { setFirstTask, spendFirstTask, withFirstTask } from '../core/first-task';
+import { agentInbox } from '../services/agent-inbox';
 import { registerChromeSwitchHandlers } from '../services/chrome-without-asking';
 
 /**
@@ -1009,6 +1010,10 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
     if (set.success) saveAgents();
     return set;
   });
+
+  // The agent's inbox (services/agent-inbox.ts), for its panel: every message Tars handed it with a sender, with how it
+  // went and who read it. The window's listing marks nothing read.
+  ipcMain.handle('agent:inbox', (_event, id: unknown) => (typeof id === 'string' && agents.has(id) ? agentInbox().list(id) : []));
 
   ipcMain.handle('agent:wake', async (_event, id: string) => {
     const agent = agents.get(id);
