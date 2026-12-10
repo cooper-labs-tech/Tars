@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { VAULT_DIR, MIME_TYPES, PRIVATE_DIR } from '../../constants';
+import { deleteVaultFolder } from '../vault-folder-delete';
 import { getVaultDb, ftsSearch } from '../vault-db';
 import { RouteApp, RouteContext, SendJson } from './types';
 import { isHardLinkInto, isWithinDir } from '../../utils/path-identity';
@@ -243,10 +244,14 @@ export function registerVaultRoutes(app: RouteApp, ctx: RouteContext): void {
       const folderId = idOf(db, 'folder', req.params.id, sendJson);
       if (!folderId) return;
 
-      db.prepare('UPDATE documents SET folder_id = NULL WHERE folder_id = ?').run(folderId);
-      db.prepare('DELETE FROM folders WHERE id = ?').run(folderId);
-
-      sendJson({ success: true });
+      // The window's own delete (vault-folder-delete.ts), and what it did, for the tool to say.
+      const recursive = req.url.searchParams.get('recursive') === 'true';
+      const done = deleteVaultFolder(db, folderId, recursive);
+      if (!done) {
+        sendJson({ error: 'Folder not found' }, 404);
+        return;
+      }
+      sendJson({ success: true, recursive, ...done });
     } catch (err) {
       sendJson({ error: String(err) }, 500);
     }

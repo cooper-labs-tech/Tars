@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getVaultDb, ftsSearch } from '../services/vault-db';
 import { VAULT_DIR } from '../constants';
 import { unlinkRetryingSync } from '../platform/rename-replacing';
+import { deleteVaultFolder } from '../services/vault-folder-delete';
 
 // Types
 export interface VaultFolder {
@@ -251,36 +252,8 @@ export function registerVaultHandlers(deps: VaultHandlerDependencies): void {
   // Delete folder
   ipcMain.handle('vault:deleteFolder', async (_event, params: { id: string; recursive?: boolean }) => {
     try {
-      const db = getVaultDb();
-
-      if (params.recursive) {
-        // Delete all documents in folder and subfolders
-        const deleteDocsRecursive = (folderId: string) => {
-          // Delete attachment files for documents in this folder
-          const docs = db.prepare('SELECT id FROM documents WHERE folder_id = ?').all(folderId) as { id: string }[];
-          for (const doc of docs) {
-            const attachments = db.prepare('SELECT filepath FROM attachments WHERE document_id = ?').all(doc.id) as { filepath: string }[];
-            for (const att of attachments) {
-              try { if (fs.existsSync(att.filepath)) unlinkRetryingSync(att.filepath); } catch { /* ignore */ }
-            }
-          }
-          db.prepare('DELETE FROM documents WHERE folder_id = ?').run(folderId);
-
-          // Recurse into subfolders
-          const subfolders = db.prepare('SELECT id FROM folders WHERE parent_id = ?').all(folderId) as { id: string }[];
-          for (const sub of subfolders) {
-            deleteDocsRecursive(sub.id);
-          }
-        };
-
-        deleteDocsRecursive(params.id);
-      } else {
-        // Move documents to root (no folder)
-        db.prepare('UPDATE documents SET folder_id = NULL WHERE folder_id = ?').run(params.id);
-      }
-
-      // CASCADE will handle subfolders
-      db.prepare('DELETE FROM folders WHERE id = ?').run(params.id);
+      // The one delete the API makes too (vault-folder-delete.ts).
+      deleteVaultFolder(getVaultDb(), params.id, params.recursive === true);
       return { success: true };
     } catch (err) {
       console.error('Failed to delete vault folder:', err);

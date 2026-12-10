@@ -11,6 +11,30 @@ interface VaultFolder {
   updated_at: string;
 }
 
+/** What Tars reports a folder's deletion did (services/vault-folder-delete.ts). */
+interface Deletion {
+  folders?: number;
+  documentsDeleted?: number;
+  documentsMoved?: number;
+}
+
+const counted = (n: number, one: string): string => (n === 0 ? `no ${one}` : `${n} ${one}${n === 1 ? "" : "s"}`);
+
+/** The deletion as Tars reports it; nothing about the folder's contents when Tars does not say (a Tars older than this server). */
+function deletionSaid(folderId: string, recursive: boolean, done: Deletion): string {
+  if (typeof done.folders !== "number") return `Folder ${folderId} deleted.`;
+  const said = `Folder ${folderId} deleted, with ${counted(done.folders - 1, "folder")} under it`;
+  const holder = done.folders > 1 ? "they" : "it";
+  if (recursive) {
+    const deleted = done.documentsDeleted ?? 0;
+    return deleted === 0 ? `${said}; ${holder} held no document.` : `${said}, and the ${counted(deleted, "document")} ${holder} held, with their attachments.`;
+  }
+  const moved = done.documentsMoved ?? 0;
+  return moved === 0
+    ? `${said}; ${holder} held no document.`
+    : `${said}. The ${counted(moved, "document")} ${holder} held ${moved === 1 ? "was" : "were"} moved to the root; recursive: true deletes them instead.`;
+}
+
 export function registerFolderTools(server: McpServer): void {
   registerTools(server, [
     tool({
@@ -71,10 +95,10 @@ export function registerFolderTools(server: McpServer): void {
 
     tool({
       name: "vault_delete_folder",
-      description: "Delete a folder from the Vault. Documents in the folder will be moved to root.",
+      description: "Delete a folder from the Vault, and every folder under it. Their documents are moved to the root, or deleted with their attachments when recursive is true. The answer says how many folders and documents.",
       schema: {
         folder_id: z.string().describe("The folder ID to delete: whole, or the 8 characters vault_list_folders prints"),
-        recursive: z.boolean().optional().describe("If true, also delete all documents and subfolders"),
+        recursive: z.boolean().optional().describe("If true, also delete the documents of the folder and of every folder under it, with their attachments; otherwise they are moved to the root"),
       },
       failure: "deleting folder",
       async run({ folder_id, recursive }) {
@@ -82,9 +106,9 @@ export function registerFolderTools(server: McpServer): void {
         if (recursive) {
           path += "?recursive=true";
         }
-        await apiRequest("DELETE", path);
+        const done = await apiRequest("DELETE", path) as Deletion;
 
-        return text(`Folder ${folder_id} deleted successfully.${recursive ? " All contents were also deleted." : " Documents were moved to root."}`);
+        return text(deletionSaid(folder_id, recursive === true, done));
       },
     }),
   ]);
