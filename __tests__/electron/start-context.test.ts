@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   instructionFilesOf, hashedFiles, startContextOf, injectedEntry, withInjected, appendSystemPromptFileOf,
-  notePromptInjection, takePromptInjections, INJECTED,
+  notePromptInjection, takePromptInjections, setOpenSessionSink, INJECTED,
 } from '../../electron/services/start-context';
 
 /**
@@ -40,6 +40,11 @@ import {
  * C9. An injection noted before the spawn is taken by a later spawn than the next one, past its window, or twice.
  * C10. The same injection noted twice is listed twice; a second, different one replaces the first (the start is what
  *      was injected first).
+ * Found by the E2E's first run (10/12), written before its fix:
+ * C11. The window's Start opens the agent's terminal before it composes the prompt: an injection noted then waits for
+ *      the next spawn, so the session it was injected into misses it and the next session takes it. A note goes to
+ *      the session already open when that session takes it (it has no entry of that label yet); only otherwise does
+ *      it wait for the next spawn (the API's path, which composes the prompt first).
  */
 
 const sha = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
@@ -240,5 +245,23 @@ describe('what Tars injects (C9, C10)', () => {
     expect(withInjected(once, injectedEntry('bootstrap', 'B2'))).toBe(once);
     expect(startContextOf('claude', once).sha256).not.toBe(startContextOf('claude', files).sha256);
     expect(files).toHaveLength(1);
+  });
+
+  it('goes to the session already open when it takes it, else waits for the next spawn (C11)', () => {
+    const taken: string[] = [];
+    setOpenSessionSink((agentId, entry) => {
+      if (agentId !== 'open') return false;
+      taken.push(entry.path);
+      return true;
+    });
+    try {
+      notePromptInjection('open', 'guide', 'G', 1000);
+      expect(taken).toEqual([INJECTED.guide]);
+      expect(takePromptInjections('open', 1000)).toEqual([]);
+      notePromptInjection('closed', 'guide', 'G', 1000);
+      expect(takePromptInjections('closed', 1000)).toEqual([injectedEntry('guide', 'G')]);
+    } finally {
+      setOpenSessionSink(undefined);
+    }
   });
 });
