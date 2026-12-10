@@ -309,6 +309,13 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
   kind only (never who), the task's ref and asker, when it entered the agent's queue and was handed over, the
   session's first request at the endpoint, and the commit and branch the agent's folder was on (a branch over the
   back-office's 255 bytes, UTF-8, is left out of the upload whole, never cut);
+- the start also holds the instruction files the session loaded at its start (`startContext`,
+  `services/start-context.ts`), in every traced session: one SHA-256 over the lot, then each file its harness reads
+  as it starts (CLAUDE.md, AGENTS.md, GEMINI.md, QWEN.md and the like, in its folder, the folders above it and the
+  CLI's own folder) by a typed label (`repo:AGENTS.md`, `user:~/.codex/AGENTS.md`), never a path of the machine, and
+  its SHA-256, null when absent; then what Tars injects at that start (`tars:agent-guide`, `tars:memory`,
+  `tars:bootstrap`, `tars:orchestrator-instructions`), hashed as Tars injects it. Read at the terminal's spawn; a file
+  changed later in the session is not followed;
 - the outcome holds the branch, the head, held requests and errors, the requests given up while held, and the tasks
   of the task ledger the session ran, its own first: each with its id, source, parent, asker, status, queue times,
   first request and end, and `alsoIn` when the same task ran in another session. The list keeps the last 50, fewer
