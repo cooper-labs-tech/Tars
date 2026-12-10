@@ -172,7 +172,8 @@ function main() {
   check('no drop shadows', String.raw`shadow-(sm|md|lg|xl|2xl)`);
   check('no gradients', String.raw`bg-gradient`);
   check('no decorative ping', String.raw`animate-ping`);
-  check('no raw tailwind palette', String.raw`(text|bg|border)-(red|green|blue|amber|purple|cyan|yellow|orange|zinc|slate|gray)-[0-9]`);
+  // Every colour family of Tailwind 4.3's theme (__tests__/scripts/design-lint.test.ts reads them from it).
+  check('no raw tailwind palette', String.raw`(text|bg|border)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)-[0-9]`);
   // Three, four, six or eight hex digits standing on their own: #fff, #1a1a1aff,
   // and the same inside a class, a style or a stylesheet. Not &#8226;, which is an
   // HTML entity, and not #12345, which is no colour at all.
