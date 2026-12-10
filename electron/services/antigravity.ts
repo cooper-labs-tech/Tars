@@ -4,6 +4,8 @@ import * as fs from 'fs';
 import type { AgentPermissionMode } from '../types';
 import { updateSharedJsonSync } from '../utils/shared-file';
 import { nodeHookCommand, usesNodeHooks } from '../utils/hook-command';
+import { priceFor } from './model-catalog';
+import type { Pricing, UsageLine } from './transcript-usage';
 
 /**
  * Google's Antigravity CLI, the binary `agy`, as a CLI of Tars's (2.0.7). What
@@ -161,4 +163,55 @@ export function agyStep(line: string): { kind: 'prompt'; at: number } | { kind: 
   if (step.type === 'USER_INPUT') return { kind: 'prompt', at };
   if (step.source !== 'MODEL' || step.type !== 'PLANNER_RESPONSE' || typeof step.content !== 'string' || !step.content.trim()) return null;
   return { kind: 'reply', at, text: step.content };
+}
+
+/**
+ * One transcript line as what task-cost.ts counts: a reply of the model's with
+ * its tokens, null for anything else. agy 1.5.27 writes them on the reply's own
+ * line (measured): `input_tokens` is the prompt less its cached part,
+ * `cache_read_tokens` the cached part, `output_tokens` the answer with its
+ * thoughts, so each is taken as it is, nothing added. agy numbers its steps
+ * from 0 in every conversation: the key carries the conversation, or two of
+ * them would hide each other's replies. `created_at` is to the second, so a
+ * reply written in the second a queued task began reads as the task before's.
+ */
+export function agyUsageLine(line: string, conversationId: string): UsageLine | null {
+  if (!line.includes('PLANNER_RESPONSE')) return null;
+  let step: Record<string, unknown>;
+  try {
+    step = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!step || step.source !== 'MODEL' || step.type !== 'PLANNER_RESPONSE') return null;
+  const model = step.model;
+  // A model name becomes an object key downstream: the three that would reach Object.prototype are dropped.
+  if (typeof model !== 'string' || !model || model === '__proto__' || model === 'constructor' || model === 'prototype') return null;
+  const count = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const input = count(step.input_tokens);
+  const cacheRead = count(step.cache_read_tokens);
+  const output = count(step.output_tokens);
+  if (input === null && cacheRead === null && output === null) return null;
+  return {
+    key: `${conversationId}:${String(step.step_index ?? step.created_at ?? '')}`,
+    model,
+    timestamp: typeof step.created_at === 'string' ? step.created_at : null,
+    counts: { input: input ?? 0, output: output ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: 0, write1h: 0, write5m: 0, searches: 0 },
+  };
+}
+
+/** The effort agy names in a slug (`gemini-4-neon-high`, `gemini-3.1-pro-low`): not part of the model's price. */
+const AGY_EFFORT_SUFFIX = /-(?:low|medium|high|xhigh|max)$/i;
+
+/**
+ * A reply's price, from the model catalogue's Google entry (models.dev), its effort taken off the slug; null when
+ * the catalogue does not know the model. Never Claude's fallback rate (transcript-usage.ts pricingFor), which would
+ * price a Gemini model as Sonnet: an unknown price is said to be unknown.
+ */
+export function agyPricing(model: string): Pricing | null {
+  const live = priceFor(model.replace(AGY_EFFORT_SUFFIX, ''), 'gemini');
+  if (!live || typeof live.input !== 'number' || typeof live.output !== 'number') return null;
+  // A cached read at the input's rate when the catalogue gives none: agy reports no cache writes.
+  const cacheRead = live.cache_read ?? live.input;
+  return { input: live.input, output: live.output, cacheRead, cache5m: live.input, cache1h: live.input };
 }

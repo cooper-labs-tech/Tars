@@ -233,9 +233,9 @@ is required; Node 18 fails at startup.
 
 The distinction matters. The agent that does the work is the one you see,
 with everything it already knows, and it is still there after the task.
-For claude agents, the API-key providers and Qwen Code the orchestrator learns
-how the task ended and what it cost; for codex, pi, gemini and the Antigravity
-CLI, how it ended without the cost; for opencode, amp and grok, which tell Tars nothing of their
+For claude agents, the API-key providers, Qwen Code and the Antigravity CLI the
+orchestrator learns how the task ended and what it cost; for codex, pi and
+gemini, how it ended without the cost; for opencode, amp and grok, which tell Tars nothing of their
 turns, it learns the task was delivered, and Tars says so rather than
 inventing an answer.
 
