@@ -8,17 +8,24 @@
  * upload). It is typed, and written with `/` on every system:
  * - `repo:` a file read from the session's folder or a folder above it, named from the session's folder
  *   (`repo:AGENTS.md`, `repo:../CLAUDE.md`);
- * - `user:` the CLI's own file, named from `~`, or from its variable when that points outside the home
- *   (`user:~/.codex/AGENTS.md`, `user:$CODEX_HOME/AGENTS.md`);
+ * - `user:` the CLI's own file, named from `~` (`user:~/.codex/AGENTS.md`), or by its variable whenever that is set,
+ *   under the home or not (`user:$CODEX_HOME/AGENTS.md`): the folder's name is then the user's choice;
  * - `tars:` what Tars has the CLI read (`tars:CLAUDE.md`, `tars:orchestrator-instructions`) or injects itself
  *   (`tars:agent-guide`, `tars:memory`, `tars:bootstrap`), hashed as Tars injects it;
  * - `#` after a label names what a file holds rather than where it is: a config key (`user:~/.codex/config.toml#developer_instructions`),
  *   or a file another imports (`repo:QWEN.md#import-1`), so a file outside these folders is hashed without its path.
  *
+ * What a label does hold, past its type and the CLI's folder: the names of the files and folders inside the folders a
+ * CLI reads, as the user or the project named them (a skill's folder, a rule's file and sub-folders, a fallback file
+ * name a config gives), and qwen's project memory folder as `{project}`. Never a folder above the session's by name,
+ * never a path of a link's target, never an absolute path.
+ *
  * A hash is the SHA-256 of the file's bytes in hex; null when the file is absent (ENOENT, ENOTDIR); `unreadable` when
- * it is there and could not be read (a folder in its place, no permission, a config that does not parse), or for a
- * skills or rules folder that could not be listed; `unresolved` for what a config names and Tars does not follow
- * (opencode's `instructions`). A reader takes neither for absent.
+ * it is there and is not a regular file Tars can read (a folder, a FIFO or a device in its place, no permission, over
+ * MAX_FILE_BYTES, a config that does not parse), for a skills or rules folder that could not be listed, and for one
+ * whose walk stopped at WALK_LIMITS; `unresolved` for what a config names and Tars does not follow (opencode's
+ * `instructions`, `skills.paths` and `skills.urls`). A reader takes neither for absent. A file is read through a
+ * descriptor opened without blocking and checked on it: a FIFO in a file's place does not hold the main process.
  *
  * The files of the session's folder and of the CLI's own folder are always listed, a null hash for one that is absent;
  * a folder above the session's lists only the files it holds, so the list does not grow with the folder's depth. A
@@ -29,19 +36,33 @@
  * (reports/start-context-instr/instr2.sh and results.txt in the project's folder):
  * - codex 0.163.0: AGENTS.override.md, else AGENTS.md, else config.toml's project_doc_fallback_filenames, one per
  *   folder from the repository's root to the session's; .agents/skills and .codex/skills in the same folders; in
- *   CODEX_HOME AGENTS.override.md, else AGENTS.md, and skills/; ~/.agents/skills; config.toml's
- *   model_instructions_file (or experimental_instructions_file) and developer_instructions. No @ import, no prompts/.
+ *   CODEX_HOME AGENTS.override.md, else AGENTS.md, and skills/, with skills/.system, where codex writes its embedded
+ *   skills at its start (it empties the folder first: a skill put there is gone); ~/.agents/skills; config.toml's
+ *   model_instructions_file (or experimental_instructions_file) and developer_instructions. A skill at any depth
+ *   below its skills folder (group/name/SKILL.md). No @ import, no prompts/.
  * - qwen-code 0.25.2: QWEN.md and AGENTS.md (or settings' context.fileName) in each folder from the repository's root
  *   to the session's, and in ~/.qwen (QWEN_HOME), with what they import with @ inside their repository, five deep;
- *   every .md under .qwen/rules in those folders and under ~/.qwen/rules, conditional ones too; .qwen/skills and
- *   .agents/skills of the session's folder only, ~/.qwen/skills, ~/.agents/skills. Nothing below the session's folder.
+ *   every .md under .qwen/rules in those folders and under ~/.qwen/rules, conditional ones too, in folders at any depth,
+ *   neither a linked rule file nor a linked folder under it (its walk reads the entries' own types); .qwen/skills and
+ *   .agents/skills of the session's folder only, ~/.qwen/skills, ~/.agents/skills, one level (a skill in a group
+ *   folder is not read); its auto memory's two MEMORY.md, the user's and the project's (qwenMemory), not the
+ *   project folder's own .qwen/memory. Nothing below the session's folder.
  * - pi 1.5.2: AGENTS.md, else CLAUDE.md, in each folder up to the filesystem's root and in its agent folder
- *   (PI_CODING_AGENT_DIR, else ~/.pi/agent), with that folder's SYSTEM.md and APPEND_SYSTEM.md and skills/;
- *   ~/.agents/skills. Not the project's .pi/ files, nor its skills.
+ *   (PI_CODING_AGENT_DIR, else ~/.pi/agent), with that folder's SYSTEM.md and APPEND_SYSTEM.md and skills/ at any
+ *   depth; ~/.agents/skills at any depth. Not the project's .pi/ files, nor its skills.
  * - opencode 1.19.6: every AGENTS.md from the session's folder to the repository's root, or every CLAUDE.md there when
- *   there is none; its config folder's AGENTS.md, else ~/.claude/CLAUDE.md; .opencode/skills, .opencode/skill,
- *   .agents/skills and .claude/skills in the same folders, its config folder's skills and skill, ~/.agents/skills,
- *   ~/.claude/skills; a config's `instructions`, which Tars lists `unresolved`.
+ *   there is none, or every CONTEXT.md when there is neither; OPENCODE_CONFIG_DIR's AGENTS.md when it is set (it
+ *   replaces the config folder's), else its config folder's, else ~/.claude/CLAUDE.md; .opencode/skills,
+ *   .opencode/skill, .agents/skills and .claude/skills in the same folders, skills and skill in its config folder, in
+ *   ~/.opencode and in OPENCODE_CONFIG_DIR, ~/.agents/skills, ~/.claude/skills, each at any depth; the skills of a
+ *   config's skills.paths. Not ~/.opencode/AGENTS.md. A config's `instructions`, `skills.paths` and `skills.urls` are
+ *   listed `unresolved`.
+ * Read from the CLIs' own code, not measured: codex's AGENTS.override.md and its experimental_instructions_file and
+ * instructions keys; pi's CLAUDE.md fallback; qwen's QWEN_CODE_MEMORY_BASE_DIR and QWEN_RUNTIME_DIR (and, not listed,
+ * QWEN_CODE_MEMORY_LOCAL, its project-scope switch and its team memory); a rules folder that is itself a link (read,
+ * as qwen's readdir follows it); the configs in ~/.opencode and OPENCODE_CONFIG_DIR; opencode's skills.urls (fetched).
+ * A skill codex keeps out of the model's list (agents/openai.yaml, allow_implicit_invocation false) is listed: codex
+ * reads it, and it can be called by name. Listing more than a CLI reads is safe; listing less is not.
  * Not traced (no endpoint harness), from their docs and the load window's lists, not measured: claude (and every
  * provider on the claude binary): CLAUDE.md and CLAUDE.local.md in its folder and each one above, .claude/CLAUDE.md, the
  * user's CLAUDE.md in its config folder (CLAUDE_CONFIG_DIR, else ~/.claude), ~/.tars/CLAUDE.md when Tars has it read
@@ -65,6 +86,15 @@ export interface StartContext { sha256: string; files: StartContextFile[] }
 export const UNREADABLE = 'unreadable';
 /** What a config names and Tars does not follow: never absent. */
 export const UNRESOLVED = 'unresolved';
+
+/**
+ * How far a walk of a skills or rules folder goes (walkFolder): folders below it, entries read, rows given. It runs on
+ * the main process at a terminal's spawn, so it is bounded whatever the folder holds or links to.
+ */
+export const WALK_LIMITS = { depth: 8, entries: 4000, rows: 200 } as const;
+
+/** A file over this size is `unreadable`, never read: no instruction file comes near it. */
+export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 /** What Tars injects itself, by its label. */
 export const INJECTED = {
@@ -107,16 +137,19 @@ function presence(file: string): 'file' | 'absent' | 'other' {
   }
 }
 
-/** A folder of the CLI's: its variable's value, or its place under the home; labelled from `~` when under the home. */
-function cliRoot(variable: string | null, fallback: string[], home: string, env: StartPlaces['env']): { dir: string; label: string } {
-  const set = variable ? env[variable]?.trim() : undefined;
-  const dir = set ? path.resolve(set) : path.join(home, ...fallback);
-  const rel = path.relative(home, dir);
-  const underHome = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-  return { dir, label: underHome ? slashed(path.join('~', rel)) : `$${variable}` };
-}
-type Root = ReturnType<typeof cliRoot>;
+/** A folder of the CLI's and its label: the folder its variable names, labelled by the variable whenever it is set
+ * (its value is the user's choice of name, under the home or not), else its place under the home, from `~`. */
+interface Root { dir: string; label: string }
 const homeRoot = (home: string, ...parts: string[]): Root => ({ dir: path.join(home, ...parts), label: slashed(path.join('~', ...parts)) });
+function cliRoot(variable: string | null, fallback: string[], home: string, env: StartPlaces['env']): Root {
+  const set = variable ? env[variable]?.trim() : undefined;
+  return set ? { dir: path.resolve(set), label: `$${variable}` } : homeRoot(home, ...fallback);
+}
+/** The folder the first of these variables that is set names, labelled by it; else none. */
+function setRoot(variables: string[], env: StartPlaces['env']): Root | undefined {
+  const variable = variables.find(v => env[v]?.trim());
+  return variable ? { dir: path.resolve(env[variable]!.trim()), label: `$${variable}` } : undefined;
+}
 
 const under = (r: Root, names: string[]): Named[] =>
   names.map(n => ({ file: path.join(r.dir, n), label: `user:${r.label}/${n}` }));
@@ -177,40 +210,76 @@ function entriesOf(dir: string): fs.Dirent[] | null | typeof UNREADABLE {
   }
 }
 
-/** The skills of a skills folder: each sub-folder's SKILL.md (a folder without one lists nothing). */
-function skillsIn(dir: string, label: string): Named[] {
-  const entries = entriesOf(dir);
-  if (entries === null) return [];
-  if (entries === UNREADABLE) return [{ label, state: UNREADABLE }];
-  const out: Named[] = [];
-  for (const e of entries) {
-    const file = path.join(dir, e.name, 'SKILL.md');
-    if (presence(file) !== 'absent') out.push({ file, label: `${label}/${e.name}/SKILL.md` });
-  }
-  return out;
-}
+const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-/** Every .md under a rules folder, sub-folders included, in sorted order. */
-function rulesIn(dir: string, label: string): Named[] {
-  const entries = entriesOf(dir);
-  if (entries === null) return [];
-  if (entries === UNREADABLE) return [{ label, state: UNREADABLE }];
+/**
+ * A walk of a rules or skills folder, on the main process at a terminal's spawn:
+ * - `rules`: every regular .md file, in folders at any depth; a link, to a file or a folder, is neither read nor
+ *   followed, as qwen's collectMdFiles reads neither (its readdir's entry types; measured: a linked rules folder and a
+ *   linked rule file are not sent). The rules folder itself may be a link: it is read, as qwen reads it.
+ * - `skills`: each folder's SKILL.md (the file the CLI reads to list it, never the files beside it), and below it at
+ *   any depth (codex, pi, opencode); a link to a folder gives its SKILL.md, and is walked below only when its real
+ *   path stays inside the skills folder.
+ * - `skills-one-level`: each folder's SKILL.md, a linked one's too, nothing below (qwen).
+ * Past WALK_LIMITS' entries or rows it stops, and past its depth it leaves that branch: the rows found are kept, and
+ * one `unreadable` row under the folder's label says the rest was not read. A folder below that cannot be listed is one `unreadable` row under its own label.
+ */
+function walkFolder(top: string, label: string, kind: 'rules' | 'skills' | 'skills-one-level'): Named[] {
+  const first = entriesOf(top);
+  if (first === null) return [];
+  if (first === UNREADABLE) return [{ label, state: UNREADABLE }];
   const out: Named[] = [];
-  for (const e of entries) {
-    const file = path.join(dir, e.name);
-    let stat: fs.Stats | undefined;
-    try { stat = fs.statSync(file); } catch (err) { if (!isAbsent(err)) out.push({ label: `${label}/${e.name}`, state: UNREADABLE }); }
-    if (stat?.isDirectory()) out.push(...rulesIn(file, `${label}/${e.name}`));
-    else if (stat?.isFile() && e.name.endsWith('.md')) out.push({ file, label: `${label}/${e.name}` });
-  }
+  let read = 0;
+  let over = false; // past the entries or the rows: the walk stops
+  let cut = false; // past the depth: that branch is left, the rest is read
+  let realTop: string | undefined;
+  const staysInside = (dir: string) => {
+    try {
+      realTop ??= fs.realpathSync(top);
+      const rel = path.relative(realTop, fs.realpathSync(dir));
+      return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    } catch {
+      return false;
+    }
+  };
+  const add = (n: Named) => { if (out.length >= WALK_LIMITS.rows) over = true; else out.push(n); };
+  const visit = (dir: string, dirLabel: string, entries: fs.Dirent[], depth: number): void => {
+    for (const e of entries) {
+      if (over) return;
+      if (++read > WALK_LIMITS.entries) { over = true; return; }
+      const file = path.join(dir, e.name);
+      const fileLabel = `${dirLabel}/${e.name}`;
+      if (kind === 'rules') {
+        if (e.isFile() && e.name.endsWith('.md')) add({ file, label: fileLabel });
+        else if (e.isDirectory()) descend(file, fileLabel, depth + 1);
+        continue;
+      }
+      const linked = e.isSymbolicLink();
+      if (!e.isDirectory() && !(linked && isDir(file))) continue;
+      const skill = path.join(file, 'SKILL.md');
+      if (presence(skill) !== 'absent') add({ file: skill, label: `${fileLabel}/SKILL.md` });
+      if (kind === 'skills' && (!linked || staysInside(file))) descend(file, fileLabel, depth + 1);
+    }
+  };
+  const descend = (dir: string, dirLabel: string, depth: number): void => {
+    if (over) return;
+    const entries = entriesOf(dir);
+    if (entries === null || (entries !== UNREADABLE && entries.length === 0)) return;
+    if (depth > WALK_LIMITS.depth) { cut = true; return; }
+    if (entries === UNREADABLE) add({ label: dirLabel, state: UNREADABLE });
+    else visit(dir, dirLabel, entries, depth);
+  };
+  visit(top, label, first, 0);
+  if (over || cut) out.push({ label, state: UNREADABLE });
   return out;
 }
 
 /** The project's skills folders in each folder from the session's to `stop`. */
-const projectSkills = (cwd: string, stop: string | null, folders: string[]): Named[] =>
-  foldersUp(cwd, stop).flatMap(d => folders.flatMap(f => skillsIn(path.join(d, f), repoLabel(cwd, path.join(d, f)))));
+const projectSkills = (cwd: string, stop: string | null, folders: string[], kind: 'skills' | 'skills-one-level' = 'skills'): Named[] =>
+  foldersUp(cwd, stop).flatMap(d => folders.flatMap(f => walkFolder(path.join(d, f), repoLabel(cwd, path.join(d, f)), kind)));
 
-const userSkills = (r: Root, folder = 'skills'): Named[] => skillsIn(path.join(r.dir, folder), `user:${r.label}/${folder}`);
+const userSkills = (r: Root, folder = 'skills', kind: 'skills' | 'skills-one-level' = 'skills'): Named[] =>
+  walkFolder(path.join(r.dir, folder), `user:${r.label}/${folder}`, kind);
 
 /** A JSON file that may hold comments (opencode.jsonc, qwen's settings): parsed, or undefined. */
 function parseJsonc(text: string): unknown {
@@ -234,13 +303,32 @@ function parseJsonc(text: string): unknown {
   try { return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')); } catch { return undefined; }
 }
 
-/** A file's text; null when absent; false when it is there and cannot be read. */
-function textOf(file: string): string | null | false {
+/**
+ * A regular file's bytes; null when it is absent; UNREADABLE when it is there and is anything else (a folder, a FIFO,
+ * a device), cannot be read, or is over MAX_FILE_BYTES. Opened without blocking (a FIFO's open waits for a writer) and
+ * checked on its descriptor, so a file swapped for a FIFO between a check and the read cannot block the main process.
+ */
+function readRegular(file: string): Buffer | null | typeof UNREADABLE {
+  let fd: number;
   try {
-    return fs.readFileSync(file, 'utf8');
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   } catch (err) {
-    return isAbsent(err) ? null : false;
+    return isAbsent(err) ? null : UNREADABLE;
   }
+  try {
+    const stat = fs.fstatSync(fd);
+    return stat.isFile() && stat.size <= MAX_FILE_BYTES ? fs.readFileSync(fd) : UNREADABLE;
+  } catch {
+    return UNREADABLE;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** A file's text; null when absent; false when it is there and cannot be read (readRegular). */
+function textOf(file: string): string | null | false {
+  const bytes = readRegular(file);
+  return bytes === null ? null : bytes === UNREADABLE ? false : bytes.toString('utf8');
 }
 
 /**
@@ -325,11 +413,35 @@ function codexConfig(codexHome: Root, home: string): { fallbacks: string[]; name
   return { fallbacks, named };
 }
 
-/** opencode's configs that name `instructions`: unresolved, under each config's label. */
-function opencodeInstructions(cwd: string, stop: string | null, config: Root, env: StartPlaces['env']): Named[] {
+/**
+ * qwen's auto memory, on unless its settings turn it off (Tars leaves it on): the user's MEMORY.md and the project's,
+ * which it sends in every request. Under QWEN_CODE_MEMORY_BASE_DIR, else QWEN_RUNTIME_DIR, else its home. The
+ * project's folder is its repository's root (else its folder), every character other than a letter or a digit made a
+ * dash, lower case on Windows (qwen's sanitizeCwd): named `{project}` in the label, never by the path it is made of.
+ */
+function qwenMemory(cwd: string, qwenHome: Root, env: StartPlaces['env']): Named[] {
+  const base = setRoot(['QWEN_CODE_MEMORY_BASE_DIR', 'QWEN_RUNTIME_DIR'], env) ?? qwenHome;
+  let real = cwd;
+  try { real = fs.realpathSync(cwd); } catch { /* the folder as given */ }
+  const project = repoRoot(real) ?? path.resolve(real);
+  const key = (process.platform === 'win32' ? project.toLowerCase() : project).replace(/[^a-zA-Z0-9]/g, '-');
+  return [
+    { file: path.join(base.dir, 'memories', 'MEMORY.md'), label: `user:${base.label}/memories/MEMORY.md` },
+    { file: path.join(base.dir, 'projects', key, 'memory', 'MEMORY.md'), label: `user:${base.label}/projects/{project}/memory/MEMORY.md` },
+  ];
+}
+
+/**
+ * What opencode's configs name and Tars does not follow, each `unresolved` under the config's label: `instructions`,
+ * and the skills of `skills.paths` and `skills.urls`. A config that cannot be read is `unreadable`.
+ */
+function opencodeConfigs(cwd: string, stop: string | null, config: Root, others: Root[], env: StartPlaces['env']): Named[] {
   const candidates: Array<{ file: string; label: string }> = [];
   for (const n of ['opencode.json', 'opencode.jsonc', 'config.json']) {
     candidates.push({ file: path.join(config.dir, 'opencode', n), label: `user:${config.label}/opencode/${n}` });
+  }
+  for (const r of others) {
+    for (const n of ['opencode.json', 'opencode.jsonc']) candidates.push({ file: path.join(r.dir, n), label: `user:${r.label}/${n}` });
   }
   for (const d of foldersUp(cwd, stop)) {
     for (const n of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
@@ -343,8 +455,15 @@ function opencodeInstructions(cwd: string, stop: string | null, config: Root, en
   for (const c of candidates) {
     const text = textOf(c.file);
     if (text === null) continue;
-    if (text === false) out.push({ label: `${c.label}#instructions`, state: UNREADABLE });
-    else if (/"instructions"\s*:/.test(text)) out.push({ label: `${c.label}#instructions`, state: UNRESOLVED });
+    if (text === false) { out.push({ label: `${c.label}#instructions`, state: UNREADABLE }); continue; }
+    if (/"instructions"\s*:/.test(text)) out.push({ label: `${c.label}#instructions`, state: UNRESOLVED });
+    if (!/"skills"\s*:/.test(text)) continue;
+    const skills = (parseJsonc(text) as { skills?: Record<string, unknown> } | undefined)?.skills;
+    if (skills === undefined) { out.push({ label: `${c.label}#skills`, state: UNREADABLE }); continue; }
+    for (const key of ['paths', 'urls']) {
+      const v = skills?.[key];
+      if (Array.isArray(v) && v.length > 0) out.push({ label: `${c.label}#skills.${key}`, state: UNRESOLVED });
+    }
   }
   return out;
 }
@@ -353,7 +472,7 @@ function opencodeInstructions(cwd: string, stop: string | null, config: Root, en
 export function instructionFilesOf(p: StartPlaces): Named[] {
   const { cwd, home, env } = p;
   const upToRepo = repoRoot(cwd);
-  const agentsSkills = userSkills(homeRoot(home, '.agents'));
+  const agentsSkills = (kind: 'skills' | 'skills-one-level' = 'skills') => userSkills(homeRoot(home, '.agents'), 'skills', kind);
   switch (p.binary) {
     case 'claude': {
       const files = projectFiles(cwd, ['CLAUDE.md', 'CLAUDE.local.md'], 'root');
@@ -371,8 +490,9 @@ export function instructionFilesOf(p: StartPlaces): Named[] {
         ...projectFiles(cwd, ['AGENTS.override.md', 'AGENTS.md', ...config.fallbacks], upToRepo, true),
         ...projectSkills(cwd, upToRepo, ['.agents/skills', '.codex/skills']),
         ...upToFirst(under(codexHome, ['AGENTS.override.md', 'AGENTS.md'])),
+        // Its own skills too: the embedded ones it writes into skills/.system at its start.
         ...userSkills(codexHome),
-        ...agentsSkills,
+        ...agentsSkills(),
         ...config.named,
       ];
     }
@@ -388,12 +508,13 @@ export function instructionFilesOf(p: StartPlaces): Named[] {
       };
       return [
         ...withImports(projectFiles(cwd, names, upToRepo)),
-        ...foldersUp(cwd, upToRepo).flatMap(d => rulesIn(path.join(d, '.qwen', 'rules'), repoLabel(cwd, path.join(d, '.qwen', 'rules')))),
-        ...projectSkills(cwd, null, ['.qwen/skills', '.agents/skills']),
+        ...foldersUp(cwd, upToRepo).flatMap(d => walkFolder(path.join(d, '.qwen', 'rules'), repoLabel(cwd, path.join(d, '.qwen', 'rules')), 'rules')),
+        ...projectSkills(cwd, null, ['.qwen/skills', '.agents/skills'], 'skills-one-level'),
         ...withImports(under(qwenHome, names)),
-        ...rulesIn(path.join(qwenHome.dir, 'rules'), `user:${qwenHome.label}/rules`),
-        ...userSkills(qwenHome),
-        ...agentsSkills,
+        ...walkFolder(path.join(qwenHome.dir, 'rules'), `user:${qwenHome.label}/rules`, 'rules'),
+        ...userSkills(qwenHome, 'skills', 'skills-one-level'),
+        ...agentsSkills('skills-one-level'),
+        ...qwenMemory(cwd, qwenHome, env),
         ...unresolved,
       ];
     }
@@ -404,26 +525,35 @@ export function instructionFilesOf(p: StartPlaces): Named[] {
         ...upToFirst(under(agentDir, ['AGENTS.md', 'CLAUDE.md'])),
         ...under(agentDir, ['SYSTEM.md', 'APPEND_SYSTEM.md']),
         ...userSkills(agentDir),
-        ...agentsSkills,
+        ...agentsSkills(),
       ];
     }
     case 'opencode': {
       const config = cliRoot('XDG_CONFIG_HOME', ['.config'], home, env);
-      const agents = projectFiles(cwd, ['AGENTS.md'], upToRepo);
-      const anyAgents = agents.some(n => presence(n.file!) !== 'absent');
-      const globalAgents: Named = { file: path.join(config.dir, 'opencode', 'AGENTS.md'), label: `user:${config.label}/opencode/AGENTS.md` };
       const ocConfig: Root = { dir: path.join(config.dir, 'opencode'), label: `${config.label}/opencode` };
+      const configDir = setRoot(['OPENCODE_CONFIG_DIR'], env);
+      const dotOpencode = homeRoot(home, '.opencode');
+      // AGENTS.md in each folder up to the repository's root, else CLAUDE.md, else CONTEXT.md.
+      const project: Named[] = [];
+      for (const name of ['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md']) {
+        const files = projectFiles(cwd, [name], upToRepo);
+        project.push(...files);
+        if (files.some(n => presence(n.file!) !== 'absent')) break;
+      }
+      // OPENCODE_CONFIG_DIR's AGENTS.md replaces its config folder's (measured), else ~/.claude/CLAUDE.md.
+      const globalAgents: Named = configDir
+        ? { file: path.join(configDir.dir, 'AGENTS.md'), label: `user:${configDir.label}/AGENTS.md` }
+        : { file: path.join(ocConfig.dir, 'AGENTS.md'), label: `user:${ocConfig.label}/AGENTS.md` };
+      const skillRoots = [ocConfig, dotOpencode, ...(configDir ? [configDir] : [])];
       return [
-        ...agents,
-        ...(anyAgents ? [] : projectFiles(cwd, ['CLAUDE.md'], upToRepo)),
+        ...project,
         ...projectSkills(cwd, upToRepo, ['.opencode/skills', '.opencode/skill', '.agents/skills', '.claude/skills']),
         globalAgents,
         ...(presence(globalAgents.file!) !== 'absent' ? [] : under(homeRoot(home, '.claude'), ['CLAUDE.md'])),
-        ...userSkills(ocConfig, 'skills'),
-        ...userSkills(ocConfig, 'skill'),
-        ...agentsSkills,
+        ...skillRoots.flatMap(r => [...userSkills(r, 'skills'), ...userSkills(r, 'skill')]),
+        ...agentsSkills(),
         ...userSkills(homeRoot(home, '.claude')),
-        ...opencodeInstructions(cwd, upToRepo, config, env),
+        ...opencodeConfigs(cwd, upToRepo, config, [dotOpencode, ...(configDir ? [configDir] : [])], env),
       ];
     }
     default:
@@ -431,16 +561,14 @@ export function instructionFilesOf(p: StartPlaces): Named[] {
   }
 }
 
-/** Each file's label and its hash: the hash of its bytes; null when absent; UNREADABLE when there and unreadable. */
+/** Each file's label and its hash: the hash of its bytes; null when absent; UNREADABLE when there and not a regular
+ * file it can read (readRegular). */
 export function hashedFiles(named: Named[]): StartContextFile[] {
   return named.map(({ file, text, state, label }) => {
     if (state) return { path: label, sha256: state };
     if (text !== undefined) return { path: label, sha256: sha256(Buffer.from(text, 'utf8')) };
-    try {
-      return { path: label, sha256: sha256(fs.readFileSync(file!)) };
-    } catch (err) {
-      return { path: label, sha256: isAbsent(err) ? null : UNREADABLE };
-    }
+    const bytes = readRegular(file!);
+    return { path: label, sha256: bytes === null || bytes === UNREADABLE ? bytes : sha256(bytes) };
   });
 }
 
