@@ -82,6 +82,8 @@ export const DATA_DIR_SHELL = `$HOME/${DATA_DIR_NAME}`;
 export const AGENTS_FILE = path.join(DATA_DIR, 'agents.json');
 export const APP_SETTINGS_FILE = path.join(DATA_DIR, 'app-settings.json');
 export const KANBAN_FILE = path.join(DATA_DIR, 'kanban-tasks.json');
+/** The project registry: for now, a moved project's former paths (core/project-former-paths.ts). */
+export const PROJECT_REGISTRY_FILE = path.join(DATA_DIR, 'project-registry.json');
 export const VAULT_DIR = path.join(DATA_DIR, 'vault');
 export const VAULT_DB_FILE = path.join(DATA_DIR, 'vault.db');
 /** The shared token of the local API: private since 2.0.4 (services/settings-secrets.ts), out of the

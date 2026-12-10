@@ -22,6 +22,8 @@ import type { AgentStatus } from '../../types';
 import { carriedSince, type CarriedKanban } from '../carry-over';
 import { envelopeValue } from '../../utils/envelope-value';
 import { hermesSessionWatch } from '../hermes-session-watch';
+import { formerPathsOf } from '../../core/project-former-paths';
+import { PROJECT_REGISTRY_FILE } from '../../constants';
 
 /**
  * The Hermes board through hermes-client, null when nobody configured one, and
@@ -74,7 +76,8 @@ function callerOf(req: RouteRequest, sendJson: SendJson): (KanbanCaller & { agen
     sendJson({ error: 'The kanban tools act for an agent, and this call names none: it needs the agent\'s own token (CLAUDE_MGR_API_TOKEN).' }, 403);
     return null;
   }
-  return { agentId: agent.id, name: agent.name, projectPath: agent.projectPath, agent };
+  // A moved project's tasks filed under its former paths are still its own (Hermes keeps a task's tenant as filed).
+  return { agentId: agent.id, name: agent.name, projectPath: agent.projectPath, formerPaths: formerPathsOf(agent.projectPath, PROJECT_REGISTRY_FILE), agent };
 }
 
 function answer<T>(sendJson: SendJson, r: KanbanResult<T>, key: string): void {
