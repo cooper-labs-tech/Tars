@@ -114,7 +114,7 @@ process.stdin.resume();
 type Agent = { id: string; status: string; cliRunning?: boolean; currentSessionId?: string; resumableSessionId?: string };
 type Api = { electronAPI: {
   agent: { start(p: { id: string; prompt: string }): Promise<unknown>; get(id: string): Promise<Agent | null> };
-  usage: { tasks(q?: { sinceDays?: number }): Promise<{ tasks: Array<{ id: string; agentId: string; requesterAgentId: string | null; outcome: string }> }> };
+  usage: { tasks(q?: { sinceDays?: number }): Promise<{ tasks: Array<{ id: string; agentId: string; requesterAgentId: string | null; outcome: string; from: string | null; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null }> }> };
 } };
 
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -232,6 +232,11 @@ test('an Antigravity CLI agent: held through its sign-in, its turn heard, its an
     expect.soft(after.resumableSessionId).toBe(conversation);
     expect.soft(report.tasks.filter((t) => t.agentId === 'ag' && t.requesterAgentId === 'lead').map((t) => t.outcome)).toEqual(['completed']);
     expect.soft(after.status).toBe('idle');
+    // 6. What the task used, read from agy's transcript: the turn's two replies, the first written in the second the
+    // task began (agy writes seconds), each reply's input less its cached part, its output with its thoughts.
+    const agTask = report.tasks.find((t) => t.agentId === 'ag' && t.requesterAgentId === 'lead');
+    expect.soft(agTask?.from).toBe('transcript');
+    expect.soft(agTask?.tokens).toEqual({ input: 1034 + 1300, output: 20 + 63, cacheRead: 200 + 200, cacheWrite: 0 });
   } finally {
     mcp?.kill();
     await app.close();

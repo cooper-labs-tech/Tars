@@ -19,6 +19,8 @@ import type { TaskRecord } from '../../../electron/services/task-ledger';
  * G2. Its tokens are read wrong: the cached part counted twice (in input and in cache reads), or the thoughts added
  *     on top of an output that already holds them.
  * G3. A reply is counted in the wrong task of the conversation: one from before the task, or one of the task after.
+ *     Or one written in the second its task began is left out: agy writes seconds, the ledger milliseconds, so the
+ *     reply reads as older than its task (the rule terminal-answer.ts reads the answer by, A10b on #871).
  * G4. Two conversations' replies hide each other: agy numbers its steps from 0 in every conversation, so a key made
  *     of the step alone is the same in two of them.
  * G5. A Gemini model is priced at a Claude rate (the Claude reader's fallback is Sonnet's), or its effort suffix
@@ -112,6 +114,14 @@ describe('what a task given to an agy agent cost', () => {
 
     expect(costs.get('a')?.tokens).toEqual({ input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(costs.get('b')?.tokens).toEqual({ input: 0, output: 1_000_000, cacheRead: 0, cacheWrite: 0 });
+  });
+
+  it('G3. a reply written in the second its task began is that task\'s', async () => {
+    write(CONV_A, [prompt(0, T0 + 400), reply(1, T0 + 700, 1_000_000, 0, 0)]);
+
+    const cost = (await readTaskCosts([task({ startedAt: T0 + 400 })], { homeDir: home })).get('task-a')!;
+
+    expect(cost.tokens?.input).toBe(1_000_000);
   });
 
   it('G4. the same step in two conversations is two replies', async () => {

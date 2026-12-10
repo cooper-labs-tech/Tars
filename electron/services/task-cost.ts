@@ -160,6 +160,15 @@ function filesOfSession(task: TaskRecord, sessionId: string, homeDir: string): s
   return [];
 }
 
+/**
+ * When a task's replies start, as its transcript's times can say it: agy writes `created_at` to the second, the
+ * ledger to the millisecond, so an agy task starts at the second it began, or a reply written in that second would
+ * read as older than its task and be counted in none (the rule terminal-answer.ts reads the answer by).
+ */
+function ownStart(task: TaskRecord): number {
+  return task.provider === ANTIGRAVITY_PROVIDER_ID ? Math.floor(task.startedAt / 1000) * 1000 : task.startedAt;
+}
+
 async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise<Map<string, TaskCost>> {
   const homeDir = opts.homeDir ?? os.homedir();
   const out = new Map<string, TaskCost>();
@@ -217,7 +226,7 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
       let taskId = prior?.taskId;
       if (!taskId) {
         let owner: TaskRecord | undefined;
-        for (const task of owners) if (task.startedAt <= line.at) owner = task;
+        for (const task of owners) if (ownStart(task) <= line.at) owner = task;
         if (!owner) continue;
         taskId = owner.id;
       }

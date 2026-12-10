@@ -172,8 +172,8 @@ export function agyStep(line: string): { kind: 'prompt'; at: number } | { kind: 
  * `cache_read_tokens` the cached part, `output_tokens` the answer with its
  * thoughts, so each is taken as it is, nothing added. agy numbers its steps
  * from 0 in every conversation: the key carries the conversation, or two of
- * them would hide each other's replies. `created_at` is to the second, so a
- * reply written in the second a queued task began reads as the task before's.
+ * them would hide each other's replies. `created_at` is to the second: a
+ * task's replies are read from the second it began (task-cost.ts ownStart).
  */
 export function agyUsageLine(line: string, conversationId: string): UsageLine | null {
   if (!line.includes('PLANNER_RESPONSE')) return null;
