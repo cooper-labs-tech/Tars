@@ -2226,7 +2226,9 @@ result afterwards.
 
 The agents' kanban tools (`mcp-kanban`: `create_task`, `list_tasks`, `get_task`, `assign_task`,
 `update_task_progress`, `mark_task_done`, `move_task`, `delete_task`) work on the Hermes board,
-the one the Kanban page shows. They go through Tars (`/api/kanban/*`, with the agent's own token)
+the one the Kanban page shows: Hermes's `default` board, which every call names (2.0.7). Before, no call named one, so
+Hermes answered from its current board, and `hermes kanban boards switch` moved the agents to another board without a
+word. They go through Tars (`/api/kanban/*`, with the agent's own token)
 and never write a file. When Hermes is not configured, refuses, or does not answer, each tool's error
 says what happened, what was written, and what to do: the user connects or signs in to Hermes in
 Tars (Settings, Hermes); the agent says so once, keeps the task in its project folder's `reports/`, and
