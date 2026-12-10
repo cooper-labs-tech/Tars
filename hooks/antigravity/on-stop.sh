@@ -7,6 +7,8 @@
 # `idle`, as Claude Code's Stop says it.
 [ -n "${DOROTHY_AGENT_ID:-}" ] || exit 0
 source "$(dirname "${BASH_SOURCE[0]}")/../tars-hook.sh"
+# Which CLI posts: agy itself (session-start.sh says why).
+TARS_CLI_PID=$(tars_cli_above_shell "$PPID")
 
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | jq -r '.conversationId // empty')

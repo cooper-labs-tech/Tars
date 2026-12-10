@@ -65,6 +65,28 @@ fi
 # from its terminal's own CLI): Claude Code's CLAUDE_PID, digits or nothing.
 TARS_CLI_PID="${CLAUDE_PID:-}"
 [[ "$TARS_CLI_PID" =~ ^[0-9]+$ ]] || TARS_CLI_PID=""
+# The CLI that ran a hook whose CLI sets no CLAUDE_PID (agy): the hook's parent
+# ($1), or that parent's own parent when it is a shell. agy runs its commands
+# through `sh -c`: macOS's sh is bash, which execs a lone command, so the
+# parent is agy (measured); Linux's dash stays between them (seen on our VM).
+# Digits or nothing.
+tars_cli_above_shell() {
+  local pid=$1 comm="" ppid=""
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  if [ -r "/proc/$pid/stat" ]; then
+    comm=$(cat "/proc/$pid/comm" 2>/dev/null)
+    # After the name in parentheses, which may hold spaces: the state, then the parent.
+    ppid=$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f2)
+  else
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null)
+    ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  fi
+  comm=${comm##*/}
+  case "${comm#-}" in
+    sh|dash|bash|zsh|ksh|ash) [[ "$ppid" =~ ^[0-9]+$ ]] && pid=$ppid ;;
+  esac
+  printf '%s' "$pid"
+}
 tars_auth() {
   if [ "$TARS_TOKEN_OK" = yes ]; then
     printf "Authorization: Bearer %s" "$CLAUDE_MGR_API_TOKEN"

@@ -145,6 +145,7 @@ function sleepBinary(binaryName: string): 'claude' | 'codex' | 'agy' {
 export function factsOf(agent: AgentStatus, procs: Proc[] | undefined, now: number, born?: BornProcess[]): SleepFacts {
   const terminal = agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
   const fleet = [...agents.values()];
+  const resumeId = resolveResumeSessionId(agent);
   return {
     agent,
     orchestrator: isSuperAgent(agent),
@@ -155,8 +156,11 @@ export function factsOf(agent: AgentStatus, procs: Proc[] | undefined, now: numb
     // it included, qwen code's (the same hooks), codex's (2.0.4, `codex
     // resume`) and agy's (2.0.7, `--conversation`, the same id), and only once
     // their transcript or rollout is on disk: what the wake resumes is what
-    // this finds (consumeResumeSessionId).
-    resumable: (hasClaudeHooks(agent) || ['codex', 'agy'].includes(getProvider(agent.provider).binaryName)) && resolveResumeSessionId(agent) !== null,
+    // this finds (consumeResumeSessionId). Never its own tombstone (the Audit's M2 on #871): an agy restarted with no
+    // prompt registers its new conversation only at its first prompt, so until then its id to resume is the one the
+    // restart killed, and woken on it, every post of it would be refused. It stays awake instead.
+    resumable: (hasClaudeHooks(agent) || ['codex', 'agy'].includes(getProvider(agent.provider).binaryName)) && resumeId !== null
+      && resumeId !== agent.lastKilledSessionId,
     owed: holdsFor(agent.id)
       || owedKanban().some((k) => k.agentId === agent.id)
       || waitingDeliveries().some((d) => d.targetAgentId === agent.id)
