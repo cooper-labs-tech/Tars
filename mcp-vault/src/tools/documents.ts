@@ -24,32 +24,88 @@ interface VaultFolder {
   updated_at: string;
 }
 
-/**
- * Find an existing folder by name (case-insensitive) or create a new one.
- */
-async function resolveFolder(folderName: string): Promise<string> {
-  const result = await apiRequest("GET", "/api/vault/folders") as { folders: VaultFolder[] };
-  const match = result.folders.find(
-    f => f.name.toLowerCase() === folderName.toLowerCase()
-  );
-  if (match) return match.id;
+/** The fewest characters of a folder's id taken for the whole: the 8 vault_list_folders prints. */
+const SHORT_ID_LENGTH = 8;
 
-  // No match: create a new folder at root level
-  const created = await apiRequest("POST", "/api/vault/folders", {
-    name: folderName,
-  }) as { success: boolean; folder: VaultFolder };
-  return created.folder.id;
+/** Two names alike, case and surrounding spaces aside. */
+const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** A folder's path from the top, its parents' names joined by "/"; a loop in the parents (a database edited by hand) ends it. */
+function pathOf(folder: VaultFolder, byId: Map<string, VaultFolder>): string {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (let at: VaultFolder | undefined = folder; at && !seen.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) {
+    seen.add(at.id);
+    names.unshift(at.name);
+  }
+  return names.join("/");
+}
+
+/**
+ * The folder vault_create_document files into, from what it is given:
+ * - a folder's id, whole or the 8 characters vault_list_folders prints;
+ * - a path from the top ("Beta/Audits"), each folder found by name under the one above, the last made there when
+ *   missing; a folder above the last that is not there is refused;
+ * - a bare name, which stands for a top folder: the one folder of that name when it is at the top, a new top folder
+ *   when no folder has it.
+ * A bare name several folders carry, or one only a folder below the top carries, is refused with each candidate's
+ * path and id rather than filed into one of them: it once put a project's document in another project's folder.
+ */
+async function resolveFolder(given: string): Promise<{ id: string; path: string }> {
+  const { folders } = await apiRequest("GET", "/api/vault/folders") as { folders: VaultFolder[] };
+  const byId = new Map(folders.map(f => [f.id, f]));
+  const listed = (candidates: VaultFolder[]) => candidates.map(f => `"${pathOf(f, byId)}" (id ${f.id})`).join(", ");
+  const found = (f: VaultFolder) => ({ id: f.id, path: pathOf(f, byId) });
+  const make = async (name: string, parent: VaultFolder | null) => {
+    const created = await apiRequest("POST", "/api/vault/folders", { name, ...(parent ? { parent_id: parent.id } : {}) }) as { folder: VaultFolder };
+    return { id: created.folder.id, path: parent ? `${pathOf(parent, byId)}/${name}` : name };
+  };
+  const wanted = given.trim();
+  const names = wanted.split("/").map(s => s.trim()).filter(Boolean);
+  if (names.length === 0) throw new Error("name the folder: its path from the top (as \"Project/Reports\"), its id, or a top folder's name");
+
+  const whole = byId.get(wanted);
+  if (whole) return found(whole);
+
+  if (wanted.includes("/")) {
+    let parent: VaultFolder | null = null;
+    for (let i = 0; i < names.length; i++) {
+      const at = names.slice(0, i + 1).join("/");
+      const here = folders.filter(f => (f.parent_id ?? null) === (parent?.id ?? null) && same(f.name, names[i]));
+      if (here.length > 1) throw new Error(`${here.length} folders are "${at}": ${listed(here)}. Name the one you mean by its id.`);
+      if (here.length === 0) {
+        if (i === names.length - 1) return make(names[i], parent);
+        const tops = folders.filter(f => !f.parent_id).map(f => f.name).join(", ") || "none";
+        throw new Error(`There is no folder "${at}" in the Vault, and every folder of a path but the last must exist. The top folders: ${tops}.`);
+      }
+      parent = here[0];
+    }
+    return found(parent!);
+  }
+
+  const named = folders.filter(f => same(f.name, wanted));
+  if (named.length === 1 && !named[0].parent_id) return found(named[0]);
+  if (named.length > 0) {
+    const nested = named.find(f => f.parent_id) ?? named[0];
+    throw new Error(`"${wanted}" is ${named.length > 1 ? `the name of ${named.length} folders` : "not a top folder"}: ${listed(named)}. A bare name stands for a top folder: name the folder by its path from the top, as "${pathOf(nested, byId)}", or by its id.`);
+  }
+  if (wanted.length >= SHORT_ID_LENGTH) {
+    const byPrefix = folders.filter(f => f.id.startsWith(wanted));
+    if (byPrefix.length === 1) return found(byPrefix[0]);
+    if (byPrefix.length > 1) throw new Error(`${byPrefix.length} folders have an id starting "${wanted}": ${listed(byPrefix)}. Give more of the id.`);
+  }
+  return make(wanted, null);
 }
 
 export function registerDocumentTools(server: McpServer): void {
   registerTools(server, [
     tool({
       name: "vault_create_document",
-      description: "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST specify a folder name: the document will be placed in an existing folder with that name, or a new folder will be created automatically.",
+      description: "Create a new document in the Vault. Use this to write reports, analyses, research findings, or any structured knowledge. You MUST name its folder: by its path from the top ('Project/Audits'), by its id (from vault_list_folders), or, for a top folder, by its name alone. A path's last folder, or a top folder no folder is named after yet, is created. A bare name several folders carry, or one only a folder below the top carries, is refused with the candidates: give a path or an id.",
       schema: {
         title: z.string().describe("Document title"),
         content: z.string().describe("Document content (supports Markdown)"),
-        folder: z.string().describe("Folder name to organize the document into (e.g. 'Twitter Research', 'Weekly Reports', 'Competitor Analysis'). If a folder with this name exists it will be used, otherwise a new folder is created."),
+        folder: z.string().describe("The folder: its path from the top (e.g. 'Project/Audits', 'Project/Weekly Reports'), its id (whole, or the 8 characters vault_list_folders prints), or a top folder's name (e.g. 'Competitor Analysis'). A path's last folder is created under the one above when missing; a name no folder has becomes a new top folder."),
         tags: z.array(z.string()).optional().describe("Tags for categorization (e.g. ['report', 'weekly', 'competitor'])"),
       },
       failure: "creating document",
@@ -58,19 +114,19 @@ export function registerDocumentTools(server: McpServer): void {
         const author = callerName() || "agent";
         const agent_id = getCallerIdentity().agentId || undefined;
 
-        // Resolve folder name to ID (find existing or create new)
-        const folder_id = await resolveFolder(folder);
+        // The folder it names, found or made; a name it would have to guess is refused (resolveFolder).
+        const target = await resolveFolder(folder);
 
         const result = await apiRequest("POST", "/api/vault/documents", {
           title,
           content,
-          folder_id,
+          folder_id: target.id,
           author,
           agent_id,
           tags,
         }) as { success: boolean; document: VaultDocument };
 
-        return text(`Document created successfully!\nID: ${result.document.id}\nTitle: ${result.document.title}\nFolder: ${folder}\nTags: ${tags?.join(", ") || "None"}`);
+        return text(`Document created successfully!\nID: ${result.document.id}\nTitle: ${result.document.title}\nFolder: ${target.path}\nTags: ${tags?.join(", ") || "None"}`);
       },
     }),
 
