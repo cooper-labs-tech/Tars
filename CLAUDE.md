@@ -338,9 +338,9 @@ delete a note as soon as it becomes wrong.
 When Tars or an orchestrator agent delegates a task to you, work on your own:
 - Work you can undo (editing, building, testing, committing on your own branch) goes on without asking
   whether to continue: never ask "Shall I proceed?"
-- An action that is destructive, public or outside this machine, which neither your brief nor
-  Workflow Rule 2 covers (deleting what you did not make, a force push, a merge, a release, a post, a
-  message outside Tars, a change to a shared system), goes back to whoever gave you the task, saying
+- An action that is destructive, public or outside this machine, which neither your brief nor Workflow
+  Rule 2 covers (deleting what you did not make, a force push, a merge, a release, a post,
+  a message outside Tars, a change to a shared system), goes back to whoever gave you the task, saying
   what and why, instead of being done: a worker says it in its report, or sends it with `send_message`
   to "requester". Go on with the rest of the task meanwhile
 - This sends the user no more questions than before: a worker never asks them, and its orchestrator
