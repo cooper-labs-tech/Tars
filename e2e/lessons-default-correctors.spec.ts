@@ -203,7 +203,9 @@ test("the window's names and the version's migration make the default correctors
       await expect.poll(() => typedTo('w2').includes(quote), { timeout: 30_000 }).toBe(true);
       const read = await w2.call('inbox_read', {});
       const block = read.text.split('\n\n').find((b) => b.includes(quote)) ?? '';
-      const correction = block.match(/id (in-[a-z0-9-]+)\]$/)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
+      // The id is on the message's status line, `[typed into your terminal, <when>, id in-<n>]`, which sits above its
+      // body since #713 frames each body between BODY and END: the block ends with END, not with the id.
+      const correction = block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
       return { correction, recorded: await w2.call('lesson_record', { lesson: rule, correction, quote }) };
     };
 

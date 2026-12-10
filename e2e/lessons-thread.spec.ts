@@ -173,7 +173,9 @@ test("the owner is told of the lessons in the project's inbox chat, a week at a 
       await expect.poll(async () => (await reader.call('inbox_read', {})).text.includes(words), { timeout: 30_000 }).toBe(true);
       const read = await reader.call('inbox_read', {});
       const block = read.text.split('\n\n').find((b) => b.includes(words)) ?? '';
-      return block.match(/id (in-[a-z0-9-]+)\]$/)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
+      // The id is on the message's status line, `[typed into your terminal, <when>, id in-<n>]`, which sits above its
+      // body since #713 frames each body between BODY and END: the block ends with END, not with the id.
+      return block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
     };
     const thread = async (project: string) => (await call(page, 'lessons', 'thread', project)) as Thread;
 

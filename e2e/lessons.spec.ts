@@ -190,7 +190,9 @@ test('an agent keeps a lesson from a real correction, its project is given it, a
     const inboxIdOf = async (words: string, reader = w) => {
       const read = await reader.call('inbox_read', {});
       const block = read.text.split('\n\n').find((b) => b.includes(words)) ?? '';
-      return block.match(/id (in-[a-z0-9-]+)\]$/)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
+      // The id is on the message's status line, `[typed into your terminal, <when>, id in-<n>]`, which sits above its
+      // body since #713 frames each body between BODY and END: the block ends with END, not with the id.
+      return block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
     };
 
     // 1. The owner names Audit a corrector of alpha.
