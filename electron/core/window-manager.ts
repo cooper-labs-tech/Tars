@@ -194,10 +194,11 @@ export function registerProtocolSchemes() {
         secure: true,
         supportFetchAPI: true,
         corsEnabled: true,
-        // V8 keeps what it compiled of the renderer's bundle, in userData's
-        // Code Cache, and a later launch reads it instead of compiling the
-        // whole Next.js bundle again. Standard schemes only.
-        codeCache: true,
+        // No codeCache (the Audit's M2 on #864): Chromium would keep what V8
+        // compiled of the window's scripts in userData's Code Cache, which any
+        // process of the account writes, and the window holds the whole
+        // electronAPI. app:// is only served by a packaged build, which
+        // compiles the window's code from its archive at every start.
       },
     },
     {

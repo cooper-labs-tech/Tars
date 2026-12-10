@@ -56,6 +56,7 @@ import {
   canonicalReleaseDir, compareVersions, prune, publicationOf, publishRepo, run, sha256Of, versionOf,
 } from './prune-releases.mjs';
 import { finishDmg, preflight as macPreflight, Refusal, verifyQuarantined } from './mac-signing.mjs';
+import { verifyHardening } from './packaged-hardening.mjs';
 
 /** A reason to stop (scripts/mac-signing.mjs). Everything else thrown is a bug and is left to crash. */
 export { Refusal };
@@ -76,6 +77,8 @@ const MAC_SIGNING = {
   preflight: env => macPreflight({ env }),
   finish: finishDmg,
   verify: ({ dmg, team, log }) => verifyQuarantined({ dmg, team, log }),
+  // The fuses and the archive integrity read back from the built app (scripts/packaged-hardening.mjs, the Audit's H4).
+  hardening: ({ app, log }) => verifyHardening({ app, log }),
 };
 
 const firstLine = text => text.trim().split('\n')[0] ?? '';
@@ -501,6 +504,10 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd(), 
       for (const line of judged.passed) log(`3b. ${line}`);
       if (!judged.ok) throw new Refusal(`a quarantined copy would not pass Gatekeeper:\n${judged.failures.map(f => `  - ${f}`).join('\n')}`);
       log('3b. a quarantined copy of the dmg and of its app passes Gatekeeper as a notarized Developer ID');
+      // 3c. The built app runs only its own code: its fuses and its archive integrity are what Tars ships.
+      const hardened = await signing.hardening({ app: join(releaseDir, 'mac-arm64', 'Tars.app'), log: line => log(`3c. ${line}`) });
+      if (!hardened.ok) throw new Refusal(`the built app does not run only its own code:\n${hardened.failures.map(f => `  - ${f}`).join('\n')}`);
+      log('3c. the fuses and the archive integrity are as Tars ships them');
     }
 
     const notes = composeNotes(entry);

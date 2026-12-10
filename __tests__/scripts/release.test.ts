@@ -37,6 +37,9 @@ import { skipOnWindows } from '../setup/platform-limits';
  *     preflight chose, so another team's signature passes (L2).
  * S7. The notes say nothing to a mac user of 2.0.6 or older, whose in-app update
  *     Squirrel.Mac refuses (M2, measured 18/11): download the dmg once.
+ * Written before the code of the hardening PR (the Audit's H4 on #591, 09/12):
+ * S8. A built app whose fuses or archive integrity differ from what Tars ships is
+ *     published, or what differs is not said; or the check is skipped.
  */
 
 const VERSION = '2.0.1';
@@ -65,6 +68,8 @@ function passingSigning(): NonNullable<Signing> {
     verify: async ({ team }: { team?: string }) => (team === 'STANDIN000'
       ? { ok: true, failures: [], passed: ['stand-in'] }
       : { ok: false, failures: [`judged with the Team ID ${team ?? 'none'}, not the signing identity's`], passed: [] }),
+    // S8: the fuses and the archive integrity, read back from the built app.
+    hardening: async () => ({ ok: true, failures: [], passed: ['stand-in hardening'] }),
   };
 }
 let signing: NonNullable<Signing>;
@@ -729,6 +734,21 @@ describe('npm run release, signed and notarized on a Mac', { timeout: 30_000 }, 
     const { code, out } = await release(dir);
 
     expect(out).toContain('source=Unnotarized Developer ID');
+    expect(code).toBe(1);
+    expect(writesToGitHub()).toEqual([]);
+  });
+
+  it.skipIf(noPlutil())('S8. a built app whose fuses differ is not published, and what differs is said', async () => {
+    const { dir } = checkout();
+    buildable(dir);
+    let asked = false;
+    signing.hardening = async () => { asked = true; return { ok: false, failures: ['fuse: EnableNodeCliInspectArguments is on, expected off'], passed: [] }; };
+    gh.allowPublishing();
+
+    const { code, out } = await release(dir);
+
+    expect(asked).toBe(true);
+    expect(out).toContain('EnableNodeCliInspectArguments is on, expected off');
     expect(code).toBe(1);
     expect(writesToGitHub()).toEqual([]);
   });
