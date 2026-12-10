@@ -157,9 +157,26 @@ test('an Antigravity CLI agent: held through its sign-in, its turn heard, its an
     await page.waitForFunction(() => !!(window as unknown as Partial<Api>).electronAPI);
     const get = async (id: string) => (await page.evaluate((i) => (window as unknown as Api).electronAPI.agent.get(i), id))!;
 
-    // 1. Tars's hooks and servers, where agy reads them.
-    await expect.poll(() => !!readJson(hooksFile)?.tars?.Stop && Object.keys(readJson(mcpFile)?.mcpServers ?? {}).includes('claude-mgr-orchestrator'),
-      { timeout: 60_000, message: 'Tars wrote agy\'s hooks and MCP servers' }).toBe(true);
+    // 1. Tars's hooks and servers, where agy reads them. The hooks are written at every start (configureStatusHooks).
+    await expect.poll(() => !!readJson(hooksFile)?.tars?.Stop, { timeout: 60_000, message: 'Tars wrote agy\'s hooks' }).toBe(true);
+    // The servers too, as a packaged Tars registers them at every start (setupMcpOrchestrator). A development run finds
+    // no bundle under process.resourcesPath, Electron's own, and registers none for any CLI (seen on pc-run at
+    // 70db3488b2): the bundle goes where a packaged Tars has it, as opencode-pi-mcp.spec.ts does.
+    const resources = path.join(home, 'resources');
+    fs.mkdirSync(path.join(resources, 'mcp-orchestrator', 'dist'), { recursive: true });
+    fs.copyFileSync(path.resolve('mcp-orchestrator', 'dist', 'bundle.js'), path.join(resources, 'mcp-orchestrator', 'dist', 'bundle.js'));
+    fs.copyFileSync(path.resolve('mcp-orchestrator', 'package.json'), path.join(resources, 'mcp-orchestrator', 'package.json'));
+    await app.evaluate(async (_e, { resources, dist }) => {
+      const was = process.resourcesPath;
+      Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true, writable: true });
+      try {
+        await process.mainModule!.require(`${dist}/services/mcp-orchestrator.js`).setupMcpOrchestrator({});
+      } finally {
+        Object.defineProperty(process, 'resourcesPath', { value: was, configurable: true, writable: true });
+      }
+    }, { resources, dist });
+    await expect.poll(() => Object.keys(readJson(mcpFile)?.mcpServers ?? {}).includes('claude-mgr-orchestrator'),
+      { timeout: 30_000, message: 'Tars wrote its orchestrator server into agy\'s MCP config' }).toBe(true);
     const hooks = readJson(hooksFile);
     keep({ hooks, mcpServers: Object.keys(readJson(mcpFile)?.mcpServers ?? {}) });
     expect.soft(Object.keys(hooks.tars).sort()).toEqual(['PreInvocation', 'SessionStart', 'Stop']);
