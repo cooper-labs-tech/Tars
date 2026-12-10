@@ -9,6 +9,7 @@ import { publishedWaitingOn } from '../../utils/waiting-on';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { agents, saveAgents, killStalePty, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch } from '../../core/agent-manager';
+import { sayFoldersLeftOut } from '../../core/folders-left-out';
 import { markNoTerminal } from '../../core/no-terminal';
 import { launchPrompt, noteTurnCut, ptyProcesses, writeProgrammaticInput, type MessageSender } from '../../core/pty-manager';
 import { agentInbox } from '../agent-inbox';
@@ -542,6 +543,9 @@ async function spawnAgentSessionInSlot(
   agent.lastCleanOutput = undefined;  // Clear stale output from previous task
   agent.error = undefined;            // Clear previous error state
   agent.waitingReason = undefined;
+  // A folder it was saved with and its line leaves out, said in its terminal before the CLI's first byte arrives:
+  // after the output is cleared for this start, or the line would be gone from what an orchestrator reads.
+  sayFoldersLeftOut(agent, ptyProcess, ptyId);
   // The old session (if any) died with its PTY. The fresh claude session
   // re-registers itself via the SessionStart hook; clearing now lets the
   // hooks-routes stale-session guard reject in-flight posts from the killed
