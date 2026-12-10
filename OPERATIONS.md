@@ -801,7 +801,7 @@ not the upstream: pointing it at `Charlie85270/Dorothy` offered upstream builds 
 fork installs, which overwrote them. Nothing is ever pushed upstream.
 
 **Installs older than the last move follow GitHub's redirects.** The repository was
-`JeanBrasse/Tars` until 2026-10-07, then `cooper-labs-tech/Tars`, then `usetars/Tars`. An
+`JeanBrasse/Tars` until 2026-10-07, then `cooper-labs-tech/Tars` until 2026-12-10, then `usetars/Tars`. An
 installed app keeps the address it was built with, in `app-update.yml` and in `GITHUB_REPO`, and
 GitHub answers the old one with a redirect to the new: `releases.atom`, `latest-mac.yml`,
 `releases/latest`, the assets and `api.github.com/repos/<owner>/Tars/releases/latest` all

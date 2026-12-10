@@ -66,7 +66,7 @@ orchestrator agent's CLI
 - **Model list and prices come from models.dev, not from the source.** A model released today is selectable after the next 6-hour refresh, with no release.
 - **Memory is federated and provider-agnostic.** Six sources behind one hub, delivered two ways: a bundled MCP server every provider registers, and prompt injection for the CLIs with no session hook.
 - **Tars has no scheduler.** Cron jobs, the task board and long-running automation live in the user's Hermes gateway; Tars is a client and exposes an inbound webhook.
-- **Nothing is ever pushed upstream.** The repository lives at `usetars/Tars` (moved from `cooper-labs-tech/Tars`, which it reached from `JeanBrasse/Tars` on 2026-10-07; the old URLs redirect); `GITHUB_REPO` in `electron/constants/index.ts` points there so an upstream build can never be offered as an update to a fork install.
+- **Nothing is ever pushed upstream.** The repository lives at `usetars/Tars` (moved from `JeanBrasse/Tars` to `cooper-labs-tech/Tars` on 2026-10-07, then to `usetars/Tars` on 2026-12-10; the old URLs redirect); `GITHUB_REPO` in `electron/constants/index.ts` points there so an upstream build can never be offered as an update to a fork install.
 
 ---
 

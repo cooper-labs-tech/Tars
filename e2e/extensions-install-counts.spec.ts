@@ -36,7 +36,7 @@ const ROWS: Array<[name: string, repo: string, installs: number, shown: string]>
   ['agent-browser', 'vercel-labs/agent-browser', 999_950, '1.0M'],
   ['handoff', 'mattpocock/skills', 933_000, '933.0K'],
   ['triage', 'mattpocock/skills', 2_000, '2.0K'],
-  ['remember', 'cooper-labs-tech/Tars', 940, '940'],
+  ['remember', 'usetars/Tars', 940, '940'],
 ];
 
 /** One line, because the scraper's regex does not cross a newline. */

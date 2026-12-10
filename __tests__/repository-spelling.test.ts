@@ -4,7 +4,7 @@ import * as path from 'path';
 
 /**
  * The repository's address, spelled once everywhere it is shipped (QA's gate of
- * #349, the move from JeanBrasse/Tars to cooper-labs-tech/Tars on 2026-10-07).
+ * #349, the move from JeanBrasse/Tars to cooper-labs-tech/Tars on 2026-10-07, then to usetars/Tars on 2026-12-10).
  * Read from the files on disk, never through an import a test could mock:
  * update-checker.test.ts mocks GITHUB_REPO with its own value, and a GITHUB_REPO
  * put back to the old owner passed the whole suite.
