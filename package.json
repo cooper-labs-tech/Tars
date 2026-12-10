@@ -34,7 +34,7 @@
     "publish": {
       "provider": "github",
       "owner": "usetars",
-      "repo": "Tars"
+      "repo": "tars"
     },
     "directories": {
       "output": "release"

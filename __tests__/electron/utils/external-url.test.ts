@@ -47,8 +47,8 @@ beforeEach(() => { openExternal.mockClear(); });
 describe('externalUrlOf: what opens', () => {
   it('an https: page opens, with either list', () => {
     for (const list of BOTH) {
-      expect(externalUrlOf('https://github.com/usetars/Tars/releases/tag/v2.0.6', list))
-        .toEqual({ href: 'https://github.com/usetars/Tars/releases/tag/v2.0.6' });
+      expect(externalUrlOf('https://github.com/usetars/tars/releases/tag/v2.0.6', list))
+        .toEqual({ href: 'https://github.com/usetars/tars/releases/tag/v2.0.6' });
     }
   });
 

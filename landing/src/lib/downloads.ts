@@ -9,7 +9,7 @@
  * Tars: on 2026-09-24 they were 1,434 of 1,439.
  */
 
-export const REPO = 'usetars/Tars';
+export const REPO = 'usetars/tars';
 
 interface Asset {
   name: string;

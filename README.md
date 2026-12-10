@@ -186,7 +186,7 @@ time and tokens, and the sum of its tasks' own costs.
 Download the latest release for macOS 13 (Ventura) or later, or for Windows 10 or 11
 (64-bit):
 
-**[github.com/usetars/Tars/releases/latest](https://github.com/usetars/Tars/releases/latest)**
+**[github.com/usetars/tars/releases/latest](https://github.com/usetars/tars/releases/latest)**
 
 On Windows, run `Tars-Setup-<version>.exe`. It installs for your account only, with
 no administrator rights, and adds Tars to the Start menu and the desktop. The
@@ -420,7 +420,7 @@ from it.
 
 This is a fork of [Charlie85270/Dorothy](https://github.com/Charlie85270/Dorothy),
 substantially rewritten. Issues and pull requests go to
-[usetars/Tars](https://github.com/usetars/Tars); nothing is pushed
+[usetars/tars](https://github.com/usetars/tars); nothing is pushed
 upstream.
 
 ## License

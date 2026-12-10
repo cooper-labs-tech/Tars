@@ -38,7 +38,7 @@ const { mockAutoUpdater, mockFetch, current } = vi.hoisted(() => ({
 
 vi.mock('electron-updater', () => ({ autoUpdater: mockAutoUpdater }));
 vi.mock('electron', () => ({ BrowserWindow: vi.fn(), app: { getVersion: () => current.version } }));
-vi.mock('../../electron/constants', () => ({ GITHUB_REPO: 'usetars/Tars' }));
+vi.mock('../../electron/constants', () => ({ GITHUB_REPO: 'usetars/tars' }));
 vi.stubGlobal('fetch', mockFetch);
 
 import { checkForUpdates, setMainWindowGetter } from '../../electron/services/update-checker';
@@ -55,7 +55,7 @@ afterAll(() => {
 });
 
 const asset = (name: string) => ({ name, browser_download_url: `https://example.com/${name}` });
-const RELEASE_PAGE = 'https://github.com/usetars/Tars/releases/tag/v1.9.7';
+const RELEASE_PAGE = 'https://github.com/usetars/tars/releases/tag/v1.9.7';
 const MAC_FILES = [asset('Tars-1.9.7-arm64.dmg'), asset('Tars-1.9.7-arm64-mac.zip'), asset('latest-mac.yml')];
 const WINDOWS_FILES = [asset('Tars-Setup-1.9.7.exe.blockmap'), asset('Tars-Setup-1.9.7.exe'), asset('Tars-Windows-1.9.7-x64.zip'), asset('latest.yml')];
 
@@ -82,7 +82,7 @@ beforeEach(() => {
 describe('the fallback on Windows', () => {
   it('asks the repository macOS updates from, and offers the next version\'s Windows installer', async () => {
     const { result, channel, info, url } = await fallback({ tag_name: 'v1.9.7', assets: [...MAC_FILES, ...WINDOWS_FILES] });
-    expect(url).toBe('https://api.github.com/repos/usetars/Tars/releases/latest');
+    expect(url).toBe('https://api.github.com/repos/usetars/tars/releases/latest');
     expect(result).toEqual({ devMode: false, fallback: true });
     expect(channel).toBe('app:update-available');
     expect(info).toMatchObject({

@@ -4,7 +4,7 @@ import * as path from 'path';
 
 /**
  * The repository's address, spelled once everywhere it is shipped (QA's gate of
- * #349, the move from JeanBrasse/Tars to cooper-labs-tech/Tars on 2026-10-07, then to usetars/Tars on 2026-12-10).
+ * #349, the move from JeanBrasse/Tars to cooper-labs-tech/Tars on 2026-10-07, then to usetars/tars on 2026-12-10).
  * Read from the files on disk, never through an import a test could mock:
  * update-checker.test.ts mocks GITHUB_REPO with its own value, and a GITHUB_REPO
  * put back to the old owner passed the whole suite.
@@ -21,7 +21,7 @@ import * as path from 'path';
  * 5. A file moves or a constant is renamed, and the test reads nothing: it must
  *    fail then, not pass on an empty list.
  *
- * Written before the move to usetars/Tars (2026-12-10), which 1 to 5 would not
+ * Written before the move to usetars/tars (2026-12-10), which 1 to 5 would not
  * have caught in full:
  * 6. A document a contributor or an agent acts on (README, SPECS, OPERATIONS,
  *    SECURITY, CLAUDE.md, the landing's README) still sends them to an older
