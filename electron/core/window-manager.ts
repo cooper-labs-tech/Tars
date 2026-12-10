@@ -1,7 +1,8 @@
-import { BrowserWindow, protocol, app, shell } from 'electron';
+import { BrowserWindow, protocol, app } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { getAppBasePath } from '../utils';
+import { openExternalUrl, OPENS_WEB } from '../utils/external-url';
 import { MIME_TYPES } from '../constants';
 import { localFileServes } from '../utils/window-file-access';
 import { titleBarOptions } from '../platform/desktop-shell';
@@ -232,14 +233,15 @@ export function hardenWindow(window: BrowserWindow): void {
   const isOurs = (url: string) =>
     url.startsWith('app://') || (isDevBuild() && isLoopbackHttp(url));
 
+  // Anything else goes to the browser when it is a web page, and nowhere when it is not (utils/external-url.ts).
   window.webContents.on('will-navigate', (event, url) => {
     if (isOurs(url)) return;
     event.preventDefault();
-    void shell.openExternal(url);
+    openExternalUrl(url, OPENS_WEB, 'a link the window followed');
   });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    openExternalUrl(url, OPENS_WEB, 'a window the page opened');
     return { action: 'deny' };
   });
 

@@ -1051,9 +1051,13 @@ webPreferences: { preload, contextIsolation: true, nodeIntegration: false, webvi
 
 `hardenWindow()` applies three guards. The renderer holds the whole `electronAPI` bridge; a link in a vault note, a redirect from injected content or a `window.open` would otherwise land remote content in a renderer that can spawn PTYs and read the filesystem:
 
-- `will-navigate`: anything not `app://`, `http://localhost:` or `http://127.0.0.1:` is prevented and handed to `shell.openExternal`.
-- `setWindowOpenHandler`: always `{ action: 'deny' }`; `http(s)` URLs go to the system browser.
+- `will-navigate`: anything not `app://` (nor, in a development build, the dev server on loopback) is prevented; an `https:` or `http:` page goes to the system browser, a `mailto:` link to the mail app with its addresses and only its `to`, `cc`, `bcc`, `subject` and `body` fields, and nothing else goes anywhere.
+- `setWindowOpenHandler`: always `{ action: 'deny' }`; the same rule decides what goes to the system.
 - `will-attach-webview`: prevented.
+
+`app:openExternal` (`updates.openExternal`: the update's download page, from Settings and the update banner) opens an `https:` page and nothing else. Every way out goes through `electron/utils/external-url.ts`: a URL reaches the system only as parsed, never with a user name or a password in it, and a refusal is logged with where it came from, never the URL. No other file of the main process names `shell.openExternal` (`__tests__/electron/utils/external-url-one-way.test.ts`).
+
+`shell:reveal` (`shell.reveal`: Reveal in Finder on Projects, show folder on Review, the data folder notice, an agent's git panel, the config file in Settings) shows a file in its folder (`shell.showItemInFolder`) and opens a folder (`shell.openPath`), as `vault:project-file:show` does: a file is never opened.
 
 `certificate-error` is only overridden for `https://localhost`.
 
