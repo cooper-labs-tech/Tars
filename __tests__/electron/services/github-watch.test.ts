@@ -142,7 +142,7 @@ describe.skipIf(skipOnWindows(STAND_IN_GH_REASON))('the gh and git a real poll r
       process.env.PATH = saved;
     }
 
-    expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '', 'gh was never run').toMatch(/^pr list --repo usetars\/Tars/m);
+    expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '', 'gh was never run').toMatch(/^pr list --repo usetars\/tars/m);
   });
 });
 
