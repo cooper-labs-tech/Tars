@@ -85,6 +85,7 @@ interface Site {
 const SITES: Site[] = [
   // core/
   { file: 'electron/core/agent-manager.ts', line: 'const conversing = …;', is: 'powers', why: 'no desktop notification for the turns of the user\'s own conversations' },
+  { file: 'electron/core/agent-manager.ts', line: '{ model: agent.model, effort: agent.effort, orchestratorMode: … },', is: 'powers', why: 'a worker\'s door to other sessions shut: the role the settings of Tars\'s a CLI runs with are written for (Qwen Code)' },
   { file: 'electron/core/agent-restart.ts', line: 'orchestrator: …,', is: 'powers', why: 'the launch flag a restart compares: the instructions and the denied tools' },
   { file: 'electron/services/api-routes/heavy-slot-routes.ts', line: 'if (…) return true;', is: 'powers', why: 'the heavy-run slot: who may ask for a release gate, ahead of ordinary work' },
   { file: 'electron/services/api-routes/heavy-slot-routes.ts', line: 'return !!by && … && by.projectPath === agent.projectPath;', is: 'powers', why: 'the heavy-run slot: the agent its project\'s orchestrator handed the work to may ask for a release gate too (2.0.7, the Audit\'s L1 on #579)' },
@@ -115,6 +116,7 @@ const SITES: Site[] = [
   // handlers/
   { file: 'electron/handlers/chat-handlers.ts', line: 'const orchestrators = (): OrchestratorFacts[] => [...agents.values()].filter((a) => … && a.kind !== \'chat\').map((a) => ({', is: 'identity', why: 'the orchestrators whose conversation is their project\'s chat #1, Main' },
   { file: 'electron/handlers/ipc-handlers.ts', line: 'const isSuperAgentCheck = …;', is: 'powers', why: 'agent:start: the instructions, the skills prefix, the denied tools' },
+  { file: 'electron/handlers/ipc-handlers.ts', line: 'effort: config.effort, orchestratorMode: … });', is: 'powers', why: 'agent:create: the role the settings of Tars\'s a CLI runs with are written for (Qwen Code)' },
   { file: 'electron/handlers/team-template-handlers.ts', line: 'if (… || member.role === \'worker\') return member;', is: 'identity', why: 'a template\'s orchestrator member' },
   { file: 'electron/services/team-deploy.ts', line: 'if (members.filter(m => m?.…).length > 1) invalid.push({ member: \'\', reason: \'a team has one orchestrator at most\' });', is: 'identity', why: 'a team deploy takes one orchestrator member at most (2.0.7)' },
   { file: 'electron/services/team-deploy.ts', line: 'const order = [...toMake.filter(m => …), ...toMake.filter(m => …)];', is: 'identity', why: 'a team deploy makes and starts its orchestrator member after its whole team (2.0.7)' },
@@ -136,6 +138,7 @@ const SITES: Site[] = [
   { file: 'electron/services/agent-sleep.ts', line: 'orchestrator: …,', is: 'identity', why: 'the sleep rule: the orchestrator never sleeps' },
   { file: 'electron/services/agent-sleep.ts', line: "if (…) held(agent, 'orchestrator');", is: 'identity', why: 'who may be put to sleep, and why an orchestrator is not (sleepHeld)' },
   { file: 'electron/services/api-routes/agent-routes.ts', line: 'const isSuperAgentApi = …;', is: 'powers', why: 'spawnAgentSession: the instructions, the denied tools' },
+  { file: 'electron/services/api-routes/agent-routes.ts', line: 'agent.skills, ctx.getAppSettings(), { orchestratorMode: … })', is: 'powers', why: 'update_agent: a new provider\'s key checked, its settings of Tars\'s written for the agent\'s role (Qwen Code)' },
   { file: 'electron/services/api-routes/agent-routes.ts', line: 'if (!by || !… || by.projectPath !== agent.projectPath) {', is: 'powers', why: 'run-task: a release gate is handed by the project\'s orchestrator only (2.0.7, the Audit\'s L4 on #579)' },
   { file: 'electron/services/api-routes/agent-routes.ts', line: '|| (… && agent.projectPath === caller.projectPath))) return undefined;', is: 'powers', why: 'a worker writing to it reports, and asks nothing' },
   { file: 'electron/services/api-routes/agent-routes.ts', line: 'if (!caller || … || isReportTo(caller, agent)) return undefined;', is: 'powers', why: 'what a worker sends another worker is a note, typed once its turn ends' },
