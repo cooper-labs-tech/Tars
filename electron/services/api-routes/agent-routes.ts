@@ -1,4 +1,4 @@
-import { apiListening, NOT_LISTENING } from '../../core/api-listening';
+import { apiListening, notListening } from '../../core/api-listening';
 import { agentResources } from '../fleet-resources-runtime';
 import type { AgentProcess } from '../fleet-resources';
 import { hasClaudeHooks } from '../../core/end-of-turn';
@@ -188,7 +188,7 @@ async function spawnAgentSession(
   sendJson: SendJson
 ): Promise<boolean> {
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-  if (!(await apiListening())) throw new Error(NOT_LISTENING);
+  if (!(await apiListening())) throw notListening();
   // Never wider than the agent's own mode, whoever asked (modeRefusal): the one
   // place a session starts says it last, before anything is ended or spawned.
   const wider = modeRefusal(agent, opts.permissionMode);
