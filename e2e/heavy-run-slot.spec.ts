@@ -27,6 +27,12 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *    the day's alerts say both;
  * 8. (L2) a token in the label is masked in the queue every agent reads.
  * Red on main dc623b59: there is no tars-slot, and no command ever runs.
+ * The grant cases (1 to 4, 6 to 8) seed floors every machine meets (MET_FLOORS): on the default ones, 15 GB of free
+ * disk and 20 % of free memory, a machine under them held every grant back, and the cases timed out on its disk rather
+ * than on the slot. The lease case (7) also sets a ceiling of 1, as case 1 does, so its waiter waits on the ceiling, not
+ * on the 90 s settle window, past which the real disk would decide again. The floor case (5) sets its own disk floor,
+ * and reads the memory one as the owner's default (20 %); the disk default (15 GB) is
+ * __tests__/electron/services/heavy-slot-status.test.ts's F1.
  * The artefact: values.json (the slot's status at each step), screenshots, the app's trace with E2E_TRACE=on.
  */
 
@@ -133,6 +139,13 @@ function seed(home: string, newInterface: boolean, agents: Array<{ id: string; n
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', newInterface, ...settings }));
 }
 
+/**
+ * Floors any machine meets, for the cases that test the grants: the slot reads them from the settings
+ * (services/heavy-slot-runtime.ts), and with the default ones the free disk or memory of the machine the suite runs on
+ * would decide whether a grant comes.
+ */
+const MET_FLOORS = { heavySlotMinDiskGb: 0, heavySlotMinFreeMemPct: 0 };
+
 test.skip(process.platform === 'win32', 'the stand-ins start `tars-slot` through the POSIX shim; the Windows shim (tars-slot.cmd) is written and unit-read, not driven here');
 
 for (const newInterface of [false, true]) {
@@ -147,7 +160,7 @@ for (const newInterface of [false, true]) {
       { id: 'o', name: 'Harbor Lead', role: 'orchestrator', project: harbor, cli: standIn(home, 'o', ['--priority', 'gate', '--label', 'harbor release gate'], 1_500) },
     // Since #573 heavySlots is a ceiling, 3 when unset, and a further run waits for the last one to settle: the order
     // and the hand-over asked here are those of a full slot, so the ceiling is 1.
-    ], { heavySlots: 1 });
+    ], { heavySlots: 1, ...MET_FLOORS });
     const values: Record<string, unknown> = { newInterface };
     const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
     const started = (name: string) => fs.existsSync(path.join(home, `started-${name}`));
@@ -167,7 +180,7 @@ for (const newInterface of [false, true]) {
       expect.soft(one.waiting[0].why).toMatch(/^held by Harbor Worker \(harbor e2e suite\).*; at most 1 run at once$/);
       // What the window's Resources page reads in one call (the Frontend's notes of #535): the settings, the machine,
       // each holder's pid and its tree, the day's alerts.
-      expect.soft([one.slots, one.floors]).toEqual([1, { diskGb: 15, memFreePct: 20 }]);
+      expect.soft([one.slots, one.floors]).toEqual([1, { diskGb: 0, memFreePct: 0 }]);
       expect.soft(one.machine?.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
       expect.soft(one.holders[0].pid).toBe(pidOf('slot-a.pid'));
       // Its tree: tars-slot and the command under it, read from ps (at most every 2 s, so polled).
@@ -225,6 +238,8 @@ for (const newInterface of [false, true]) {
       recordValues({ newInterface, waited, started: fs.existsSync(path.join(home, 'started-a')) });
       expect.soft(waited.holders).toEqual([]);
       expect.soft(fs.existsSync(path.join(home, 'started-a')), 'the command ran under the floor').toBe(false);
+      // The floor seeded reaches the window, and the one not seeded is the owner's default.
+      expect.soft(waited.floors).toEqual({ diskGb: 1_000_000, memFreePct: 20 });
     } finally {
       try { const pid = Number(fs.readFileSync(path.join(home, 'slot-a.pid'), 'utf8')); if (alive(pid)) process.kill(pid, 'SIGKILL'); } catch { /* none */ }
       await app.close().catch(() => undefined);
@@ -240,7 +255,7 @@ for (const newInterface of [false, true]) {
     seed(home, newInterface, [
       { id: 't', name: 'Harbor Worker', role: 'worker', project: harbor, cli: turnHolder(home, `pytest -k smoke --token ${token}`) },
       { id: 'w', name: 'Harbor Tester', role: 'worker', project: harbor, cli: standIn(home, 'w', ['--label', 'harbor e2e suite']) },
-    ]);
+    ], { heavySlots: 1, ...MET_FLOORS });
     const { app, page } = await launch(home, apiPort(newInterface ? 31352 : 31351), newInterface);
     const status = () => page.evaluate(() => (window as unknown as Api).electronAPI.heavySlot.status());
     const start = (id: string) => page.evaluate(i => (window as unknown as Api).electronAPI.agent.start({ id: i, prompt: '' }), id);
