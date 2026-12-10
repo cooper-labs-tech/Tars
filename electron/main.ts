@@ -78,6 +78,7 @@ import { agentInbox } from './services/agent-inbox';
 import { inboxRecorder } from './services/agent-inbox-recorder';
 import { deliverLessonNotice, ensureLessonsKey, flushLessons, setLessonNotifier, startLessonSummaries, type LessonDeliveryDeps } from './services/lessons-runtime';
 import { registerLessonsHandlers } from './handlers/lessons-handlers';
+import { migrateDefaultCorrectors } from './services/default-correctors';
 import { startErrorReports } from './services/error-reports';
 import { lastLocalCommandAt } from './services/agent-truth';
 
@@ -607,6 +608,9 @@ app.whenReady().then(async () => {
   await Promise.race([ensureLessonsKey(false), new Promise<void>((resolve) => { setTimeout(resolve, 3000); })]);
   // Load agents from disk
   loadAgents();
+  // Once, at this version's first launch, the reviewers named before it become their project's correctors: here,
+  // before the API server answers, so no name given over it is taken for an old one (services/default-correctors.ts).
+  migrateDefaultCorrectors(agents.values());
   // And the run token folders a delegated run or a crash left behind (services/acp/run-token-file.ts).
   sweepRunTokenFolders();
   // Whether the last run stopped abruptly, and who was working then, read
