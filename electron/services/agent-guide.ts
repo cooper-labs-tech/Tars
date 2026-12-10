@@ -21,6 +21,7 @@ import type { AgentStatus } from '../types';
 import { hasOrchestratorPowers } from '../core/agent-role';
 import { ensureProjectFiles } from '../utils/project-files';
 import { needsPromptInjection } from './memory-hub';
+import { notePromptInjection } from './start-context';
 
 export type GuideRole = 'orchestrator' | 'worker';
 
@@ -345,5 +346,8 @@ export function identityLine(agent: AgentStatus): string {
 export function guideForPrompt(agent: AgentStatus, providerConfigDir: string, opts: { identity?: boolean } = {}): string {
   if (!needsPromptInjection(providerConfigDir)) return '';
   const section = agentGuideSection(agent);
-  return opts.identity === false ? section : `${identityLine(agent)}\n\n${section}`;
+  const guide = opts.identity === false ? section : `${identityLine(agent)}\n\n${section}`;
+  // Part of what the session starts from, hashed as Tars injects it (services/start-context.ts).
+  notePromptInjection(agent.id, 'guide', guide);
+  return guide;
 }

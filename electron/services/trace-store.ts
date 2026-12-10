@@ -13,6 +13,7 @@ import { sessionTiming, type RequestTiming } from './server-timing';
 import { mergeToolCall, toolCallAt, toolCallRecordOf, toolCallSpan, type ToolCallPart, type ToolCallRecord } from './tool-calls';
 import type { GivenContext } from './endpoint-harness';
 import type { HarnessCompaction } from './harness-compactions';
+import type { StartContext } from './start-context';
 
 /**
  * The trace store (native traces): one SQLite file, `~/.tars/traces/traces.db`.
@@ -208,6 +209,12 @@ export interface TraceStart {
   branch?: string;
   /** The session that had this task's ref before. */
   redelegatedFrom?: string;
+  /**
+   * What it started from (start-context.ts): the instruction files its harness loads at its start and what Tars
+   * injects at that start, each by a typed label and its SHA-256 (null when absent), and one hash over the lot. In the
+   * shape of a load session's `outcome.load.startContext`, here for every session: never under `outcome.load`.
+   */
+  startContext?: StartContext;
 }
 
 /** The lost demand as a session keeps it: its last drops, and how many older ones it left out. */

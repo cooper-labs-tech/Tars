@@ -38,6 +38,8 @@ import { RouteApp, RouteContext, RouteRequest, SendJson } from './types';
 import { getSuperAgentInstructionsPath } from '../../utils';
 import { assembleDigest, needsPromptInjection, wrapDigestForPrompt } from '../memory-hub';
 import { agentGuideSection, guideForPrompt, guideIndex, guideTopic } from '../agent-guide';
+import { notePromptInjection } from '../start-context';
+import { noteHookInjection } from '../traces-runtime';
 import { ensureProjectFiles } from '../../utils/project-files';
 import { app } from 'electron';
 import { usableHermesConnection } from '../hermes-config';
@@ -338,6 +340,8 @@ async function spawnAgentSessionInSlot(
       });
       const wrapped = wrapDigestForPrompt(digest);
       if (wrapped) memoryBlock = `\n\n${wrapped}`;
+      // Part of what the session starts from, hashed as Tars injects it (services/start-context.ts).
+      if (wrapped) notePromptInjection(agent.id, 'memory', wrapped);
     } catch {
       // Memory is context, not a precondition: never block a start on it.
     }
@@ -2370,7 +2374,10 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     // How Tars works, for this role, and the project's folder (services/agent-guide.ts).
     lines.push(``, agentGuideSection(agent));
 
-    sendJson({ context: lines.join('\n') });
+    const context = lines.join('\n');
+    // Part of what the agent's session starts from, when its own hook asks (services/start-context.ts).
+    if (req.callerAgentId === agent.id) noteHookInjection(agent.id, 'bootstrap', context);
+    sendJson({ context });
   });
 
   // GET /api/guide[?topic=]: the tars_guide tool. The guide of the Tars that

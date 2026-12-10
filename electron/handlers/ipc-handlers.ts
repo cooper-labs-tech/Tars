@@ -60,6 +60,7 @@ import { emitAgentStatus } from '../services/agent-events';
 import { loadCatalog, modelsForProvider, priceFor, catalogStatus } from '../services/model-catalog';
 import { assembleDigest, needsPromptInjection, wrapDigestForPrompt, searchMemory, memoryStatus } from '../services/memory-hub';
 import { guideForPrompt } from '../services/agent-guide';
+import { notePromptInjection } from '../services/start-context';
 import { usableHermesConnection } from '../services/hermes-config';
 import { reviewDiff, fileDiff, repoSummary } from '../services/git-review';
 import { knownProjects, refuseUnknownRepository } from './review-handlers';
@@ -811,6 +812,8 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
           hermes: usableHermesConnection(),
         });
         memory = wrapDigestForPrompt(digest);
+        // Part of what the session starts from, hashed as Tars injects it (services/start-context.ts).
+        if (memory) notePromptInjection(agent.id, 'memory', memory);
       } catch {
         // Memory is context, not a precondition.
       }
