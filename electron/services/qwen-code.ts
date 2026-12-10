@@ -93,8 +93,17 @@ export function qwenApprovalMode(mode: AgentPermissionMode | undefined): 'plan' 
   return 'default';
 }
 
-/** What an orchestrator on Qwen Code may not use: its edit, write and sub-agent tools (ToolNames in 0.25.2). */
-export const QWEN_ORCHESTRATOR_EXCLUDED = ['edit', 'write_file', 'agent'] as const;
+/**
+ * What an orchestrator on Qwen Code may not use (ToolNames in 0.25.2): the tools of the work, which is its agents'
+ * (2.0.7), as claude's are denied (providers/cli-provider.ts orchestratorToolFlags): editing, its own sub-agents,
+ * sub-sessions, teams and workflows, searching and reading the code (lsp), and the web. Reading a file and its shell
+ * stay: its agents' reports, gh and git. Each name is one of 0.25.2's, read from its bundle: a name it does not know
+ * is dropped without a word, its tool left open (the Audit's L2 on #579).
+ */
+export const QWEN_ORCHESTRATOR_EXCLUDED = [
+  'edit', 'notebook_edit', 'write_file', 'agent', 'create_sub_session', 'team_create', 'workflow',
+  'grep_search', 'glob', 'lsp', 'web_fetch', 'web_search',
+] as const;
 
 type HookTable = Record<string, Array<{ matcher?: string; hooks: Array<{ type: 'command'; command: string }> }>>;
 
@@ -231,8 +240,15 @@ function administratorSettings(file: string): Record<string, unknown> | null {
  * again at each launch, goes over Tars's, their keys winning
  * (underAdministrator); one that cannot be read stops the agent from starting,
  * and says why. qwen 0.25.2 docs. `systemFile` is for tests.
+ *
+ * A worker's file turns qwen's cross-session messaging off
+ * (`agents.crossSessionMessaging`): its session then lists itself with no
+ * inbox, so no other session can post to it, and its own send_message reaches
+ * no other session. An orchestrator's file says nothing of it, and the user's
+ * settings decide. Measured on 0.25.2: a post from another yolo session was
+ * delivered to the default session unreviewed. No role said is a worker.
  */
-export function writeQwenAgentSettings(agentId: string, opts: { effort?: string; systemFile?: string } = {}, dataDir?: string): string {
+export function writeQwenAgentSettings(agentId: string, opts: { effort?: string; systemFile?: string; orchestratorMode?: boolean } = {}, dataDir?: string): string {
   const name = SAFE_ID.test(agentId) ? agentId : agentId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'agent';
   const file = path.join(qwenDataDir(dataDir), 'agents', `${name}.json`);
   const admin = administratorSettings(opts.systemFile ?? qwenSystemSettingsFile(process.platform, process.env, dataDir));
@@ -242,6 +258,7 @@ export function writeQwenAgentSettings(agentId: string, opts: { effort?: string;
     mcpServers: qwenMcpServers(dataDir),
     ...(effort ? { model: { reasoningEffort: effort } } : {}),
     general: { enableAutoUpdate: false },
+    ...(opts.orchestratorMode === true ? {} : { agents: { crossSessionMessaging: false } }),
   };
   writeJson(file, admin ? underAdministrator(tars, admin) : tars);
   return file;

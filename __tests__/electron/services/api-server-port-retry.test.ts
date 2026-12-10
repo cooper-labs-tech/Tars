@@ -26,6 +26,13 @@ import * as path from 'path';
  * until initApiServer, the window and the IPC already up; only the order of main.ts kept an agent from starting there.
  * G4. The app does not mark its API starting before it creates the window and registers the IPC: "not started yet"
  *     must wait as a retry does, and a quit's stop never answer true to a start begun before it.
+ * And from the Audit's sign-off of the design review's chapter 1 (08/12): the window names the process holding the
+ * port, and can retry. Written before the code:
+ * P1. The state names no holder while Tars retries or after it gave up (services/port-holder.ts finds it), or keeps
+ *     naming it once Tars listens.
+ * P2. The give-up notification does not name the holder (its name and pid).
+ * P3. A test build cannot shorten the ninety seconds of retries, so an E2E of a held port takes minutes; or a packaged
+ *     build can (the knob is read only under DOROTHY_E2E, with a floor of 200 ms).
  *
  * These assert the whole chain rather than that a retry was scheduled: the
  * server is raced against a real socket holding the port, and recovery is
@@ -185,9 +192,11 @@ describe('the local API when the port is busy', () => {
     await occupyPort();
     start();
 
+    // One delay per attempt: the state is also emitted when the holder is found (P1), with the same delay.
     const delays: number[] = [];
-    api.apiServerEmitter.on('state', (s: { phase: string; nextRetryInMs: number | null }) => {
-      if (s.phase === 'retrying' && s.nextRetryInMs) delays.push(s.nextRetryInMs);
+    let counted = 0;
+    api.apiServerEmitter.on('state', (s: { phase: string; nextRetryInMs: number | null; attempts: number }) => {
+      if (s.phase === 'retrying' && s.nextRetryInMs && s.attempts !== counted) { counted = s.attempts; delays.push(s.nextRetryInMs); }
     });
 
     await vi.waitUntil(() => delays.length >= 3, { timeout: 15000, interval: 100 });
@@ -262,7 +271,8 @@ describe('the local API when it has given up', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await runToGiveUp();
 
-    expect(notifications).toHaveLength(1);
+    // Sent once the holder is looked up (P2), so waited for.
+    await vi.waitFor(() => expect(notifications).toHaveLength(1), { timeout: 15_000 });
     expect(notifications[0].title).toMatch(/port/i);
     expect(notifications[0].body).toMatch(new RegExp(String(port)));
     vi.restoreAllMocks();
@@ -336,6 +346,33 @@ describe('the local API when it has given up', () => {
   it('G3. a process that never started an API is not held', async () => {
     expect(api.getApiServerState().phase).toBe('stopped');
     expect(await api.apiListening()).toBe(true);
+  });
+  it('P1. the state names the process holding the port while Tars retries, and forgets it once Tars listens', async () => {
+    await occupyPort();
+    start();
+    await waitForPhase(['retrying'], 5_000);
+    await vi.waitFor(() => expect(api.getApiServerState().holder?.pid).toBe(process.pid), { timeout: 15_000 });
+    await releasePort();
+    await waitForPhase(['listening'], 15_000);
+    expect(api.getApiServerState().holder).toBeNull();
+  }, 30_000);
+
+  it('P2. the give-up notification names the holder', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runToGiveUp();
+    await vi.waitFor(() => expect(notifications).toHaveLength(1), { timeout: 15_000 });
+    expect(notifications[0].body).toContain(`pid ${process.pid}`);
+    vi.restoreAllMocks();
+  }, 30_000);
+
+  it('P3. only a test build shortens the retries, never under 200 ms', () => {
+    const defaults = api.retryDelaysMs({});
+    expect(defaults.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(80_000);
+    expect(api.retryDelaysMs({ DOROTHY_API_RETRY_MS: '300' })).toEqual(defaults);
+    expect(new Set(api.retryDelaysMs({ DOROTHY_E2E: '1', DOROTHY_API_RETRY_MS: '300' }))).toEqual(new Set([300]));
+    expect(new Set(api.retryDelaysMs({ DOROTHY_E2E: '1', DOROTHY_API_RETRY_MS: '50' }))).toEqual(new Set([200]));
+    expect(api.retryDelaysMs({ DOROTHY_E2E: '1', DOROTHY_API_RETRY_MS: 'soon' })).toEqual(defaults);
+    expect(api.retryDelaysMs({ DOROTHY_E2E: '1', DOROTHY_API_RETRY_MS: '300' })).toHaveLength(defaults.length);
   });
 });
 

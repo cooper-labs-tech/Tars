@@ -1,3 +1,152 @@
+/**
+ * A message in an agent's inbox (agent.inbox; electron/services/agent-inbox.ts InboxEntry). `header` is the line Tars
+ * typed before it, its sender as Tars verified it; `reads`, each time the agent read it with inbox_read, and in which
+ * of its sessions.
+ */
+export interface AgentInboxEntry {
+  id: string;
+  to: string;
+  sender: { kind: 'agent' | 'tars' | 'channel' | 'user' | 'owner-relay'; id?: string; name?: string; channel?: string; via?: string };
+  header: string;
+  text: string;
+  cut?: boolean;
+  taskRef?: string;
+  note?: boolean;
+  createdAt: string;
+  state: 'waiting' | 'held' | 'typed' | 'dropped' | 'withdrawn' | 'refused';
+  heldAt?: string;
+  heldBy?: 'dialog' | 'field';
+  typedAt?: string;
+  typedIntoSession?: string;
+  endedAt?: string;
+  reads: Array<{ at: string; session: string }>;
+}
+
+/**
+ * A lesson an agent drew from a correction (lessons.list; electron/services/lessons.ts Lesson without its hash).
+ * `trusted`: it verifies against Tars's key; one that does not is never given to an agent.
+ */
+export interface LessonEntry {
+  id: string;
+  text: string;
+  scope: 'project' | 'global';
+  projectPath: string;
+  source: 'reviewer' | 'owner';
+  state: 'active' | 'withdrawn';
+  learnedBy: { agentId: string; agentName: string; role: 'orchestrator' | 'worker' };
+  correctedBy: { kind: 'owner' | 'agent'; agentId?: string; agentName?: string; via: string };
+  correction: { ref: string; quote: string; deliveredAt: string; about?: string };
+  createdAt: string;
+  seenAgain: Array<{ at: string; ref: string; by: string }>;
+  promotedAt?: string;
+  withdrawnAt?: string;
+  /** False: written or edited without Tars's key; never given. */
+  trusted: boolean;
+  /**
+   * False: it breaks the content rules today, a name put on the private list since it was accepted (shown masked, as
+   * its text, quote and what the correction was about always are, with today's names); never given.
+   */
+  allowed: boolean;
+}
+
+/**
+ * What went to the owner's phone through Hermes: the text as sent, whether a text was left out of it (a token or a
+ * private name never leaves the machine), and the relay's answer (`sending` until it comes).
+ */
+export interface LessonPhone {
+  text: string;
+  leftOut: boolean;
+  state: 'sending' | 'sent' | 'queued' | 'refused' | 'failed';
+  reason?: string;
+  at: string;
+}
+
+/**
+ * A lesson Tars refused to keep, for the owner: `text` is the attempt and `detail` the reason, every token and private
+ * name masked. `notifiedAt`: when the owner was told of it at once; `phone`: what the phone was sent then (absent: nothing).
+ */
+export interface LessonRefusal {
+  /** Absent on a refusal kept before refusals had one. */
+  id?: string;
+  at: string;
+  agentId: string;
+  agentName: string;
+  projectPath: string;
+  code: string;
+  detail: string;
+  text: string;
+  notifiedAt?: string;
+  phone?: LessonPhone;
+}
+
+/**
+ * Why the lessons file was not loaded (`~/.tars-private/lessons.json`): `unreadable`, Tars may not read it (`error`, the
+ * system's code); `unparsable`, it is not the store Tars writes, and `setAside` names its byte for byte copy beside it.
+ */
+export interface LessonsLoadFailure {
+  reason: 'unreadable' | 'unparsable';
+  setAside?: string;
+  error?: string;
+}
+
+/** The notice of a refusal that looks like steering (lessons.onNotice): once per agent per day; `id` is the refusal's. */
+export interface LessonNotice {
+  id: string;
+  agentId: string;
+  agentName: string;
+  projectPath: string;
+  code: string;
+  rule?: string;
+  /** The reason and the attempt, every token and private name masked: the refusal's own `detail` and `text`. */
+  detail: string;
+  attempt: string;
+  /** The notice in one sentence, the attempt cut at 120 characters: the phone's own when nothing was left out of it. */
+  text: string;
+  at: string;
+  /** With the relay on: what the phone is sent, `sending` until the relay answers (lessons.onChanged). */
+  phone?: LessonPhone;
+}
+
+/** A lesson in a weekly summary, every text masked as in the window. */
+export interface LessonSummaryLesson {
+  id: string;
+  text: string;
+  scope: 'project' | 'global';
+  source: 'reviewer' | 'owner';
+  state: 'active' | 'withdrawn';
+  learnedBy: { agentId: string; agentName: string; role: 'orchestrator' | 'worker' };
+  correctedBy: { kind: 'owner' | 'agent'; agentId?: string; agentName?: string; via: string };
+  about?: string;
+  quote: string;
+  createdAt: string;
+  promotedAt?: string;
+  /** Learned in this project, or promoted from another into every project in the period. */
+  origin: 'this project' | 'another project';
+}
+
+/** A project's weekly summary (lessons.thread, lessons.onSummary), for its inbox chat's thread. */
+export interface LessonSummary {
+  id: string;
+  projectPath: string;
+  /** The period: from where the last summary ended to the due moment. */
+  from: string;
+  to: string;
+  sentAt: string;
+  /** The owner-sourced first. */
+  learned: LessonSummaryLesson[];
+  drawnAgain: Array<{ id: string; text: string; scope: 'project' | 'global'; times: number }>;
+  /** One agent's repeated refusals first. */
+  refusals: Array<{ id?: string; at: string; agentId: string; agentName: string; code: string; detail: string; text: string }>;
+  limits: { refusedForLimit: number; atCap: Array<'reviewer' | 'owner'>; droppedForSize: number };
+  /** Entries of this project, or global, that fail Tars's check: given to no agent. */
+  untrusted: number;
+  /** On macOS a keychain item bound to the app; elsewhere any program of the account can read the key. */
+  tripwire: 'keychain' | 'careless edits only';
+  totals: { project: number; global: number };
+  /** The digest the phone was sent, with the relay on. */
+  phone?: LessonPhone;
+}
+
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
 export interface ErrorReportsLast {
@@ -518,6 +667,38 @@ export interface AgentTaskBanner {
   waiting: Array<{ ref: string; from: string; queuedAt: string; firstLine: string }>;
 }
 
+/**
+ * Why the window's answer to a permission question changed nothing (agent.answerPermission):
+ * - `no-question`: Tars no longer holds it (answered, ended, or the delay ran out);
+ * - `another-question`: the fingerprint named is not the held question's, the agent asked about another call meanwhile;
+ * - `read-first`: an allow that names no fingerprint;
+ * - `withheld`: a question Tars could not receive whole, which may be refused or handed to the terminal, never allowed;
+ * - `not-a-decision`: neither allow, deny nor ask.
+ */
+export type PermissionRefusal = 'no-question' | 'another-question' | 'read-first' | 'withheld' | 'not-a-decision';
+
+/**
+ * A permission question whole (agent.permissionQuestion, electron/services/permission-asks.ts): what the window shows
+ * before an allow, when the view on the agent (permissionAsk) is cut. Every field whole, a file's new content
+ * included, up to the 3 MiB a request to Tars carries.
+ */
+export interface PermissionQuestionWhole {
+  tool: string;
+  askedAt: string;
+  until: string;
+  /** Its line, made of every field whole. */
+  subject: string;
+  fields: Record<string, string>;
+  /** The fields sent as their JSON (a number, a boolean, null, an array, an object); [] when none. */
+  jsonFields: string[];
+  /** What an allow names (agent.answerPermission): an allow naming another question's changes nothing. */
+  fingerprint: string;
+  reason?: string;
+  rule?: string;
+  withheld?: true;
+  withheldWhy?: string;
+}
+
 export interface AgentStatus {
   id: string;
   /** 'stopped': ended by a stop, with stoppedBy, stoppedAt and stopReason, until it is started again.
@@ -548,21 +729,35 @@ export interface AgentStatus {
     askedAt: string;
     /** When Tars refuses the question, with a reason the agent reads, if nobody answers (permissionAskMinutes). */
     until: string;
-    /** What is asked, whole: the command, the path or the address (the fields' first), the tool when none. */
+    /** What is asked: the command, the path or the address (the fields' first), the tool when none, made of `fields`. */
     subject: string;
-    /** The fields the person decides on, whole (each at most 2,000 characters). */
+    /**
+     * The fields the person decides on, as every tick carries them: each at most 2,000 characters, 32 fields at most.
+     * Whole unless `cut` names them; agent.permissionQuestion gives them whole.
+     */
     fields: Record<string, string>;
+    /** The fields sent as their JSON (a number, a boolean, null, an array, an object), among `fields`. */
+    jsonFields?: string[];
+    /**
+     * The fields this view does not hold whole, each with its whole length. When set, the window shows the question
+     * whole (agent.permissionQuestion) before it offers allow, and the allow names that question's fingerprint.
+     */
+    cut?: Array<{ field: string; length: number }>;
+    /** The question's fingerprint when this view holds it whole: what an allow names (agent.answerPermission). When
+     *  `cut` is set, agent.permissionQuestion gives it with the question whole. */
+    fingerprint?: string;
     /** Why Claude Code asks, and the settings rule that asked, when it gave them. */
     reason?: string;
     rule?: string;
     /**
-     * A file tool asked by its path alone, its content withheld from Tars: the window shows the path, and may refuse
-     * it or hand it back to the terminal, never allow it (agent:answerPermission answers false to an allow).
+     * A question Tars cannot show whole: a file tool asked without its content, or a call with a field the state mod
+     * could not send (one with no JSON, or past the 3 MiB a request to Tars carries). The window may refuse it or hand
+     * it back to the terminal, never allow it (agent:answerPermission answers false to an allow).
      */
     withheld?: true;
     /**
      * What was withheld and why, as the state mod says it: `<field>: <why>`, joined by `; ` (for instance
-     * `command: 3,014 characters, past the 2,000 the window shows`). Set with withheld only.
+     * `content: 3,500,000 characters, past the 3 MiB a request to Tars can carry`). Set with withheld only.
      */
     withheldWhy?: string;
   };
@@ -690,6 +885,8 @@ export interface AgentStatus {
   sessionModel?: string;
   localModel?: string;        // Tasmania model name when provider is 'local'
   savedPrompt?: string;       // Saved task/prompt for re-launching the agent
+  /** A task kept for the agent's next fresh start (2.0.7, agent.setFirstTask, a team's brief): typed once, never its role. */
+  firstTask?: { text: string; setAt: string };
   obsidianVaultPaths?: string[]; // Obsidian vault paths to mount via --add-dir (read-only)
   createdAt?: string;         // ISO timestamp when the agent was created
   cliPath?: string;              // Custom CLI binary path override
@@ -1169,6 +1366,8 @@ export interface ClaudeAccountState extends ClaudeAccount {
   agentIds: string[];
   /** Why the last sign-in or check did not work, as a sentence. */
   error: string | null;
+  /** `cli-missing` (2.0.7): no claude to ask, not installed or not where Settings says: the step says "install Claude Code". */
+  code?: 'cli-missing' | null;
 }
 
 export interface ClaudeAccountsView {
@@ -1616,11 +1815,29 @@ export interface ElectronAPI {
     /** savedTo: the wip/ branch its uncommitted work was saved on. worktreeKept: why its worktree was not removed (the save failed, or it holds what no commit keeps). processes: what it started outside its terminal, ended and kept, as a stop says it. */
     remove: (id: string) => Promise<{ success: boolean; savedTo?: string; worktreeKept?: string; processes?: { ended: string[]; kept: string[]; containers: string[] } }>;
     /** Answers the permission question the state mod asked Tars for this agent (AgentStatus.permissionAsk): allow or deny decide the call, ask shows it in the terminal's dialog. False when there was none. */
-    answerPermission: (id: string, decision: 'allow' | 'deny' | 'ask', reason?: string) => Promise<{ success: boolean }>;
+    /**
+     * `fingerprint`: the one the window read (permissionAsk.fingerprint, or permissionQuestion's). Required for every
+     * allow; a deny or an ask may come without it. Refused, the answer says why (`code`, and `error` in words).
+     */
+    answerPermission: (id: string, decision: 'allow' | 'deny' | 'ask', reason?: string, fingerprint?: string) => Promise<{ success: true } | { success: false; code: PermissionRefusal; error: string }>;
+    /** The question Tars holds for the agent, whole: every field, its line and the fingerprint an allow names. */
+    permissionQuestion: (id: string) => Promise<{ success: true; question: PermissionQuestionWhole } | { success: false; error: string }>;
     /** Into the agent's terminal. Asleep, a key wakes it (`woke: true`); a lone Esc or Ctrl+C, a mouse or focus report does nothing. */
     sendInput: (params: { id: string; input: string }) => Promise<{ success: boolean; woke?: boolean; error?: string }>;
     /** An asleep agent's CLI started on its own conversation, nothing typed; refused for one that is not asleep. */
     wake: (id: string) => Promise<{ success: boolean; error?: string }>;
+    /**
+     * A task kept for the agent's next fresh start (2.0.7): typed once as that start's prompt (before the start's own,
+     * if any), then cleared; never kept as its role (savedPrompt). Empty or null clears it. Refused: an agent that is
+     * not there, a task that is not text, past 20,000 characters.
+     */
+    setFirstTask: (params: { id: string; task: string | null }) => Promise<{ success: true } | { success: false; error: string }>;
+    /**
+     * The agent's inbox (electron/services/agent-inbox.ts): every message Tars handed it with a sender, oldest first,
+     * with how it went (waiting, held by a dialog or the field, typed, or dropped, withdrawn, refused) and each read,
+     * with the session that made it. The window's listing: it marks nothing read. An unknown id: an empty list.
+     */
+    inbox: (id: string) => Promise<AgentInboxEntry[]>;
     resize: (params: { id: string; cols: number; rows: number }) => Promise<{ success: boolean }>;
     setSecondaryProject: (params: { id: string; secondaryProjectPath: string | null }) => Promise<{ success: boolean; error?: string; agent?: AgentStatus }>;
     onOutput: (callback: (event: AgentEvent) => void) => () => void;
@@ -1908,6 +2125,30 @@ export interface ElectronAPI {
       Promise<{ success: boolean; files?: string[]; error?: string }>;
     searchContent: (root: string, query: string) =>
       Promise<{ success: boolean; hits?: { path: string; line: number; text: string }[]; error?: string }>;
+    // The first run (2.0.7), for one of Tars's projects only.
+    /**
+     * `git init` on `main`, its files added (its own .gitignore applies) and a first commit, allowed empty. When the
+     * user set no git identity, that commit alone is signed "Tars" (`identity: 'tars'`), nothing written to a config.
+     */
+    gitInit: (projectPath: string) => Promise<
+      | { success: true; branch: string; commit: string; files: number; identity: 'yours' | 'tars' }
+      | { success: false; error: string; code: 'not-a-project' | 'already-a-repository' | 'git-missing' | 'failed' }
+    >;
+    /**
+     * What PR delivery lacks, in the order the user fixes it (`missing`): git, the repository, its first commit, a
+     * remote (origin first; `github` is its owner/repo on GitHub, which gh needs), gh installed, gh signed in.
+     */
+    readiness: (projectPath: string) => Promise<
+      | {
+          success: true;
+          projectPath: string;
+          git: { installed: boolean; repository: boolean; hasCommit: boolean; branch: string | null };
+          remote: { name: string; url: string; github: string | null } | null;
+          gh: { installed: boolean; signedIn: boolean | null; account: string | null; error: string | null };
+          missing: Array<'git' | 'repository' | 'commit' | 'remote' | 'gh' | 'gh-sign-in'>;
+        }
+      | { success: false; error: string; code: 'not-a-project' }
+    >;
   };
 
   /** What an agent changed: per-file stats plus the actual patch. */
@@ -1972,6 +2213,18 @@ export interface ElectronAPI {
    */
   secrets?: {
     set: (field: string, value: string | null) => Promise<{ success: boolean; error?: string; set?: boolean }>;
+  };
+
+  /**
+   * The owner's switch "Claude in Chrome acts without asking" (2.0.7, off by default): every claude agent starts with
+   * Claude in Chrome's calls under bypass, without the auto mode classifier's review, and Tars allows any Chrome
+   * question that still reaches it. Kept in ~/.tars-private, which no agent is handed, and set only here: never through
+   * appSettings. Taken by each agent at its next start. SECURITY.md, "Claude in Chrome without asking", says what it
+   * opens. `set` takes true or false only; `on` is the switch after the call.
+   */
+  chromeWithoutAsking?: {
+    get: () => Promise<{ on: boolean }>;
+    set: (on: boolean) => Promise<{ success: boolean; on: boolean; error?: string }>;
   };
 
   appSettings?: {
@@ -2540,6 +2793,50 @@ export interface ElectronAPI {
     import: (payload: unknown) => Promise<{ success: boolean; imported?: number; skipped?: number; errors?: string[]; templates?: AgentTemplate[]; error?: string }>;
   };
 
+  /** The lessons agents draw from their corrections (electron/services/lessons.ts): the owner's acts, from the window only. */
+  lessons?: {
+    /**
+     * `loadFailure`: the lessons file could not be loaded, and is left as it is: nothing is listed from it, and nothing
+     * is recorded or written until it reads. Each call reads it again first (the window's Retry).
+     * `correctorsLoadFailure`: the correctors file could not be read, and is left as it is: no corrector is listed or
+     * named, and no agent's correction teaches, until it reads.
+     */
+    list: () => Promise<{
+      lessons: LessonEntry[]; refusals: LessonRefusal[]; correctors: Record<string, string[]>; untrusted: number;
+      loadFailure?: LessonsLoadFailure; correctorsLoadFailure?: LessonsLoadFailure;
+    }>;
+    /** A project lesson applies to every project: false for an unknown or withdrawn one. */
+    promote: (id: string) => Promise<boolean>;
+    /** No longer given; named as withdrawn for 30 days, and to every running agent given it, at once. */
+    withdraw: (id: string) => Promise<boolean>;
+    /**
+     * `suggested`: the project's agents whose name is a reviewer's (Audit, QA, Design Reviewer) that the owner has
+     * neither made correctors nor removed: an agent named them, so only his "Make it a corrector" (setCorrectors) binds
+     * one. `loadFailure`: the correctors file could not be read (none listed or suggested, none can be named), read again
+     * at each call.
+     */
+    correctors: (projectPath: string) => Promise<{ correctors: string[]; suggested: string[]; loadFailure?: LessonsLoadFailure }>;
+    /**
+     * The agents whose direct corrections teach in that project. False, and nothing changed, when an id is no agent of
+     * that project (one named before its agent left may stay or go), or while the correctors file cannot be read: the
+     * list is to be read again.
+     */
+    setCorrectors: (projectPath: string, ids: string[]) => Promise<boolean>;
+    /**
+     * What the window shows in the project's inbox chat (no agent receives it): the notices of refusals, the weekly
+     * summaries, and `defaultsBound`, once the version's first launch made some of the project's agents correctors
+     * (Audit, QA, Design Reviewer, named before it): whom and when, each with the owner's Remove (setCorrectors).
+     */
+    thread: (projectPath: string) => Promise<{
+      notices: LessonRefusal[]; summaries: LessonSummary[];
+      defaultsBound?: { at: string; agents: Array<{ id: string; name: string }> };
+    }>;
+    onNotice: (callback: (notice: LessonNotice) => void) => () => void;
+    onSummary: (callback: (summary: LessonSummary) => void) => () => void;
+    /** A project's thread changed since it was told (the phone's answer came): read it again. */
+    onChanged: (callback: (change: { projectPath: string }) => void) => () => void;
+  };
+
   // Hermes integration (remote scheduler wiring)
   hermes?: {
     getConnection: () => Promise<{ connection: HermesConnection; baseUrl: string; desktopConfigAvailable: boolean }>;
@@ -2644,6 +2941,59 @@ export interface ElectronAPI {
     create: (input: TeamTemplateInput) => Promise<{ success: boolean; team?: TeamTemplate; error?: string }>;
     delete: (id: string) => Promise<{ success: boolean; error?: string }>;
   };
+
+  // What a project is offered so that the owner's workflow runs there (electron/services/project-setup.ts): its CI
+  // workflow (committed on chore/ci in a worktree, never pushed) and its CLAUDE.md (never over one it has), written
+  // only on the owner's yes; and one permission level for its whole team, applied as agent:update applies it.
+  projectSetup?: {
+    offer: (projectPath: string) => Promise<
+      | { success: false; error: string }
+      | {
+        success: true;
+        ci:
+          | { state: 'offer'; path: string; content: string; checks: string[]; stack: 'node' | 'python' | 'go' | 'rust' }
+          | { state: 'present'; path: string }
+          | { state: 'not_a_repository' | 'no_remote' | 'not_github' | 'unknown_stack'; why: string };
+        claudeMd: { state: 'offer'; path: string; content: string } | { state: 'present'; path: string };
+      }
+    >;
+    writeCi: (projectPath: string) => Promise<{ success: true; branch: string; worktree: string; file: string; pruned: string[] } | { success: false; error: string; code?: string; left?: string[] }>;
+    writeClaudeMd: (projectPath: string) => Promise<{ success: true; path: string } | { success: false; error: string; code?: string }>;
+    setTeamPermissionMode: (projectPath: string, permissionMode: 'plan' | 'normal' | 'auto' | 'bypass') => Promise<{
+      success: boolean;
+      error?: string;
+      agents?: Array<{ id: string; name?: string; success: boolean; error?: string }>;
+    }>;
+  };
+
+  /**
+   * A team deployed in one call (2.0.7): every member made or none, the orchestrator made last and started after its
+   * whole team, so the roster its session reads holds every member. Checked first, nothing made when it refuses:
+   * `not-a-project`, `invalid` (two members with one name or branch, a branch git refuses, two orchestrators),
+   * `not-a-repository` (a member asks for a worktree on a folder with no first commit: offer project.gitInit, or clear
+   * every worktreeBranch), `signed-out` (send `signedOutOk: true` once the user knows), `cli-missing`, `busy`. `failed`:
+   * a member could not be made, and every member this deploy made was taken back; `left` says what could not be.
+   * Members are named "<member> - <folder>"; one already on the project is skipped and said.
+   */
+  teams?: {
+    deploy: (params: {
+      projectPath: string;
+      members: TeamTemplateMember[];
+      brief?: string;
+      startOnDeploy: boolean;
+      signedOutOk?: boolean;
+    }) => Promise<
+      | { success: true; agentIds: string[]; skipped: Array<{ member: string; reason: string }>; notStarted: Array<{ member: string; reason: string }> }
+      | {
+          success: false;
+          error: string;
+          code: 'not-a-project' | 'invalid' | 'not-a-repository' | 'signed-out' | 'cli-missing' | 'busy' | 'failed';
+          failed: Array<{ member: string; reason: string }>;
+          left: string[];
+        }
+    >;
+  };
+
 
   // Which providers enforce orchestrator mode rather than only asking for it
   provider?: {
@@ -2853,8 +3203,33 @@ export interface ElectronAPI {
     last: () => Promise<ErrorReportsLast | null>;
   };
 
+  localApi: {
+    /**
+     * The local API's state: its phase (stopped, starting, retrying, listening, failed), and while another process
+     * holds its port, that process (`holder`: pid and name, or only its user, or null when nothing could be read).
+     * No agent starts or resumes until the phase is listening.
+     */
+    state: () => Promise<ApiServerState>;
+    /** Tries the port again once Tars gave it up (phase failed); otherwise changes nothing. Answers the state. */
+    retry: () => Promise<ApiServerState>;
+    /** Hears each change of the state. */
+    onStateChanged: (callback: (state: ApiServerState) => void) => () => void;
+  };
+
   // Platform info
   platform: string;
+}
+
+/** services/api-server.ts ApiServerState, as the window reads it. */
+export interface ApiServerState {
+  phase: 'stopped' | 'starting' | 'retrying' | 'listening' | 'failed';
+  port: number;
+  attempts: number;
+  maxAttempts: number;
+  lastError: string | null;
+  nextRetryInMs: number | null;
+  listeningSince: number | null;
+  holder: { pid: number | null; name: string | null; user: string | null } | null;
 }
 
 declare global {

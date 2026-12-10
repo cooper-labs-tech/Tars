@@ -278,8 +278,10 @@ describe('vault-handlers', () => {
 
   describe('vault:deleteFolder', () => {
     it('deletes folder (non-recursive moves docs to root)', async () => {
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn() }); // UPDATE docs
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn() }); // DELETE folder
+      // The folders under it first (services/vault-folder-delete.ts), then each one's documents, then the folder.
+      mockDb.prepare.mockReturnValueOnce({ all: vi.fn(() => []) }); // subfolders
+      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(() => ({ changes: 0 })) }); // UPDATE docs
+      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(() => ({ changes: 1 })) }); // DELETE folder
 
       await registerHandlers();
       const result = await invokeHandler('vault:deleteFolder', { id: 'f-1' }) as { success: boolean };
@@ -288,12 +290,13 @@ describe('vault-handlers', () => {
     });
 
     it('deletes folder recursively', async () => {
-      // Mock for recursive deletion: docs query, attachments query, delete docs, subfolders query, delete folder
+      // Mock for recursive deletion (services/vault-folder-delete.ts): subfolders query, docs query, attachments query,
+      // delete docs, delete folder
+      mockDb.prepare.mockReturnValueOnce({ all: vi.fn(() => []) }); // subfolders
       mockDb.prepare.mockReturnValueOnce({ all: vi.fn(() => [{ id: 'doc-in-folder' }]) }); // docs in folder
       mockDb.prepare.mockReturnValueOnce({ all: vi.fn(() => []) }); // attachments for doc
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn() }); // DELETE docs in folder
-      mockDb.prepare.mockReturnValueOnce({ all: vi.fn(() => []) }); // subfolders
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn() }); // DELETE folder
+      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(() => ({ changes: 1 })) }); // DELETE docs in folder
+      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(() => ({ changes: 1 })) }); // DELETE folder
 
       await registerHandlers();
       const result = await invokeHandler('vault:deleteFolder', { id: 'f-1', recursive: true }) as { success: boolean };

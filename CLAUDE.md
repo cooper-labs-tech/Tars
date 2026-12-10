@@ -15,7 +15,7 @@
 - **Local API**: a plain `node:http` server on **31415**, bearer-token authenticated, so the CLIs' hooks and the bundled MCP servers can call back into the app
 - **MCP**: six servers in `mcp-*/`, each bundled to `dist/bundle.js` and shipped in `extraResources`: orchestrator, memory, kanban, vault, socialdata, x. `mcp-telegram` went with Tars's own Telegram bot in 2.0.5: Telegram goes through the Hermes relay only
 - **Delegation**: into the agent's own permanent terminal, always (2.0.4, the maintainer's decision of 2026-10-18: permanent agents, never temporary copies). `/run-task` types the task into the session the agent's card shows, or starts that session on its conversation, one task at a time, and `GET /api/tasks/:id` reads its end back from that session: the final answer from the transcript (`services/terminal-answer.ts`), tokens and cost (`services/task-cost.ts`), for claude, the API-key providers that run it, and Qwen Code (its hooks are Claude Code's, its transcript under `~/.qwen`); codex's and pi's final answer and why the turn ended from their own session log (`services/codex-sessions.ts`, `services/pi-sessions.ts`), no tokens; gemini's final answer from its AfterAgent hook (cut at 4000 bytes), no tokens; opencode, amp and grok are `delivered`. `electron/services/acp/` is no longer called to delegate
-- **Storage**: JSON + SQLite under `~/.tars/` (`better-sqlite3` for the vault). No server, no cloud, no database migrations. One exception: `~/.tars-private/` holds what the agents are not handed, which today is every secret of the settings (`settings-secrets.json`, since 2.0.4: `app-settings.json` keeps none), the local API's shared token (`api-token`), the Hermes connection and its session cookies, JeanBrasse's conversation with the super chat, the Hermes gateways' webhook secrets with the projects each may reach, and the Claude accounts' registry (`claude-accounts.json`: ids, names, thresholds, never a credential). `~/.tars` is in every agent's `--add-dir`; nothing under `~/.tars-private` is ever passed to a CLI. Each Claude account after the first is a Claude Code folder of its own, `~/.claude-accounts/<id>`, which the agents started on it run in
+- **Storage**: JSON + SQLite under `~/.tars/` (`better-sqlite3` for the vault). No server, no cloud, no database migrations. One exception: `~/.tars-private/` holds what the agents are not handed, which today is every secret of the settings (`settings-secrets.json`, since 2.0.4: `app-settings.json` keeps none), the owner's switches (`owner-switches.json`, 2.0.7: Claude in Chrome acts without asking, set only by the window), the local API's shared token (`api-token`), the Hermes connection and its session cookies, JeanBrasse's conversation with the super chat, the Hermes gateways' webhook secrets with the projects each may reach, the Claude accounts' registry (`claude-accounts.json`: ids, names, thresholds, never a credential), and the lessons agents drew from their corrections, with each project's correctors, the record of the default correctors' one migration, and the sealed key that signs them (`lessons.json`, `lesson-correctors.json`, `lesson-default-correctors.json`, `lessons-key.sealed`). `~/.tars` is in every agent's `--add-dir`; nothing under `~/.tars-private` is ever passed to a CLI. Each Claude account after the first is a Claude Code folder of its own, `~/.claude-accounts/<id>`, which the agents started on it run in
 - **Tests**: E2E first: `@playwright/test` drives the real Electron app (`e2e/`), and every run leaves an artefact. `vitest` (`__tests__/`) is the regression net and the home of units tested in isolation, written failures first. The rules are in Workflow Rule 3
 - **Node**: 22, pinned in `.nvmrc`. Run `nvm use` first. `package.json` `engines` declares `>=22.12.0`, Electron's own floor since 43, and CI runs 22
 
@@ -71,22 +71,28 @@ NODE_ENV              # 'development' → load DOROTHY_DEV_URL + open DevTools; 
 DOROTHY_DEV_URL       # override the dev renderer URL (default http://localhost:3000; e2e uses :3100)
 DOROTHY_API_PORT      # override the local API port (default 31415; sandbox 31499, e2e 31498)
 DOROTHY_E2E           # '1' suppresses DevTools so screenshots are clean
+DOROTHY_E2E_PACKAGED  # under DOROTHY_E2E only: '1' gives a test build a packaged build's rule, Developer Tools off and out of the menu (core/devtools-policy.ts); it can only turn them off
 DOROTHY_TELEGRAM_API_URL # read by nothing since 2.0.5 (2.0.4's bot read it under DOROTHY_E2E); e2e/telegram-through-hermes.spec.ts still sets it, to show nothing asks its stand-in of Telegram's Bot API
 DOROTHY_HEALTH_EVERY_MS  # under DOROTHY_E2E only: how often the health samples are taken (200 ms at least; else every 5 minutes)
 DOROTHY_STATUS_EVERY_MS  # under DOROTHY_E2E only: how often a status is set against its CLI's own record (200 ms at least; else every 30 s, services/status-truth.ts)
 DOROTHY_SLEEP_AFTER_MS   # under DOROTHY_E2E only: an agent's rest before it is put to sleep (2 s at least; else 30 minutes, services/agent-sleep.ts)
 DOROTHY_HERMES_SESSION_EVERY_MS # under DOROTHY_E2E only: how often Tars asks its Hermes session (200 ms at least; else every 30 minutes)
 DOROTHY_WAITS_MINUTE_MS  # under DOROTHY_E2E only: a minute of the waits' clock (200 ms at least; else 60 s): a held message's 3, a message behind work's 10, and the 30 of the digest that tells its sender (services/waits-digest.ts)
+DOROTHY_API_RETRY_MS     # under DOROTHY_E2E only: each delay between the local API's bind attempts (200 ms at least; else 1 s growing to 30 s, about 90 s in all, services/api-server.ts)
 DOROTHY_MEMORY_GUARD_EVERY_MS # under DOROTHY_E2E only: how often each project's MEMORY.md is read against what Claude Code loads (200 ms at least; else every 5 minutes, services/memory-guard.ts)
 DOROTHY_E2E_PASSWD_HOME # under DOROTHY_E2E only: the home a test build takes for the account's own (core/sandbox-build.ts); else the password database's
 DOROTHY_E2E_PTY_MAX   # under DOROTHY_E2E only, never in a packaged build (app.isPackaged): the pool of terminals is Tars's own open terminals out of this many (a whole count, 0 included), and once they reach it a start is refused as on a full machine, NoTerminalLeft, by the same rule on every system; 0 refuses every start (core/pty-pool.ts ptyTestMax, core/pty-spawn.ts useTestPtyMax); else the machine's pool
+DOROTHY_E2E_LESSONS_KEY # under DOROTHY_E2E only, never in a packaged build (app.isPackaged): 64 hex digits, the key that signs the lessons, so a test run never makes or unseals one in the account's keychain; anything else is ignored (services/lessons-runtime.ts ensureLessonsKey); else the key sealed by safeStorage in ~/.tars-private/lessons-key.sealed
+DOROTHY_LESSON_WEEK_MS   # under DOROTHY_E2E only, never in a packaged build (app.isPackaged): a week of the lessons' summary (2 s at least): due at each multiple of it, the clock looked at every quarter of it; else the owner's weekday and hour (lessonSummaryAt, Monday 09:00), looked at every 10 minutes (services/lesson-summary.ts)
 DOROTHY_ERROR_REPORTS_DSN # a development run only: where error reports go (a stand-in of Sentry); a packaged Tars never reads it (app.isPackaged, services/error-reports/index.ts)
 ELECTRON_BUILD        # '1' switches next.config.ts to output: 'export' for packaging
 PATH SHELL HOME       # read when composing the PTY environment (buildFullPath, cli-paths detection)
 CODEX_HOME            # where codex keeps its config, sessions and model cache (else ~/.codex): Tars reads its sessions and model list there, writes its MCP servers and the agents' folder trust into its config.toml, and hands it to the codex it starts (in the command line on macOS and Linux, in the terminal's environment on Windows), whatever an rc file sets; the one a login shell sets is read once per run, only to say why a codex agent is not signed in
-APPLE_ID              # notarization; unset → scripts/notarize.js uses the 'Tars' keychain profile
+APPLE_ID              # read only to refuse: with any of these four set, a mac release stops (scripts/mac-signing.mjs), since notarytool would carry the password on its command line; it notarizes with the notarytool keychain profile 'Tars' alone (OPERATIONS.md "Signing and notarization")
 APPLE_APP_PASSWORD
 APPLE_TEAM_ID
+APPLE_APP_SPECIFIC_PASSWORD
+CSC_NAME              # with several Developer ID Application identities in the keychain, the one a mac release signs with (hash or part of its name); CSC_LINK and CSC_KEY_PASSWORD are never handed to its build
 ```
 
 Injected by Tars **into** the processes it spawns, never set them yourself:
@@ -107,6 +113,7 @@ CLAUDE_CONFIG_DIR     # with several Claude accounts on (Settings), the folder o
 TARS_CLAUDE_ACCOUNT   # the same account's id ('default' for account 1), read by the status line to file that account's 5 h and weekly counters
 CLAUDE_CODE_PLUGIN_DIRS            # a claude agent at 2.1.289 or newer: a read-only copy of the state mod (mods/tars-state) in Tars's userData, after any the user named
 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS  # set to 1 with it: the mod is a hooks module of Claude Code's early-access function hooks
+CLAUDE_CHROME_CLASSIFIER_FLOOR     # '0' for a claude agent while the owner's switch chromeActsWithoutAsking is on (2.0.7, ~/.tars-private/owner-switches.json, set only by the window; services/chrome-without-asking.ts): Claude in Chrome's calls back under bypass, out of the auto mode classifier a server flag hands them to
 TMPDIR                # ~/.tars/tmp/<short id>/t, the agent's own temporary folder, which a boot does not empty (services/agent-tmp.ts)
 CLAUDE_CODE_TMPDIR    # ~/.tars/tmp/<short id>/c, where Claude Code keeps the agent's scratchpad and background task output
 TARS_CHATS_READ       # '1' for an agent that runs a chat, started while chatsReadEachOther is on: mcp-orchestrator then registers chat_list
@@ -304,15 +311,20 @@ node scripts/worktree.mjs prune --dry-run      # what the cleanup would remove, 
   rebase, merge, cherry-pick or bisect in progress, the worktree of one of Tars's own agents
   (`~/.tars/agents.json`), and one holding ignored files other than rebuildable caches
   (`node_modules`, `.next`, `electron/dist`, `mcp-*/dist`...): move an e2e run directory you named in
-  a PR under `~/Documents` first. Git is never told `--force`. The branch stays, and
-  `.worktrees/.removed.log` records its head
+  a PR into the project folder under `~/.tars/project-files/` first. Git is never told `--force`.
+  The branch stays, and `.worktrees/.removed.log` records its head
 - **`prune`** runs before every `new`, so the cleanup needs no schedule. Under the same rules it
   removes a worktree whose PR is merged or closed (an hour after its HEAD last moved), one merged
   into origin/main (a day after), and one idle for 7 days. `git worktree lock --reason <why>`
   keeps one out of it
-- Delete your benches and your `.next` when you are done. Whatever must survive (briefs, reports,
-  verdicts, benches worth keeping) goes under `~/Documents/Tars-revue-2026-09-24/`: `/private/tmp`
-  is wiped at every reboot
+- **Each task sorts its files when it ends** (the maintainer's rule of 2026-12-08): delete its
+  benches, its runs and its `.next`, and keep only what someone will read or run again
+  - What a person reads (plans, briefs, reports, verdicts) goes in the Tars Vault, through the
+    vault tools, in the project's own Vault folder
+  - Working files worth keeping (benches, run directories, scripts) go in the project folder,
+    `~/.tars/project-files/<name>-<hash>/`, whose path each agent's `## How Tars works` section gives
+  - Nothing goes under `~/Documents`: iCloud can evict a file there to the cloud, and a read of it
+    then blocks. Nor under `/private/tmp`, which is wiped at every reboot
 - Never delete with a variable or a glob in the path, only a literal absolute one
 
 ---

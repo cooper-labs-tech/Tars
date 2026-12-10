@@ -22,6 +22,21 @@
  *    project's orchestrator, or a chat's runner is taken for the project's
  *    orchestrator.
  * 6. A word that is none of these reaches anyone.
+ *
+ * Added before the fix of Kotsna's report (2026-12-08): an orchestrator handed a
+ * task by another project's orchestrator answered "requester", and the answer went
+ * into its own terminal.
+ * 7. "requester" does not follow a link into another project: an agent handed a
+ *    task across projects (allowCrossProject) answers its own project's
+ *    orchestrator, or itself when it is that orchestrator, instead of the agent
+ *    that sent the task. This reverses the last line of 5, which kept the link
+ *    inside the project.
+ * 8. Over-correction: "orchestrator" or the orchestrator's name follows a link
+ *    into another project. They name the caller's own project's orchestrator.
+ * 9. A word resolves to the caller itself: an orchestrator whose current task came
+ *    from the user or from Tars, with no agent as its requester, writing to
+ *    "requester" or "orchestrator". It must be told there is nobody to send it to
+ *    (`self`), never be handed its own terminal.
  */
 import { describe, it, expect } from 'vitest';
 import { replyTargetOf, type ReplyAgent } from '../../../electron/core/reply-target';
@@ -73,12 +88,42 @@ describe("a reply to the orchestrator's role or name", () => {
     expect(replyTargetOf('Other-Orchestrator', 'w1', fleetOf(otherLead, lead, worker()))).toBeNull();
     // A runner alone in the project is no orchestrator of it.
     expect(replyTargetOf('orchestrator', 'w1', fleetOf(runner, worker()))).toBeNull();
-    // A link to an agent of another project is not followed.
-    expect(replyTargetOf('requester', 'w1', fleetOf(lead, { ...otherLead, kind: 'chat', role: 'worker' }, worker('o2')))).toEqual({ agentId: 'o1', how: 'orchestrator' });
+    // The orchestrator's role word does not follow a link to an agent of another project (7 and 8 below).
+    expect(replyTargetOf('orchestrator', 'w1', fleetOf(lead, { ...otherLead, kind: 'chat', role: 'worker' }, worker('o2')))).toEqual({ agentId: 'o1', how: 'orchestrator' });
   });
 
   it('6. any other word reaches nobody', () => {
     expect(replyTargetOf('somebody', 'w1', fleetOf(lead, worker('r1')))).toBeNull();
     expect(replyTargetOf('', 'w1', fleetOf(lead, worker('r1')))).toBeNull();
+  });
+});
+
+describe('a task handed over from another project', () => {
+  // Kotsna's report: another project's orchestrator (o2, in /q) handed this
+  // project's orchestrator (o1, in /p) a task.
+  const askedFromQ: ReplyAgent = { ...lead, requestedBy: { agentId: 'o2' } };
+
+  it('7. "requester" reaches the agent that sent the task, in its own project', () => {
+    expect(replyTargetOf('requester', 'o1', fleetOf(askedFromQ, otherLead))).toEqual({ agentId: 'o2', how: 'requester' });
+    // A worker handed a task across projects answers that sender too, not its own orchestrator.
+    expect(replyTargetOf('requester', 'w1', fleetOf(lead, otherLead, worker('o2')))).toEqual({ agentId: 'o2', how: 'requester' });
+  });
+
+  it('8. "orchestrator" and the orchestrator\'s name stay in the caller\'s project', () => {
+    expect(replyTargetOf('orchestrator', 'w1', fleetOf(lead, otherLead, worker('o2')))).toEqual({ agentId: 'o1', how: 'orchestrator' });
+    expect(replyTargetOf('Tars-Orchestrator', 'w1', fleetOf(lead, otherLead, worker('o2')))).toEqual({ agentId: 'o1', how: 'orchestrator' });
+    expect(replyTargetOf('Other-Orchestrator', 'w1', fleetOf(lead, otherLead, worker('o2')))).toBeNull();
+  });
+});
+
+describe('a task that came from the user or from Tars', () => {
+  it('9. never resolves to the caller itself: an orchestrator with no agent as its requester is told so', () => {
+    // No requestedBy: the user typed the task, or Tars handed it (a bot, the relay, the window).
+    expect(replyTargetOf('requester', 'o1', fleetOf(lead, worker()))).toEqual({ agentId: 'o1', how: 'self' });
+    expect(replyTargetOf('orchestrator', 'o1', fleetOf(lead, worker()))).toEqual({ agentId: 'o1', how: 'self' });
+    // A worker in the same case still reaches its project's orchestrator (4).
+    expect(replyTargetOf('requester', 'w1', fleetOf(lead, worker()))).toEqual({ agentId: 'o1', how: 'orchestrator' });
+    // A link to an agent that has gone falls back the same way, and is never the caller.
+    expect(replyTargetOf('requester', 'o1', fleetOf({ ...lead, requestedBy: { agentId: 'gone' } }))).toEqual({ agentId: 'o1', how: 'self' });
   });
 });

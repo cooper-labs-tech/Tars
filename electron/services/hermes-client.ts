@@ -381,6 +381,21 @@ export const HERMES_KANBAN_COLUMNS = [
 const KANBAN = '/api/plugins/kanban';
 
 /**
+ * The board every kanban call names until a project has its own (PLAN-2, P1). Hermes's router answers a call that
+ * names no board from its "current" board, which `hermes kanban boards switch` moves: a Tars that named none followed
+ * it, so its agents read and filed on another board with no word of it, and a task id read on one board could be
+ * written on another, since Hermes's ids are unique within a board only. Measured on Hermes 0.23.4.
+ */
+const DEFAULT_BOARD = 'default';
+
+/** `?board=<board>`, and the other parameters after it. */
+function onBoard(board: string | undefined, more?: Record<string, string | undefined>): string {
+  const params = new URLSearchParams({ board: board || DEFAULT_BOARD });
+  for (const [k, v] of Object.entries(more ?? {})) if (v) params.set(k, v);
+  return `?${params.toString()}`;
+}
+
+/**
  * The gateway returns FastAPI-style validation errors as
  * `{ detail: "title is required" }` or `{ detail: [{ msg, loc, ... }] }`. Every
  * kanban call used to collapse that to a bare `HTTP 422`, so a task created
@@ -402,40 +417,36 @@ export function errorDetail(status: number, body: unknown): string {
   return `HTTP ${status}`;
 }
 
-/** The board, or one tenant of it: the agents' kanban files each project as a tenant. */
+/** The board, or one tenant of it: the agents' kanban files each project as a tenant. The default board unless named. */
 export async function fetchHermesBoard(conn: HermesConnection, board?: string, tenant?: string) {
-  const params = new URLSearchParams();
-  if (board) params.set('board', board);
-  if (tenant) params.set('tenant', tenant);
-  const query = params.size ? `?${params.toString()}` : '';
-  const { status, body } = await gatewayCall(conn, `${KANBAN}/board${query}`);
+  const { status, body } = await gatewayCall(conn, `${KANBAN}/board${onBoard(board, { tenant })}`);
   if (status !== 200) return refused(status, errorDetail(status, body));
   return { success: true as const, board: body };
 }
 
-export async function getHermesTask(conn: HermesConnection, taskId: string) {
-  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}`);
+export async function getHermesTask(conn: HermesConnection, taskId: string, board?: string) {
+  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}${onBoard(board)}`);
   if (status !== 200) return refused(status, errorDetail(status, body));
   return { success: true as const, detail: body };
 }
 
-export async function createHermesTask(conn: HermesConnection, task: Record<string, unknown>) {
-  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks`, { method: 'POST', body: task });
+export async function createHermesTask(conn: HermesConnection, task: Record<string, unknown>, board?: string) {
+  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks${onBoard(board)}`, { method: 'POST', body: task });
   return status < 300 ? { success: true as const, task: body } : refused(status, errorDetail(status, body));
 }
 
-export async function updateHermesTask(conn: HermesConnection, taskId: string, patch: Record<string, unknown>) {
-  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}`, { method: 'PATCH', body: patch });
+export async function updateHermesTask(conn: HermesConnection, taskId: string, patch: Record<string, unknown>, board?: string) {
+  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}${onBoard(board)}`, { method: 'PATCH', body: patch });
   return status < 300 ? { success: true as const, task: body } : refused(status, errorDetail(status, body));
 }
 
-export async function deleteHermesTask(conn: HermesConnection, taskId: string) {
-  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+export async function deleteHermesTask(conn: HermesConnection, taskId: string, board?: string) {
+  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}${onBoard(board)}`, { method: 'DELETE' });
   return status < 300 ? { success: true as const } : refused(status, errorDetail(status, body));
 }
 
-export async function addHermesTaskComment(conn: HermesConnection, taskId: string, body_: string) {
-  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}/comments`, { method: 'POST', body: { body: body_ } });
+export async function addHermesTaskComment(conn: HermesConnection, taskId: string, body_: string, board?: string) {
+  const { status, body } = await gatewayCall(conn, `${KANBAN}/tasks/${encodeURIComponent(taskId)}/comments${onBoard(board)}`, { method: 'POST', body: { body: body_ } });
   return status < 300 ? { success: true as const } : refused(status, errorDetail(status, body));
 }
 
