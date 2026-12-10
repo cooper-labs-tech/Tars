@@ -161,6 +161,11 @@ export function createAgentInbox(deps: InboxDeps) {
       if (out.length) changed();
       return out.map(e => ({ ...e, reads: [...e.reads] }));
     },
+    /** One entry, as a copy, or undefined: what a lesson's provenance is checked against (services/lessons.ts). Marks nothing. */
+    get(id: string): InboxEntry | undefined {
+      const e = byId(id);
+      return e ? { ...e, reads: [...e.reads] } : undefined;
+    },
     /** The window's listing: everything kept for the agent, oldest first. Marks nothing. */
     list(agentId: string): InboxEntry[] {
       return entries.filter(e => e.to === agentId).map(e => ({ ...e, reads: [...e.reads] }));

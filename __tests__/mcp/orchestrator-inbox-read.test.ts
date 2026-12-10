@@ -17,6 +17,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *     as a second message, from that sender. Each body must sit in a frame the body cannot close.
  * T7. (M3) The frame's mark can be known in advance, and written into a body: it must be this read's alone.
  * T8. (M1) A message a session started on reads as typed into the terminal, which it never was.
+ *
+ * Added with the lessons, PR 1 (#789):
+ * T9. A message's id is not shown: lesson_record cites the correction by it.
  */
 
 /** The tool's answer, cut at its frames: the mark the answer names, and each message's header, status and body. */
@@ -127,6 +130,16 @@ describe('inbox_read', () => {
     const [item] = frames((await tool!.run()).content[0].text).items;
     expect(item.status).toContain('the prompt this session of yours started on');
     expect(item.status).not.toContain('typed into your terminal');
+  });
+
+  it('T9: each message\'s id is on its status line, in its frame', async () => {
+    mockApiRequest = vi.fn(async () => ({
+      messages: [{ id: 'in-mio1x2-3', header: 'Message from agent "Audit" ("audit"): ', text: 'Check the PR first.', state: 'typed', createdAt: '2026-12-01T12:00:00.000Z' }],
+    }));
+    const out = (await (await loadInboxRead())!.run()).content[0].text;
+    expect(frames(out).items.map(i => [i.header, i.status, i.body])).toEqual([
+      ['Message from agent "Audit" ("audit"): ', '[typed into your terminal, 2026-12-01T12:00:00.000Z, id in-mio1x2-3]', 'Check the PR first.'],
+    ]);
   });
 
   it('T5: an empty inbox says it holds nothing, as an answer, not an error', async () => {

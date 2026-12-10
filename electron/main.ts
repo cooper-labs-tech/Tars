@@ -71,10 +71,13 @@ import {
   endAllTerminals,
   setFieldProbe,
   setMessageRecorder,
+  writeProgrammaticInput,
 } from './core/pty-manager';
 import { dialogShown } from './core/agent-launch';
 import { agentInbox } from './services/agent-inbox';
 import { inboxRecorder } from './services/agent-inbox-recorder';
+import { ensureLessonsKey, flushLessons, setLessonNotifier } from './services/lessons-runtime';
+import { registerLessonsHandlers } from './handlers/lessons-handlers';
 import { startErrorReports } from './services/error-reports';
 import { lastLocalCommandAt } from './services/agent-truth';
 
@@ -599,6 +602,9 @@ app.whenReady().then(async () => {
   // The owner's switch, Claude in Chrome acts without asking, read once here, before any agent is loaded or launched:
   // a write to its file during the run changes nothing until the next start (services/chrome-without-asking.ts).
   loadChromeSwitch();
+  // The key that signs the lessons, when one was made before (services/lessons-runtime.ts): unsealed before any
+  // session is given its lessons, waited for 3 s at most, since the system's store may ask the owner first.
+  await Promise.race([ensureLessonsKey(false), new Promise<void>((resolve) => { setTimeout(resolve, 3000); })]);
   // Load agents from disk
   loadAgents();
   // And the run token folders a delegated run or a crash left behind (services/acp/run-token-file.ts).
@@ -747,6 +753,25 @@ app.whenReady().then(async () => {
   // Review: every repository of every project, scanned and searched (services/review-repositories.ts).
   registerReviewHandlers();
   registerAgentQueueHandlers();
+  // The owner's acts on the lessons agents draw from their corrections: the window's only (handlers/lessons-handlers.ts).
+  registerLessonsHandlers({
+    typeNote: (agentId, text) => {
+      const agent = agents.get(agentId);
+      const pty = agent?.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
+      return !!pty && writeProgrammaticInput(pty, text, true, { agentId, from: 'Tars', sender: { kind: 'tars' }, note: true }) !== 'refused';
+    },
+  });
+  // A refused lesson that looks like an agent being steered: the owner hears of it at once, unless the owner turned
+  // it off; on the phone only through the owner's own Hermes relay, and never with a refused token or private name.
+  setLessonNotifier((n) => {
+    if (appSettings.lessonNoticeAtOnce === false) return;
+    broadcastToAllWindows('lessons:notice', {
+      agentId: n.agentId, agentName: n.agentName, projectPath: n.projectPath, code: n.code, rule: n.rule, text: n.windowText, at: new Date().toISOString(),
+    });
+    if (appSettings.hermesRelayEnabled === true) {
+      void tellUser(n.phoneText, n.projectPath).catch((err: unknown) => console.warn(`[lessons] the notice did not reach the phone: ${(err as Error).message}`));
+    }
+  });
 
 
   // The relay to the user's Telegram through their Hermes, following its switch
@@ -1143,6 +1168,8 @@ app.on('before-quit', (event) => {
       ['endAuthCommands', endAuthCommands],
       // The agents' inboxes, written now rather than a moment after their last change.
       ['flushAgentInbox', () => agentInbox().flush()],
+      // The lessons, when this run used them.
+      ['flushLessons', flushLessons],
       // Last: what is owed on disk, and the run marked as ended cleanly, so
       // the next launch resumes nobody.
       ['endRestartRecovery', () => endRestartRecovery(recovery)],

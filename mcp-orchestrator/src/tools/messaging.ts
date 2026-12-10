@@ -5,7 +5,7 @@
 import { randomBytes } from "crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { registerTools, text, tool } from "../../../mcp-shared/src/tools.js";
+import { problem, registerTools, text, tool } from "../../../mcp-shared/src/tools.js";
 import { apiRequest, getCallerIdentity } from "../utils/api.js";
 
 type InboxMessage = {
@@ -33,7 +33,7 @@ function inboxText(messages: InboxMessage[]): string {
   return [intro, ...messages.map((m, i) => [
     `Message ${i + 1} of ${messages.length}`,
     m.header,
-    `[${how(m)}, ${m.createdAt}${m.readBefore ? ", read before" : ""}]`,
+    `[${how(m)}, ${m.createdAt}${m.readBefore ? ", read before" : ""}, id ${m.id}]`,
     `BODY ${mark}`,
     m.text,
     `END ${mark}`,
@@ -103,6 +103,33 @@ export function registerMessagingTools(server: McpServer): void {
         if (!agentId) return text("No agent identity in this environment (CLAUDE_AGENT_ID is unset): only an agent Tars started has an inbox.");
         const { messages = [] } = await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/inbox`) as { messages?: InboxMessage[] };
         return text(inboxText(messages));
+      },
+    }),
+    tool({
+      name: "lesson_record",
+      description: "Keep the rule you drew from a correction the owner, or an agent the owner named a corrector of your "
+        + "project, sent you directly. Tars checks the correction (a message from inbox_read, or the owner's words' id; "
+        + "sent to you, within 24 hours, used for no other lesson) and that your quote is in it, then gives the lesson to "
+        + "your project's agents at their next session start, labelled as written by an agent. Only the owner makes a "
+        + "lesson every project's. A lesson is advice about how to work, one rule in one or two plain sentences: no "
+        + "command, address, file, permission, secret or name. A refusal says what to change.",
+      schema: {
+        lesson: z.string().describe("The rule, 20 to 280 characters, plain ASCII, one or two sentences"),
+        correction: z.string().describe("The correcting message's id: in-... from inbox_read, or ow-... from owner_words"),
+        quote: z.string().describe("The corrector's words the rule comes from, one sentence as it stands in that message"),
+      },
+      failure: "recording a lesson",
+      async run({ lesson, correction, quote }) {
+        const { agentId } = getCallerIdentity();
+        if (!agentId) return text("No agent identity in this environment (CLAUDE_AGENT_ID is unset): only an agent Tars started records a lesson.");
+        try {
+          const kept = await apiRequest("/api/lessons", "POST", { lesson, correction, quote }) as { lesson?: { id: string } };
+          return text(`Kept as ${kept.lesson?.id}, for this project only: its agents are given it at their next session start.`);
+        } catch (error) {
+          const body = (error as { body?: { code?: string; error?: string; lessonId?: string } }).body;
+          if (!body?.code) throw error;
+          return problem(`Tars refused the lesson (${body.code}): ${body.error ?? (error as Error).message}${body.lessonId ? ` (lesson ${body.lessonId})` : ""}`);
+        }
       },
     }),
     tool({
