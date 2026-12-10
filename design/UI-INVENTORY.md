@@ -37,6 +37,26 @@ the picture link previews show. It was forked from `tars-redesign.pen` on 2026-0
 only the landing kept, and the landing frame left the first two documents in the
 same change. Draw anything for the site in `landing.pen`.
 
+`design/modern-a.pen` is a proposal, not a specification: a modern direction for the
+whole app, desktop and phone alike, square as before, with Geist, taller controls and
+tinted selection. Its first 24 root frames, each dark and light, describe no surface the
+app renders until JeanBrasse chooses it: on the desktop the Dashboard, a chat at work,
+Kanban, Settings, New agent and the pieces (type, colour, controls and their states,
+empty and loading, motion); on the phone the pairing, its confirmation, the chats, a
+thread at work, an approval and the app's settings (the screens of `mobile.pen`).
+Under them, three bolder directions, 18 frames, each with its own palette written as
+plain colours: `B Editorial` (large type, air), `C Dense` (a pro tool: rail, explorer,
+inspector) and `D Colour` (the orange as fills and blocks), each with Home, a chat at
+work, Settings and the phone's thread in dark, and Home and the phone in light.
+
+JeanBrasse chose `B Editorial` on 2026-12-04, with #719's navigation. It is drawn in full
+below the others, still as a proposal, in 27 frames whose colours are the variables
+`b-*` (dark and light): on the desktop Home, a chat at work, Projects, Kanban, Settings
+(General and Remote access), New agent and the inbox, each dark and light (rows at y 7600
+and 8600); on the phone the chats, a thread at work, an approval and the pairing (y 9700
+and 10650); then its pieces, dark and light, and its notes. They describe no surface the
+app renders until the tokens change in `src/`.
+
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
 custom dashboard boards, the sidebar collapse) is deliberately absent.
