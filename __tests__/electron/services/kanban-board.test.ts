@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import {
   PARKED, TARS_LANE, laneOf, columnOf,
   listTasks, getTask, createParkedTask, claimTask, reportProgress, completeTask, moveTask, deleteTask,
-  migrateLocalTasks, handOffNote, landingNote, whenToType, type KanbanCaller,
+  migrateLocalTasks, handOffNote, landingNote, whenToType, fileParkedTask, type KanbanCaller,
 } from '../../../electron/services/kanban-board';
 import { FakeHermes } from '../../fixtures/fake-hermes';
 
@@ -76,6 +76,13 @@ import { FakeHermes } from '../../fixtures/fake-hermes';
  *     took proves that. Read the board before writing again;
  * 19. a release refused half way (parked, its lane not given back) says nothing was
  *     written, when the task is parked again (the Audit's mutant M4 on #448).
+ * 20. (10/12, a project moved: ~/tars to ~/usetars/tars; Hermes keeps a task's tenant as filed and
+ *     cannot change it) a task filed under the project's former path is lost to its agents: not
+ *     listed, and its id answers "No task" to a claim or a completion. Or a task of a project whose
+ *     path only starts the same way (tars-hermes) is taken in, even from a gateway that ignores the
+ *     tenant filter; or a task comes twice when two tenants' boards both hold it; or a new task is
+ *     filed under a former path; or a Sentry error seen again after the move, which Hermes hands back
+ *     under the former path through its idempotency key, stays out of the agents' sight.
  */
 
 // ── The board: Hermes as measured (__tests__/fixtures/fake-hermes.ts) ──────
@@ -657,5 +664,57 @@ describe('17 to 19. what a failure says was written', () => {
     expect(error).toContain(`Task ${id} is parked again, still on its lane.`);
     expect(error).not.toMatch(/[Nn]othing was written/);
     expect(h.tasks.get(id)!.status).toBe('scheduled');
+  });
+});
+
+describe('20. a moved project keeps the tasks filed under its former paths', () => {
+  const MOVED = '/Users/you/usetars/tars';
+  const SIBLING = '/Users/you/tars-hermes';
+  const moved: KanbanCaller = { ...dune, projectPath: MOVED, formerPaths: [TARS] };
+  const ids = (r: Awaited<ReturnType<typeof listTasks>>) => (r.ok ? r.value.map(t => t.id).sort() : r.error);
+
+  it('lists, claims and completes a task filed under the former path', async () => {
+    const id = await parked(dune, 'Filed before the move');
+    expect(ids(await listTasks(h, moved, {}))).toEqual([id]);
+    const claimed = await claimTask(h, moved, id.slice(0, 8));
+    expect(claimed.ok ? claimed.value.heldByCaller : claimed.error).toBe(true);
+    const done = await completeTask(h, moved, id, 'Done after the move.');
+    expect(done.ok ? done.value.column : done.error).toBe('done');
+    expect(h.tasks.get(id)!.tenant).toBe(TARS);
+  });
+
+  it('keeps out a project whose path only starts the same way, from a gateway that ignores the tenant too', async () => {
+    const sibling = await parked({ ...far, projectPath: SIBLING }, 'Not ours');
+    const mine = await parked(dune, 'Ours');
+    expect(ids(await listTasks(h, moved, {}))).toEqual([mine]);
+    h.ignoreTenant = true;
+    expect(ids(await listTasks(h, moved, {}))).toEqual([mine]);
+    const claim = await claimTask(h, moved, sibling);
+    expect(claim.ok ? 'claimed' : claim.status).toBe(404);
+  });
+
+  it('gives each task once, the current path\'s and the former one\'s, when both boards hold them', async () => {
+    const before = await parked(dune, 'Before');
+    const after = await parked(moved, 'After');
+    h.ignoreTenant = true;
+    expect(ids(await listTasks(h, moved, {}))).toEqual([before, after].sort());
+  });
+
+  it('files a new task under the current path, never a former one', async () => {
+    const id = await parked(moved, 'New');
+    expect(h.tasks.get(id)!.tenant).toBe(MOVED);
+    const asked = await createParkedTask(h, moved, { title: 'T', description: 'D', projectPath: TARS });
+    expect(asked.ok ? 'filed' : asked.status).toBe(403);
+  });
+
+  it('sees a Sentry error seen again after the move, which Hermes hands back under the former path', async () => {
+    const first = await fileParkedTask(h, { title: 'TypeError in the Usage page', body: 'Seen.', tenant: TARS, key: 'tars-sentry:42' });
+    const again = await fileParkedTask(h, { title: 'TypeError in the Usage page', body: 'Seen again.', tenant: MOVED, key: 'tars-sentry:42' });
+    expect(first.ok && again.ok && again.id === first.id).toBe(true);
+    const id = first.ok ? first.id : '';
+    expect(h.tasks.get(id)!.tenant).toBe(TARS);
+    expect(ids(await listTasks(h, moved, {}))).toEqual([id]);
+    const claimed = await claimTask(h, moved, id);
+    expect(claimed.ok ? claimed.value.heldByCaller : claimed.error).toBe(true);
   });
 });
