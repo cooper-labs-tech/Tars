@@ -14,7 +14,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * (e2e/stand-in-openai-endpoint.mjs on loopback), traced, in a repository with an AGENTS.md, and an AGENTS.md in its
  * CODEX_HOME. Asserted:
  * 1. Its session's `start.startContext` lists, in order, the repository's AGENTS.override.md (absent: null) and
- *    AGENTS.md, CODEX_HOME's two (the override absent: null), each with the SHA-256 of its bytes as this test reads
+ *    AGENTS.md, CODEX_HOME's two (the override absent: null), named by the variable Tars hands codex (`user:$CODEX_HOME/`,
+ *    never the folder's own name), each with the SHA-256 of its bytes as this test reads
  *    them, then what Tars injected into its first prompt (the agent guide, the memory when there is one), each hashed
  *    as the prompt codex was started with carries it; and the global hash is the SHA-256 of the harness and that list.
  * 2. No label holds a path: each is typed (`repo:`, `user:`, `tars:`), and neither the sandbox's home nor any absolute
@@ -102,8 +103,8 @@ test('an ordinary traced session records the instruction files it loaded at its 
     const expectedFiles: File[] = [
       { path: 'repo:AGENTS.override.md', sha256: null },
       { path: 'repo:AGENTS.md', sha256: sha(fs.readFileSync(repoAgents)) },
-      { path: 'user:~/.codex/AGENTS.override.md', sha256: null },
-      { path: 'user:~/.codex/AGENTS.md', sha256: sha(fs.readFileSync(userAgents)) },
+      { path: 'user:$CODEX_HOME/AGENTS.override.md', sha256: null },
+      { path: 'user:$CODEX_HOME/AGENTS.md', sha256: sha(fs.readFileSync(userAgents)) },
       { path: 'tars:agent-guide', sha256: sha(Buffer.from(guide, 'utf8')) },
       ...(memory !== null ? [{ path: 'tars:memory', sha256: sha(Buffer.from(memory, 'utf8')) }] : []),
     ];

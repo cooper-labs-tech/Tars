@@ -3,9 +3,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   instructionFilesOf, hashedFiles, startContextOf, injectedEntry, withInjected, appendSystemPromptFileOf,
-  notePromptInjection, takePromptInjections, setOpenSessionSink, INJECTED, UNREADABLE, UNRESOLVED,
+  notePromptInjection, takePromptInjections, setOpenSessionSink, INJECTED, UNREADABLE, UNRESOLVED, WALK_LIMITS, MAX_FILE_BYTES,
 } from '../../electron/services/start-context';
 
 /**
@@ -79,9 +80,37 @@ import {
  *      listed, under its own label.
  * C20. A file the measure found unread is listed: pi's .pi/SYSTEM.md, .pi/APPEND_SYSTEM.md and project skills, qwen's
  *      QWEN.md below the session's folder and .qwen/QWEN.md, codex's prompts and ~/.claude/skills.
+ * Asked by the Audit of 73f934692f (11/12), written before their code. The measure's third round (instr2.sh cases
+ * c-deep, q-deep, p-deep, o-deep, o-ctx, and roots.py over every request log, not only the markers):
+ * C21. codex's own skills are missing: at its start it writes its embedded skills into $CODEX_HOME/skills/.system/<name>/
+ *      SKILL.md and lists them to the model under a root of their own. Each is listed, its marker file is not.
+ * C22. A skill below a skill folder's first level is missing, or one listed that the CLI does not read: codex, pi and
+ *      opencode read SKILL.md at any depth (group/name/SKILL.md), qwen one level only.
+ * C23. qwen's auto memory is missing: it sends its user MEMORY.md (memories/ under QWEN_CODE_MEMORY_BASE_DIR, else
+ *      QWEN_RUNTIME_DIR, else its home) and its project's (projects/<the repository's root, every character other than a
+ *      letter or a digit made a dash>/memory/MEMORY.md) in every request. Both are listed, null when absent; the
+ *      project's folder is named `{project}` in the label, never by the path it is made of. Its project folder's own
+ *      .qwen/memory is not read (measured) and not listed.
+ * C24. The rules walk follows a link out of the rules folder, or goes on without a bound, on the main process, naming
+ *      every file of the link's target. qwen reads neither a linked folder nor a linked file under .qwen/rules
+ *      (measured: MK-LINKED-RULEDIR, MK-LINKED-RULEFILE not sent), so neither is listed. A rules folder that is itself
+ *      a link is read, as qwen reads it. Past WALK_LIMITS (depth, entries read, rows) the walk stops: the rows found
+ *      are kept and one `unreadable` row under the folder's label says the rest was not read. A skills walk descends
+ *      into no folder whose real path leaves the skills folder (a linked skill gives its own SKILL.md, nothing below).
+ * C25. A FIFO, or anything that is not a regular file, in a listed file's place blocks Tars at the spawn: only a
+ *      regular file is read, through a descriptor opened without blocking, and anything else is `unreadable`, at once.
+ *      A file over MAX_FILE_BYTES is `unreadable` without being read.
+ * C26. opencode's other files are missing: CONTEXT.md in each folder up to the repository's root when neither AGENTS.md
+ *      nor CLAUDE.md is there; skills and skill under ~/.opencode and $OPENCODE_CONFIG_DIR; $OPENCODE_CONFIG_DIR's
+ *      AGENTS.md, which replaces the config folder's; a config's skills.paths and skills.urls, listed `unresolved`
+ *      as its instructions are. ~/.opencode/AGENTS.md is not read (measured) and not listed.
+ * C27. A label holds a folder name the user chose for a CLI's folder: a folder set by a variable is named by the
+ *      variable whenever it is set (`user:$CODEX_HOME/AGENTS.md`), under the home or not.
  */
 
 const sha = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
+/** qwen's two auto memory indexes, listed for every qwen session (C23). */
+const QWEN_MEMORY = ['user:~/.qwen/memories/MEMORY.md', 'user:~/.qwen/projects/{project}/memory/MEMORY.md'];
 
 let root: string;
 let home: string;
@@ -174,8 +203,8 @@ describe('no folder of the owner in a label (C4)', () => {
       }
     }
     expect(ctxOf('codex', project, { CODEX_HOME: outside }).files.map(f => f.path)).toContain('user:$CODEX_HOME/AGENTS.md');
-    // A variable pointing under the home is named from ~, as the folder it is.
-    expect(ctxOf('codex', project, { CODEX_HOME: path.join(home, '.codex') }).files.map(f => f.path)).toContain('user:~/.codex/AGENTS.md');
+    // A variable pointing under the home is named by the variable too (C27): the folder's name is the user's choice.
+    expect(ctxOf('codex', project, { CODEX_HOME: path.join(home, '.codex') }).files.map(f => f.path)).toContain('user:$CODEX_HOME/AGENTS.md');
   });
 });
 
@@ -192,7 +221,7 @@ describe('each harness\'s files (C5, C6, C7)', () => {
     // Not read without the variable; another account's folder for the user's file.
     const account = path.join(home, '.claude-accounts', 'a2');
     const paths = ctxOf('claude', project, { CLAUDE_CONFIG_DIR: account }).files.map(f => f.path);
-    expect(paths).toContain('user:~/.claude-accounts/a2/CLAUDE.md');
+    expect(paths).toContain('user:$CLAUDE_CONFIG_DIR/CLAUDE.md');
     expect(paths).not.toContain('user:~/.claude/CLAUDE.md');
     expect(paths).not.toContain('tars:CLAUDE.md');
   });
@@ -219,14 +248,14 @@ describe('each harness\'s files (C5, C6, C7)', () => {
   it('gemini, qwen, pi, opencode', () => {
     expect(ctxOf('gemini').files.map(f => f.path)).toEqual(['repo:GEMINI.md', 'user:~/.gemini/GEMINI.md']);
     expect(ctxOf('qwen').files.map(f => f.path)).toEqual([
-      'repo:QWEN.md', 'repo:AGENTS.md', 'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md',
+      'repo:QWEN.md', 'repo:AGENTS.md', 'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md', ...QWEN_MEMORY,
     ]);
     expect(inSandbox(ctxOf('pi').files.map(f => f.path), project)).toEqual([
       'repo:AGENTS.md', 'repo:CLAUDE.md',
       ...['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md'].map(f => `user:~/.pi/agent/${f}`),
     ]);
     expect(ctxOf('opencode').files.map(f => f.path)).toEqual([
-      'repo:AGENTS.md', 'repo:CLAUDE.md', 'user:~/.config/opencode/AGENTS.md', 'user:~/.claude/CLAUDE.md',
+      'repo:AGENTS.md', 'repo:CLAUDE.md', 'repo:CONTEXT.md', 'user:~/.config/opencode/AGENTS.md', 'user:~/.claude/CLAUDE.md',
     ]);
   });
 
@@ -236,7 +265,7 @@ describe('each harness\'s files (C5, C6, C7)', () => {
     write(path.join(project, 'a', 'QWEN.md'), 'q');
     expect(ctxOf('qwen', deep).files.map(f => f.path)).toEqual([
       'repo:QWEN.md', 'repo:AGENTS.md', 'repo:../../QWEN.md',
-      'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md',
+      'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md', ...QWEN_MEMORY,
     ]);
   });
 });
@@ -407,15 +436,15 @@ describe('qwen\'s rules, imports and context.fileName (C13, C14, C15, C20)', () 
   it('reads context.fileName from its settings: it replaces QWEN.md and AGENTS.md; an empty list keeps them', () => {
     write(path.join(project, 'CONTEXT.md'), 'c');
     write(path.join(home, '.qwen', 'settings.json'), JSON.stringify({ context: { fileName: ['CONTEXT.md'] } }));
-    expect(labels('qwen').filter(l => !l.includes('/rules/') && !l.includes('/skills/'))).toEqual(['repo:CONTEXT.md', 'user:~/.qwen/CONTEXT.md']);
+    expect(labels('qwen').filter(l => !l.includes('/rules/') && !l.includes('/skills/'))).toEqual(['repo:CONTEXT.md', 'user:~/.qwen/CONTEXT.md', ...QWEN_MEMORY]);
     write(path.join(home, '.qwen', 'settings.json'), JSON.stringify({ context: { fileName: [] } }));
-    expect(labels('qwen')).toEqual(['repo:QWEN.md', 'repo:AGENTS.md', 'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md']);
+    expect(labels('qwen')).toEqual(['repo:QWEN.md', 'repo:AGENTS.md', 'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md', ...QWEN_MEMORY]);
   });
 
   it('lists no QWEN.md below its folder, nor .qwen/QWEN.md', () => {
     write(path.join(project, 'other', 'QWEN.md'), 'below');
     write(path.join(project, '.qwen', 'QWEN.md'), 'dot');
-    expect(labels('qwen')).toEqual(['repo:QWEN.md', 'repo:AGENTS.md', 'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md']);
+    expect(labels('qwen')).toEqual(['repo:QWEN.md', 'repo:AGENTS.md', 'user:~/.qwen/QWEN.md', 'user:~/.qwen/AGENTS.md', ...QWEN_MEMORY]);
   });
 });
 
@@ -533,5 +562,220 @@ describe('absent or unreadable (C19)', () => {
       }
     }
     expect(UNREADABLE).not.toBe(UNRESOLVED);
+  });
+});
+
+describe('codex\'s own skills, and skills below the first level (C21, C22)', () => {
+  it('codex lists the skills it writes into skills/.system, never its marker file', () => {
+    const system = path.join(home, '.codex', 'skills', '.system');
+    for (const name of ['imagegen', 'openai-docs', 'review-agent', 'skill-creator', 'skill-installer']) skill(system, name);
+    write(path.join(system, '.codex-system-skills.marker'), 'fingerprint');
+    const listed = labels('codex');
+    for (const name of ['imagegen', 'openai-docs', 'review-agent', 'skill-creator', 'skill-installer']) {
+      expect(listed).toContain(`user:~/.codex/skills/.system/${name}/SKILL.md`);
+    }
+    expect(listed.some(l => l.includes('marker'))).toBe(false);
+    const elsewhere = path.join(root, 'codex-home');
+    skill(path.join(elsewhere, 'skills', '.system'), 'imagegen');
+    expect(labels('codex', project, { CODEX_HOME: elsewhere })).toContain('user:$CODEX_HOME/skills/.system/imagegen/SKILL.md');
+  });
+
+  it('codex, pi and opencode read a skill at any depth; qwen one level only', () => {
+    skill(path.join(project, '.agents', 'skills', 'group'), 'nested-agents');
+    skill(path.join(project, '.qwen', 'skills', 'group'), 'nested-qwen');
+    skill(path.join(project, '.opencode', 'skills', 'group'), 'nested-opencode');
+    skill(path.join(home, '.codex', 'skills', 'g1', 'g2'), 'nested-codex');
+    skill(path.join(home, '.agents', 'skills', 'g'), 'nested-home');
+    skill(path.join(home, '.pi', 'agent', 'skills', 'group'), 'nested-pi');
+    skill(path.join(home, '.config', 'opencode', 'skills', 'g1', 'g2'), 'nested-home-opencode');
+    expect(labels('codex')).toEqual(expect.arrayContaining([
+      'repo:.agents/skills/group/nested-agents/SKILL.md', 'user:~/.codex/skills/g1/g2/nested-codex/SKILL.md',
+      'user:~/.agents/skills/g/nested-home/SKILL.md',
+    ]));
+    expect(labels('pi')).toEqual(expect.arrayContaining([
+      'user:~/.pi/agent/skills/group/nested-pi/SKILL.md', 'user:~/.agents/skills/g/nested-home/SKILL.md',
+    ]));
+    expect(labels('opencode')).toEqual(expect.arrayContaining([
+      'repo:.opencode/skills/group/nested-opencode/SKILL.md', 'repo:.agents/skills/group/nested-agents/SKILL.md',
+      'user:~/.config/opencode/skills/g1/g2/nested-home-opencode/SKILL.md', 'user:~/.agents/skills/g/nested-home/SKILL.md',
+    ]));
+    expect(labels('qwen').filter(l => l.includes('nested'))).toEqual([]);
+  });
+
+  it('a linked skill gives its own SKILL.md, and nothing below it when it leaves the skills folder', () => {
+    const outside = path.join(root, 'dotfiles', 'my-skill');
+    skill(path.dirname(outside), 'my-skill');
+    skill(path.join(outside, 'inner'), 'deeper');
+    fs.mkdirSync(path.join(home, '.agents', 'skills'), { recursive: true });
+    fs.symlinkSync(outside, path.join(home, '.agents', 'skills', 'linked'), 'dir');
+    const listed = labels('codex');
+    expect(listed).toContain('user:~/.agents/skills/linked/SKILL.md');
+    expect(listed.some(l => l.includes('linked/inner'))).toBe(false);
+  });
+});
+
+describe('qwen\'s auto memory (C23)', () => {
+  const key = (dir: string) => (process.platform === 'win32' ? dir.toLowerCase() : dir).replace(/[^a-zA-Z0-9]/g, '-');
+
+  it('lists the user\'s and the project\'s MEMORY.md, the project named by its repository\'s root, never by its path', () => {
+    write(path.join(home, '.qwen', 'memories', 'MEMORY.md'), 'user index');
+    write(path.join(home, '.qwen', 'projects', key(project), 'memory', 'MEMORY.md'), 'project index');
+    write(path.join(project, '.qwen', 'memory', 'MEMORY.md'), 'not read');
+    const sub = path.join(project, 'pkg');
+    fs.mkdirSync(sub);
+    for (const cwd of [project, sub]) {
+      const files = ctxOf('qwen', cwd).files;
+      expect(files).toContainEqual({ path: QWEN_MEMORY[0], sha256: sha('user index') });
+      expect(files).toContainEqual({ path: QWEN_MEMORY[1], sha256: sha('project index') });
+      expect(files.some(f => f.path.includes('.qwen/memory/'))).toBe(false);
+      for (const f of files) expect(f.path.includes(key(project)), f.path).toBe(false);
+    }
+  });
+
+  it('under its memory folder\'s variable, else its runtime folder\'s, else its home', () => {
+    const base = path.join(root, 'memory-base');
+    write(path.join(base, 'memories', 'MEMORY.md'), 'b');
+    expect(entry('qwen', 'user:$QWEN_CODE_MEMORY_BASE_DIR/memories/MEMORY.md', project, { QWEN_CODE_MEMORY_BASE_DIR: base, QWEN_RUNTIME_DIR: path.join(root, 'rt') }))
+      .toEqual({ path: 'user:$QWEN_CODE_MEMORY_BASE_DIR/memories/MEMORY.md', sha256: sha('b') });
+    expect(labels('qwen', project, { QWEN_RUNTIME_DIR: path.join(root, 'rt') })).toContain('user:$QWEN_RUNTIME_DIR/projects/{project}/memory/MEMORY.md');
+    expect(labels('qwen', project, { QWEN_HOME: path.join(root, 'qh') })).toContain('user:$QWEN_HOME/memories/MEMORY.md');
+  });
+});
+
+describe('the rules walk, bounded and inside its folder (C24)', () => {
+  const rules = () => path.join(project, '.qwen', 'rules');
+
+  it('follows no link under .qwen/rules, to a folder or to a file, as qwen reads neither', () => {
+    const big = path.join(root, 'big');
+    for (let i = 0; i < 50; i++) write(path.join(big, `f${i}.md`), `${i}`);
+    write(path.join(root, 'one.md'), 'one');
+    write(path.join(rules(), 'mine.md'), 'mine');
+    fs.symlinkSync(big, path.join(rules(), 'x'), 'dir');
+    fs.symlinkSync(path.join(root, 'one.md'), path.join(rules(), 'lf.md'), 'file');
+    expect(labels('qwen').filter(l => l.includes('/rules'))).toEqual(['repo:.qwen/rules/mine.md']);
+  });
+
+  it('reads a rules folder that is itself a link, as qwen does', () => {
+    const elsewhere = path.join(root, 'shared-rules');
+    write(path.join(elsewhere, 'r.md'), 'r');
+    fs.mkdirSync(path.join(home, '.qwen'), { recursive: true });
+    fs.symlinkSync(elsewhere, path.join(home, '.qwen', 'rules'), 'dir');
+    expect(labels('qwen')).toContain('user:~/.qwen/rules/r.md');
+  });
+
+  it('stops past its rows, keeps those found, and says the rest was not read', () => {
+    for (let i = 0; i < WALK_LIMITS.rows + 5; i++) write(path.join(rules(), `r${String(i).padStart(4, '0')}.md`), `${i}`);
+    const files = ctxOf('qwen').files.filter(f => f.path.startsWith('repo:.qwen/rules'));
+    expect(files.filter(f => f.path.startsWith('repo:.qwen/rules/'))).toHaveLength(WALK_LIMITS.rows);
+    expect(files).toContainEqual({ path: 'repo:.qwen/rules', sha256: UNREADABLE });
+  });
+
+  it('stops past its depth', () => {
+    const parts = Array.from({ length: WALK_LIMITS.depth + 1 }, (_, i) => `d${i}`);
+    write(path.join(rules(), ...parts, 'bottom.md'), 'b');
+    write(path.join(rules(), 'top.md'), 't');
+    const files = ctxOf('qwen').files.filter(f => f.path.startsWith('repo:.qwen/rules'));
+    expect(files.some(f => f.path.endsWith('bottom.md'))).toBe(false);
+    expect(files).toContainEqual({ path: 'repo:.qwen/rules/top.md', sha256: sha('t') });
+    expect(files).toContainEqual({ path: 'repo:.qwen/rules', sha256: UNREADABLE });
+  });
+
+  it('stops past the entries it reads, .md or not', () => {
+    fs.mkdirSync(rules(), { recursive: true });
+    for (let i = 0; i < WALK_LIMITS.entries + 1; i++) fs.writeFileSync(path.join(rules(), `n${i}.txt`), '');
+    expect(entry('qwen', 'repo:.qwen/rules')).toEqual({ path: 'repo:.qwen/rules', sha256: UNREADABLE });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('a FIFO in a listed file\'s place (C25)', () => {
+  /** A writer that unblocks a read stuck on the FIFO after 2 s, so the old build fails on its time, never hangs. */
+  const feed = (fifo: string) => spawn('sh', ['-c', 'sleep 2; while :; do printf x > "$1"; done', 'sh', fifo], { stdio: 'ignore' });
+
+  it.each([
+    ['codex', 'repo:AGENTS.md', () => path.join(project, 'AGENTS.md')],
+    ['qwen', 'repo:QWEN.md', () => path.join(project, 'QWEN.md')],
+    ['codex', 'user:~/.codex/config.toml', () => path.join(home, '.codex', 'config.toml')],
+  ] as const)('%s, %s: unreadable, at once', (binary, label, fileOf) => {
+    const fifo = fileOf();
+    fs.mkdirSync(path.dirname(fifo), { recursive: true });
+    execFileSync('mkfifo', [fifo]);
+    const feeder = feed(fifo);
+    try {
+      const t0 = Date.now();
+      const got = entry(binary, label);
+      expect(Date.now() - t0).toBeLessThan(1000);
+      expect(got).toEqual({ path: label, sha256: UNREADABLE });
+    } finally {
+      feeder.kill('SIGKILL');
+    }
+  });
+});
+
+describe('a file too large to read (C25)', () => {
+  it('is unreadable, without being read', () => {
+    const file = path.join(project, 'AGENTS.md');
+    fs.writeFileSync(file, '');
+    fs.truncateSync(file, MAX_FILE_BYTES + 1);
+    expect(entry('codex', 'repo:AGENTS.md')).toEqual({ path: 'repo:AGENTS.md', sha256: UNREADABLE });
+    fs.truncateSync(file, MAX_FILE_BYTES);
+    expect(entry('codex', 'repo:AGENTS.md')?.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('opencode\'s other files (C26)', () => {
+  it('reads CONTEXT.md when neither AGENTS.md nor CLAUDE.md is there', () => {
+    write(path.join(project, 'CONTEXT.md'), 'ctx');
+    expect(labels('opencode').slice(0, 3)).toEqual(['repo:AGENTS.md', 'repo:CLAUDE.md', 'repo:CONTEXT.md']);
+    expect(entry('opencode', 'repo:CONTEXT.md')?.sha256).toBe(sha('ctx'));
+    write(path.join(project, 'CLAUDE.md'), 'c');
+    expect(labels('opencode')).not.toContain('repo:CONTEXT.md');
+  });
+
+  it('reads the skills of ~/.opencode and of OPENCODE_CONFIG_DIR, whose AGENTS.md replaces its config folder\'s', () => {
+    const dir = path.join(root, 'oc-dir');
+    skill(path.join(home, '.opencode', 'skills'), 'dot-a');
+    skill(path.join(home, '.opencode', 'skill'), 'dot-b');
+    write(path.join(home, '.opencode', 'AGENTS.md'), 'not read');
+    skill(path.join(dir, 'skills'), 'dir-a');
+    write(path.join(dir, 'AGENTS.md'), 'dir agents');
+    write(path.join(home, '.config', 'opencode', 'AGENTS.md'), 'replaced');
+    skill(path.join(home, '.config', 'opencode', 'skills'), 'xdg-a');
+    const listed = labels('opencode', project, { OPENCODE_CONFIG_DIR: dir });
+    expect(listed).toEqual(expect.arrayContaining([
+      'user:~/.opencode/skills/dot-a/SKILL.md', 'user:~/.opencode/skill/dot-b/SKILL.md',
+      'user:$OPENCODE_CONFIG_DIR/skills/dir-a/SKILL.md', 'user:$OPENCODE_CONFIG_DIR/AGENTS.md',
+      'user:~/.config/opencode/skills/xdg-a/SKILL.md',
+    ]));
+    expect(listed).not.toContain('user:~/.config/opencode/AGENTS.md');
+    expect(listed).not.toContain('user:~/.opencode/AGENTS.md');
+    expect(labels('opencode')).toContain('user:~/.config/opencode/AGENTS.md');
+  });
+
+  it('lists a config\'s skills.paths and skills.urls as unresolved', () => {
+    write(path.join(project, 'opencode.json'), JSON.stringify({ skills: { paths: ['extra-skills'], urls: ['https://example.invalid/skills/'] } }));
+    const files = ctxOf('opencode').files;
+    expect(files).toContainEqual({ path: 'repo:opencode.json#skills.paths', sha256: UNRESOLVED });
+    expect(files).toContainEqual({ path: 'repo:opencode.json#skills.urls', sha256: UNRESOLVED });
+    write(path.join(project, 'opencode.json'), JSON.stringify({ skills: { paths: [] } }));
+    expect(ctxOf('opencode').files.some(f => f.path.includes('#skills'))).toBe(false);
+  });
+});
+
+describe('a folder set by a variable is named by it (C27)', () => {
+  it('under the home or not, the folder\'s own name never in a label', () => {
+    const chosen = (cli: string) => path.join(home, 'work', 'acme-client', cli);
+    const env = {
+      CODEX_HOME: chosen('codex'), QWEN_HOME: chosen('qwen'), PI_CODING_AGENT_DIR: chosen('pi'),
+      XDG_CONFIG_HOME: chosen('xdg'), CLAUDE_CONFIG_DIR: chosen('claude'), OPENCODE_CONFIG_DIR: chosen('oc'),
+    };
+    for (const binary of ['claude', 'codex', 'qwen', 'pi', 'opencode']) {
+      const listed = ctxOf(binary, project, env).files.map(f => f.path);
+      for (const l of listed) expect(l.includes('acme'), l).toBe(false);
+    }
+    expect(labels('codex', project, env)).toContain('user:$CODEX_HOME/AGENTS.md');
+    expect(labels('qwen', project, env)).toContain('user:$QWEN_HOME/QWEN.md');
+    expect(labels('pi', project, env)).toContain('user:$PI_CODING_AGENT_DIR/AGENTS.md');
+    expect(labels('claude', project, env)).toContain('user:$CLAUDE_CONFIG_DIR/CLAUDE.md');
+    expect(labels('opencode', project, env)).toContain('user:$OPENCODE_CONFIG_DIR/AGENTS.md');
   });
 });
