@@ -252,6 +252,50 @@ describe('the hook routes, which only an agent\'s own CLI posts to', () => {
   });
 });
 
+describe('after a restart that continued an agy conversation under its own id, its tombstone lifted (line 8)', () => {
+  // Regression tests, written before the lift (the list in restart-keeps-agy-conversation.test.ts, R3 and N9): the
+  // lift widens nothing. The old terminal's token, and any other agent's own token, are refused as before.
+  const CONV = sid('kept-conversation');
+  const post = (token: string) =>
+    call('POST', '/api/hooks/status', bearer(token), { agent_id: ALPHA.id, session_id: CONV, status: 'idle', hook: 'Stop' });
+  function restartedAndLifted(): { old: string } {
+    const alpha = agents.get(ALPHA.id)!;
+    Object.assign(alpha, { provider: 'antigravity', status: 'running', resumableSessionId: CONV, currentSessionId: undefined });
+    const old = alphaToken;
+    // The new terminal's token replaces the old one, and the lift leaves no tombstone on CONV.
+    alphaToken = tokens.mintAgentToken(ALPHA.id);
+    alpha.lastKilledSessionId = undefined;
+    return { old };
+  }
+
+  it('R3. the old terminal\'s late Stop, with its token, is a 401, and the agent stays as it was', async () => {
+    const { old } = restartedAndLifted();
+    expect((await post(old)).status).toBe(401);
+    expect(agents.get(ALPHA.id)!.currentSessionId).toBeUndefined();
+    expect(agents.get(ALPHA.id)!.status).toBe('running');
+  });
+
+  it('N9. an agent of another project, with its own token, is refused (403)', async () => {
+    restartedAndLifted();
+    expect((await post(betaToken)).status).toBe(403);
+    expect(agents.get(ALPHA.id)!.currentSessionId).toBeUndefined();
+  });
+
+  it('N9. an agent of the same project, with its own token, is refused (403)', async () => {
+    restartedAndLifted();
+    putAgent({ id: 'agent-gamma', projectPath: ALPHA.projectPath });
+    const gammaToken = tokens.mintAgentToken('agent-gamma');
+    expect((await post(gammaToken)).status).toBe(403);
+    expect(agents.get(ALPHA.id)!.currentSessionId).toBeUndefined();
+  });
+
+  it('the new terminal\'s own token is taken: the lift is what lets the continued session speak', async () => {
+    restartedAndLifted();
+    expect((await post(alphaToken)).status).toBe(200);
+    expect(agents.get(ALPHA.id)!.currentSessionId).toBe(CONV);
+  });
+});
+
 describe('the hook routes take the terminal\'s token and no other token its agent holds (gate of #135)', () => {
   // How this fails, written before the fix:
   // 1. A delegated run's token (mintRunToken) names its agent everywhere, and

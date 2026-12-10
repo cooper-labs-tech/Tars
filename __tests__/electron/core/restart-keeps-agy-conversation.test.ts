@@ -1,38 +1,84 @@
 /**
  * A restart of an agent on the Antigravity CLI keeps its conversation (TEAM-CHECKLIST line 8, the orchestrator's
  * decision of 11/12: the owner wants agy "100% fonctionnel dans une team d'agents", and restart is a team function).
+ * Revised after the Audit's reading of the first list (the project's reports/audit-871-restart-list.md, 11/12),
+ * before any code.
  *
- * Why it does not today: a restart (agent:restart, the Dashboard's, a changed setting; the API's restart mode)
- * kills the terminal, makes its session the tombstone, and continues the conversation under a new id
- * (`--resume <id> --fork-session` for claude, `codex fork`). agy has no fork (1.5.27, measured: `--conversation <id>`
- * continues under the same id), so its provider starts a new conversation and the agent loses its context.
- * Continued under the same id, every post of the restarted session would carry the tombstone and be dropped.
+ * Why it does not today: a restart kills the terminal, makes its session the tombstone, and continues the
+ * conversation under a new id (`--resume <id> --fork-session` for claude, `codex fork`). agy has no fork (1.5.27,
+ * measured: `--conversation <id>` continues under the same id), so its provider starts a new conversation and the
+ * agent loses its context. Continued under the same id, every post of the restarted session would carry the
+ * tombstone and be dropped.
  *
- * What tells the two terminals apart once the id is the same: the token. A new terminal's token replaces the old
- * one when it is spawned (core/agent-tokens.ts mintAgentToken), and the hook routes take the terminal's token alone
- * (isTerminalToken). So the tombstone of a session continued under its own id is lifted once the new terminal
- * exists, and not before, as the wake does (core/agent-asleep.ts wakeFromSleep).
+ * The principle: the token, not the id, tells the two terminals apart. A new terminal's token replaces the old one
+ * at its spawn (core/agent-tokens.ts mintAgentToken), an ended terminal's dies with it (revokeTerminalToken), and the
+ * hook routes take the terminal's token alone (isTerminalToken; SECURITY.md, "a terminal replaced by a restart ...
+ * takes its token with it"). The wake already lifts the tombstone of a conversation resumed under its own id
+ * (core/agent-asleep.ts wakeFromSleep). It widens nothing: posting for an agent still takes that agent's own token.
  *
- * How it can fail, written before the code:
+ * The Audit's five conditions, which the code must keep:
+ * C1. The tombstone is lifted only once the old terminal's token is dead (replaced by the new terminal's, or revoked
+ *     at the old one's exit). Never on a timer, never because killPty() returned.
+ * C2. After every wait inside a hook route (the process table, fromAnotherCli and the registration), the token the
+ *     post presented is checked again.
+ * C3. One lift rule, shared by the restart and the wake (core/same-session.ts), never a second beside it.
+ * C4. Only for a CLI with no fork (agy), only for a restart (restartNow: the Dashboard's and the Chat page's Restart,
+ *     a changed setting). A stop keeps its tombstone; claude, codex and Qwen Code keep their fork.
+ * C5. The contract written in the same PR: CLAUDE.md's session rule, the head of hooks-routes.ts, SECURITY.md's token
+ *     paragraph.
+ *
+ * How it can fail, written before the code (R: the first list, revised; N: the Audit's additions):
  * R1. The tombstone stays on the id continued: every post of the restarted session (PreInvocation, Stop; agy sends
  *     no SessionStart on a resume) is dropped as stale, and the agent's status and tasks never move again.
- * R2. The tombstone is lifted too early, before the new terminal exists (so before its token replaced the old):
- *     a post still in flight from the old CLI (its Stop, cut by the kill) is taken as the new session's.
- * R3. After the resume a post of the old terminal is taken: it carries the same id, and only its token, dead once
- *     the new one is minted, may refuse it.
- * R4. The resume starts while the old agy still runs: two agy write into one conversation (its database and its
- *     transcript). The launch waits for the old terminal to exit, bounded, and the old tree is ended whole.
- * R5. Two restarts close together: the second starts during the first's launch, or lifts a tombstone laid for
- *     another session; it must be refused while the first runs, and the conversation continued once.
- * R6. A restart during a turn: the cut turn is counted completed by the old terminal's Stop, or the task in flight
- *     stays open for good; it ends as for claude, its requester told.
- * R7. A restart with no transcript (a conversation never begun, or deleted): `--conversation` on an unknown id. A new
- *     conversation is started instead, and the old id's tombstone stays.
+ * R2. The tombstone is lifted while the old terminal's token still lives: a post in flight from the old CLI (its
+ *     Stop, cut by the kill) is taken as the new session's. Asserted on the token's state, not on a delay (C1).
+ * R3. After the resume, a post with the old terminal's token is taken. The token rule that exists refuses it (401):
+ *     a regression test tied to the lift, no mechanism of its own (api-who-may-drive-an-agent.test.ts).
+ * R4. The resume starts while the old agy still runs: two agy write one conversation (its database and its
+ *     transcript). The launch waits for the old terminal's exit, bounded, then ends the old tree whole.
+ * R5. A second restart during the first is refused, and the conversation is continued once: it exists
+ *     (restartAgent refuses while one runs), one regression test. Its meeting with R4's wait is N4.
+ * R6. A restart during a turn: the cut task ends as it does for claude. Pinned first on claude, measured at
+ *     70d082a23b: the task stays open through the restart and is counted completed at the new session's first rest.
+ * R7. A restart with no transcript (a conversation never begun, or deleted): no `--conversation` on an unknown id; a
+ *     new conversation, and the old id's tombstone stays.
  * R8. claude, codex and Qwen Code change: they keep their fork and their tombstone, nothing else moves for them.
- * R9. The API's restart mode and the Dashboard's restart differ: both keep agy's conversation.
+ * R9. (revised) The restarts that promise to continue the conversation keep agy's: restartNow (the Dashboard, the
+ *     Chat page, the settings). send_message's `restart` is not one: it opens a new conversation for every CLI,
+ *     claude included, its contract ("the agent stopped and started again with the message"), and stays so for agy.
+ * N1. The resumed conversation sends no SessionStart, and its adoption at the first turn resets nothing a
+ *     registration resets (sessionPtyId, sessionRegisteredAt, restPending): sessionPtyId still names the old terminal,
+ *     and agent-watch never binds a message held for the new one (restart-keeps-agy-hooks.test.ts).
+ * N2. A post authenticated with the old token before the rotation, waiting on the process table, finished after the
+ *     lift: taken as the new session's (C2; restart-keeps-agy-hooks.test.ts).
+ * N3. Tars quits or crashes between the kill and the relaunch, or during R4's wait: the next run resumes the
+ *     conversation once (its first start), not also by a restart left half done; and no old agy is left writing it.
+ * N4. A stop, a removal, a sleep pass, or update_agent's change of CLI during R4's wait: the stop keeps the
+ *     tombstone and nothing is launched; the sleep pass leaves a restarting agent awake; a change of CLI wins (a new
+ *     conversation, or the new CLI's own fork).
+ * N5. A third path, a chat's runner (relaunched on the tombstone, chat-runners.ts; restartRunnersOf). Out of reach
+ *     for agy today: a chat runs only under an orchestrator on the claude binary (chat-runners.ts runsChats), so no
+ *     runner is ever agy. If chats open to other CLIs, the runner's relaunch takes the same lift (C3).
+ * N6. agy measured before the stand-in is written, in a signed-in session (BAC-662, the owner's install):
+ *     a. whether `--conversation <id>` with another `--model` or mode applies the new values (a settings restart's
+ *        reason to exist);
+ *     b. whether agy refuses or locks a second process on the same conversation (R4's premise);
+ *     c. whether `step_index` goes on or starts again at 0 in the resumed process (a restart at 0 would make two
+ *        replies share the cost key `conversation:step`, antigravity.ts, and one hide the other).
+ *     The E2E on the VM (red on #871, the mutants "lift removed" and "lift before the old token is dead") waits for
+ *     them: its stand-in's `--conversation` must behave as measured.
+ * N7. Windows: R4's "the old tree has ended" has no process table there; the terminal's exit is the signal. Ending
+ *     the whole tree on each platform is a parity case of its own (the E2E, after N6).
+ * N8. M2 of #871 as an explicit sequence: Restart with no message, nothing for 30 minutes, sleep, a message wakes it,
+ *     its posts heard. #871 keeps it awake (agent-sleep.test.ts case 26); once the restart keeps X through C3, the
+ *     agent may sleep on X and wake heard. Unit pieces here; the sequence itself is the E2E's, after N6.
+ * N9. After the lift, an agent of another project, or of the same one, posting for this agent with its own token:
+ *     refused, 403. A regression test (api-who-may-drive-an-agent.test.ts).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
+import * as path from 'node:path';
 
 const h = vi.hoisted(() => ({ launches: [] as { agentId: string; options: unknown }[] }));
 
@@ -53,10 +99,37 @@ vi.mock('../../../electron/core/agent-launch', async (importOriginal) => ({
 }));
 
 import { restartAgent, resetAgentRestarts } from '../../../electron/core/agent-restart';
-import { noteSameSessionResume, liftSameSessionTombstone, resetSameSession } from '../../../electron/core/same-session';
-import { mintAgentToken, isTerminalToken } from '../../../electron/core/agent-tokens';
+
+/**
+ * core/same-session.ts, the one lift rule (C3), which does not exist before the code: loaded at run time, so each
+ * test that needs it is red on its own, while the regression tests and the claude pin run.
+ */
+type SameSession = {
+  noteSameSessionResume(agentId: string, sessionId: string, oldToken: string | undefined): void;
+  liftSameSessionTombstone(agent: AgentStatus): void;
+  resetSameSession(): void;
+};
+const SAME_SESSION = '../../../electron/core/same-session';
+let same: SameSession | undefined;
+beforeAll(async () => {
+  try {
+    same = await import(/* @vite-ignore */ SAME_SESSION) as SameSession;
+  } catch {
+    same = undefined;
+  }
+});
+function S(): SameSession {
+  if (!same) throw new Error('core/same-session.ts does not exist yet: the lift rule (C3) is to be written');
+  return same;
+}
+import { mintAgentToken, revokeTerminalToken, isTerminalToken } from '../../../electron/core/agent-tokens';
+import { fallAsleep, wakeFromSleep } from '../../../electron/core/agent-asleep';
+import { stopAgent } from '../../../electron/core/agent-stop';
 import { agents } from '../../../electron/core/agent-manager';
 import { ptyProcesses } from '../../../electron/core/pty-manager';
+import { noteTurn, liveTaskLedger } from '../../../electron/services/task-ledger';
+import { startTaskWatch, stopTaskWatch } from '../../../electron/services/task-watch';
+import { emitAgentStatus } from '../../../electron/services/agent-events';
 import type { AgentStatus } from '../../../electron/types';
 
 const CONV = '11111111-2222-4333-8444-555555555555';
@@ -82,30 +155,43 @@ function agentOn(provider: string, status: AgentStatus['status'] = 'idle') {
   } as unknown as AgentStatus;
   ptyProcesses.set(agent.ptyId!, pty as never);
   agents.set(agent.id, agent);
-  return { agent, pty };
+  // The terminal's token, as spawnAgentPty mints it.
+  const token = mintAgentToken(agent.id);
+  return { agent, pty, token };
 }
 
+/** agy's transcript of CONV, which resolveResumeSessionId checks before any resume. */
+function transcriptOf(id: string): () => void {
+  const dir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', id);
+  fs.mkdirSync(path.join(dir, '.system_generated', 'logs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.system_generated', 'logs', 'transcript.jsonl'), '{}\n');
+  return () => fs.rmSync(dir, { recursive: true, force: true });
+}
+
+let removeTranscript: () => void = () => {};
 beforeEach(() => {
   resetAgentRestarts();
-  resetSameSession();
+  same?.resetSameSession();
   h.launches.length = 0;
+  removeTranscript = transcriptOf(CONV);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  removeTranscript();
 });
 
-describe('a restart of an agy agent', () => {
-  it('R1, R9. continues the same conversation under its own id, not as a fork', async () => {
+describe('a restart of an agy agent (restartNow)', () => {
+  it('R1, R9. continues the same conversation under its own id, not as a fork, once its old terminal has exited', async () => {
     const { agent, pty } = agentOn('antigravity');
     const done = restartAgent(agent.id);
     pty.exit();
     await done;
     expect(h.launches).toEqual([{ agentId: agent.id, options: { resumeSessionId: CONV, sameSession: true } }]);
-    expect(agent.lastKilledSessionId).toBe(CONV);
+    expect(agent.lastKilledSessionId, 'the tombstone stays until the new terminal\'s token is minted (C1)').toBe(CONV);
   });
 
-  it('R4. launches only once the old terminal has exited', async () => {
+  it('R4. launches nothing while the old terminal runs', async () => {
     const { agent, pty } = agentOn('antigravity');
     const done = restartAgent(agent.id);
     await new Promise((r) => setTimeout(r, 20));
@@ -116,16 +202,19 @@ describe('a restart of an agy agent', () => {
     expect(h.launches).toHaveLength(1);
   });
 
-  it('R4. does not wait for good on an old terminal that never exits', async () => {
+  it('R4. does not wait for good on an old terminal that never exits: its tree is ended harder, then it launches', async () => {
     vi.useFakeTimers();
-    const { agent } = agentOn('antigravity');
+    const { agent, pty } = agentOn('antigravity');
     const done = restartAgent(agent.id);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.launches).toEqual([]);
     await vi.advanceTimersByTimeAsync(30_000);
     await done;
+    expect(pty.killed, 'ended again, harder, before the launch').toBeGreaterThan(1);
     expect(h.launches).toHaveLength(1);
   });
 
-  it('R5. a second restart during the first is refused, and the conversation is continued once', async () => {
+  it('R5. a second restart during the first is refused, and the conversation is continued once (regression)', async () => {
     const { agent, pty } = agentOn('antigravity');
     const first = restartAgent(agent.id);
     const second = await restartAgent(agent.id);
@@ -134,58 +223,173 @@ describe('a restart of an agy agent', () => {
     await first;
     expect(h.launches).toHaveLength(1);
   });
+
+  it('R7. with no transcript, no same session is asked for, and the tombstone stays (regression: so today)', async () => {
+    removeTranscript();
+    const { agent, pty } = agentOn('antigravity');
+    const done = restartAgent(agent.id);
+    pty.exit();
+    await done;
+    expect(h.launches).toHaveLength(1);
+    expect(h.launches[0].options).not.toMatchObject({ sameSession: true });
+    expect(agent.lastKilledSessionId).toBe(CONV);
+  });
+
+  it('N7. on Windows, the old terminal\'s exit is the signal: no process table is read', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      const { agent, pty } = agentOn('antigravity');
+      const done = restartAgent(agent.id);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(h.launches).toEqual([]);
+      pty.exit();
+      await done;
+      expect(h.launches).toEqual([{ agentId: agent.id, options: { resumeSessionId: CONV, sameSession: true } }]);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
 });
 
-describe('the tombstone of a session continued under its own id', () => {
+describe('what happens during R4\'s wait (N4)', () => {
+  it('a stop: nothing is launched once the old terminal exits, and the tombstone stays', async () => {
+    const { agent, pty } = agentOn('antigravity');
+    const done = restartAgent(agent.id);
+    await new Promise((r) => setTimeout(r, 20));
+    await stopAgent(agent, { by: 'the owner', reason: 'stopped during a restart' }, { save: () => {}, announce: () => {} });
+    pty.exit();
+    await done;
+    expect(h.launches).toEqual([]);
+    expect(agent.lastKilledSessionId).toBe(CONV);
+    expect(agent.status).toBe('stopped');
+  });
+
+  it('a removal: nothing is launched', async () => {
+    const { agent, pty } = agentOn('antigravity');
+    const done = restartAgent(agent.id);
+    await new Promise((r) => setTimeout(r, 20));
+    agents.delete(agent.id);
+    pty.exit();
+    await done;
+    expect(h.launches).toEqual([]);
+  });
+
+  it('a change of CLI wins: the new CLI\'s own fork, never agy\'s same session', async () => {
+    const { agent, pty } = agentOn('antigravity');
+    const done = restartAgent(agent.id);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.launches, 'launched before the old terminal exited').toEqual([]);
+    agent.provider = 'claude';
+    pty.exit();
+    await done;
+    expect(h.launches).toHaveLength(1);
+    expect(h.launches[0].options).not.toMatchObject({ sameSession: true });
+  });
+});
+
+describe('the lift of a tombstone on a session continued under its own id (C1, C3)', () => {
   function restarted(): AgentStatus {
-    return { id: 'ag', provider: 'antigravity', lastKilledSessionId: CONV, resumableSessionId: CONV } as unknown as AgentStatus;
+    const agent = { id: `ag-${Math.random().toString(16).slice(2, 8)}`, provider: 'antigravity', lastKilledSessionId: CONV, resumableSessionId: CONV } as unknown as AgentStatus;
+    agents.set(agent.id, agent);
+    return agent;
   }
 
-  it('R1. is lifted once the new terminal exists, for the session the restart continued', () => {
+  it('R1. is lifted once the new terminal\'s token replaced the old one', () => {
     const agent = restarted();
-    noteSameSessionResume(agent.id, CONV);
-    liftSameSessionTombstone(agent);
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, CONV, old);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
+    expect(agent.lastKilledSessionId).toBeUndefined();
+  });
+
+  it('R2, C1. stays while the old terminal\'s token lives, whatever the time', () => {
+    vi.useFakeTimers();
+    const agent = restarted();
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, CONV, old);
+    vi.advanceTimersByTime(10 * 60_000);
+    S().liftSameSessionTombstone(agent);
+    expect(isTerminalToken(old)).toBe(true);
+    expect(agent.lastKilledSessionId).toBe(CONV);
+  });
+
+  it('C1. is lifted once the old terminal\'s token was revoked at its exit', () => {
+    const agent = restarted();
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, CONV, old);
+    revokeTerminalToken(agent.id, old);
+    S().liftSameSessionTombstone(agent);
     expect(agent.lastKilledSessionId).toBeUndefined();
   });
 
   it('R2. stays when no restart continued that session under its id', () => {
     const agent = restarted();
-    liftSameSessionTombstone(agent);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
     expect(agent.lastKilledSessionId).toBe(CONV);
   });
 
   it('R5. stays when the restart noted another session', () => {
     const agent = restarted();
-    noteSameSessionResume(agent.id, OTHER);
-    liftSameSessionTombstone(agent);
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, OTHER, old);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
     expect(agent.lastKilledSessionId).toBe(CONV);
   });
 
   it('R7. stays when the launch began a new conversation (no transcript to continue)', () => {
     const agent = { ...restarted(), resumableSessionId: OTHER } as AgentStatus;
-    noteSameSessionResume(agent.id, CONV);
-    liftSameSessionTombstone(agent);
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, CONV, old);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
     expect(agent.lastKilledSessionId).toBe(CONV);
   });
 
   it('R5. is spent once: a later launch lifts nothing', () => {
     const agent = restarted();
-    noteSameSessionResume(agent.id, CONV);
-    liftSameSessionTombstone(agent);
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, CONV, old);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
     agent.lastKilledSessionId = CONV;
-    liftSameSessionTombstone(agent);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
     expect(agent.lastKilledSessionId).toBe(CONV);
   });
 
-  it('R3. the old terminal\'s token is dead once the new terminal\'s is minted', () => {
-    const old = mintAgentToken('ag-token');
-    const fresh = mintAgentToken('ag-token');
-    expect(isTerminalToken(old)).toBe(false);
-    expect(isTerminalToken(fresh)).toBe(true);
+  it('C3. the wake lifts by the same rule: not while the terminal it slept in still holds a live token', () => {
+    const agent = { ...restarted(), status: 'idle', currentSessionId: CONV, lastKilledSessionId: undefined } as unknown as AgentStatus;
+    agents.set(agent.id, agent);
+    const slept = mintAgentToken(agent.id);
+    fallAsleep(agent, undefined, Date.now());
+    wakeFromSleep(agent);
+    expect(isTerminalToken(slept)).toBe(true);
+    expect(agent.lastKilledSessionId, 'lifted while the slept-in terminal\'s token lives').toBe(CONV);
+    // Its terminal ended, then the new one minted: lifted.
+    revokeTerminalToken(agent.id, slept);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
+    expect(agent.lastKilledSessionId).toBeUndefined();
   });
+
+  it('N3. a note is in memory only: in a new run of Tars nothing is lifted by a restart left half done', () => {
+    const agent = restarted();
+    const old = mintAgentToken(agent.id);
+    S().noteSameSessionResume(agent.id, CONV, old);
+    S().resetSameSession();
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
+    expect(agent.lastKilledSessionId).toBe(CONV);
+  });
+
+  it.todo('N3. after a crash, an old agy still writing the conversation is ended before the first start resumes it (waits N6 b: does agy lock a second process?)');
 });
 
-describe('the CLIs that fork (R8)', () => {
+describe('the CLIs that fork keep their fork and their tombstone (R8, C4)', () => {
   it('claude: continued as a fork at once, its tombstone kept', async () => {
     const { agent } = agentOn('claude');
     await restartAgent(agent.id);
@@ -198,8 +402,62 @@ describe('the CLIs that fork (R8)', () => {
     await restartAgent(agent.id);
     expect(h.launches).toEqual([{ agentId: agent.id, options: { resumeSessionId: CONV } }]);
   });
+
+  it('qwen-code: the same', async () => {
+    const { agent } = agentOn('qwen-code');
+    await restartAgent(agent.id);
+    expect(h.launches).toEqual([{ agentId: agent.id, options: { resumeSessionId: CONV } }]);
+  });
+
+  it('a stop keeps its tombstone for every CLI, agy included', async () => {
+    const { agent, token } = agentOn('antigravity', 'running');
+    await stopAgent(agent, { by: 'the owner', reason: 'stopped' }, { save: () => {}, announce: () => {} });
+    revokeTerminalToken(agent.id, token);
+    mintAgentToken(agent.id);
+    S().liftSameSessionTombstone(agent);
+    expect(agent.lastKilledSessionId).toBe(CONV);
+  });
 });
 
-describe('a restart during a turn (R6)', () => {
-  it.todo('ends the task in flight as a restart, its requester told, and the old Stop does not complete it');
+describe('a restart during a turn (R6): as for claude, pinned on claude first', () => {
+  let ledgerDir = '';
+  beforeEach(() => {
+    ledgerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'restart-r6-'));
+    startTaskWatch(path.join(ledgerDir, 'l.jsonl'), path.join(ledgerDir, 't.jsonl'), path.join(ledgerDir, 'r.jsonl'));
+  });
+  afterEach(() => {
+    stopTaskWatch();
+    fs.rmSync(ledgerDir, { recursive: true, force: true });
+  });
+
+  async function cutTurn(provider: string) {
+    const { agent, pty } = agentOn(provider, 'running');
+    emitAgentStatus(agent.id);
+    const id = noteTurn(agent, { sessionId: CONV, text: 'TASK-R6 review it' })!;
+    const done = restartAgent(agent.id);
+    pty.exit();
+    await done;
+    const afterRestart = liveTaskLedger()!.task(id)!.outcome;
+    // The new session's first rest.
+    agent.status = 'idle';
+    emitAgentStatus(agent.id);
+    await new Promise((r) => setTimeout(r, 50));
+    return { afterRestart, afterRest: liveTaskLedger()!.task(id)!.outcome };
+  }
+
+  it('claude (the pin, measured at 70d082a23b): the cut task stays open through the restart, completed at the new session\'s first rest', async () => {
+    expect(await cutTurn('claude')).toEqual({ afterRestart: 'running', afterRest: 'completed' });
+  });
+
+  it('agy: the same', async () => {
+    expect(await cutTurn('antigravity')).toEqual({ afterRestart: 'running', afterRest: 'completed' });
+  });
+});
+
+describe('waiting for the measurements of a signed-in agy (N6, BAC-662)', () => {
+  it.todo('N6 a. --conversation with another --model or mode applies them: else a settings restart cannot keep the conversation');
+  it.todo('N6 b. a second agy on the same conversation is refused or locked: R4\'s premise, and N3\'s crash case');
+  it.todo('N6 c. step_index after a resume: goes on, or the cost key conversation:step is made unique another way');
+  it.todo('N7, N8. the E2E on the VM: Restart, sleep, wake, posts heard, the old tree ended on each platform; red on #871, the mutants "lift removed" and "lift before the old token is dead" killed');
+  it.todo('N5. if chats open to CLIs other than claude, a runner relaunched on its tombstone takes the same lift');
 });
