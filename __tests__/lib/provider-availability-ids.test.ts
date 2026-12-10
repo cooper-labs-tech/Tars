@@ -22,7 +22,7 @@ const DRIVEN = CLIS.filter(c => c.provider !== null && c.pathKey !== null).map(c
 const FOUND: Record<string, string> = Object.fromEntries(DRIVEN.map(c => [c.pathKey, `/usr/local/bin/${c.command}`]));
 
 describe('every CLI is answered under its provider id (1, 2, 5)', () => {
-  it('covers the eight CLIs Tars drives', () => expect(DRIVEN.map(c => c.provider).sort()).toEqual(['amp', 'claude', 'codex', 'gemini', 'grok', 'opencode', 'pi', 'qwen-code']));
+  it('covers the nine CLIs Tars drives', () => expect(DRIVEN.map(c => c.provider).sort()).toEqual(['amp', 'antigravity', 'claude', 'codex', 'gemini', 'grok', 'opencode', 'pi', 'qwen-code']));
   for (const cli of DRIVEN) {
     it(`${cli.name}: available when its path is found, under "${cli.provider}"`, () => {
       expect(computeProviderAvailability({ [cli.pathKey]: `/usr/local/bin/${cli.command}` }, {})[cli.provider]).toBe(true);
