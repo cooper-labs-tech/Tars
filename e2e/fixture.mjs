@@ -636,21 +636,23 @@ const sandboxXdg = (home) => (onWindows ? {} : {
 /**
  * The git identity of what the app itself commits in a sandbox, a worktree's uncommitted work saved before the
  * worktree goes. macOS derives one from the machine's name; a Linux machine whose name has no domain gives none, and
- * that commit fails ("Author identity unknown", pc-run's test VM on 10/12). A spec's own env still wins.
+ * that commit fails ("Author identity unknown", pc-run's test VM on 10/12). The app runs git through safe-git, which
+ * hands git HOME and XDG_CONFIG_HOME and no GIT_AUTHOR_* or GIT_COMMITTER_* (electron/utils/safe-git.ts, PASSED): an
+ * identity in the environment never reached that commit (pc-run, 11/12). So it is where git looks under HOME, the
+ * sandbox's ~/.gitconfig, unless the spec wrote one. A repository's own user.name and user.email still win.
  */
-const SANDBOX_GIT_IDENTITY = {
-  GIT_AUTHOR_NAME: 'Tars E2E',
-  GIT_AUTHOR_EMAIL: 'e2e@tars.invalid',
-  GIT_COMMITTER_NAME: 'Tars E2E',
-  GIT_COMMITTER_EMAIL: 'e2e@tars.invalid',
-};
+function writeSandboxGitIdentity(home) {
+  const file = path.join(home, '.gitconfig');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, '[user]\n\tname = Tars E2E\n\temail = e2e@tars.invalid\n');
+}
 
 export async function launchSandboxed(electron, sandboxHome, { env = {}, profile = 'electron-profile', ...options } = {}) {
+  writeSandboxGitIdentity(sandboxHome);
   const app = await electron.launch({
     ...options,
     // A packed app (executablePath, e2e/sandbox-build.packed.spec.ts) runs its own code: no '.' to name it.
     args: [...(options.executablePath ? [] : ['.']), `--user-data-dir=${path.join(sandboxHome, profile)}`, ...RENDERING_ARGS],
-    env: withSandboxPath({ ...inheritable(process.env), ...sandboxXdg(sandboxHome), ...SANDBOX_GIT_IDENTITY, PATH: sandboxPath(sandboxHome), DOROTHY_TAILSCALE_BIN: writeFakeTailscale(sandboxHome), ...env, ...windowsHome(sandboxHome), HOME: sandboxHome, CFFIXED_USER_HOME: sandboxHome }, env),
+    env: withSandboxPath({ ...inheritable(process.env), ...sandboxXdg(sandboxHome), PATH: sandboxPath(sandboxHome), DOROTHY_TAILSCALE_BIN: writeFakeTailscale(sandboxHome), ...env, ...windowsHome(sandboxHome), HOME: sandboxHome, CFFIXED_USER_HOME: sandboxHome }, env),
   });
   // What the app inherited, checked the way its folders are below: a run
   // started by an agent inside Tars carries that agent's CLAUDE_MGR_API_URL
