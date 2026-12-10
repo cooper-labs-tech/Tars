@@ -106,15 +106,23 @@ export interface AgentStatus {
     askedAt: string;
     /** When Tars refuses the question, with a reason the agent reads, if nobody answers (permissionAskMinutes). */
     until: string;
-    /** What is asked, whole: the command, the path or the address (the fields' first), the tool when none. */
+    /** What is asked: the command, the path or the address (the fields' first), the tool when none, made of `fields`. */
     subject: string;
-    /** The fields the person decides on, whole (each at most 2,000 characters). */
+    /** The fields the person decides on, as Tars publishes them (services/permission-asks.ts viewOf): each at most
+     *  2,000 characters, 32 fields at most. Whole unless `cut` names them; agent:permissionQuestion gives them whole. */
     fields: Record<string, string>;
+    /** The fields sent as their JSON (a number, a boolean, null, an array, an object), among `fields`. */
+    jsonFields?: string[];
+    /** The fields this view does not hold whole, each with its whole length: the window shows the question whole
+     *  (agent:permissionQuestion) before an allow, which must then name its fingerprint. */
+    cut?: Array<{ field: string; length: number }>;
+    /** The question's fingerprint, when this view holds it whole: what agent:answerPermission's allow names. */
+    fingerprint?: string;
     /** Why Claude Code asks, and the settings rule that asked, when it gave them. */
     reason?: string;
     rule?: string;
-    /** A question Tars cannot show whole, a file tool's or one with a field withheld: the window may refuse it or hand
-     *  it back, never allow it. */
+    /** A question Tars cannot show whole, a file tool's without its content or one with a field the mod could not
+     *  send: the window may refuse it or hand it back, never allow it. */
     withheld?: true;
     /** What was withheld and why, `<field>: <why>` joined by `; ` (the state mod's words). */
     withheldWhy?: string;
@@ -221,6 +229,8 @@ export interface AgentStatus {
     /** Set while the link is kept for work the agent left running in the
      *  background: its requester is owed one more note (agent-watch). */
     backgroundLeft?: string[];
+    /** The work was handed as a release gate by its project's orchestrator: its heavy runs may take `gate` (2.0.7). */
+    gate?: true;
   };
   /**
    * Who asked this agent for each piece of work still out, in order
@@ -353,6 +363,11 @@ export interface AgentStatus {
   model?: string;              // Model name (e.g. 'sonnet', 'opus', 'haiku'), persisted across restarts
   localModel?: string;        // Tasmania model name when provider is 'local'
   savedPrompt?: string;       // Saved task/prompt for re-launching the agent
+  /**
+   * A task kept for the agent's next fresh start (2.0.7, core/first-task.ts): the window's agent.setFirstTask, or a
+   * team's brief for an orchestrator not started on deploy. Typed once, as that start's prompt, never as its role.
+   */
+  firstTask?: { text: string; setAt: string };
   obsidianVaultPaths?: string[]; // Obsidian vault paths to mount via --add-dir (read-only)
   createdAt?: string;         // ISO timestamp when the agent was created
   cliPath?: string;              // Custom CLI binary path override
@@ -461,6 +476,17 @@ export interface AppSettings {
    * Sentry go-ahead and the orchestrator's send_telegram go through it, and nothing does while it is off.
    */
   hermesRelayEnabled?: boolean;
+  /**
+   * The owner hears at once when Tars refuses a lesson an agent tried to record in a way that looks like steering
+   * (services/lessons-runtime.ts): in the window, and on the phone through Hermes when the relay is on.
+   * On unless set to false.
+   */
+  lessonNoticeAtOnce?: boolean;
+  /**
+   * When the weekly summary of the lessons is due, in the owner's local time: weekday 0 (Sunday) to 6,
+   * hour 0 to 23. Monday 09:00 unless set. Read by the summary (its PR).
+   */
+  lessonSummaryAt?: { weekday: number; hour: number };
   /**
    * Set once, by the first launch of 2.0.5 that found Tars's own Telegram bot set up (services/telegram-retired.ts):
    * when, and whether it had a token, which the owner may then revoke with BotFather.
@@ -943,6 +969,8 @@ export interface ClaudeAccountState extends ClaudeAccount {
   agentIds: string[];
   /** A sentence for the page: why the last sign-in or status check did not work. */
   error: string | null;
+  /** `cli-missing`: there is no claude to ask (not installed, or not where Settings says), so install Claude Code first. */
+  code: 'cli-missing' | null;
 }
 
 export interface ClaudeAccountsView {

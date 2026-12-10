@@ -425,7 +425,8 @@ export function computeProviderAvailability(
     // Under its provider id, which every reader looks it up by; its CLI Paths key is the same word.
     antigravity: !!paths?.antigravity,
     grok: !!paths?.grok,
-    qwencode: !!paths?.qwencode,
+    // By provider id, as every reader looks it up; its CLI Paths key is `qwencode`.
+    'qwen-code': !!paths?.qwencode,
     opencode: !!paths?.opencode,
     amp: !!paths?.amp,
     pi: !!paths?.pi,

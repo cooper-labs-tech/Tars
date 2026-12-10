@@ -93,7 +93,8 @@ describe('vault-routes', () => {
 
     it('filters by folder_id', async () => {
       const allMock = vi.fn(() => []);
-      mockPrepare.mockReturnValue({ all: allMock });
+      // The folder's id looked up first (vault-ids.ts), then the documents.
+      mockPrepare.mockReturnValue({ all: allMock, get: vi.fn(() => ({ id: 'f1' })) });
 
       const app = makeRouteApp();
       registerVaultRoutes(app, ctx);
@@ -143,6 +144,8 @@ describe('vault-routes', () => {
       const doc = { id: 'd1', title: 'Doc' };
       const attachments = [{ id: 'a1' }];
       mockPrepare
+        // The id looked up first (vault-ids.ts).
+        .mockReturnValueOnce({ get: vi.fn(() => ({ id: 'd1' })) })
         .mockReturnValueOnce({ get: vi.fn(() => doc) })
         .mockReturnValueOnce({ all: vi.fn(() => attachments) });
 
