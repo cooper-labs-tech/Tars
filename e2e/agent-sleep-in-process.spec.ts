@@ -108,8 +108,9 @@ test('an agent waiting on its own timer or background agent is not put to sleep;
     id, name, character: 'robot', provider: 'claude', status: 'idle', role: 'worker', permissionMode: 'normal',
     projectPath: project, skills: [], cliPath: cli, createdAt: '2026-10-05T08:00:00.000Z', lastActivity: '2026-10-05T08:00:00.000Z',
   });
-  // delegator-mac stands for macOS, whose caffeinate Windows has none of: there it is not started.
-  const ids = ['worker', 'looper', 'delegator', 'delegator-mac'].filter((id) => process.platform !== 'win32' || id !== 'delegator-mac');
+  // delegator-mac stands for macOS, whose caffeinate neither Linux nor Windows has: it is started on macOS only. On
+  // Linux its stand-in's spawn of caffeinate failed and took it down (pc-run's VM, 10/12: 3 CLIs running of 4).
+  const ids = ['worker', 'looper', 'delegator', 'delegator-mac'].filter((id) => process.platform === 'darwin' || id !== 'delegator-mac');
   fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([
     agent('worker', 'Build Worker'), agent('looper', 'CI Looper'), agent('delegator', 'Delegator'), agent('delegator-mac', 'Delegator Mac'),
   ], null, 2));
