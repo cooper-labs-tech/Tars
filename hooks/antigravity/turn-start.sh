@@ -7,9 +7,9 @@
 # this one speaks for the first call only, as UserPromptSubmit does for Claude
 # Code: the post that opens the turn in Tars's ledger.
 [ -n "${DOROTHY_AGENT_ID:-}" ] || exit 0
-# Which CLI posts: agy, the hook's parent (session-start.sh says why).
-CLAUDE_PID=$PPID
 source "$(dirname "${BASH_SOURCE[0]}")/../tars-hook.sh"
+# Which CLI posts: agy itself (session-start.sh says why).
+TARS_CLI_PID=$(tars_cli_above_shell "$PPID")
 
 INPUT=$(cat)
 [ "$(echo "$INPUT" | jq -r '.invocationNum // 0')" = "0" ] || exit 0

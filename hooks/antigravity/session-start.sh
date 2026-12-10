@@ -10,12 +10,13 @@
 # The hooks are agy's global ones (~/.gemini/config/hooks.json): an agy the
 # user runs by hand runs them too, and has no agent id. It posts nothing.
 [ -n "${DOROTHY_AGENT_ID:-}" ] || exit 0
-# Which CLI posts (tars-hook.sh sends it as X-Tars-Cli-Pid): agy sets no
-# CLAUDE_PID, and the hook's parent is agy itself (measured). Never one
-# inherited: an agy started inside another agent's terminal must not pass for
-# that terminal's CLI and take its session (the Audit's L1 on #871).
-CLAUDE_PID=$PPID
 source "$(dirname "${BASH_SOURCE[0]}")/../tars-hook.sh"
+# Which CLI posts (tars_auth sends it as X-Tars-Cli-Pid, and the registration
+# as cli_pid): agy sets no CLAUDE_PID, so agy itself, the hook's parent or the
+# shell's it ran the hook through. Never a CLAUDE_PID inherited: an agy started
+# inside another agent's terminal must not pass for that terminal's CLI and
+# take its session (the Audit's L1 on #871).
+TARS_CLI_PID=$(tars_cli_above_shell "$PPID")
 
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | jq -r '.conversationId // empty')

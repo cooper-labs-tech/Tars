@@ -24,6 +24,10 @@ import { spawn } from 'node:child_process';
  *     terminal, or a CLAUDE_PID left over): the hook must name its own parent, not what it inherited.
  * N3. For an agent nobody owns, a nested agy's turn and Stop are adopted and drive its status.
  * N4. The terminal's own agy no longer registers, or no longer drives the status: the check refuses its own CLI.
+ * N5. (seen on our Linux VM at 80299e33d2, the E2E's stand-in refused) agy runs its commands through `sh -c` (its
+ *     settings schema says so of its other commands). macOS's sh is bash, which execs a lone command, so the hook's
+ *     parent is agy there; Linux's dash stays between them. Named as its parent, the hook names that shell, a
+ *     grandchild of the terminal, and the terminal's own agy is refused its session.
  */
 
 vi.mock('electron', () => ({ app: { getPath: () => '/Users/test', getAppPath: () => process.cwd() }, BrowserWindow: vi.fn() }));
@@ -184,4 +188,23 @@ describe.each(runners.map((r) => [r.name, r] as const))('an agy in an agent\'s t
     await hookThenRoute(r, runner, 'turn-start', hookEnv());
     expect(a.status).toBe('running');
   }, 60_000);
+
+  // No sh on Windows, and the runner names no CLI there (agy goes through cmd /c, whose parent Node cannot read).
+  it.skipIf(!posix)('N5. the terminal\'s own agy, which runs its hooks through a shell that stays (dash), registers its conversation', async () => {
+    // This process is agy, the terminal's child (the terminal is this process's parent); the hook goes through
+    // `sh -c` with a compound command, so that even macOS's sh stays between agy and the hook, as dash does.
+    const a = agent(process.ppid, { status: 'idle' });
+    const throughShell: Runner = { name: runner.name, run: (s, e, i) => run('/bin/sh', ['-c', `${shellCommandOf(runner, s)}; true`], e, i) };
+    const r = routes();
+    const answer = await hookThenRoute(r, throughShell, 'session-start', hookEnv());
+    expect(a.currentSessionId, JSON.stringify(answer)).toBe(CONV);
+  }, 60_000);
 });
+
+/** The command agy would hand `sh -c` for this runner's script (each word quoted). */
+function shellCommandOf(runner: Runner, script: Script): string {
+  const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  return runner.name.includes('.sh')
+    ? q(path.join(HOOKS, 'antigravity', `${script}.sh`))
+    : [process.execPath, path.join(HOOKS, 'tars-hook.mjs'), `antigravity/${script}`].map(q).join(' ');
+}

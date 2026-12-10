@@ -35,6 +35,9 @@ import {
   apiUrl, appendLog, authHeader, codePoints, curl, echoHead, finish, headBytes, isFile, jqRaw, jqToString,
   lastAssistantMessage, logPaths, parseInput, postJson, postWithRetry, stamp, subst, tarsProvesInstance, tokenForReads,
 } from './tars-hook-lib.mjs';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 const CONTINUE = '{"continue":true,"suppressOutput":true}\n';
 const env = process.env;
@@ -467,12 +470,41 @@ async function geminiNotification(input) {
  */
 const agyAgent = () => {
   if (!env.DOROTHY_AGENT_ID) return '';
-  // Which CLI posts (authHeader sends it as X-Tars-Cli-Pid), as the .sh set it: agy sets no CLAUDE_PID, and the hook's
-  // parent is agy itself (measured). Never one inherited: an agy started inside another agent's terminal must not pass
-  // for that terminal's CLI and take its session (the Audit's L1 on #871).
-  env.CLAUDE_PID = String(process.ppid);
+  // Which CLI posts (authHeader sends it as X-Tars-Cli-Pid, the registration as cli_pid), as the .sh name it: agy sets
+  // no CLAUDE_PID, so agy itself (cliAboveShell). Never one inherited: an agy started inside another agent's terminal
+  // must not pass for that terminal's CLI and take its session (the Audit's L1 on #871). On Windows, none: agy runs
+  // its commands through cmd /c, whose parent Node cannot read without starting PowerShell, and the route reads no
+  // parent there either (core/terminal-cli.ts), so a post that names no CLI is the terminal's, as before.
+  const pid = process.platform === 'win32' ? '' : cliAboveShell(process.ppid);
+  if (pid) env.CLAUDE_PID = pid;
+  else delete env.CLAUDE_PID;
   return env.DOROTHY_AGENT_ID;
 };
+
+/**
+ * tars-hook.sh's tars_cli_above_shell: the hook's parent, or that parent's own parent when it is a shell. agy runs its
+ * commands through `sh -c`: macOS's sh is bash, which execs a lone command, so the parent is agy (measured); Linux's
+ * dash stays between them (seen on our VM). Digits, or '' when nothing can be read.
+ */
+function cliAboveShell(pid) {
+  let comm = '';
+  let ppid = '';
+  try {
+    if (fs.existsSync(`/proc/${pid}/stat`)) {
+      comm = fs.readFileSync(`/proc/${pid}/comm`, 'utf-8').trim();
+      // After the name in parentheses, which may hold spaces: the state, then the parent.
+      ppid = fs.readFileSync(`/proc/${pid}/stat`, 'utf-8').replace(/^.*\) /s, '').split(' ')[1] ?? '';
+    } else {
+      const line = execFileSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { encoding: 'utf-8', timeout: 2000 }).trim();
+      const m = /^(\d+)\s+(.*)$/.exec(line);
+      if (m) { ppid = m[1]; comm = m[2]; }
+    }
+  } catch {
+    return String(pid);
+  }
+  const name = path.basename(comm).replace(/^-/, '');
+  return ['sh', 'dash', 'bash', 'zsh', 'ksh', 'ash'].includes(name) && /^[0-9]+$/.test(ppid) ? ppid : String(pid);
+}
 
 // antigravity/session-start.sh: a conversation's first prompt (not sent on a resume, agy 1.5.27)
 async function agySessionStart(input) {
