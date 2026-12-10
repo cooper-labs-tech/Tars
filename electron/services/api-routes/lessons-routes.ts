@@ -104,7 +104,11 @@ function check(req: RouteRequest): { input: LessonInput } | Refusal {
   // 2. A real correction of the caller, directly.
   const c = correctionOf(correction, caller);
   if ('code' in c) return refuse(c);
-  // 3. From someone who may correct.
+  // 3. From someone who may correct. While the correctors file cannot be read, no agent's correction is known to teach:
+  // said so, and not as a stranger's correction, which would tell the owner an agent is being steered.
+  if (c.from.kind === 'agent' && c.from.id !== caller.id && lessonsStore().correctorsLoadFailure()) {
+    return refuse(no(503, 'lesson_unavailable', "Tars cannot read its list of correctors: no agent's correction teaches until the owner sees to it."));
+  }
   const correctors = lessonsStore().correctorsOf(caller.projectPath);
   if (c.from.kind === 'none' || (c.from.kind === 'agent' && (c.from.id === caller.id || !correctors.includes(c.from.id)))) {
     return refuse(no(403, 'lesson_not_a_corrector', "Only the owner, or an agent the owner named a corrector of this project, teaches a lesson: not you, not Tars, not a channel."));

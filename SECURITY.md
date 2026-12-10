@@ -1454,7 +1454,15 @@ item bound to Tars's signature, so another process of the account cannot
 unseal it without a prompt; on Windows (DPAPI) any process of the account
 unseals it, and on Linux without a secret service safeStorage keeps a fixed
 key: there it catches a careless or partial edit, not a deliberate one
-(section 1: a process of the account is not a boundary).
+(section 1: a process of the account is not a boundary). A file Tars may not
+read, or that is not the store whole (an entry or a section this Tars cannot
+take or does not know, a newer Tars's file), is left as it is, with a byte for
+byte copy beside it (`lessons.json.unreadable-<ISO time>`, 0600, once per
+content), as agents.json is. Nothing is given, recorded or written until it
+reads again, so an empty or partial store never replaces it, and the window
+names the copy, none of its content. The correctors list follows the same
+rule: while it cannot be read, no corrector can be named, since the file holds
+every project's, and no agent's correction teaches.
 
 **What the owner hears.** Every refusal is kept, its text masked (tokens and
 private names). A refusal that looks like an agent being steered (refused text,
@@ -1468,5 +1476,23 @@ A private name counts wherever it stands as a word, by the rule of
 `scripts/check-private-names.mjs`: any character but a letter, or a turn from
 lower to upper case, ends a word, so `name-api`, `name_notes`, `Name2`,
 `--name` and `NameNotes` hold it (the fleet's names keep a narrower rule, so
-`tars` does not refuse `tars-slot`). The window masks a refusal with the
-private names of the day it shows it, not only those of the day it was kept.
+`tars` does not refuse `tars-slot`). The window masks a refusal, and a
+lesson's text, quote and what its correction was about, with the private names
+of the day it shows them, not only those of the day they were kept; a lesson
+that holds a name listed since it was accepted is said to be no longer given.
+
+Once a week, on the owner's day and hour (`lessonSummaryAt`, Monday 09:00 in the
+machine's local time unless set), each project with something to tell gets a
+summary of the period since the last one: the lessons learned (the owner's
+first, a lesson promoted from another project marked so), the ones drawn again,
+the refusals, the limits reached, the entries that fail the check, the totals.
+The notices and the summaries are kept in `lessons.json` for the project's inbox
+chat, whose thread the window shows them in (`lessons:thread`): no agent receives
+them, so none is started or steered by one. The thread masks each again with the
+private names of the day it shows it, as the listing does its refusals. The refusal keeps when the owner was
+told and what the phone was sent, the relay's answer with it. The summary's
+digest goes to the phone when the relay is on, under the notice's rule for every
+text in it: an attempt, a reason, a quote, a lesson or what a correction was
+about that the window shows masked, or that a name added to the list since would
+mask, is left out and said to be in the window; the digest fits in one Telegram
+message. Off macOS the summary says the check only catches a careless edit.

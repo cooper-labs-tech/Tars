@@ -76,7 +76,7 @@ import {
 import { dialogShown } from './core/agent-launch';
 import { agentInbox } from './services/agent-inbox';
 import { inboxRecorder } from './services/agent-inbox-recorder';
-import { ensureLessonsKey, flushLessons, setLessonNotifier } from './services/lessons-runtime';
+import { deliverLessonNotice, ensureLessonsKey, flushLessons, setLessonNotifier, startLessonSummaries, type LessonDeliveryDeps } from './services/lessons-runtime';
 import { registerLessonsHandlers } from './handlers/lessons-handlers';
 import { startErrorReports } from './services/error-reports';
 import { lastLocalCommandAt } from './services/agent-truth';
@@ -761,17 +761,19 @@ app.whenReady().then(async () => {
       return !!pty && writeProgrammaticInput(pty, text, true, { agentId, from: 'Tars', sender: { kind: 'tars' }, note: true }) !== 'refused';
     },
   });
-  // A refused lesson that looks like an agent being steered: the owner hears of it at once, unless the owner turned
-  // it off; on the phone only through the owner's own Hermes relay, and never with a refused token or private name.
+  // What the owner is told of the lessons, kept for each project's inbox chat (no agent receives it): a refused lesson
+  // that looks like an agent being steered at once, unless the owner turned it off, and every project's week on the
+  // owner's day; on the phone only through the owner's own Hermes relay, never with a refused token or private name.
+  const lessonDelivery: LessonDeliveryDeps = {
+    settings: () => appSettings,
+    broadcast: broadcastToAllWindows,
+    tellUser: (text, projectPath) => tellUser(text, projectPath),
+    projects: () => [...agents.values()].map((a) => a.projectPath),
+  };
   setLessonNotifier((n) => {
-    if (appSettings.lessonNoticeAtOnce === false) return;
-    broadcastToAllWindows('lessons:notice', {
-      agentId: n.agentId, agentName: n.agentName, projectPath: n.projectPath, code: n.code, rule: n.rule, text: n.windowText, at: new Date().toISOString(),
-    });
-    if (appSettings.hermesRelayEnabled === true) {
-      void tellUser(n.phoneText, n.projectPath).catch((err: unknown) => console.warn(`[lessons] the notice did not reach the phone: ${(err as Error).message}`));
-    }
+    deliverLessonNotice(n, lessonDelivery).catch((err: unknown) => console.warn(`[lessons] the notice was not delivered: ${(err as Error).message}`));
   });
+  startLessonSummaries(lessonDelivery);
 
 
   // The relay to the user's Telegram through their Hermes, following its switch

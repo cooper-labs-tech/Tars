@@ -39,6 +39,8 @@ import type { AgentStatus } from '../../../../electron/types';
  *     holds one unmasked, in its attempt or in its reason (the name rule's reason quotes the name it found); or a
  *     private name written as code (Zorvana-api, api-Zorvana, Zorvana_notes, Zorvana2, --Zorvana, ZorvanaNotes) is
  *     kept, or reaches the phone or the window.
+ * P13. While the correctors file cannot be read, an agent's correction is refused as coming from no corrector, and
+ *     told to the owner as an agent being steered; or a lesson is recorded from it.
  */
 
 const A = '/projects/alpha';
@@ -245,5 +247,25 @@ describe('P11, P12. the owner is told', () => {
     expect(notices).toHaveLength(forms.length);
     for (const n of notices) expect(n.phoneText).toContain('The attempt is in the window.');
     expect(JSON.stringify([notices, store.refusals()])).not.toMatch(/zorvana/i);
+  });
+});
+
+describe('P13. the correctors file could not be read', () => {
+  it("an agent's correction is refused as unavailable, kept for the owner, told to no one", async () => {
+    fs.writeFileSync(path.join(dir, 'lesson-correctors.json'), '{"version":1,"projects":{"/projects/alpha":["audit"');
+    const quote = 'Check that the pull request is still open before you push to it.';
+    const r = await call({ lesson: RULE, correction: deliver('w', fromAudit, VERDICT), quote });
+    expect([r.status, r.data.code]).toEqual([503, 'lesson_unavailable']);
+    expect(store.list()).toEqual([]);
+    expect(store.refusals().map(x => x.code)).toEqual(['lesson_unavailable']);
+    expect(notices).toEqual([]);
+  });
+
+  it('a correction the agent sent itself is still refused as from no corrector, and told', async () => {
+    fs.writeFileSync(path.join(dir, 'lesson-correctors.json'), '{');
+    const quote = 'Check that the pull request is still open before you push to it.';
+    const r = await call({ lesson: RULE, correction: deliver('w', { kind: 'agent', id: 'w', name: 'W' }, VERDICT), quote });
+    expect(r.data.code).toBe('lesson_not_a_corrector');
+    expect(notices).toHaveLength(1);
   });
 });
