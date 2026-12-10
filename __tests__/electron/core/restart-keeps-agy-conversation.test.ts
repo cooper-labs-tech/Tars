@@ -45,7 +45,8 @@
  * R8. claude, codex and Qwen Code change: they keep their fork and their tombstone, nothing else moves for them.
  * R9. (revised) The restarts that promise to continue the conversation keep agy's: restartNow (the Dashboard, the
  *     Chat page, the settings). send_message's `restart` is not one: it opens a new conversation for every CLI,
- *     claude included, its contract ("the agent stopped and started again with the message"), and stays so for agy.
+ *     claude included, its contract ("the agent stopped and started again with the message"), and stays so for agy:
+ *     a pin, green today (restart-keeps-agy-other-paths.test.ts).
  * N1. The resumed conversation sends no SessionStart, and its adoption at the first turn resets nothing a
  *     registration resets (sessionPtyId, sessionRegisteredAt, restPending): sessionPtyId still names the old terminal,
  *     and agent-watch never binds a message held for the new one (restart-keeps-agy-hooks.test.ts).
@@ -55,10 +56,17 @@
  *     conversation once (its first start), not also by a restart left half done; and no old agy is left writing it.
  * N4. A stop, a removal, a sleep pass, or update_agent's change of CLI during R4's wait: the stop keeps the
  *     tombstone and nothing is launched; the sleep pass leaves a restarting agent awake; a change of CLI wins (a new
- *     conversation, or the new CLI's own fork).
+ *     conversation, or the new CLI's own fork). And (the Audit's second reading) the sleep pass refuses a restarting
+ *     agent whose old terminal is still ending: never put to sleep then.
  * N5. A third path, a chat's runner (relaunched on the tombstone, chat-runners.ts; restartRunnersOf). Out of reach
- *     for agy today: a chat runs only under an orchestrator on the claude binary (chat-runners.ts runsChats), so no
- *     runner is ever agy. If chats open to other CLIs, the runner's relaunch takes the same lift (C3).
+ *     for agy today for chats 2 and up: they run only under an orchestrator on the claude binary (offClaudeRefusal,
+ *     runsChats), so no such runner is ever agy. If chats open to other CLIs, the runner's relaunch takes the same
+ *     lift (C3).
+ * N5b. (the Audit's second reading) Main, chat 1, is the exception: its agent is the project's orchestrator, which can
+ *     be agy. A stopped agy orchestrator sent to through Main is relaunched on its tombstone as a named resume, which
+ *     is a fork, so agy starts a new conversation: its tombstone kept, its posts heard. A start after a stop (C4): it
+ *     stays so, never sameSession, whatever the code changes in the provider's fork rule. A pin, green today
+ *     (restart-keeps-agy-other-paths.test.ts).
  * N6. agy measured before the stand-in is written, in a signed-in session (BAC-662, the owner's install):
  *     a. whether `--conversation <id>` with another `--model` or mode applies the new values (a settings restart's
  *        reason to exist);
@@ -68,19 +76,52 @@
  *     The E2E on the VM (red on #871, the mutants "lift removed" and "lift before the old token is dead") waits for
  *     them: its stand-in's `--conversation` must behave as measured.
  * N7. Windows: R4's "the old tree has ended" has no process table there; the terminal's exit is the signal. Ending
- *     the whole tree on each platform is a parity case of its own (the E2E, after N6).
+ *     the whole tree on each platform is a parity case of its own (the E2E, after N6). The unit test spies on every
+ *     reader of the process table (`ps` through child_process, /proc) and asserts none is called on win32.
  * N8. M2 of #871 as an explicit sequence: Restart with no message, nothing for 30 minutes, sleep, a message wakes it,
  *     its posts heard. #871 keeps it awake (agent-sleep.test.ts case 26); once the restart keeps X through C3, the
  *     agent may sleep on X and wake heard. Unit pieces here; the sequence itself is the E2E's, after N6.
  * N9. After the lift, an agent of another project, or of the same one, posting for this agent with its own token:
  *     refused, 403. A regression test (api-who-may-drive-an-agent.test.ts).
+ *
+ * With the code, not before it (the Audit's second reading, §3 item 5 and §4):
+ * - a wiring test: a restart through a stubbed spawn that mints a token, then the tombstone lifted; and its mutant,
+ *   "the lift call removed", red. The same-session tests call the lift themselves, and the restart tests stub the
+ *   launch: without it, code that never calls the lift would pass them all;
+ * - the unit mutants "lift removed" (R1, C1) and "lift before the old token is dead" (R2, C1, R5, R7, N3);
+ * - one mutant of its own for each of N4's stop, removal and change of CLI (each ignored during R4's wait): today
+ *   they are red by R4's reason, nothing waiting, which proves nothing of the case;
+ * - this file stubs core/agent-pty with cliRunningIn alone: if the restart comes to use another of its exports, a
+ *   vitest mock error is red for the wrong reason, and the stub grows with the code.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-const h = vi.hoisted(() => ({ launches: [] as { agentId: string; options: unknown }[] }));
+const h = vi.hoisted(() => ({ launches: [] as { agentId: string; options: unknown }[], tableReads: [] as string[] }));
+
+// N7: every way Tars reads the process table (`ps` through child_process, and /proc), recorded, then done as before.
+vi.mock('child_process', async (importOriginal) => {
+  const real = await importOriginal<typeof import('child_process')>();
+  const seen = (cmd: unknown) => { if (cmd === 'ps' || (typeof cmd === 'string' && cmd.endsWith('/ps'))) h.tableReads.push(`ps (${String(cmd)})`); };
+  return {
+    ...real,
+    execFile: ((cmd: string, ...rest: unknown[]) => { seen(cmd); return (real.execFile as (...a: unknown[]) => unknown)(cmd, ...rest); }) as typeof real.execFile,
+    execFileSync: ((cmd: string, ...rest: unknown[]) => { seen(cmd); return (real.execFileSync as (...a: unknown[]) => unknown)(cmd, ...rest); }) as typeof real.execFileSync,
+    spawn: ((cmd: string, ...rest: unknown[]) => { seen(cmd); return (real.spawn as (...a: unknown[]) => unknown)(cmd, ...rest); }) as typeof real.spawn,
+  };
+});
+vi.mock('fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs')>();
+  const seen = (p: unknown) => { if (typeof p === 'string' && p.startsWith('/proc/')) h.tableReads.push(p); };
+  return {
+    ...real,
+    readFileSync: ((p: unknown, ...rest: unknown[]) => { seen(p); return (real.readFileSync as (...a: unknown[]) => unknown)(p, ...rest); }) as typeof real.readFileSync,
+    readdirSync: ((p: unknown, ...rest: unknown[]) => { seen(p); return (real.readdirSync as (...a: unknown[]) => unknown)(p, ...rest); }) as typeof real.readdirSync,
+    readlinkSync: ((p: unknown, ...rest: unknown[]) => { seen(p); return (real.readlinkSync as (...a: unknown[]) => unknown)(p, ...rest); }) as typeof real.readlinkSync,
+  };
+});
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
 vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() }, BrowserWindow: vi.fn(), Notification: vi.fn() }));
@@ -125,6 +166,7 @@ function S(): SameSession {
 import { mintAgentToken, revokeTerminalToken, isTerminalToken } from '../../../electron/core/agent-tokens';
 import { fallAsleep, wakeFromSleep } from '../../../electron/core/agent-asleep';
 import { stopAgent } from '../../../electron/core/agent-stop';
+import { checkSleep, factsOf, sleepRefusal } from '../../../electron/services/agent-sleep';
 import { agents } from '../../../electron/core/agent-manager';
 import { ptyProcesses } from '../../../electron/core/pty-manager';
 import { noteTurn, liveTaskLedger } from '../../../electron/services/task-ledger';
@@ -240,12 +282,15 @@ describe('a restart of an agy agent (restartNow)', () => {
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
     try {
       const { agent, pty } = agentOn('antigravity');
+      h.tableReads.length = 0;
       const done = restartAgent(agent.id);
       await new Promise((r) => setTimeout(r, 20));
       expect(h.launches).toEqual([]);
       pty.exit();
       await done;
       expect(h.launches).toEqual([{ agentId: agent.id, options: { resumeSessionId: CONV, sameSession: true } }]);
+      // The Audit's second reading, §3 item 4: what tells this case from the macOS one.
+      expect(h.tableReads, 'a process table read on Windows, where there is none').toEqual([]);
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }
@@ -273,6 +318,21 @@ describe('what happens during R4\'s wait (N4)', () => {
     pty.exit();
     await done;
     expect(h.launches).toEqual([]);
+  });
+
+  it('a sleep pass: a restarting agent, its old terminal still ending, is refused and never put to sleep then', async () => {
+    const { agent, pty } = agentOn('antigravity');
+    // At rest for hours, its conversation on disk: everything else would let it sleep.
+    const long = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    Object.assign(agent, { statusSince: long, lastTurnStartedAt: long, workHandedAt: long });
+    const done = restartAgent(agent.id);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sleepRefusal(factsOf(agent, [], Date.now()))).not.toBeNull();
+    await checkSleep(Date.now(), { procs: async () => [] });
+    expect(agent.status).not.toBe('asleep');
+    pty.exit();
+    await done;
+    expect(agent.status).not.toBe('asleep');
   });
 
   it('a change of CLI wins: the new CLI\'s own fork, never agy\'s same session', async () => {
@@ -460,4 +520,6 @@ describe('waiting for the measurements of a signed-in agy (N6, BAC-662)', () => 
   it.todo('N6 c. step_index after a resume: goes on, or the cost key conversation:step is made unique another way');
   it.todo('N7, N8. the E2E on the VM: Restart, sleep, wake, posts heard, the old tree ended on each platform; red on #871, the mutants "lift removed" and "lift before the old token is dead" killed');
   it.todo('N5. if chats open to CLIs other than claude, a runner relaunched on its tombstone takes the same lift');
+  it.todo('with the code: a restart through a stubbed spawn that mints a token, then the tombstone lifted; its mutant "the lift call removed" red');
+  it.todo('with the code: N4\'s stop, removal and change of CLI each red under its own mutant (ignored during R4\'s wait)');
 });
