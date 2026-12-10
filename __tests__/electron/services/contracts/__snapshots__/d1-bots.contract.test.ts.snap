@@ -42,7 +42,7 @@ exports[`Files, launches and replies that fail, recorded before D1 > Slack: a re
   "slack": [
     {
       "in": "C1",
-      "text": ":x: Failed to start agent: Error: slack is down",
+      "text": ":x: The agent could not start. The reason is in Tars's log.",
     },
     {
       "in": "C1",
@@ -111,7 +111,7 @@ exports[`Files, launches and replies that fail, recorded before D1 > Slack: a te
   "slack": [
     {
       "in": "C1",
-      "text": ":x: Failed to start agent: Error: no terminal in the contract",
+      "text": ":x: The agent could not start. The reason is in Tars's log.",
     },
     {
       "in": "C1",
@@ -121,7 +121,7 @@ exports[`Files, launches and replies that fail, recorded before D1 > Slack: a te
     },
     {
       "in": "D1",
-      "text": ":x: Error: Error: no terminal in the contract",
+      "text": ":x: The message did not reach the Super Agent. The reason is in Tars's log.",
     },
     {
       "in": "D1",

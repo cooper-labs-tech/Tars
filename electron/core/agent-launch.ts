@@ -67,7 +67,11 @@ export function registerAgentLauncher(fn: AgentLauncher): void {
  * restart, a worker's message to it (the Audit's M5). An agent that runs no
  * chat passes at once.
  */
-export type SlotGate = (agentId: string) => Promise<{ ok: true; release: () => void } | { ok: false; error: string }>;
+/**
+ * A refusal's `error` is for Tars's window; `channel`, when given, is what a channel outside Tars (Slack, Discord) may
+ * read of it. A bot says nothing else of a refusal (services/bot-core.ts, the Audit's C1 on #738).
+ */
+export type SlotGate = (agentId: string) => Promise<{ ok: true; release: () => void } | { ok: false; error: string; channel?: string }>;
 let slotGate: SlotGate | undefined;
 
 export function setSlotGate(gate: SlotGate | undefined): void {

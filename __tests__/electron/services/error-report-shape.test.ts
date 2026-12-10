@@ -33,6 +33,11 @@ import { ReportBudget } from '../../../electron/services/error-reports/budget';
  *    CLI's refusal): quoted text that reads as words (a space in it, more than
  *    24 characters) is replaced by its length. A quoted name (a module, a
  *    channel, a short id) is kept: it is what says where it broke.
+ * 4c. A secret's head travels in V8's JSON.parse quote of its input, ten
+ *    characters at most (`"ghp_FAKE00"... is not valid JSON`): too short for
+ *    a word rule and for any shape of redactSecrets (the Audit's I-2 on #734).
+ *    That quote is replaced by its length, by its own shape, whatever it holds
+ *    (quotes included), and its "..." marks are kept.
  * 5. An event with no exception leaves: a message, a console capture, a log.
  * 6. A huge message or a deep stack leaves whole.
  * 7. Over-correction: the type, the message, the functions, the lines, the
@@ -223,6 +228,29 @@ describe('the report built from an event', () => {
     expect(out).toContain(`"[${PROMPT.length} characters]"`);
     expect(out).toContain("'[36 characters]'");
     expect(out).toContain("Cannot find module 'discord.js' for \"agent:start\"");
+  });
+
+  it("4c. replaces V8's JSON.parse quote of its input by its length, whatever it holds", () => {
+    // The messages V8 really gives, for inputs a damaged file or a pasted secret can hold.
+    const parsed = (input: string): string => {
+      try { JSON.parse(input); } catch (err) { return (err as Error).message; }
+      throw new Error(`${input} parsed`);
+    };
+    // Each input, and the report's words for what V8 says of it (measured on Node 22 and Electron 44, 02/12).
+    const cases: Array<[string, string]> = [
+      ['ghp_FAKE00aaaaaaaaaaaaaaaaaaaaaaaaaaa', `Unexpected token 'g', "[10 characters]"... is not valid JSON`],
+      ['{"a": ghp_FAKE00aaaaaaaaaaaaaaaaaaaaaaaaaaa}', `Unexpected token 'g', "[16 characters]"... is not valid JSON`],
+      ['[1, 2, 3, 4, 5, 6, 7, 8, 9, x0ghp_SECRET1234]', `Unexpected token 'x', ..."[20 characters]"... is not valid JSON`],
+      ['undefined', `"[9 characters]" is not valid JSON`],
+      ['xy', `Unexpected token 'x', "[2 characters]" is not valid JSON`],
+    ];
+    for (const [input, said] of cases) {
+      const value = parsed(input);
+      const report = toReport(sdkEvent({ exception: { values: [{ type: 'SyntaxError', value }] } }), FACTS)!;
+      const out = report.exception.values[0].value!;
+      expect(out, value).toBe(said);
+      for (const piece of ['ghp_', 'FAKE', 'SECR', 'undefined']) expect(out, value).not.toContain(piece);
+    }
   });
 
   it('5. is no report for an event without an exception', () => {

@@ -140,8 +140,15 @@ function scrub(value: string, machine: Machine): string {
  * quoted name ('discord.js', "agent:start") is kept: it says where it broke.
  */
 const QUOTED = [/"([^"\n]*)"/g, /'([^'\n]*)'/g, /`([^`\n]*)`/g, /\u201C([^\u201D\n]*)\u201D/g];
+/**
+ * V8's JSON.parse quote of the input it choked on, ten characters at most, which may hold quotes of its own:
+ * `"ghp_FAKE00"... is not valid JSON`, `..." 7, 8, x0gh"... is not valid JSON`, `"undefined" is not valid JSON`. Too
+ * short for the rule below or any shape of redactSecrets, it can still be a secret's head (the Audit's I-2 on #734):
+ * replaced by its length by its own shape, whatever it holds.
+ */
+const JSON_PARSE_QUOTE = /(?<=^|[\s(]|\.\.\.)"([\s\S]*?)"(?=(?:\.\.\.)? is not valid JSON)/g;
 function quotedWords(value: string): string {
-  let out = value;
+  let out = value.replace(JSON_PARSE_QUOTE, (_match, inner: string) => `"[${Array.from(inner).length} characters]"`);
   for (const pattern of QUOTED) {
     out = out.replace(pattern, (match, inner: string) => {
       const length = Array.from(inner).length;

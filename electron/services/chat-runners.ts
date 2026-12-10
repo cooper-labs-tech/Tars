@@ -60,6 +60,8 @@ export interface SendError {
   error: 'not_found' | 'invalid_request' | 'no_orchestrator' | 'provider_unsupported' | 'disk_full'
     | 'chat_limit' | 'runner_failed' | 'runner_mismatch' | 'chats_unavailable';
   reason: string;
+  /** chat_limit: the reason as a channel outside Tars may read it, without the chats' titles (the Audit's C1 on #738). */
+  channel?: string;
   /** chat_limit: the limit, the RAM it comes from, and the chats working. */
   limit?: number;
   ramGb?: number;
@@ -331,6 +333,7 @@ async function freeSlot(forAgentId?: string): Promise<SendError | null> {
     return {
       error: 'chat_limit',
       reason: chatLimitSentence(limit.limit, limit.ramGb, limit.perChatGb, working.map((w) => w.title)),
+      channel: chatLimitSentence(limit.limit, limit.ramGb, limit.perChatGb, null),
       limit: limit.limit,
       ramGb: limit.ramGb,
       working,
@@ -591,14 +594,14 @@ const slotGate: SlotGate = async (agentId) => {
   if (!store || !agent || agent.kind !== 'chat' || isLive(agent) || reserved.has(agentId)) return passes;
   // On its orchestrator's CLI, claude only (the Audit's L4 on #379).
   const lead = leadOf(agent.projectPath);
-  if (lead && !runsChats(lead)) return { ok: false as const, error: PROVIDER_UNSUPPORTED };
+  if (lead && !runsChats(lead)) return { ok: false as const, error: PROVIDER_UNSUPPORTED, channel: PROVIDER_UNSUPPORTED };
   // Its configuration is the orchestrator's, read at each launch, whoever
   // starts it, not only at a send (the Audit's L3 on #379).
   syncFromLead(agent);
   return withSlots(async () => {
     if (isLive(agent) || reserved.has(agentId)) return passes;
     const refused = await freeSlot(agentId);
-    if (refused) return { ok: false as const, error: refused.reason };
+    if (refused) return { ok: false as const, error: refused.reason, channel: refused.channel };
     reserved.add(agentId);
     return { ok: true as const, release: () => { reserved.delete(agentId); } };
   });

@@ -123,12 +123,16 @@ export function looksAgain(c: { isMain: boolean; refusal: string | null; settles
     || (c.refusal === 'field' && c.settlesInMs !== undefined);
 }
 
-/** What a send answers when every slot holds a chat that is working (JeanBrasse, 07/10: an error the user sees). */
-export function chatLimitSentence(limit: number, ramGb: number, perChatGb: number, working: string[]): string {
+/**
+ * What a send answers when every slot holds a chat that is working (JeanBrasse, 07/10: an error the user sees), with
+ * the working chats' titles; `null` for a channel outside Tars (Slack, Discord), where a title, the user's own words,
+ * is not said (the Audit's C1 on #738).
+ */
+export function chatLimitSentence(limit: number, ramGb: number, perChatGb: number, working: string[] | null): string {
   const one = limit === 1;
   return `${limit} ${one ? 'chat is' : 'chats are'} already working, the most this Mac runs at once `
     + `(${ramGb} GB of RAM, one chat per ${perChatGb} GB). `
-    + `Wait for ${one ? 'it' : 'one'} to finish, or stop ${one ? 'it' : 'one'}: ${working.join(', ')}.`;
+    + `Wait for ${one ? 'it' : 'one'} to finish, or stop ${one ? 'it' : 'one'}${working ? `: ${working.join(', ')}` : ' in Tars'}.`;
 }
 
 /** What the fleet says of an agent a chat's record names. */

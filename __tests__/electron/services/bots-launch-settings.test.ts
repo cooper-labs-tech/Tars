@@ -151,13 +151,45 @@ describe('the role, on the launches the bots make', () => {
   it("Slack `start` takes the runner's slot: refused, it opens nothing and says why", async () => {
     agent({ id: 'agent-o', name: 'Lead', role: 'orchestrator' });
     agent({ id: 'agent-r', name: 'Lead · Release 1.9.4', role: 'worker', kind: 'chat', chatId: 'c-2', teamOrchestratorId: 'agent-o' });
-    setSlotGate(async () => ({ ok: false, error: '2 chats are already working, the most this Mac runs at once.' }));
+    // The words a channel outside Tars may read come with the refusal (the Audit's C1 on #738).
+    setSlotGate(async () => ({ ok: false, error: '2 chats are already working, the most this Mac runs at once.', channel: '2 chats are already working, the most this Mac runs at once.' }));
     try {
       const said: string[] = [];
       await handleSlackCommand('start agent-r Ship it', 'C1', async (t) => { said.push(t); }, settings);
       await new Promise(resolve => setTimeout(resolve, 450));
       expect(spawned, 'a terminal opened for a start the gate refused').toHaveLength(0);
       expect(said.join('\n')).toContain('2 chats are already working');
+    } finally {
+      setSlotGate(undefined);
+    }
+  });
+
+  // The Audit's C1 on #738, written before the fix: the gate's sentence ends with the working chats' titles, the
+  // user's own words from every project, and a bot said it to everyone in its channel.
+  it("Slack `start` refused its slot: the channel reads the limit, never a working chat's title", async () => {
+    agent({ id: 'agent-o', name: 'Lead', role: 'orchestrator' });
+    agent({ id: 'agent-r', name: 'Lead · Release 1.9.4', role: 'worker', kind: 'chat', chatId: 'c-2', teamOrchestratorId: 'agent-o' });
+    const marker = 'MARKER-7f3a payroll for Acme';
+    const error = `2 chats are already working, the most this Mac runs at once (16 GB of RAM, one chat per 5 GB). Wait for one to finish, or stop one: ${marker}, Design.`;
+    const channel = '2 chats are already working, the most this Mac runs at once (16 GB of RAM, one chat per 5 GB). Wait for one to finish, or stop one in Tars.';
+    const start = async (): Promise<string> => {
+      const said: string[] = [];
+      await handleSlackCommand('start agent-r Ship it', 'C1', async (t) => { said.push(t); }, settings);
+      return said.join('\n');
+    };
+    try {
+      // With the channel's words: those, and not the titles.
+      setSlotGate(async () => ({ ok: false, error, channel }));
+      const withWords = await start();
+      expect(withWords).toContain('stop one in Tars');
+      expect(withWords).not.toContain('MARKER-7f3a');
+      // Without them: the fixed sentence, the reason in the log.
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      setSlotGate(async () => ({ ok: false, error }));
+      const without = await start();
+      expect(without).not.toContain('MARKER-7f3a');
+      expect(without).toMatch(/Tars's log/);
+      expect(spawned).toHaveLength(0);
     } finally {
       setSlotGate(undefined);
     }

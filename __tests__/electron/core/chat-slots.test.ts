@@ -189,6 +189,17 @@ describe('the sentence of a full limit', () => {
       + 'Wait for it to finish, or stop it: Main.',
     );
   });
+
+  it("9b. for a channel outside Tars, names no chat: a title is the user's own words (the Audit's C1 on #738)", () => {
+    expect(chatLimitSentence(3, 16, 5, null)).toBe(
+      '3 chats are already working, the most this Mac runs at once (16 GB of RAM, one chat per 5 GB). '
+      + 'Wait for one to finish, or stop one in Tars.',
+    );
+    expect(chatLimitSentence(1, 8, 5, null)).toBe(
+      '1 chat is already working, the most this Mac runs at once (8 GB of RAM, one chat per 5 GB). '
+      + 'Wait for it to finish, or stop it in Tars.',
+    );
+  });
 });
 
 describe("a record's runner, as the fleet confirms it", () => {

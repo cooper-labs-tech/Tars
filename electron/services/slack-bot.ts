@@ -12,7 +12,7 @@ import { ptyProcesses } from '../core/pty-manager';
 import { getMainWindow } from '../core/window-manager';
 import { getClaudeStats as readClaudeStats } from './claude-service';
 import {
-  findAgent, forwardToOrchestrator, listedAgents, projectsReport, startWithTask, statusReport, stopNow,
+  findAgent, forwardToOrchestrator, listedAgents, projectsReport, RefusedStart, startWithTask, statusReport, stopNow,
   type BotFleet, type StatusGroup,
 } from './bot-core';
 
@@ -345,7 +345,9 @@ async function startCommand(text: string, say: Say, appSettings: AppSettings): P
     });
   } catch (err) {
     console.error('Failed to start agent from Slack:', err);
-    await say(`:x: Failed to start agent: ${err}`);
+    // A channel is read by everyone in it, and an error's words can name a folder or quote a token: only a refusal
+    // written for the channel is said, and any other reason stays in the log (the Audit's I-1 on #734).
+    await say(err instanceof RefusedStart ? `:x: ${err.message}` : ':x: The agent could not start. The reason is in Tars\'s log.');
   }
 }
 
@@ -467,7 +469,7 @@ export async function sendToSuperAgentFromSlack(
     });
   } catch (err) {
     console.error('Failed to send to Super Agent:', err);
-    await say(`:x: Error: ${err}`);
+    await say(':x: The message did not reach the Super Agent. The reason is in Tars\'s log.');
   }
 }
 
