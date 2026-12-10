@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -65,11 +64,13 @@ function writeStandIn(home: string, log: string): string {
   return bin;
 }
 
+test.afterEach(removeTestHomes);
+
 test.skip(process.platform === 'win32', 'several Claude accounts are off on a Windows build until they are ported; this runs on macOS and Linux');
 
 test("the Usage page is handed each Claude account's windows as Claude Code reads them, per-model weekly included", async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-account-probe-'));
+  const home = makeHome('dorothy-e2e-account-probe-');
   const dir = path.join(home, '.tars');
   const priv = path.join(home, '.tars-private');
   fs.mkdirSync(path.join(dir, 'rate-limits.d'), { recursive: true });

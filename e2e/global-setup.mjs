@@ -2,6 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
+// Not from fixture.mjs: a module this file imports fails to load in every spec that imports it (homes.cjs says why).
+import { removeHome } from './homes.cjs';
 
 /**
  * Makes the directory this run's surfaces write their tolerated page errors
@@ -35,10 +37,75 @@ export default async function globalSetup(config) {
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-e2e-page-errors-'));
   process.env.E2E_PAGE_ERRORS_DIR = dir;
-  return () => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    restoreTemp();
+  // Where the workers note each home a spec hands to launchSandboxed
+  // (fixture.mjs, noteHome): this run's own, so another run's are not read.
+  const homes = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-e2e-homes-'));
+  process.env.E2E_HOMES_DIR = homes;
+  return async () => {
+    try {
+      await failOnHomesLeft(homes);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(homes, { recursive: true, force: true });
+      restoreTemp();
+    }
   };
+}
+
+/**
+ * The guard against a spec that leaves its HOME behind. Once every test is
+ * over, a home a worker noted whose folder is still there fails the run (an
+ * error thrown here does), named with its spec and its test, and is removed,
+ * so that a red run does not fill the disk either. A spec removes its homes
+ * after each test: `test.afterEach(removeTestHomes)` (fixture.mjs).
+ */
+async function failOnHomesLeft(records) {
+  const { noted, left } = homesLeftBehind(records);
+  if (left.length === 0) {
+    console.log(`[e2e] homes: ${noted} handed to launchSandboxed, none left behind`);
+    return;
+  }
+  const lines = [];
+  for (const { folder, spec, test } of left) {
+    let removed = 'removed now';
+    try {
+      await removeHome(folder);
+    } catch (error) {
+      removed = `not removed: ${error.message}`;
+    }
+    lines.push(`  ${spec} > ${test}: ${folder} (${removed})`);
+  }
+  throw new Error([
+    `${left.length} of the ${noted} homes handed to launchSandboxed were still there after their test:`,
+    ...lines,
+    'A spec that makes its HOME removes it after each test: test.afterEach(removeTestHomes) (e2e/fixture.mjs).',
+  ].join('\n'));
+}
+
+/**
+ * What the workers noted in `records`, one file a worker and one JSON line a
+ * home: how many folders, and the records of those still there, each folder
+ * once. A line that is no record throws: a guard that cannot read what it
+ * guards fails the run rather than pass it.
+ */
+export function homesLeftBehind(records) {
+  const byFolder = new Map();
+  for (const name of fs.readdirSync(records).sort()) {
+    if (!name.endsWith('.jsonl')) continue;
+    for (const line of fs.readFileSync(path.join(records, name), 'utf8').split('\n')) {
+      if (!line) continue;
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        record = null;
+      }
+      if (typeof record?.folder !== 'string') throw new Error(`${name}: a line that is no record of a home: ${line}`);
+      if (!byFolder.has(record.folder)) byFolder.set(record.folder, record);
+    }
+  }
+  const left = [...byFolder.values()].filter(({ folder }) => fs.lstatSync(folder, { throwIfNoEntry: false }));
+  return { noted: byFolder.size, left };
 }
 
 /**

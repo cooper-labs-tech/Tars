@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -23,11 +22,13 @@ import { DEV_URL, apiPort } from './ports.mjs';
 type Window = { usedPercentage: number; resetsAt: number } | null;
 type Api = { electronAPI: { claude: { getData(): Promise<{ accountRateLimits: Array<{ accountId: string; label: string; fiveHour: Window; sevenDay: Window }> } | null> } } };
 
+test.afterEach(removeTestHomes);
+
 test.skip(process.platform === 'win32', 'several Claude accounts are off on a Windows build until they are ported; this runs on macOS and Linux');
 
 test('the Usage page is handed each Claude account its own 5 h and weekly counters', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-account-counters-'));
+  const home = makeHome('dorothy-e2e-account-counters-');
   const dir = path.join(home, '.tars');
   const priv = path.join(home, '.tars-private');
   fs.mkdirSync(path.join(dir, 'rate-limits.d'), { recursive: true });

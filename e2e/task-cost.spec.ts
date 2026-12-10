@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -115,9 +114,11 @@ process.stdin.on('data', (data) => {
 process.stdin.resume();
 `;
 
+test.afterEach(removeTestHomes);
+
 test('a task handed on is priced under the task it was handed for, from the transcripts, through usage.tasks', async () => {
   test.setTimeout(240_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-task-cost-'));
+  const home = makeHome('dorothy-e2e-task-cost-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   const bin = path.join(home, 'bin');

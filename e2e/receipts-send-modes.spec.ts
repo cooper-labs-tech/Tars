@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -103,7 +102,7 @@ process.stdout.write('stand-in ready\n');
 `;
 
 function sandbox(prefix: string) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const home = makeHome(prefix);
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   const bin = path.join(home, 'bin');
@@ -190,6 +189,8 @@ function client(port: string, tokens: () => Record<string, string>) {
 }
 
 const count = (text: string, marker: string) => text.split(marker).length - 1;
+
+test.afterEach(removeTestHomes);
 
 test('a retried request is sent once, a reused id with another text is refused, and the send modes hold', async () => {
   test.setTimeout(300_000);

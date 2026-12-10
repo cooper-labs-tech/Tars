@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { startFakeRelay } from '../__tests__/fixtures/fake-tars-relay';
 
@@ -114,9 +113,11 @@ function seedProject(home: string) {
   return project;
 }
 
+test.afterEach(removeTestHomes);
+
 test('every start of an agent\'s CLI runs at that agent\'s own effort: window, restart, settings, wake, bot, chat, delegated task, crash', async () => {
   test.setTimeout(480_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-effort-'));
+  const home = makeHome('dorothy-e2e-effort-');
   const project = seedProject(home);
   const dir = path.join(home, '.tars');
   const bin = path.join(home, 'bin');

@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -129,13 +128,15 @@ process.stdin.resume();
 
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
+test.afterEach(removeTestHomes);
+
 test.skip(process.platform === 'win32', 'the stand-ins are typed into a POSIX shell and the sleep pass reads ps, which Windows has none of (agent-sleep.ts); on Windows the terminal is the CLI, so a CLI that dies ends its terminal (F3 is the PTY exit there). The status rules themselves read the transcript and are platform-free: __tests__/electron/services/status-truth.test.ts runs them everywhere');
 
 // Both shells, the classic one and the new interface (JeanBrasse's rule of 16/10).
 for (const newInterface of [false, true]) {
 test(`the status follows the CLI's own record, and the sleep acts on it${newInterface ? ' (new interface)' : ''}`, async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), `dorothy-e2e-status-${newInterface ? 'ni' : 'classic'}-`));
+  const home = makeHome(`dorothy-e2e-status-${newInterface ? 'ni' : 'classic'}-`);
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   const bin = path.join(home, 'bin');

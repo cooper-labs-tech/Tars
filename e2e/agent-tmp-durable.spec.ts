@@ -1,10 +1,9 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { execFileSync, spawn } from 'child_process';
-import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { launchSandboxed, recordValues, writeNodeCli, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -28,9 +27,11 @@ const shortIdOf = (id: string) => createHash('sha256').update(id).digest('hex').
 const DAY = 86_400_000;
 const LIVE_SESSION = '0f1e2d3c-4b5a-4968-8776-655443322110';
 
+test.afterEach(removeTestHomes);
+
 test("an agent's CLI gets a temporary folder under ~/.tars/tmp that outlives Tars, and the retention keeps it to 7 days", async () => {
   test.setTimeout(180_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-agent-tmp-'));
+  const home = makeHome('dorothy-e2e-agent-tmp-');
   const project = path.join(home, 'projects', 'demo');
   const dir = path.join(home, '.tars');
   const bin = path.join(home, 'bin');

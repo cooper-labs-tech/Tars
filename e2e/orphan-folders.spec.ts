@@ -1,9 +1,8 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { execFileSync, spawn } from 'child_process';
-import { launchSandboxed, recordValues } from './fixture.mjs';
+import { launchSandboxed, recordValues, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
@@ -28,9 +27,11 @@ type Api = { electronAPI: { system: {
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
+test.afterEach(removeTestHomes);
+
 test('the folders no agent owns are listed, and removed when asked, but the one a process works in', async () => {
   test.setTimeout(300_000);
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-orphans-'));
+  const home = makeHome('dorothy-e2e-orphans-');
   const project = path.join(fs.realpathSync(home), 'projects', 'tars-hermes');
   const dir = path.join(home, '.tars');
   fs.mkdirSync(project, { recursive: true });

@@ -1,8 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import { launchSandboxed, recordValues, seedSandbox } from './fixture.mjs';
+import { launchSandboxed, recordValues, seedSandbox, removeTestHomes, makeHome } from './fixture.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 import { currentUserSid, readDacls } from '../__tests__/electron/platform/read-dacl';
 
@@ -52,8 +51,10 @@ function privacyOf(file: string): string {
   return closed ? OWNER_ONLY : JSON.stringify({ file: ofFile, dir: ofDir });
 }
 
+test.afterEach(removeTestHomes);
+
 test('the Sentry token moves out of ~/.tars at the first start, and a save never writes it back', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-sentry-token-'));
+  const home = makeHome('dorothy-e2e-sentry-token-');
   seedSandbox(home);
   const settingsFile = path.join(home, '.tars', 'app-settings.json');
   const seeded = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
