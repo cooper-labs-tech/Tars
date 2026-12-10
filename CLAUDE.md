@@ -304,15 +304,20 @@ node scripts/worktree.mjs prune --dry-run      # what the cleanup would remove, 
   rebase, merge, cherry-pick or bisect in progress, the worktree of one of Tars's own agents
   (`~/.tars/agents.json`), and one holding ignored files other than rebuildable caches
   (`node_modules`, `.next`, `electron/dist`, `mcp-*/dist`...): move an e2e run directory you named in
-  a PR under `~/Documents` first. Git is never told `--force`. The branch stays, and
-  `.worktrees/.removed.log` records its head
+  a PR into the project folder under `~/.tars/project-files/` first. Git is never told `--force`.
+  The branch stays, and `.worktrees/.removed.log` records its head
 - **`prune`** runs before every `new`, so the cleanup needs no schedule. Under the same rules it
   removes a worktree whose PR is merged or closed (an hour after its HEAD last moved), one merged
   into origin/main (a day after), and one idle for 7 days. `git worktree lock --reason <why>`
   keeps one out of it
-- Delete your benches and your `.next` when you are done. Whatever must survive (briefs, reports,
-  verdicts, benches worth keeping) goes under `~/Documents/Tars-revue-2026-09-24/`: `/private/tmp`
-  is wiped at every reboot
+- **Each task sorts its files when it ends** (the maintainer's rule of 2026-12-08): delete its
+  benches, its runs and its `.next`, and keep only what someone will read or run again
+  - What a person reads (plans, briefs, reports, verdicts) goes in the Tars Vault, through the
+    vault tools, in the project's own Vault folder
+  - Working files worth keeping (benches, run directories, scripts) go in the project folder,
+    `~/.tars/project-files/<name>-<hash>/`, whose path each agent's `## How Tars works` section gives
+  - Nothing goes under `~/Documents`: iCloud can evict a file there to the cloud, and a read of it
+    then blocks. Nor under `/private/tmp`, which is wiped at every reboot
 - Never delete with a variable or a glob in the path, only a literal absolute one
 
 ---

@@ -488,7 +488,7 @@ async function blocker(ctx, entry, { save = false, exemptCaller = false } = {}) 
   const ignored = await ignoredNotCaches(ctx, entry.path);
   if (ignored.length) {
     return `it holds ignored files git would delete with it: ${ignored.join(', ')}. `
-      + 'Move what must survive (an e2e run directory under ~/Documents, say), delete the rest, then remove it';
+      + 'Move what must survive (an e2e run directory, say) into the project folder under ~/.tars/project-files/, delete the rest, then remove it';
   }
   return null;
 }
