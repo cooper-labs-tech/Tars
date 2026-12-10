@@ -312,6 +312,16 @@ dark and light, the narrowest window (1200 by 800), its states, and a notes fram
 provide. Once a feature is built, its frames join the line of its page above, and a new section joins
 `e2e/surfaces.mjs`.
 
+Tars on the phone, paired by a QR code (02/12), in a document of its own, `design/mobile.pen`: 57 root frames, the
+phone's at 390 by 844, each dark and light, and Mobile · notes. Desktop · Settings, Remote access, Pair a phone,
+· Remote access, the checks not passed, · Remote access, a phone asks to pair, · Remote access, the limit, Windows,
+· Remote access, a phone asks to pair, the limit, macOS, · Remote access, the limit, Linux, · Remote access, Linux
+without a secret service, · Remote access, import the push key, · Remote access, the push key imported; Phone · Pair,
+first open, · Pair, scan, · Pair, confirm, · Pair, waiting for approval, · Pair, paired, · Pair, refused, · Pair,
+expired; · Chats by project; · A thread at work; · An approval asked; · A question asked; · The composer;
+· Disconnected; · Revoked; · Settings; · Notifications, locked; · Inbox, · Inbox, a report and its reply, · Inbox,
+write to a project.
+
 For 2.0.4:
 - Memory, one picture (Brain links to the Vault): Memory · one picture · Settings, Memory Backends, · Brain, Backends
   (each with its light copy, Settings at the narrowest window), · states (and its light copy), · notes for the Backend.
