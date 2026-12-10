@@ -37,6 +37,47 @@ the picture link previews show. It was forked from `tars-redesign.pen` on 2026-0
 only the landing kept, and the landing frame left the first two documents in the
 same change. Draw anything for the site in `landing.pen`.
 
+`design/modern-a.pen` is a proposal, not a specification: a modern direction for the
+whole app, desktop and phone alike, square as before, with Geist, taller controls and
+tinted selection. Its first 24 root frames, each dark and light, describe no surface the
+app renders until JeanBrasse chooses it: on the desktop the Dashboard, a chat at work,
+Kanban, Settings, New agent and the pieces (type, colour, controls and their states,
+empty and loading, motion); on the phone the pairing, its confirmation, the chats, a
+thread at work, an approval and the app's settings (the screens of `mobile.pen`).
+Under them, three bolder directions, 18 frames, each with its own palette written as
+plain colours: `B Editorial` (large type, air), `C Dense` (a pro tool: rail, explorer,
+inspector) and `D Colour` (the orange as fills and blocks), each with Home, a chat at
+work, Settings and the phone's thread in dark, and Home and the phone in light.
+
+JeanBrasse chose `B Editorial` on 2026-12-04, with #719's navigation. It is drawn in full
+below the others, still as a proposal, in 27 frames whose colours are the variables
+`b-*` (dark and light): on the desktop Home, a chat at work, Projects, Kanban, Settings
+(General and Remote access), New agent and the inbox, each dark and light (rows at y 7600
+and 8600); on the phone the chats, a thread at work, an approval and the pairing (y 9700
+and 10650); then its pieces, dark and light, and its notes. They describe no surface the
+app renders until the tokens change in `src/`.
+
+Under them, from y 18400, the boards JeanBrasse validated on 2026-12-07, frozen from the
+option boards, each page dark and light (the light one a row below), 110 frames in five
+bands: the Kanban with its teams column on Linear (the board, the list, two issues,
+the filters, a cycle, a project, a new issue, empty, loading, an error, not connected), the
+same on Plane (two work items, a module and a new work item), all projects at once (the board, the list,
+a work item, empty, loading, Plane not read, Plane not connected), Settings, Integrations,
+Dictation in its nine states (a model active, nothing installed, downloading, installed and
+not active, a failed download, not enough space, Hex not running, a cloud key active, the
+microphone denied), and composer 9b in its fifteen (writing, empty, at work, the plus, the
+microphone, the model, the effort, the permission mode, the kind, @, /, a drop, listening,
+transcribing, the microphone denied). They replace the Kanban frames with Hermes's columns
+and the composer's strips. Dictation is a new section of Settings, Integrations: it goes into
+`e2e/surfaces.mjs` with the code that builds it.
+
+Under them, from y 30100, the four animations JeanBrasse picked on 2026-12-08, each at one
+moment, dark and light, 28 frames named `B · Anim`: the fast startup S1b (the mark forming,
+"Tars" set in at 0.8 s, the app taking over), the sidebar's mark M2a (0, 1 and 3 agents, an
+agent asking), the loading of six pages L2 (Home, Chats, Kanban, Usage, Vault, Settings), and
+composer 9b listening, its line carrying the voice (D3). The motion itself is not drawn: these
+are still moments of surfaces listed above, and add none.
+
 Generated against the code, not from memory. Anything removed from the app
 (ClaudeMon, Support, the 3D view, Obsidian, Automations, Scheduled Tasks,
 custom dashboard boards, the sidebar collapse) is deliberately absent.

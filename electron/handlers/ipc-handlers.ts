@@ -1,7 +1,7 @@
-import { apiListening, NOT_LISTENING } from '../core/api-listening';
+import { apiListening, notListening } from '../core/api-listening';
 import { measureFleetDisk, readFleetResources } from '../services/fleet-resources-runtime';
 import { safeGit, safeGitSync } from '../utils/safe-git';
-import { ipcMain, dialog, shell, app } from 'electron';
+import { ipcMain, dialog, app } from 'electron';
 import { stopTask, taskBannerOf } from '../services/task-banner';
 import { typeLaunchTask } from '../core/typed-task';
 import { stopAgent } from '../core/agent-stop';
@@ -16,6 +16,7 @@ import { noteWaker, publishedWaking, screenWhileAsleep, wakeAgent, wakesOnKey } 
 import { publishedWaitingOn } from '../utils/waiting-on';
 import { defaultShell } from '../utils/default-shell';
 import { openTerminal } from '../utils/open-terminal';
+import { openExternalUrl, OPENS_HTTPS } from '../utils/external-url';
 import { checkForUpdates, downloadUpdate, quitAndInstall } from '../services/update-checker';
 import { registerMemoryHandlers } from './memory-handlers';
 import { registerObsidianHandlers } from './obsidian-handlers';
@@ -402,7 +403,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
 
     console.log(`Creating PTY for agent ${id} with shell ${shell} in ${cwd}`);
     // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-    if (!(await apiListening())) throw new Error(NOT_LISTENING);
+    if (!(await apiListening())) throw notListening();
 
     // Build PATH that includes user-configured paths, nvm, and other common locations for claude
     const currentSettings = getAppSettings();
@@ -645,7 +646,7 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       // process the export before the claude command runs. Baking vars into pty.spawn()
       // guarantees they're in the process environment from the start.
       // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-      if (!(await apiListening())) throw new Error(NOT_LISTENING);
+      if (!(await apiListening())) throw notListening();
       refuseWhileQuitting('agent terminal');
       const oldPty = ptyProcesses.get(agent.ptyId!);
       if (oldPty) {
@@ -2298,10 +2299,10 @@ function registerUpdateHandlers(): void {
 
   ipcMain.handle('app:quitAndInstall', async () => quitAndInstall());
 
-  ipcMain.handle('app:openExternal', async (_event, url: string) => {
-    shell.openExternal(url);
-    return { success: true };
-  });
+  // The update's download page, from Settings and the update banner: an https: page and nothing else.
+  ipcMain.handle('app:openExternal', async (_event, url: unknown) => ({
+    success: openExternalUrl(url, OPENS_HTTPS, 'app:openExternal'),
+  }));
 }
 
 // ============== File System IPC Handlers ==============
@@ -2886,9 +2887,16 @@ function registerShellHandlers(deps: IpcHandlerDependencies): void {
     }
   });
 
-  ipcMain.handle('shell:reveal', async (_event, { path: target }: { path: string }) => {
-    if (!target || !fs.existsSync(target)) return { success: false, error: 'no such path' };
+  // "Reveal" shows a file in its folder and opens a folder, as vault:project-file:show does: opening a file hands it
+  // to its default application.
+  ipcMain.handle('shell:reveal', async (_event, { path: target }: { path: unknown }) => {
+    const found = typeof target === 'string' && target ? fs.statSync(target, { throwIfNoEntry: false }) : undefined;
+    if (!found || typeof target !== 'string') return { success: false, error: 'no such path' };
     const { shell } = await import('electron');
+    if (!found.isDirectory()) {
+      shell.showItemInFolder(target);
+      return { success: true };
+    }
     const error = await shell.openPath(target);
     return error ? { success: false, error } : { success: true };
   });

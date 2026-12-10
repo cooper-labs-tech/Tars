@@ -3004,8 +3004,33 @@ export interface ElectronAPI {
     last: () => Promise<ErrorReportsLast | null>;
   };
 
+  localApi: {
+    /**
+     * The local API's state: its phase (stopped, starting, retrying, listening, failed), and while another process
+     * holds its port, that process (`holder`: pid and name, or only its user, or null when nothing could be read).
+     * No agent starts or resumes until the phase is listening.
+     */
+    state: () => Promise<ApiServerState>;
+    /** Tries the port again once Tars gave it up (phase failed); otherwise changes nothing. Answers the state. */
+    retry: () => Promise<ApiServerState>;
+    /** Hears each change of the state. */
+    onStateChanged: (callback: (state: ApiServerState) => void) => () => void;
+  };
+
   // Platform info
   platform: string;
+}
+
+/** services/api-server.ts ApiServerState, as the window reads it. */
+export interface ApiServerState {
+  phase: 'stopped' | 'starting' | 'retrying' | 'listening' | 'failed';
+  port: number;
+  attempts: number;
+  maxAttempts: number;
+  lastError: string | null;
+  nextRetryInMs: number | null;
+  listeningSince: number | null;
+  holder: { pid: number | null; name: string | null; user: string | null } | null;
 }
 
 declare global {

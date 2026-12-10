@@ -338,11 +338,17 @@ const kanbanNoToken = [
 
 const doc = (extra = {}) => ({ id: "d1234567890", title: "Report", content: "# Report\nBody.", folder_id: "f1", author: "Lead", agent_id: "agent-lead", tags: "[\"weekly\",\"db\"]", created_at: "2026-09-24T08:00:00.000Z", updated_at: "2026-09-24T09:00:00.000Z", ...extra });
 const folder = (id, name, parent_id = null) => ({ id, name, parent_id, created_at: "2026-09-24T08:00:00.000Z", updated_at: "2026-09-24T08:00:00.000Z" });
+/** Two projects' top folders, each with an "Audits" of its own. */
+const projectTree = [folder("a1aaaaaaaa", "Alpha"), folder("a2bbbbbbbb", "Audits", "a1aaaaaaaa"), folder("b1cccccccc", "Beta"), folder("b2dddddddd", "Audits", "b1cccccccc")];
 
 const vaultAgent = [
   { name: "vault_create_document, into an existing folder", tool: "vault_create_document", args: { title: "Report", content: "Body", folder: "weekly reports", tags: ["weekly"] }, tars: [ok({ folders: [folder("f0", "Other"), folder("f1", "Weekly Reports")] }), ok({ success: true, document: doc() })] },
   { name: "vault_create_document, a new folder, no tags", tool: "vault_create_document", args: { title: "Report", content: "Body", folder: "Research" }, tars: [ok({ folders: [] }), ok({ success: true, folder: folder("f9", "Research") }), ok({ success: true, document: doc({ folder_id: "f9" }) })] },
   { name: "vault_create_document, error", tool: "vault_create_document", args: { title: "R", content: "B", folder: "X" }, tars: [fail(500, { error: "disk I/O error" })] },
+  { name: "vault_create_document, a path to an existing folder", tool: "vault_create_document", args: { title: "Report", content: "Body", folder: "Beta/Audits" }, tars: [ok({ folders: projectTree }), ok({ success: true, document: doc({ folder_id: "b2dddddddd" }) })] },
+  { name: "vault_create_document, a new folder at the end of a path", tool: "vault_create_document", args: { title: "Report", content: "Body", folder: "Alpha/Weekly" }, tars: [ok({ folders: projectTree }), ok({ success: true, folder: folder("a3eeeeeeee", "Weekly", "a1aaaaaaaa") }), ok({ success: true, document: doc({ folder_id: "a3eeeeeeee" }) })] },
+  { name: "vault_create_document, a bare name two folders carry", tool: "vault_create_document", args: { title: "Report", content: "Body", folder: "Audits" }, tars: [ok({ folders: projectTree })] },
+  { name: "vault_create_document, a folder by the 8 characters its list prints", tool: "vault_create_document", args: { title: "Report", content: "Body", folder: "b2dddddd" }, tars: [ok({ folders: projectTree }), ok({ success: true, document: doc({ folder_id: "b2dddddddd" }) })] },
   { name: "vault_update_document, every field", tool: "vault_update_document", args: { document_id: "d1", title: "T", content: "C", tags: ["t"], folder_id: "f2" }, tars: [ok({ success: true, document: doc({ title: "T" }) })] },
   { name: "vault_update_document, nothing", tool: "vault_update_document", args: { document_id: "d1" }, tars: [ok({ success: true, document: doc() })] },
   { name: "vault_update_document, error", tool: "vault_update_document", args: { document_id: "d1" }, tars: [fail(404, { error: "Document not found" })] },
@@ -365,6 +371,8 @@ const vaultAgent = [
   { name: "vault_list_folders, error", tool: "vault_list_folders", tars: [fail(500, { error: "boom" })] },
   { name: "vault_delete_folder", tool: "vault_delete_folder", args: { folder_id: "f1" }, tars: [ok({ success: true })] },
   { name: "vault_delete_folder, recursive", tool: "vault_delete_folder", args: { folder_id: "f1", recursive: true }, tars: [ok({ success: true })] },
+  { name: "vault_delete_folder, what Tars moved", tool: "vault_delete_folder", args: { folder_id: "f1" }, tars: [ok({ success: true, recursive: false, folders: 3, documentsDeleted: 0, documentsMoved: 5 })] },
+  { name: "vault_delete_folder, recursive, what Tars deleted", tool: "vault_delete_folder", args: { folder_id: "f1", recursive: true }, tars: [ok({ success: true, recursive: true, folders: 2, documentsDeleted: 1, documentsMoved: 0 })] },
   { name: "vault_delete_folder, error", tool: "vault_delete_folder", args: { folder_id: "f1" }, tars: [fail(404, { error: "Folder not found" })] },
   {
     name: "vault_search", tool: "vault_search", args: { query: "\"port 9119\" OR tunnel", limit: 3 },

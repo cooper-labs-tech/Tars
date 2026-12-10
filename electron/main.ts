@@ -16,12 +16,17 @@ import './core/compile-cache';
 // Then the guard that keeps an uncaught exception from freezing main behind
 // Electron's error box, before any other module loads (core/uncaught-guard.ts).
 import { uncaught } from './uncaught';
+// Then, before any module that starts something: a packaged build quits on a debugging switch or a changed file
+// of its own (core/packaged-guard.ts, the Audit's H2 and H3 on #591). Only the three above run before it, and none
+// starts anything; the uncaught guard is in place for it.
+import './core/packaged-guard';
 
 import { startGithubWatch } from './services/github-watch';
 import { onRelayReply, onRelayStatus, relayEnabled, relaySend, relayWasSent, startHermesRelay, tellUser } from './services/hermes-relay';
 import { startRelayRouting } from './services/hermes-relay-routing';
 import { reportsOn } from './services/event-reports';
 import { app, dialog, ipcMain, Notification, powerSaveBlocker } from 'electron';
+import { applyAppMenu } from './core/devtools-policy';
 import { endPermissionAsks } from './services/permission-asks';
 import { stopSharedMcp } from './services/mcp-shared';
 import * as fs from 'fs';
@@ -77,7 +82,8 @@ import { ptyTestMax, terminalsNearFullNote } from './core/pty-pool';
 import { readFleetResources } from './services/fleet-resources-runtime';
 
 // Services
-import { startApiServer } from './services/api-server';
+import { startApiServer, getApiServerState, apiServerEmitter } from './services/api-server';
+import { registerApiStateHandlers } from './handlers/api-state-handlers';
 import { startOpenAIBridgeServer, stopOpenAIBridgeServer } from './services/openai-bridge';
 import {
   initSlackBot,
@@ -416,7 +422,8 @@ function startDiscordBot() {
 
 // ============== API Server Initialization ==============
 
-function initApiServer() {
+/** The local API on its port: at launch, and again on the window's Retry once it gave the port up. */
+function startTarsApi() {
   startApiServer(
     getMainWindow(),
     appSettings,
@@ -433,6 +440,10 @@ function initApiServer() {
     ),
     () => appSettings
   );
+}
+
+function initApiServer() {
+  startTarsApi();
   // Loopback-only, always on: it is a no-op until a Venice or custom-vendor
   // agent's PTY is spawned with the bridge's URL baked into ANTHROPIC_BASE_URL.
   // See services/openai-bridge.ts for why this cannot just be another /api/*
@@ -618,6 +629,14 @@ app.whenReady().then(async () => {
     },
   });
   registerDiagnosticHandlers({ reports: errorReports, samplesFile: HEALTH_FILE, known: healthWords });
+  // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts).
+  registerApiStateHandlers({
+    ipc: ipcMain,
+    getState: getApiServerState,
+    retry: startTarsApi,
+    subscribe: (listener) => { apiServerEmitter.on('state', listener); },
+    send: (channel, payload) => broadcastToAllWindows(channel, payload),
+  });
   // Bound how much a crash can lose: PTY-driven fields reach disk on a timer.
   startAgentAutosave();
 
@@ -625,6 +644,8 @@ app.whenReady().then(async () => {
   setupProtocolHandler();
 
   // Create the main window
+  // A packaged build's menu, without Developer Tools (core/devtools-policy.ts).
+  applyAppMenu();
   createWindow();
   uncaught.windowOpened();
   // Two data folders (core/data-dir-move.ts): which one Tars runs on is said

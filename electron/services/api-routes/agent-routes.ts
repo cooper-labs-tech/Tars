@@ -1,4 +1,4 @@
-import { apiListening, NOT_LISTENING } from '../../core/api-listening';
+import { apiListening, notListening } from '../../core/api-listening';
 import { agentResources } from '../fleet-resources-runtime';
 import type { AgentProcess } from '../fleet-resources';
 import { hasClaudeHooks } from '../../core/end-of-turn';
@@ -189,7 +189,7 @@ async function spawnAgentSession(
   sendJson: SendJson
 ): Promise<boolean> {
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-  if (!(await apiListening())) throw new Error(NOT_LISTENING);
+  if (!(await apiListening())) throw notListening();
   // Never wider than the agent's own mode, whoever asked (modeRefusal): the one
   // place a session starts says it last, before anything is ended or spawned.
   const wider = modeRefusal(agent, opts.permissionMode);
@@ -1818,24 +1818,51 @@ function awaitTurnAndDispatch(agent: AgentStatus, opts: DispatchOpts, ctx: Route
   });
 }
 
+/** An orchestrator's "requester" or "orchestrator" when no agent is behind its current task (core/reply-target.ts, `self`). */
+const NO_REQUESTER = 'There is no agent to send it to: your current task came from the user or from Tars, not from an agent, '
+  + 'and you are your project\'s orchestrator. Answer in your turn: the user reads it in Tars. To reach them away from the window, use ask_user.';
+
 /**
- * The agent a message names (the Audit's R5): an id reaches that agent; the
- * words "requester" and "orchestrator", or the orchestrator's name, reach
- * whoever asked the caller for its current task when that is a chat's runner,
- * else the project's orchestrator (core/reply-target.ts). Answers 404 itself
- * when it names nobody. A message sent by those words is answered with where
- * it went, `deliveredTo`.
+ * The agent a message names (the Audit's R5): an id reaches that agent;
+ * "requester" reaches the agent the caller's current task came from, in any
+ * project; "orchestrator", or the orchestrator's name, reaches whoever asked
+ * the caller when that is a chat's runner of its project, else the project's
+ * orchestrator (core/reply-target.ts). Answers 404 itself when it names
+ * nobody, and 409 `no_requester` when the word would name the caller itself.
+ * A message sent by those words is answered with where it went, `deliveredTo`;
+ * `toRequester` says Tars itself chose the agent that asked, which the
+ * cross-project guard then lets through.
  */
-function messageTarget(req: RouteRequest, sendJson: SendJson): { agent: AgentStatus; reply: SendJson } | undefined {
+function messageTarget(req: RouteRequest, sendJson: SendJson): { agent: AgentStatus; reply: SendJson; toRequester: boolean } | undefined {
   const found = replyTargetOf(req.params.id, req.callerAgentId, agents);
   const agent = found ? agents.get(found.agentId) : undefined;
   if (!found || !agent) {
     sendJson({ error: 'Agent not found' }, 404);
     return undefined;
   }
-  if (found.how === 'id') return { agent, reply: sendJson };
+  if (found.how === 'self') {
+    sendJson({ error: NO_REQUESTER, code: 'no_requester' }, 409);
+    return undefined;
+  }
+  if (found.how === 'id') return { agent, reply: sendJson, toRequester: false };
   const deliveredTo = { id: agent.id, name: agent.name || agent.id, how: found.how };
-  return { agent, reply: (data, status) => sendJson(status && status >= 400 ? data : { ...(data as object), deliveredTo }, status) };
+  return {
+    agent,
+    reply: (data, status) => sendJson(status && status >= 400 ? data : { ...(data as object), deliveredTo }, status),
+    toRequester: found.how === 'requester',
+  };
+}
+
+/**
+ * The cross-project guard for a message: an answer to the agent the caller's
+ * current task came from passes, wherever that agent works. That agent opened
+ * the exchange, with its own token, and Tars chose it from the record, not the
+ * model from a listing, which is the mistake the guard is for (2.0.7: the
+ * answer of a task handed across projects needed allowCrossProject). Anything
+ * else is asked of `assertMayDriveAgent`, as before.
+ */
+function mayMessage(req: RouteRequest, target: { agent: AgentStatus; toRequester: boolean }, sendJson: SendJson): boolean {
+  return target.toRequester || assertMayDriveAgent(req, target.agent, sendJson);
 }
 
 /**
@@ -2681,7 +2708,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     const target = messageTarget(req, sendJsonToCaller);
     if (!target) return;
     const { agent, reply: sendJson } = target;
-    if (!assertMayDriveAgent(req, agent, sendJson)) return;
+    if (!mayMessage(req, target, sendJson)) return;
 
     const { message: asSent, model, permissionMode, mode: asked, reason, intent } = req.body as {
       message: string; model?: string; permissionMode?: PermissionLevel; mode?: unknown; reason?: unknown; intent?: unknown;
@@ -3013,7 +3040,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     const target = messageTarget(req, sendJsonToCaller);
     if (!target) return;
     const { agent, reply: sendJson } = target;
-    if (!assertMayDriveAgent(req, agent, sendJson)) return;
+    if (!mayMessage(req, target, sendJson)) return;
 
     const { message: asSent, mode } = req.body as { message: string; mode?: unknown };
     if (!asSent) {
