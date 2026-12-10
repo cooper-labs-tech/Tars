@@ -11,8 +11,8 @@ export const CHANGELOG: Release[] = [
     version: '2.0.8',
     date: '2026-12-10',
     updates: [
-      'The instructions Tars gives every agent no longer stall one working alone: they no longer tell it to enter plan mode, whose way out waits for your approval. It still writes its plan before its code.',
-      'An agent handed a task still goes on without asking on work it can undo, but an action its brief does not cover that deletes, publishes or reaches outside your machine (a force push, a merge, a release, a post) now goes back to its orchestrator instead of being done. It asks you no more often than before.',
+      'The instructions Tars gives every agent no longer stall one working alone: they no longer tell it to enter plan mode, whose way out waits for your approval.',
+      'An agent handed a task still goes on without asking on work it can undo, but an action its brief does not cover that deletes, publishes or reaches outside your machine (a force push, a merge, a release, a post) now goes back to whoever handed it the task instead of being done. It asks you no more often than before.',
       'Agents are told to keep in their memory what will help later sessions, and to delete a note as soon as it becomes wrong, instead of saving every correction as a standing rule.',
     ],
   },
