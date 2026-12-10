@@ -67,6 +67,11 @@ import type { Proc } from '../../../electron/services/stall-watch';
  *     same id, measured on 1.5.27), or is put to sleep when its transcript is gone, so that woken it would start anew.
  * 25. (the same, before its code) An agy agent's CLI never found under its terminal, so every pass says
  *     `no-process-table`; or a claude agent's terminal taken to run a claude because an agy runs there.
+ * 26. (the Audit's M2 on #871 at fed7c9155d, before its code) An agent whose id to resume is its own tombstone is put
+ *     to sleep. An agy agent restarted with no prompt (restartAgent, the Dashboard's or the Chat page's Restart) runs a
+ *     new conversation that agy registers only at its first prompt, so its id to resume is still the one the restart
+ *     killed. Left 30 minutes, put to sleep, then woken by the next message, it resumes that id, and Tars refuses
+ *     every post of it: its turns go unheard, and a task delegated to it never ends.
  */
 
 const NOW = Date.parse('2026-10-05T12:00:00.000Z');
@@ -282,6 +287,31 @@ describe("an Antigravity CLI agent (2.0.7)", () => {
       expect(factsOf({ ...agent, provider: 'gemini' } as AgentStatus, [], Date.now()).resumable).toBe(false);
     } finally {
       fs.rmSync(path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', id), { recursive: true, force: true });
+    }
+  });
+
+  it('26. after a restart with no prompt, its id to resume is its tombstone: not resumable, so never put to sleep on it', () => {
+    const killed = '11111111-2222-4333-8444-555555555555';
+    // What restartAgent leaves (agent-restart.ts): the killed session tombstoned, no owner yet, agy's new
+    // conversation not registered before its first prompt, so the id to resume is still the killed one.
+    const agent = {
+      id: 'ag', name: 'Gem', provider: 'antigravity', status: 'idle', projectPath: '/p', skills: [], output: [], lastActivity: '',
+      resumableSessionId: killed, lastKilledSessionId: killed, forkedFromSessionId: killed, currentSessionId: undefined,
+    } as unknown as AgentStatus;
+    const file = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', killed, '.system_generated', 'logs', 'transcript.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}\n');
+    try {
+      expect(factsOf(agent, [], Date.now()).resumable, 'woken, it would resume its tombstone').toBe(false);
+      expect(sleepRefusal(facts({ binary: 'agy', resumable: factsOf(agent, [], Date.now()).resumable }))).toBe('not-resumable');
+      // Its first prompt registers the new conversation, which is no tombstone: resumable again.
+      const registered = '22222222-3333-4444-8555-666666666666';
+      const next = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', registered, '.system_generated', 'logs', 'transcript.jsonl');
+      fs.mkdirSync(path.dirname(next), { recursive: true });
+      fs.writeFileSync(next, '{}\n');
+      expect(factsOf({ ...agent, resumableSessionId: registered, currentSessionId: registered } as AgentStatus, [], Date.now()).resumable).toBe(true);
+    } finally {
+      for (const id of [killed, '22222222-3333-4444-8555-666666666666']) fs.rmSync(path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', id), { recursive: true, force: true });
     }
   });
 });

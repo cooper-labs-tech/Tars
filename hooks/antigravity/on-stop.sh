@@ -6,6 +6,8 @@
 # transcript, in full (services/terminal-answer.ts). This says the turn ended:
 # `idle`, as Claude Code's Stop says it.
 [ -n "${DOROTHY_AGENT_ID:-}" ] || exit 0
+# Which CLI posts: agy, the hook's parent (session-start.sh says why).
+CLAUDE_PID=$PPID
 source "$(dirname "${BASH_SOURCE[0]}")/../tars-hook.sh"
 
 INPUT=$(cat)

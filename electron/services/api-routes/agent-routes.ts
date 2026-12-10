@@ -1523,6 +1523,17 @@ export interface DispatchOpts {
   task?: boolean;
 }
 
+/**
+ * A CLI whose dialogs Tars cannot see yet is typed into only at rest (the Audit's M1 on #871): agy's permission and
+ * trust dialogs are drawn for a signed-in account only, so they are not measured, and dialogOnScreen
+ * (core/terminal-mirror.ts) does not know them. A message typed into a turn while one is drawn could answer it for
+ * the user. So whatever is sent to an agy agent at work waits for its turn's end, `auto` taken as `queue`, until those
+ * dialogs are measured in a signed-in session and recognised.
+ */
+function typedOnlyAtRest(agent: Pick<AgentStatus, 'provider'>): boolean {
+  return agent.provider === 'antigravity';
+}
+
 export async function performDispatch(
   agent: AgentStatus,
   opts: DispatchOpts,
@@ -1565,6 +1576,8 @@ async function performDispatchLocked(
     return;
   }
   const taskRef = opts.onAccepted?.() || undefined;
+  // A task whose turn came opens the rest it would wait for: it never waits.
+  if (typedOnlyAtRest(agent) && !opts.turnTaken) opts = { ...opts, untilRest: true };
 
   // BUG 4 guard: kill the PTY if its cwd no longer matches the agent's
   // worktree so the spawn path below restarts it in the right directory.
@@ -3086,6 +3099,8 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       const behindWork = oneTaskQueue.mustQueue(agent.id, undefined);
       // Typed beside a run, a message is a second copy of the agent at work; the tasks in line may wait for this very message (an answer to a question), so they hold nothing here (the Audit's H-A on 9d9a7ad9).
       const runHolds = !!oneTaskQueue.busyRun(agent.id);
+      // agy's turn holds it too, as /dispatch's `queue` (typedOnlyAtRest).
+      const restHolds = !!noteBy || runHolds || typedOnlyAtRest(agent);
       if ((noCli && behindWork) || (!noCli && runHolds && !noteBy && !report)) {
         sendJson({
           error: `"${agent.name || agent.id}" is working on ${busyText(agent)}: nothing was sent. Send it with /dispatch, which waits its turn.`,
@@ -3141,12 +3156,12 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
           taskRef,
           mark: markFor(agent, req),
           // A note waits for the turn's end, as /dispatch's `queue`; a note or a report, for a run's.
-          untilRest: !!noteBy || runHolds,
+          untilRest: restHolds,
           note: !!noteBy,
         });
         if (outcome === 'refused') dropped(agent, taskRef);
         if (outcome !== 'held' && outcome !== 'refused') handedOver(!noteBy && delivered(agent, taskRef));
-        const waitsForTurn = outcome === 'held' && (!!noteBy || runHolds) && holdsMessages(agent);
+        const waitsForTurn = outcome === 'held' && restHolds && holdsMessages(agent);
         if (outcome === 'held') cancelRetell = (waitsForTurn ? retellBehindWork : retellWhileHeld)(agent, sender, Date.now());
         sendJson({
           success: true,

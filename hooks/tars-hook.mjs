@@ -465,7 +465,14 @@ async function geminiNotification(input) {
  * `$DOROTHY_AGENT_ID`, the Antigravity scripts' only name for the agent. Their hooks are agy's global ones: an agy the
  * user runs by hand runs them too, has no agent id, and posts nothing.
  */
-const agyAgent = () => env.DOROTHY_AGENT_ID || '';
+const agyAgent = () => {
+  if (!env.DOROTHY_AGENT_ID) return '';
+  // Which CLI posts (authHeader sends it as X-Tars-Cli-Pid), as the .sh set it: agy sets no CLAUDE_PID, and the hook's
+  // parent is agy itself (measured). Never one inherited: an agy started inside another agent's terminal must not pass
+  // for that terminal's CLI and take its session (the Audit's L1 on #871).
+  env.CLAUDE_PID = String(process.ppid);
+  return env.DOROTHY_AGENT_ID;
+};
 
 // antigravity/session-start.sh: a conversation's first prompt (not sent on a resume, agy 1.5.27)
 async function agySessionStart(input) {
@@ -475,7 +482,7 @@ async function agySessionStart(input) {
   const sessionId = jqRaw(input, ['conversationId']);
   appendLog(hookLog, `[${stamp()}] AGY SESSION_START hook. AGENT_ID=${agentId} SESSION_ID=${sessionId}`);
   await postJson(`${apiUrl()}/api/hooks/status`, token(),
-    JSON.stringify({ agent_id: agentId, session_id: sessionId, status: 'running', source: 'startup' }));
+    JSON.stringify({ agent_id: agentId, session_id: sessionId, status: 'running', source: 'startup', cli_pid: env.CLAUDE_PID }));
   return '';
 }
 
