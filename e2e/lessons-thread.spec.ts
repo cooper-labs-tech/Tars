@@ -175,7 +175,14 @@ test("the owner is told of the lessons in the project's inbox chat, a week at a 
       const block = read.text.split('\n\n').find((b) => b.includes(words)) ?? '';
       // The id is on the message's status line, `[typed into your terminal, <when>, id in-<n>]`, which sits above its
       // body since #713 frames each body between BODY and END: the block ends with END, not with the id.
-      return block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
+      const id = block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1];
+      if (!id) {
+        // No id on the status line fails here, by name: cited as a correction, the fallback text would be refused
+        // (lesson_no_correction), and a later assertion could take that refusal for the one it expects.
+        throw new Error(`inbox_read gave no "id in-<n>" on the status line of the message holding ${JSON.stringify(words)}: `
+          + (block ? `its block was ${JSON.stringify(block.slice(0, 400))}` : `no message holds it; inbox_read began ${JSON.stringify(read.text.slice(0, 300))}`));
+      }
+      return id;
     };
     const thread = async (project: string) => (await call(page, 'lessons', 'thread', project)) as Thread;
 

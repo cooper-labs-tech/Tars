@@ -205,7 +205,13 @@ test("the window's names and the version's migration make the default correctors
       const block = read.text.split('\n\n').find((b) => b.includes(quote)) ?? '';
       // The id is on the message's status line, `[typed into your terminal, <when>, id in-<n>]`, which sits above its
       // body since #713 frames each body between BODY and END: the block ends with END, not with the id.
-      const correction = block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1] ?? `no id in: ${read.text.slice(0, 300)}`;
+      const correction = block.match(/^\[[^\n]*, id (in-[a-z0-9-]+)\]$/m)?.[1];
+      if (!correction) {
+        // No id on the status line fails here, by name: cited as a correction, the fallback text would be refused
+        // (lesson_no_correction), and a later assertion could take that refusal for the one it expects.
+        throw new Error(`inbox_read gave no "id in-<n>" on the status line of the message holding ${JSON.stringify(quote)}: `
+          + (block ? `its block was ${JSON.stringify(block.slice(0, 400))}` : `no message holds it; inbox_read began ${JSON.stringify(read.text.slice(0, 300))}`));
+      }
       return { correction, recorded: await w2.call('lesson_record', { lesson: rule, correction, quote }) };
     };
 
