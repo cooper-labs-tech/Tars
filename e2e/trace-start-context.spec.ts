@@ -152,7 +152,9 @@ test('an ordinary traced session records the instruction files it loaded at its 
     }, { dist, ids: ended.map(s => s.session.traceId) });
     fs.writeFileSync(test.info().outputPath('traces-export.jsonl'), `${held.exported.join('\n')}\n`);
     fs.writeFileSync(test.info().outputPath('upload-previews.json'), `[${held.previews.join(',\n')}]\n`);
-    const exportedSessions = held.exported.map(l => JSON.parse(l)).filter(l => l.table === 'traces' && l.agent_id === C);
+    // The export lists the newest session first: read in the order they started.
+    const exportedSessions = held.exported.map(l => JSON.parse(l)).filter(l => l.table === 'traces' && l.agent_id === C)
+      .sort((a, b) => Number(a.started_at) - Number(b.started_at));
     keep({ outcomes: ended.map(s => s.outcome ?? null), exportedStarts: exportedSessions.map(s => s.start), exportedOutcomes: exportedSessions.map(s => s.outcome ?? null) });
     expect.soft(ended.map(s => 'load' in (s.outcome ?? {})), 'outcome.load in the store').toEqual([false, false]);
     expect.soft(exportedSessions.map(s => s.outcome?.load ?? null), 'outcome.load in the export').toEqual(exportedSessions.map(() => null));
