@@ -17,7 +17,7 @@ import {
 } from './trace-store';
 import { InterruptKeys, interruptKeyOf, type InterruptKey } from '../core/interrupt-keys';
 import { takeSessionStart } from '../core/session-start';
-import { hashedFiles, injectedEntry, instructionFilesOf, startContextOf, takePromptInjections, withInjected, type Injected, type StartContextFile, type StartPlaces } from './start-context';
+import { hashedFiles, injectedEntry, instructionFilesOf, setOpenSessionSink, startContextOf, takePromptInjections, withInjected, type Injected, type StartContextFile, type StartPlaces } from './start-context';
 import type { OneTaskQueue, QueueEvent } from '../core/one-task';
 import { liveTaskLedger } from './task-ledger';
 import { chooseGh, prStatesOfProjects, type PrState } from './github-watch';
@@ -1296,16 +1296,26 @@ function startOf(agent: AgentStatus, traceId: string, note: ReturnType<typeof ta
  */
 export function noteHookInjection(agentId: string, what: Injected, text: string): void {
   const live = liveSessionOf(agentId);
-  if (!live?.startFiles || !live.readsHookContext) return;
-  const files = withInjected(live.startFiles, injectedEntry(what, text));
-  if (files === live.startFiles) return;
+  if (live?.readsHookContext) addToStart(live, injectedEntry(what, text));
+}
+
+/** An injection added to a session's start context, once per label: whether it was added. */
+function addToStart(live: LiveSession | undefined, entry: StartContextFile): boolean {
+  if (!live?.startFiles) return false;
+  const files = withInjected(live.startFiles, entry);
+  if (files === live.startFiles) return false;
   live.startFiles = files;
   try {
     if (traceStore().setStart(live.traceId, { startContext: startContextOf(live.harness, files) })) changed();
   } catch (err) {
     console.error(`[traces] start context not recorded: ${(err as Error).message}`);
   }
+  return true;
 }
+
+// What Tars composes into a first prompt goes to the agent's traced session already open when that session takes it
+// (the window's Start spawns the terminal first), else to the next spawn (start-context.ts notePromptInjection).
+setOpenSessionSink((agentId, entry) => addToStart(liveSessionOf(agentId), entry));
 
 /** The newest traced session of an agent's terminal. */
 function liveSessionOf(agentId: string): LiveSession | undefined {

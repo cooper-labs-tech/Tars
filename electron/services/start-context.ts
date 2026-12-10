@@ -182,11 +182,27 @@ export function appendSystemPromptFileOf(args: string[] | string | undefined): s
 /** What Tars put in a first prompt before the terminal it goes to was spawned, by agent. */
 const owed = new Map<string, { at: number; entries: StartContextFile[] }>();
 
-/** Tars injects this into the prompt of the session it is about to start (agent-guide.ts guideForPrompt, the memory). */
+/**
+ * The agent's session already open, which takes an injection when it has no entry of its label yet, and says so
+ * (traces-runtime.ts): the window's Start opens the terminal before it composes the prompt.
+ */
+type OpenSessionSink = (agentId: string, entry: StartContextFile) => boolean;
+let openSession: OpenSessionSink | undefined;
+export function setOpenSessionSink(sink: OpenSessionSink | undefined): void {
+  openSession = sink;
+}
+
+/**
+ * Tars injects this into the prompt a session starts on (agent-guide.ts guideForPrompt, the memory): to the agent's
+ * session already open when it takes it, else to the next spawn of its terminal (the API's path composes the prompt
+ * before it spawns).
+ */
 export function notePromptInjection(agentId: string, what: Injected, text: string, now: number = Date.now()): void {
+  const entry = injectedEntry(what, text);
+  if (openSession?.(agentId, entry)) return;
   const held = owed.get(agentId);
   const fresh = held && now - held.at <= START_NOTE_MS ? held : { at: now, entries: [] };
-  fresh.entries = withInjected(fresh.entries, injectedEntry(what, text));
+  fresh.entries = withInjected(fresh.entries, entry);
   owed.set(agentId, fresh);
 }
 
