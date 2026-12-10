@@ -11,31 +11,60 @@
  * - `user:` the CLI's own file, named from `~`, or from its variable when that points outside the home
  *   (`user:~/.codex/AGENTS.md`, `user:$CODEX_HOME/AGENTS.md`);
  * - `tars:` what Tars has the CLI read (`tars:CLAUDE.md`, `tars:orchestrator-instructions`) or injects itself
- *   (`tars:agent-guide`, `tars:memory`, `tars:bootstrap`), hashed as Tars injects it.
+ *   (`tars:agent-guide`, `tars:memory`, `tars:bootstrap`), hashed as Tars injects it;
+ * - `#` after a label names what a file holds rather than where it is: a config key (`user:~/.codex/config.toml#developer_instructions`),
+ *   or a file another imports (`repo:QWEN.md#import-1`), so a file outside these folders is hashed without its path.
+ *
+ * A hash is the SHA-256 of the file's bytes in hex; null when the file is absent (ENOENT, ENOTDIR); `unreadable` when
+ * it is there and could not be read (a folder in its place, no permission, a config that does not parse), or for a
+ * skills or rules folder that could not be listed; `unresolved` for what a config names and Tars does not follow
+ * (opencode's `instructions`). A reader takes neither for absent.
  *
  * The files of the session's folder and of the CLI's own folder are always listed, a null hash for one that is absent;
- * a folder above the session's lists only the files it holds, so the list does not grow with the folder's depth.
+ * a folder above the session's lists only the files it holds, so the list does not grow with the folder's depth. A
+ * skill is its SKILL.md (the file the CLI reads to list it), never its folder or the files beside it.
  *
- * What each harness reads at its start, from its docs and the load window's lists (load-session.ts on the
- * feat/load-window-* branches):
- * - claude (and every provider that runs the claude binary): CLAUDE.md and CLAUDE.local.md in its folder and each one
- *   above, .claude/CLAUDE.md, the user's CLAUDE.md in its config folder (CLAUDE_CONFIG_DIR, else ~/.claude),
- *   ~/.tars/CLAUDE.md when Tars has it read (`--add-dir` with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD), and the
- *   file of `--append-system-prompt-file`, the orchestrator's instructions, the only file Tars passes there;
- * - codex: AGENTS.override.md, else AGENTS.md, in each folder from the repository's root down, and in CODEX_HOME;
- * - gemini: GEMINI.md up to the repository's root, and ~/.gemini/GEMINI.md;
- * - qwen: QWEN.md and AGENTS.md up to the repository's root, and in ~/.qwen (QWEN_HOME);
- * - pi: AGENTS.md and CLAUDE.md in its folder and each one above, and its agent folder's four;
- * - opencode: AGENTS.md and CLAUDE.md up to the repository's root, and its config folder's AGENTS.md.
- * Any other harness (amp, grok) lists none: what Tars injects is still listed.
+ * What each traced harness reads at its start, measured on 11/12 at its pinned version (HARNESS_SUPPORT,
+ * handlers/traces-handlers.ts), launched as Tars launches it on an endpoint, a marker in every candidate file
+ * (reports/start-context-instr/instr2.sh and results.txt in the project's folder):
+ * - codex 0.163.0: AGENTS.override.md, else AGENTS.md, else config.toml's project_doc_fallback_filenames, one per
+ *   folder from the repository's root to the session's; .agents/skills and .codex/skills in the same folders; in
+ *   CODEX_HOME AGENTS.override.md, else AGENTS.md, and skills/; ~/.agents/skills; config.toml's
+ *   model_instructions_file (or experimental_instructions_file) and developer_instructions. No @ import, no prompts/.
+ * - qwen-code 0.25.2: QWEN.md and AGENTS.md (or settings' context.fileName) in each folder from the repository's root
+ *   to the session's, and in ~/.qwen (QWEN_HOME), with what they import with @ inside their repository, five deep;
+ *   every .md under .qwen/rules in those folders and under ~/.qwen/rules, conditional ones too; .qwen/skills and
+ *   .agents/skills of the session's folder only, ~/.qwen/skills, ~/.agents/skills. Nothing below the session's folder.
+ * - pi 1.5.2: AGENTS.md, else CLAUDE.md, in each folder up to the filesystem's root and in its agent folder
+ *   (PI_CODING_AGENT_DIR, else ~/.pi/agent), with that folder's SYSTEM.md and APPEND_SYSTEM.md and skills/;
+ *   ~/.agents/skills. Not the project's .pi/ files, nor its skills.
+ * - opencode 1.19.6: every AGENTS.md from the session's folder to the repository's root, or every CLAUDE.md there when
+ *   there is none; its config folder's AGENTS.md, else ~/.claude/CLAUDE.md; .opencode/skills, .opencode/skill,
+ *   .agents/skills and .claude/skills in the same folders, its config folder's skills and skill, ~/.agents/skills,
+ *   ~/.claude/skills; a config's `instructions`, which Tars lists `unresolved`.
+ * Not traced (no endpoint harness), from their docs and the load window's lists, not measured: claude (and every
+ * provider on the claude binary): CLAUDE.md and CLAUDE.local.md in its folder and each one above, .claude/CLAUDE.md, the
+ * user's CLAUDE.md in its config folder (CLAUDE_CONFIG_DIR, else ~/.claude), ~/.tars/CLAUDE.md when Tars has it read
+ * (`--add-dir` with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD), and the file of `--append-system-prompt-file`, the
+ * orchestrator's instructions; gemini: GEMINI.md up to the repository's root, and ~/.gemini/GEMINI.md. Any other harness
+ * lists none: what Tars injects is still listed.
+ *
+ * Read at the terminal's spawn, before the CLI reads them: a file changed between the two, or later in the session, is
+ * not followed.
  */
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { parse as parseToml } from 'smol-toml';
 import { START_NOTE_MS } from '../core/session-start';
 
 export interface StartContextFile { path: string; sha256: string | null }
 export interface StartContext { sha256: string; files: StartContextFile[] }
+
+/** A file that is there and could not be read, or a folder that could not be listed: never absent. */
+export const UNREADABLE = 'unreadable';
+/** What a config names and Tars does not follow: never absent. */
+export const UNRESOLVED = 'unresolved';
 
 /** What Tars injects itself, by its label. */
 export const INJECTED = {
@@ -63,7 +92,20 @@ export interface StartPlaces {
 const sha256 = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
 const slashed = (p: string) => p.split(path.sep).join('/');
 
-interface Named { file: string; label: string }
+/** A file to hash, a text to hash as it is, or a state already known; each under its label. */
+interface Named { label: string; file?: string; text?: string; state?: typeof UNREADABLE | typeof UNRESOLVED }
+
+/** Whether an error means the file is not there (null), rather than there and unreadable. */
+const isAbsent = (err: unknown) => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException)?.code ?? '');
+
+/** A path's state: a file, absent, or there and not a file Tars can read (a folder, no permission). */
+function presence(file: string): 'file' | 'absent' | 'other' {
+  try {
+    return fs.statSync(file).isFile() ? 'file' : 'other';
+  } catch (err) {
+    return isAbsent(err) ? 'absent' : 'other';
+  }
+}
 
 /** A folder of the CLI's: its variable's value, or its place under the home; labelled from `~` when under the home. */
 function cliRoot(variable: string | null, fallback: string[], home: string, env: StartPlaces['env']): { dir: string; label: string } {
@@ -73,9 +115,20 @@ function cliRoot(variable: string | null, fallback: string[], home: string, env:
   const underHome = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
   return { dir, label: underHome ? slashed(path.join('~', rel)) : `$${variable}` };
 }
+type Root = ReturnType<typeof cliRoot>;
+const homeRoot = (home: string, ...parts: string[]): Root => ({ dir: path.join(home, ...parts), label: slashed(path.join('~', ...parts)) });
 
-const under = (r: { dir: string; label: string }, names: string[]): Named[] =>
+const under = (r: Root, names: string[]): Named[] =>
   names.map(n => ({ file: path.join(r.dir, n), label: `user:${r.label}/${n}` }));
+
+/**
+ * One file per folder (codex, pi): the names up to the first one there, the absent ones before it listed null, the
+ * ones after it left out (the CLI does not read them); each of them, absent, when none is there.
+ */
+function upToFirst(all: Named[]): Named[] {
+  const i = all.findIndex(n => presence(n.file!) !== 'absent');
+  return i < 0 ? all : all.slice(0, i + 1);
+}
 
 /** The repository's root above a folder (a `.git` folder or file), or null. */
 function repoRoot(cwd: string): string | null {
@@ -85,21 +138,213 @@ function repoRoot(cwd: string): string | null {
   }
 }
 
-/**
- * The project's files: each name in the session's folder, then, in each folder above up to `stop` (the filesystem's
- * root when null), those present. `oneOf`: only the first of the names present in a folder above counts (codex).
- */
-function projectFiles(cwd: string, names: string[], stop: string | null | 'root', oneOf = false): Named[] {
-  const label = (file: string) => {
-    const rel = slashed(path.relative(cwd, file));
-    return `repo:${rel}`;
-  };
-  const out: Named[] = names.map(n => ({ file: path.join(cwd, n), label: label(path.join(cwd, n)) }));
+/** The folders from the session's up to `stop` (the filesystem's root for 'root'; the session's alone for null). */
+function foldersUp(cwd: string, stop: string | null | 'root'): string[] {
+  const out = [cwd];
   if (stop === null || stop === cwd) return out;
   for (let d = path.dirname(cwd); ; d = path.dirname(d)) {
-    const present = names.map(n => path.join(d, n)).filter(f => fs.existsSync(f));
-    for (const f of oneOf ? present.slice(0, 1) : present) out.push({ file: f, label: label(f) });
+    out.push(d);
     if (d === stop || path.dirname(d) === d) break;
+  }
+  return out;
+}
+
+const repoLabel = (cwd: string, file: string) => `repo:${slashed(path.relative(cwd, file))}`;
+
+/**
+ * The project's files: each name in the session's folder, then, in each folder above up to `stop`, those present.
+ * `oneOf`: only the first of the names present in a folder counts (codex, pi), as upToFirst in the session's folder.
+ */
+function projectFiles(cwd: string, names: string[], stop: string | null | 'root', oneOf = false): Named[] {
+  const out: Named[] = [];
+  for (const d of foldersUp(cwd, stop)) {
+    const all = names.map(n => ({ file: path.join(d, n), label: repoLabel(cwd, path.join(d, n)) }));
+    if (d === cwd) out.push(...(oneOf ? upToFirst(all) : all));
+    else {
+      const there = all.filter(n => presence(n.file) !== 'absent');
+      out.push(...(oneOf ? there.slice(0, 1) : there));
+    }
+  }
+  return out;
+}
+
+/** The entries of a folder, sorted; null when it is absent; UNREADABLE when it cannot be listed. */
+function entriesOf(dir: string): fs.Dirent[] | null | typeof UNREADABLE {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  } catch (err) {
+    return isAbsent(err) ? null : UNREADABLE;
+  }
+}
+
+/** The skills of a skills folder: each sub-folder's SKILL.md (a folder without one lists nothing). */
+function skillsIn(dir: string, label: string): Named[] {
+  const entries = entriesOf(dir);
+  if (entries === null) return [];
+  if (entries === UNREADABLE) return [{ label, state: UNREADABLE }];
+  const out: Named[] = [];
+  for (const e of entries) {
+    const file = path.join(dir, e.name, 'SKILL.md');
+    if (presence(file) !== 'absent') out.push({ file, label: `${label}/${e.name}/SKILL.md` });
+  }
+  return out;
+}
+
+/** Every .md under a rules folder, sub-folders included, in sorted order. */
+function rulesIn(dir: string, label: string): Named[] {
+  const entries = entriesOf(dir);
+  if (entries === null) return [];
+  if (entries === UNREADABLE) return [{ label, state: UNREADABLE }];
+  const out: Named[] = [];
+  for (const e of entries) {
+    const file = path.join(dir, e.name);
+    let stat: fs.Stats | undefined;
+    try { stat = fs.statSync(file); } catch (err) { if (!isAbsent(err)) out.push({ label: `${label}/${e.name}`, state: UNREADABLE }); }
+    if (stat?.isDirectory()) out.push(...rulesIn(file, `${label}/${e.name}`));
+    else if (stat?.isFile() && e.name.endsWith('.md')) out.push({ file, label: `${label}/${e.name}` });
+  }
+  return out;
+}
+
+/** The project's skills folders in each folder from the session's to `stop`. */
+const projectSkills = (cwd: string, stop: string | null, folders: string[]): Named[] =>
+  foldersUp(cwd, stop).flatMap(d => folders.flatMap(f => skillsIn(path.join(d, f), repoLabel(cwd, path.join(d, f)))));
+
+const userSkills = (r: Root, folder = 'skills'): Named[] => skillsIn(path.join(r.dir, folder), `user:${r.label}/${folder}`);
+
+/** A JSON file that may hold comments (opencode.jsonc, qwen's settings): parsed, or undefined. */
+function parseJsonc(text: string): unknown {
+  try { return JSON.parse(text); } catch { /* comments, below */ }
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      const start = i;
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+      out += text.slice(start, i + 1);
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i + 2);
+      if (i < 0) return undefined;
+      i++;
+    } else out += c;
+  }
+  try { return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')); } catch { return undefined; }
+}
+
+/** A file's text; null when absent; false when it is there and cannot be read. */
+function textOf(file: string): string | null | false {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    return isAbsent(err) ? null : false;
+  }
+}
+
+/**
+ * What qwen imports with @ into a context file it loads (its findImports): an @ at the start or after a space, then
+ * a path up to the next space, starting with `.`, `/` or a letter, resolved from the importing file's folder, kept
+ * inside its repository (or its folder when it is in none), five deep, each file once. One that is not there is left.
+ */
+function qwenImports(importer: Named, seen: Set<string>, depth = 0): Named[] {
+  if (!importer.file || depth >= 5) return [];
+  const text = textOf(importer.file);
+  if (typeof text !== 'string') return [];
+  const base = path.dirname(importer.file);
+  const top = repoRoot(base) ?? base;
+  const out: Named[] = [];
+  let rank = 0;
+  for (const m of text.matchAll(/(?:^|[ \t\r\n])@([^ \t\r\n]+)/g)) {
+    const ref = m[1];
+    if (!/^[./A-Za-z]/.test(ref) || /^(file|https?):\/\//.test(ref)) continue;
+    const file = path.resolve(base, ref);
+    const rel = path.relative(top, file);
+    if (rel.startsWith('..') || path.isAbsolute(rel) || seen.has(file) || presence(file) === 'absent') continue;
+    seen.add(file);
+    const named: Named = { file, label: `${importer.label}#import-${++rank}` };
+    out.push(named, ...qwenImports(named, seen, depth + 1));
+  }
+  return out;
+}
+
+/** qwen's context file names: its settings' context.fileName (the last of user, workspace, system that sets one). */
+function qwenFileNames(cwd: string, qwenHome: Root, env: StartPlaces['env']): { names: string[]; unresolved: Named[] } {
+  let names = ['QWEN.md', 'AGENTS.md'];
+  const unresolved: Named[] = [];
+  const settings: Array<{ file: string; label: string }> = [
+    { file: path.join(qwenHome.dir, 'settings.json'), label: `user:${qwenHome.label}/settings.json` },
+    { file: path.join(cwd, '.qwen', 'settings.json'), label: 'repo:.qwen/settings.json' },
+  ];
+  const system = env.QWEN_CODE_SYSTEM_SETTINGS_PATH?.trim();
+  if (system) settings.push({ file: system, label: 'user:$QWEN_CODE_SYSTEM_SETTINGS_PATH' });
+  for (const s of settings) {
+    const text = textOf(s.file);
+    if (text === null) continue;
+    if (text === false) { unresolved.push({ label: `${s.label}#context.fileName`, state: UNREADABLE }); continue; }
+    if (!text.includes('fileName')) continue;
+    const parsed = parseJsonc(text) as { context?: { fileName?: unknown } } | undefined;
+    if (parsed === undefined) { unresolved.push({ label: `${s.label}#context.fileName`, state: UNREADABLE }); continue; }
+    const set = parsed?.context?.fileName;
+    const list = typeof set === 'string' ? [set] : Array.isArray(set) ? set.filter((n): n is string => typeof n === 'string' && n.length > 0) : [];
+    if (list.length) names = list;
+  }
+  return { names, unresolved };
+}
+
+/** codex's config.toml: its fallback names, and the instructions it names or holds, each under the config's label. */
+function codexConfig(codexHome: Root, home: string): { fallbacks: string[]; named: Named[] } {
+  const file = path.join(codexHome.dir, 'config.toml');
+  const label = `user:${codexHome.label}/config.toml`;
+  const text = textOf(file);
+  if (text === null) return { fallbacks: [], named: [] };
+  if (text === false) return { fallbacks: [], named: [{ label, state: UNREADABLE }] };
+  let config: Record<string, unknown>;
+  try {
+    config = parseToml(text) as Record<string, unknown>;
+  } catch {
+    return { fallbacks: [], named: [{ label, state: UNREADABLE }] };
+  }
+  const profiles = config.profiles as Record<string, Record<string, unknown>> | undefined;
+  const profile = typeof config.profile === 'string' ? profiles?.[config.profile] : undefined;
+  const value = (key: string) => (profile && key in profile ? profile[key] : config[key]);
+  const fallbacks = Array.isArray(value('project_doc_fallback_filenames'))
+    ? (value('project_doc_fallback_filenames') as unknown[]).filter((n): n is string => typeof n === 'string' && n.length > 0) : [];
+  const named: Named[] = [];
+  for (const key of ['model_instructions_file', 'experimental_instructions_file']) {
+    const v = value(key);
+    if (typeof v !== 'string' || !v) continue;
+    const resolved = v.startsWith('~/') ? path.join(home, v.slice(2)) : path.resolve(codexHome.dir, v);
+    named.push({ file: resolved, label: `${label}#${key}` });
+  }
+  for (const key of ['developer_instructions', 'instructions']) {
+    const v = value(key);
+    if (typeof v === 'string') named.push({ text: v, label: `${label}#${key}` });
+  }
+  return { fallbacks, named };
+}
+
+/** opencode's configs that name `instructions`: unresolved, under each config's label. */
+function opencodeInstructions(cwd: string, stop: string | null, config: Root, env: StartPlaces['env']): Named[] {
+  const candidates: Array<{ file: string; label: string }> = [];
+  for (const n of ['opencode.json', 'opencode.jsonc', 'config.json']) {
+    candidates.push({ file: path.join(config.dir, 'opencode', n), label: `user:${config.label}/opencode/${n}` });
+  }
+  for (const d of foldersUp(cwd, stop)) {
+    for (const n of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
+      const file = path.join(d, ...n.split('/'));
+      candidates.push({ file, label: repoLabel(cwd, file) });
+    }
+  }
+  const set = env.OPENCODE_CONFIG?.trim();
+  if (set) candidates.push({ file: path.resolve(set), label: 'user:$OPENCODE_CONFIG' });
+  const out: Named[] = [];
+  for (const c of candidates) {
+    const text = textOf(c.file);
+    if (text === null) continue;
+    if (text === false) out.push({ label: `${c.label}#instructions`, state: UNREADABLE });
+    else if (/"instructions"\s*:/.test(text)) out.push({ label: `${c.label}#instructions`, state: UNRESOLVED });
   }
   return out;
 }
@@ -108,6 +353,7 @@ function projectFiles(cwd: string, names: string[], stop: string | null | 'root'
 export function instructionFilesOf(p: StartPlaces): Named[] {
   const { cwd, home, env } = p;
   const upToRepo = repoRoot(cwd);
+  const agentsSkills = userSkills(homeRoot(home, '.agents'));
   switch (p.binary) {
     case 'claude': {
       const files = projectFiles(cwd, ['CLAUDE.md', 'CLAUDE.local.md'], 'root');
@@ -118,25 +364,66 @@ export function instructionFilesOf(p: StartPlaces): Named[] {
       if (appended) files.push({ file: appended, label: INJECTED.orchestrator });
       return files;
     }
-    case 'codex':
+    case 'codex': {
+      const codexHome = cliRoot('CODEX_HOME', ['.codex'], home, env);
+      const config = codexConfig(codexHome, home);
       return [
-        ...projectFiles(cwd, ['AGENTS.override.md', 'AGENTS.md'], upToRepo, true),
-        ...under(cliRoot('CODEX_HOME', ['.codex'], home, env), ['AGENTS.override.md', 'AGENTS.md']),
+        ...projectFiles(cwd, ['AGENTS.override.md', 'AGENTS.md', ...config.fallbacks], upToRepo, true),
+        ...projectSkills(cwd, upToRepo, ['.agents/skills', '.codex/skills']),
+        ...upToFirst(under(codexHome, ['AGENTS.override.md', 'AGENTS.md'])),
+        ...userSkills(codexHome),
+        ...agentsSkills,
+        ...config.named,
       ];
+    }
     case 'gemini':
       return [...projectFiles(cwd, ['GEMINI.md'], upToRepo), ...under(cliRoot(null, ['.gemini'], home, env), ['GEMINI.md'])];
-    case 'qwen':
-      return [...projectFiles(cwd, ['QWEN.md', 'AGENTS.md'], upToRepo), ...under(cliRoot('QWEN_HOME', ['.qwen'], home, env), ['QWEN.md', 'AGENTS.md'])];
-    case 'pi':
+    case 'qwen': {
+      const qwenHome = cliRoot('QWEN_HOME', ['.qwen'], home, env);
+      const { names, unresolved } = qwenFileNames(cwd, qwenHome, env);
+      const seen = new Set<string>();
+      const withImports = (files: Named[]) => {
+        for (const f of files) seen.add(path.resolve(f.file!));
+        return files.flatMap(f => [f, ...qwenImports(f, seen)]);
+      };
       return [
-        ...projectFiles(cwd, ['AGENTS.md', 'CLAUDE.md'], 'root'),
-        ...under(cliRoot('PI_CODING_AGENT_DIR', ['.pi', 'agent'], home, env), ['AGENTS.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md']),
+        ...withImports(projectFiles(cwd, names, upToRepo)),
+        ...foldersUp(cwd, upToRepo).flatMap(d => rulesIn(path.join(d, '.qwen', 'rules'), repoLabel(cwd, path.join(d, '.qwen', 'rules')))),
+        ...projectSkills(cwd, null, ['.qwen/skills', '.agents/skills']),
+        ...withImports(under(qwenHome, names)),
+        ...rulesIn(path.join(qwenHome.dir, 'rules'), `user:${qwenHome.label}/rules`),
+        ...userSkills(qwenHome),
+        ...agentsSkills,
+        ...unresolved,
       ];
+    }
+    case 'pi': {
+      const agentDir = cliRoot('PI_CODING_AGENT_DIR', ['.pi', 'agent'], home, env);
+      return [
+        ...projectFiles(cwd, ['AGENTS.md', 'CLAUDE.md'], 'root', true),
+        ...upToFirst(under(agentDir, ['AGENTS.md', 'CLAUDE.md'])),
+        ...under(agentDir, ['SYSTEM.md', 'APPEND_SYSTEM.md']),
+        ...userSkills(agentDir),
+        ...agentsSkills,
+      ];
+    }
     case 'opencode': {
       const config = cliRoot('XDG_CONFIG_HOME', ['.config'], home, env);
+      const agents = projectFiles(cwd, ['AGENTS.md'], upToRepo);
+      const anyAgents = agents.some(n => presence(n.file!) !== 'absent');
+      const globalAgents: Named = { file: path.join(config.dir, 'opencode', 'AGENTS.md'), label: `user:${config.label}/opencode/AGENTS.md` };
+      const ocConfig: Root = { dir: path.join(config.dir, 'opencode'), label: `${config.label}/opencode` };
       return [
-        ...projectFiles(cwd, ['AGENTS.md', 'CLAUDE.md'], upToRepo),
-        { file: path.join(config.dir, 'opencode', 'AGENTS.md'), label: `user:${config.label}/opencode/AGENTS.md` },
+        ...agents,
+        ...(anyAgents ? [] : projectFiles(cwd, ['CLAUDE.md'], upToRepo)),
+        ...projectSkills(cwd, upToRepo, ['.opencode/skills', '.opencode/skill', '.agents/skills', '.claude/skills']),
+        globalAgents,
+        ...(presence(globalAgents.file!) !== 'absent' ? [] : under(homeRoot(home, '.claude'), ['CLAUDE.md'])),
+        ...userSkills(ocConfig, 'skills'),
+        ...userSkills(ocConfig, 'skill'),
+        ...agentsSkills,
+        ...userSkills(homeRoot(home, '.claude')),
+        ...opencodeInstructions(cwd, upToRepo, config, env),
       ];
     }
     default:
@@ -144,12 +431,16 @@ export function instructionFilesOf(p: StartPlaces): Named[] {
   }
 }
 
-/** Each file's label and the hash of its bytes, or null when it cannot be read. */
+/** Each file's label and its hash: the hash of its bytes; null when absent; UNREADABLE when there and unreadable. */
 export function hashedFiles(named: Named[]): StartContextFile[] {
-  return named.map(({ file, label }) => {
-    let content: Buffer | undefined;
-    try { content = fs.readFileSync(file); } catch { /* absent */ }
-    return { path: label, sha256: content === undefined ? null : sha256(content) };
+  return named.map(({ file, text, state, label }) => {
+    if (state) return { path: label, sha256: state };
+    if (text !== undefined) return { path: label, sha256: sha256(Buffer.from(text, 'utf8')) };
+    try {
+      return { path: label, sha256: sha256(fs.readFileSync(file!)) };
+    } catch (err) {
+      return { path: label, sha256: isAbsent(err) ? null : UNREADABLE };
+    }
   });
 }
 

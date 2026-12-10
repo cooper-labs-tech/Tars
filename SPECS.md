@@ -311,11 +311,16 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
   back-office's 255 bytes, UTF-8, is left out of the upload whole, never cut);
 - the start also holds the instruction files the session loaded at its start (`startContext`,
   `services/start-context.ts`), in every traced session: one SHA-256 over the lot, then each file its harness reads
-  as it starts (CLAUDE.md, AGENTS.md, GEMINI.md, QWEN.md and the like, in its folder, the folders above it and the
-  CLI's own folder) by a typed label (`repo:AGENTS.md`, `user:~/.codex/AGENTS.md`), never a path of the machine, and
-  its SHA-256, null when absent; then what Tars injects at that start (`tars:agent-guide`, `tars:memory`,
-  `tars:bootstrap`, `tars:orchestrator-instructions`), hashed as Tars injects it. Read at the terminal's spawn; a file
-  changed later in the session is not followed;
+  as it starts, as measured for each traced harness at its pinned version (codex 0.163.0, qwen-code 0.25.2, pi 1.5.2,
+  opencode 1.19.6): its context files (AGENTS.md, QWEN.md, CLAUDE.md and the like, in its folder, the folders above
+  it and the CLI's own folder, one per folder where the CLI reads one), each skill's SKILL.md, qwen's rules and what
+  QWEN.md imports with @, and what codex's config.toml names or holds; each by a typed label (`repo:AGENTS.md`,
+  `user:~/.codex/AGENTS.md`, `user:~/.agents/skills/<name>/SKILL.md`, `repo:QWEN.md#import-1`), never a path of the
+  machine, and its SHA-256: null when absent, `unreadable` when it is there and could not be read, `unresolved` for
+  an opencode config's `instructions`, which Tars does not follow (a reader takes neither for absent); then what Tars
+  injects at that start (`tars:agent-guide`, `tars:memory`, `tars:bootstrap`, `tars:orchestrator-instructions`),
+  hashed as Tars injects it. Read at the terminal's spawn, before the CLI reads the files: a file changed between the
+  two, or later in the session, is not followed;
 - the outcome holds the branch, the head, held requests and errors, the requests given up while held, and the tasks
   of the task ledger the session ran, its own first: each with its id, source, parent, asker, status, queue times,
   first request and end, and `alsoIn` when the same task ran in another session. The list keeps the last 50, fewer

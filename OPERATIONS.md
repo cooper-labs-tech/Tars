@@ -1350,7 +1350,12 @@ curl -s -H "Authorization: Bearer $(cat ~/.tars-private/traces-reader-token)" \
   copies reads it and deletes them. Tombstones are kept 365 days.
 
 - `/api/traces/sessions` returns the sessions new or grown since the cursor, in the order they changed. Its filters
-  are `project`, `harness`, `model`, `endpoint`, `agent`, `from` and `to` (ms).
+  are `project`, `harness`, `model`, `endpoint`, `agent`, `from` and `to` (ms). It lists summaries: no start, no
+  outcome.
+- A session's start context is at `start.startContext`, on every path, with `start` beside `outcome` in the session's
+  record: `trace.start.startContext` in `/api/traces/sessions/<traceId>`, `start.startContext` on the export's
+  `traces` line and in the session the upload sends. Never under `outcome`. Each file's `sha256` is 64 hex, `null`
+  (absent), `unreadable` (there, not read) or `unresolved` (named by a config Tars does not follow); see SPECS.md.
 - A session's document has its trace, turns, requests (with `upstream_request_id`, the endpoint's `X-Request-Id`),
   request_messages and messages. Each turn has `workspace`: `start_head`, `end_head`, `start_tree`, `end_tree`,
   `files`, `lines_added`, `lines_removed`, `changed_lines`, `survived_lines`, `reverted` and `survival_basis`

@@ -211,7 +211,8 @@ export interface TraceStart {
   redelegatedFrom?: string;
   /**
    * What it started from (start-context.ts): the instruction files its harness loads at its start and what Tars
-   * injects at that start, each by a typed label and its SHA-256 (null when absent), and one hash over the lot. In the
+   * injects at that start, each by a typed label and its SHA-256 (null when absent, `unreadable` when there and not
+   * read, `unresolved` when a config names it and Tars does not follow), and one hash over the lot. In the
    * shape of a load session's `outcome.load.startContext`, here for every session: never under `outcome.load`.
    */
   startContext?: StartContext;
