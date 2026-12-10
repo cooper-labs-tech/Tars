@@ -1,5 +1,5 @@
 import { apiListening, notListening } from './api-listening';
-import { hasClaudeHooks } from './end-of-turn';
+import { hasClaudeHooks, typedOnlyAtRest } from './end-of-turn';
 import { keyPrintOf } from '../services/cli-keys';
 import { readAppSettingsFromDisk } from '../providers/cli-provider';
 import { agentRecovered, reportEvent } from '../services/event-reports';
@@ -18,7 +18,7 @@ import { quoted } from '../utils/reveal';
 import { hasOrchestratorPowers, rolesOnLoad } from './agent-role';
 import { holdsMessages } from './one-task';
 import { deliveryVerdict, sessionTail, taskOnRecord } from './delivery-proof';
-import { oweToFirstMessage, ptyProcesses, setDialogProbe, setCliProbe, setTurnProbe, setTurnInProgressProbe, writeProgrammaticInput, type MessageSender } from './pty-manager';
+import { oweToFirstMessage, ptyProcesses, setDialogProbe, setCliProbe, setTurnProbe, setTurnInProgressProbe, setRestOnlyProbe, writeProgrammaticInput, type MessageSender } from './pty-manager';
 import { keptSender } from '../services/agent-queues';
 import { dialogOpen, dialogShown } from './agent-launch';
 import type * as pty from 'node-pty';
@@ -113,6 +113,12 @@ export function wireDialogProbe(): void {
   });
   // The CLI's own turn, and nothing wider: what tells a message that opens a turn (pty-manager.ts, noteTurnCut).
   setTurnInProgressProbe(agentId => agents.get(agentId)?.status === 'running');
+  // A turn of a CLI whose dialogs Tars cannot see (agy's): nothing is typed into it, by any path. Its own turn, not
+  // holdsMessages: a delegated task whose turn has come holds the agent, and would wait for the very rest it opens.
+  setRestOnlyProbe(agentId => {
+    const agent = agents.get(agentId);
+    return !!agent && typedOnlyAtRest(agent) && agent.status === 'running';
+  });
 }
 
 /**

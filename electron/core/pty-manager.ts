@@ -397,6 +397,18 @@ export function setDialogProbe(probe: DialogProbe | null): void {
   dialogProbe = probe;
 }
 
+/**
+ * Whether this agent's CLI is in a turn where it may draw a dialog Tars cannot see: agy's, whose permission and trust
+ * dialogs are not measured (core/end-of-turn.ts typedOnlyAtRest). Nothing is typed into such a turn, by any path, the
+ * owner's own words included: it waits for the turn's end, as a dialog is waited out (the Audit's L6 on #871). Set by
+ * agent-manager, which knows the agents; unset, nothing waits for it.
+ */
+let restOnlyProbe: DialogProbe | null = null;
+
+export function setRestOnlyProbe(probe: DialogProbe | null): void {
+  restOnlyProbe = probe;
+}
+
 function turnRunning(agentId: string): boolean {
   try {
     return turnProbe!(agentId);
@@ -414,6 +426,19 @@ function dialogOpenIn(ptyProcess: pty.IPty, state: TerminalInput): boolean {
   } catch (err) {
     // Refusing to write is the side that cannot answer a dialog.
     console.warn('[pty] could not read whether a dialog is open, holding the message:', err);
+    return true;
+  }
+}
+
+/** Whether this terminal's CLI is in a turn where it may draw a dialog Tars cannot see (setRestOnlyProbe). */
+function unseenDialogPossibleIn(ptyProcess: pty.IPty, state: TerminalInput): boolean {
+  const agentId = state.agentId ?? terminalOwner.get(ptyProcess);
+  if (!restOnlyProbe || !agentId) return false;
+  try {
+    return restOnlyProbe(agentId);
+  } catch (err) {
+    // As for a dialog: refusing to write is the side that cannot answer one.
+    console.warn('[pty] could not read whether a turn runs where a dialog cannot be seen, holding the message:', err);
     return true;
   }
 }
@@ -956,6 +981,13 @@ function pump(ptyProcess: pty.IPty): void {
   // answer comes as a status change, not as a key in this terminal.
   if (dialogOpenIn(ptyProcess, state)) {
     noteHeld(state, 'its CLI shows a dialog, which the Enter would answer');
+    announce(ptyProcess, state);
+    state.timer = setTimeout(() => { state.timer = undefined; pump(ptyProcess); }, FIELD_PROBE_MS);
+    return;
+  }
+  // A turn where the CLI may draw a dialog Tars cannot see (agy's): every message waits for its end, whoever sent it.
+  if (unseenDialogPossibleIn(ptyProcess, state)) {
+    noteHeld(state, 'its CLI is in a turn, where it may show a dialog Tars cannot see, which the Enter would answer');
     announce(ptyProcess, state);
     state.timer = setTimeout(() => { state.timer = undefined; pump(ptyProcess); }, FIELD_PROBE_MS);
     return;
