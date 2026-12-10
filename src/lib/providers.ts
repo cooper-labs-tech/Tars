@@ -401,7 +401,8 @@ export function computeProviderAvailability(
     codex: !!paths?.codex,
     gemini: !!paths?.gemini,
     grok: !!paths?.grok,
-    qwencode: !!paths?.qwencode,
+    // By provider id, as every reader looks it up; its CLI Paths key is `qwencode`.
+    'qwen-code': !!paths?.qwencode,
     opencode: !!paths?.opencode,
     amp: !!paths?.amp,
     pi: !!paths?.pi,
