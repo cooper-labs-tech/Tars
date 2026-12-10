@@ -26,6 +26,7 @@ import { onRelayReply, onRelayStatus, relayEnabled, relaySend, relayWasSent, sta
 import { startRelayRouting } from './services/hermes-relay-routing';
 import { reportsOn } from './services/event-reports';
 import { app, dialog, ipcMain, Notification, powerSaveBlocker } from 'electron';
+import { applyAppMenu } from './core/devtools-policy';
 import { endPermissionAsks } from './services/permission-asks';
 import { stopSharedMcp } from './services/mcp-shared';
 import * as fs from 'fs';
@@ -638,6 +639,8 @@ app.whenReady().then(async () => {
   setupProtocolHandler();
 
   // Create the main window
+  // A packaged build's menu, without Developer Tools (core/devtools-policy.ts).
+  applyAppMenu();
   createWindow();
   uncaught.windowOpened();
   // Two data folders (core/data-dir-move.ts): which one Tars runs on is said

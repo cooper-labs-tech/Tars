@@ -71,6 +71,7 @@ NODE_ENV              # 'development' → load DOROTHY_DEV_URL + open DevTools; 
 DOROTHY_DEV_URL       # override the dev renderer URL (default http://localhost:3000; e2e uses :3100)
 DOROTHY_API_PORT      # override the local API port (default 31415; sandbox 31499, e2e 31498)
 DOROTHY_E2E           # '1' suppresses DevTools so screenshots are clean
+DOROTHY_E2E_PACKAGED  # under DOROTHY_E2E only: '1' gives a test build a packaged build's rule, Developer Tools off and out of the menu (core/devtools-policy.ts); it can only turn them off
 DOROTHY_TELEGRAM_API_URL # read by nothing since 2.0.5 (2.0.4's bot read it under DOROTHY_E2E); e2e/telegram-through-hermes.spec.ts still sets it, to show nothing asks its stand-in of Telegram's Bot API
 DOROTHY_HEALTH_EVERY_MS  # under DOROTHY_E2E only: how often the health samples are taken (200 ms at least; else every 5 minutes)
 DOROTHY_STATUS_EVERY_MS  # under DOROTHY_E2E only: how often a status is set against its CLI's own record (200 ms at least; else every 30 s, services/status-truth.ts)

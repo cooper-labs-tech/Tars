@@ -7,6 +7,7 @@ import { MIME_TYPES } from '../constants';
 import { localFileServes } from '../utils/window-file-access';
 import { titleBarOptions } from '../platform/desktop-shell';
 import { installEditContextMenu } from './edit-context-menu';
+import { devToolsAllowed } from './devtools-policy';
 
 // Global reference to the main window
 let mainWindow: BrowserWindow | null = null;
@@ -130,6 +131,8 @@ export function createWindow() {
     // against it, and a window that is never composited photographs blank.
     show: !e2e,
     webPreferences: {
+      // None in a packaged build, whatever asks (core/devtools-policy.ts).
+      devTools: devToolsAllowed(),
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
