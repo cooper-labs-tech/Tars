@@ -122,7 +122,7 @@ describe('an agent of Qwen Code, and the administrator\'s system settings', () =
     expect(Object.keys(s).sort()).toEqual(['agents', 'general', 'hooks', 'mcpServers', 'model', 'ui']);
     expect(s.general).toEqual({ enableAutoUpdate: false });
     const orchestrator = read(writeQwenAgentSettings('o1', { effort: 'low', systemFile: admin, orchestratorMode: true }, dataDir));
-    expect(Object.keys(orchestrator).sort()).toEqual(['general', 'hooks', 'mcpServers', 'model']);
+    expect(Object.keys(orchestrator).sort()).toEqual(['general', 'hooks', 'mcpServers', 'model', 'ui']);
     expect(Object.keys(s.mcpServers)).toEqual(['claude-mgr-orchestrator']);
   });
 
