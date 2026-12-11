@@ -2034,6 +2034,8 @@ export interface ElectronAPI {
     getVersion: () => Promise<{ version: string }>;
     /** The data folder this run uses; `notice` when two folders stood at ~/.tars and ~/.dorothy, for the window to say. */
     dataDir: () => Promise<{ dir: string; did: 'moved' | 'already' | 'kept-old' | 'both' | 'none'; notice?: string }>;
+    /** A page the main process opens in the window (the macOS menu's Settings...); returns the unsubscribe. */
+    onOpenPage?: (callback: (page: string) => void) => () => void;
   };
 
   /**

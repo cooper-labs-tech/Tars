@@ -8,6 +8,7 @@ import { localFileServes } from '../utils/window-file-access';
 import { titleBarOptions } from '../platform/desktop-shell';
 import { installEditContextMenu } from './edit-context-menu';
 import { devToolsAllowed } from './devtools-policy';
+import { showLoadFailures } from './load-failure';
 
 // Global reference to the main window
 let mainWindow: BrowserWindow | null = null;
@@ -65,6 +66,43 @@ export function resolveDevUrl(raw: string | undefined = process.env.DOROTHY_DEV_
     return DEFAULT_DEV_URL;
   }
   return raw;
+}
+
+/** Where a packaged build's window starts: the renderer's index, off the app:// protocol. */
+const PACKAGED_START_URL = 'app://-/index.html';
+
+/**
+ * The address of the app's own page: the dev server in an unpackaged build, app:// in a packaged one (isDevBuild).
+ * The window starts there, and the page shown when it does not load reloads there (core/load-failure.ts).
+ */
+export function appStartUrl(): string {
+  return isDevBuild() ? resolveDevUrl() : PACKAGED_START_URL;
+}
+
+/** An address of the app's own: app://, and in an unpackaged build the dev server's loopback origins. */
+export function isAppUrl(url: string): boolean {
+  return url.startsWith('app://') || (isDevBuild() && isLoopbackHttp(url));
+}
+
+/** The pages the main process may open in the window: the macOS menu's Settings... (core/devtools-policy.ts). */
+export type PageMainOpens = '/settings';
+
+/**
+ * Opens one of the app's pages in the main window. A window showing the app gets `app:open-page` and its router
+ * goes there (src/hooks/useOpenPageFromMain.ts), so the terminals keep their screens and every draft stays. A window
+ * still loading, or showing the page that says its page did not load, has nobody listening: it loads that page's
+ * address instead.
+ */
+export function openPageInMainWindow(page: PageMainOpens): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const contents = mainWindow.webContents;
+  if (!contents.isLoading() && isAppUrl(contents.getURL())) {
+    contents.send('app:open-page', page);
+    return;
+  }
+  contents.loadURL(new URL(`${page}/`, appStartUrl()).href).catch(() => {
+    // Said by did-fail-load, which shows the page saying so (core/load-failure.ts).
+  });
 }
 
 /**
@@ -157,26 +195,22 @@ export function createWindow() {
 
   hardenWindow(mainWindow);
 
+  // A page that does not load is said in the window, with Reload, never left
+  // blank (core/load-failure.ts).
+  const startUrl = appStartUrl();
+  showLoadFailures(mainWindow.webContents, startUrl);
+
   // Load the Next.js app. The mode comes from the build, never from NODE_ENV -
-  // see isDevBuild().
-  if (isDevBuild()) {
-    mainWindow.loadURL(resolveDevUrl());
-    if (!process.env.DOROTHY_E2E) {
-      mainWindow.webContents.openDevTools();
-    }
-  } else {
-    // In production, use the custom app:// protocol to properly serve static files
-    // This fixes issues with absolute paths like /logo.png not resolving correctly
-    mainWindow.loadURL('app://-/index.html');
+  // see isDevBuild(). In production the custom app:// protocol serves the
+  // static export, so absolute paths like /logo.png resolve. A load that fails
+  // rejects here and is shown by did-fail-load.
+  mainWindow.loadURL(startUrl).catch(() => { /* shown by showLoadFailures */ });
+  if (isDevBuild() && !process.env.DOROTHY_E2E) {
+    mainWindow.webContents.openDevTools();
   }
 
   mainWindow.on('closed', () => {
     mainWindow = null;
-  });
-
-  // Handle loading errors
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    console.error('Failed to load:', validatedURL, errorCode, errorDescription);
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -234,8 +268,7 @@ export function hardenWindow(window: BrowserWindow): void {
   // dev server, and whitelisting them in the shipped app let a link surface
   // walk the privileged renderer onto any http://localhost:PORT a user happens
   // to be running.
-  const isOurs = (url: string) =>
-    url.startsWith('app://') || (isDevBuild() && isLoopbackHttp(url));
+  const isOurs = isAppUrl;
 
   // Anything else goes to the browser when it is a web page, and nowhere when it is not (utils/external-url.ts).
   window.webContents.on('will-navigate', (event, url) => {

@@ -84,9 +84,13 @@ The renderer hot-reloads normally.
 In dev the window loads `process.env.DOROTHY_DEV_URL || 'http://localhost:3000'` and opens
 DevTools automatically (suppressed when `DOROTHY_E2E=1`). In production it loads
 `app://-/index.html` off the custom protocol, served from `<appPath>/out`, and Developer Tools
-are off in every window (`webPreferences.devTools`, `core/devtools-policy.ts`): on macOS and
-Linux its menu is Electron's default without Toggle Developer Tools or its shortcut. A test
-build takes that rule with `DOROTHY_E2E_PACKAGED=1` (`e2e/devtools-packaged.spec.ts`).
+are off in every window (`webPreferences.devTools`, `core/devtools-policy.ts`). On macOS the
+menu is Tars's own, with no Reload, Force Reload or Toggle Developer Tools in a packaged build (a
+development build adds them to View); Windows and Linux have no menu, in any build. A test
+build takes the packaged rule with `DOROTHY_E2E_PACKAGED=1` (`e2e/devtools-packaged.spec.ts`,
+`e2e/app-menu.spec.ts`). A window whose page does not load shows one line saying which address
+failed and why, with Reload, instead of staying blank (`core/load-failure.ts`); the log has
+`[window] its page did not load: <address> · <error>`.
 
 From the second launch on, the main process no longer compiles its JavaScript from source, and
 from the third the renderer does not either. The app:// scheme has Chromium's `codeCache`

@@ -10,6 +10,7 @@ import { usePathname } from 'next/navigation';
 import NewShell from '@/components/NewShell/NewShell';
 import { DataFolderNotice } from '@/components/DataFolderNotice';
 import { useNewInterface } from '@/hooks/useNewInterface';
+import { useOpenPageFromMain } from '@/hooks/useOpenPageFromMain';
 import { Splash } from '@/components/Splash';
 import { Button, BrandSpinner } from '@/components/ui';
 import { WindowsCaption } from '@/components/WindowsCaption';
@@ -194,6 +195,10 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
   // Error reports, the window's half: started only if Settings has them on
   // (src/lib/error-reports.ts); the switch starts them itself when turned on.
   useEffect(() => { void followErrorReportsSetting(window.electronAPI); }, []);
+
+  // The page the main process opens: the macOS menu's Settings... (Cmd+comma),
+  // and only a route the hook knows (src/hooks/useOpenPageFromMain.ts).
+  useOpenPageFromMain();
 
   // Initialize dark mode from localStorage on mount. Dark is the launch
   // default: only an explicit 'light' pref moves off it. The old

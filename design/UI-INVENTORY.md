@@ -4,7 +4,7 @@ Every surface the app can render today. A frame must exist for each line here;
 `npm run e2e:guard` checks the routed ones are covered by the visual suite too.
 
 The frames live in two Pencil documents, and the second is a fork of the first
-rather than a companion to it. `design/tars-redesign.pen` holds 363 root frames, 83 of them drawn and not built yet: the 72 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures and the library sheet uses the tokens, so each has its light version.
+rather than a companion to it. `design/tars-redesign.pen` holds 365 root frames, 83 of them drawn and not built yet: the 72 listed at the end, and the 11 of the Usage activity grid in their own section. Every frame but the app icon, the launch pictures, the library sheet and the two of 2.0.8 (the window's own page and the macOS menu, below: direction B's dark values written as plain colours, and macOS's own menu colours) uses the tokens, so each has its light version.
 `design/chat-design.pen` holds 72 of those, the other two hundred and eighty-seven being newer than the
 fork; the two panel history frames this document dropped with the history view;
 and the eleven frames of the Chat
@@ -256,6 +256,18 @@ Agent · Claude account (and their light copies).
 - The panel's `session` label and its fullscreen button (the arrows, turned inward in fullscreen), in the terminal panel header
 - Project tab bar (dashboard)
 - Toggle, StatusBadge/StatusDot, Field (label/input/select/textarea), Button
+- The application menu, Tars's own since 2.0.8, on macOS only: Tars (About Tars, Settings… on Cmd+comma, Services,
+  Hide Tars, Hide Others, Show All, Quit Tars), Edit, View, Window and Help, with no Reload nor Developer Tools in a
+  published build; no menu on Windows and Linux, in any build. Frame: App menu · macOS (2.0.8). The system draws it:
+  `e2e/app-menu.spec.ts` reads its items rather than a picture
+
+## The window's own page
+
+- Its page did not load (2.0.8): the mark, "Tars could not open its window.", the address and Chromium's error on one
+  line, and Reload, in place of a blank window. Frame: Window · its page did not load (2.0.8), dark only (the window's
+  theme is the renderer's, out of reach when the renderer is what failed). Not a route: a data: page the main process
+  loads (`electron/core/load-failure.ts`), so `e2e/surfaces.mjs` cannot open it; `e2e/window-load-failure.spec.ts`
+  makes a test build's page fail and photographs it
 
 ## Terminal panel
 
