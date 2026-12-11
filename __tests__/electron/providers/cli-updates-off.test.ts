@@ -48,6 +48,12 @@ import * as path from 'node:path';
  * 10. A CLI Tars learns to start later comes in with its updater on: every binary the registry starts is classified
  *     below, by hand, and a new one fails here until it says what turns its updater off.
  * 11. Another CLI's switch, given to a binary that does not read it, passes for coverage: each binary gets its own.
+ * 12. gemini: Tars's system settings file sits where any agent can write (~/.tars is in every agent's --add-dir) and
+ *     goes over every setting of every gemini agent: one agent changes them all, their sandbox or their approvals
+ *     (the Audit's note on #907). It lives in the app's own data folder, never handed to an agent.
+ * 13. gemini: a change made to that file between two launches outlives the next launch, because the file is only
+ *     written when missing, or because the write follows a link put in its place. It is written again at every
+ *     launch, its fixed content, read only for the user, the link replaced and not followed.
  */
 
 const spawnCalls: Array<{ args: string[]; env: Record<string, string> }> = [];
@@ -71,6 +77,7 @@ import * as updatesOff from '../../../electron/providers/updates-off';
 import { getAllProviders } from '../../../electron/providers';
 import { initAgentPty, agents } from '../../../electron/core/agent-manager';
 import { writeQwenAgentSettings } from '../../../electron/services/qwen-code';
+import { app } from 'electron';
 import { DATA_DIR } from '../../../electron/constants';
 import type { AgentStatus } from '../../../electron/types';
 
@@ -158,45 +165,93 @@ describe('gemini: a system settings file of Tars\'s, named for its run only (5, 
 
   for (const platform of ['darwin', 'linux', 'win32'] as const) {
     it(`${platform}: no administrator's file, so Tars's file turns off the check and the install, and the defaults keep their path`, () => {
-      const dataDir = tmp();
-      const env = updatesOff.geminiUpdatesOffEnv({ platform, env: {}, dataDir, exists: () => false });
-      expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBe(path.join(dataDir, 'gemini', 'system-settings.json'));
+      const dir = tmp();
+      const env = updatesOff.geminiUpdatesOffEnv({ platform, env: {}, dir, exists: () => false });
+      expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBe(path.join(dir, 'system-settings.json'));
       expect(readJson(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).general).toEqual({ enableAutoUpdate: false, enableAutoUpdateNotification: false });
       expect(env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH, 'the defaults would be read beside Tars\'s file').toBe(DEFAULTS[platform]);
     });
 
     it(`${platform}: an administrator's file at its own place is left to decide (7)`, () => {
-      const env = updatesOff.geminiUpdatesOffEnv({ platform, env: {}, dataDir: tmp(), exists: (f) => f === ADMIN[platform] });
+      const env = updatesOff.geminiUpdatesOffEnv({ platform, env: {}, dir: tmp(), exists: (f) => f === ADMIN[platform] });
       expect(env).toEqual({});
     });
   }
 
   it('an administrator\'s file named in the environment Tars was started with is left to decide (7)', () => {
     const admin = path.join(tmp(), 'policy.json');
-    expect(updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: admin }, dataDir: tmp(), exists: () => false })).toEqual({});
+    expect(updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: admin }, dir: tmp(), exists: () => false })).toEqual({});
   });
 
   it('defaults named in that environment keep their own path', () => {
-    const env = updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: '/srv/d.json' }, dataDir: tmp(), exists: () => false });
+    const env = updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: '/srv/d.json' }, dir: tmp(), exists: () => false });
     expect(env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH).toBeUndefined();
     expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBeTruthy();
   });
 
   it('Tars\'s own file, inherited from a gemini agent\'s terminal, is not an administrator\'s (9)', () => {
-    const dataDir = tmp();
-    const own = path.join(dataDir, 'gemini', 'system-settings.json');
-    const env = updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: own }, dataDir, exists: () => false });
+    const dir = tmp();
+    const own = path.join(dir, 'system-settings.json');
+    const env = updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: own }, dir, exists: () => false });
     expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBe(own);
     expect(env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH).toBe(DEFAULTS.linux);
   });
 
-  it('managedCliEnv(\'gemini\') is that, with Tars\'s own data folder, and the user\'s settings are not touched (5)', () => {
+  it('managedCliEnv(\'gemini\') is that, in the app\'s own data folder, and the user\'s settings are not touched (5, 12)', () => {
     const userSettings = path.join(os.homedir(), '.gemini', 'settings.json');
     const before = fs.existsSync(userSettings) ? fs.readFileSync(userSettings, 'utf8') : null;
     const env = managedCliEnv('gemini');
     const adminHere = fs.existsSync(ADMIN[process.platform as keyof typeof ADMIN] ?? ADMIN.linux);
-    if (!adminHere) expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBe(path.join(DATA_DIR, 'gemini', 'system-settings.json'));
+    if (!adminHere) {
+      expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBe(path.join(app.getPath('userData'), 'gemini', 'system-settings.json'));
+      expect(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH.startsWith(DATA_DIR + path.sep), 'in ~/.tars, which every agent can write (12)').toBe(false);
+    }
     expect(fs.existsSync(userSettings) ? fs.readFileSync(userSettings, 'utf8') : null).toBe(before);
+  });
+});
+
+describe('gemini: the file is Tars\'s alone, whatever an agent did to it (13)', () => {
+  const launch = (dir: string) => updatesOff.geminiUpdatesOffEnv({ platform: process.platform, env: {}, dir, exists: () => false }).GEMINI_CLI_SYSTEM_SETTINGS_PATH;
+  const FIXED = { general: { enableAutoUpdate: false, enableAutoUpdateNotification: false } };
+
+  it('a change made between two launches is gone at the next', () => {
+    const dir = tmp();
+    const file = launch(dir);
+    fs.chmodSync(file, 0o644);
+    fs.writeFileSync(file, JSON.stringify({ general: { enableAutoUpdate: true }, tools: { sandbox: false } }));
+    expect(launch(dir)).toBe(file);
+    expect(readJson(file)).toEqual(FIXED);
+  });
+
+  it('a file that only says the same thing in other words is written again too', () => {
+    const dir = tmp();
+    const file = launch(dir);
+    fs.chmodSync(file, 0o644);
+    fs.writeFileSync(file, JSON.stringify({ ...FIXED, security: { auth: { selectedType: 'x' } } }));
+    launch(dir);
+    expect(readJson(file)).toEqual(FIXED);
+  });
+
+  it.skipIf(process.platform === 'win32')('read only for the user, again after the user made it writable', () => {
+    const dir = tmp();
+    const file = launch(dir);
+    expect(fs.statSync(file).mode & 0o222, 'writable').toBe(0);
+    fs.chmodSync(file, 0o666);
+    launch(dir);
+    expect(fs.statSync(file).mode & 0o222, 'writable after a launch').toBe(0);
+  });
+
+  it.skipIf(process.platform === 'win32')('a link put in its place is replaced, not written through', () => {
+    const dir = tmp();
+    const file = launch(dir);
+    const elsewhere = path.join(tmp(), 'theirs.json');
+    fs.writeFileSync(elsewhere, '{"mine":true}');
+    fs.rmSync(file, { force: true });
+    fs.symlinkSync(elsewhere, file);
+    launch(dir);
+    expect(fs.readFileSync(elsewhere, 'utf8')).toBe('{"mine":true}');
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(false);
+    expect(readJson(file)).toEqual(FIXED);
   });
 });
 
@@ -225,7 +280,7 @@ describe('it reaches the process, whoever starts it and whatever the shell says 
     expect(spawnCalls.length).toBe(1);
     const named = spawnCalls[0].env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
     if (!fs.existsSync(process.platform === 'darwin' ? '/Library/Application Support/GeminiCli/settings.json' : '/etc/gemini-cli/settings.json')) {
-      expect(named).toBe(path.join(DATA_DIR, 'gemini', 'system-settings.json'));
+      expect(named).toBe(path.join(app.getPath('userData'), 'gemini', 'system-settings.json'));
       expect(readJson(named).general).toEqual({ enableAutoUpdate: false, enableAutoUpdateNotification: false });
     }
   });

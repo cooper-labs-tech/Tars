@@ -1,7 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { DATA_DIR } from '../constants';
-import { writeSharedJsonSync } from '../utils/shared-file';
+import { app } from 'electron';
 
 /**
  * What turns each CLI's own updater off, for the runs Tars starts (2.0.8).
@@ -56,9 +55,39 @@ function geminiAdministratorFile(platform: NodeJS.Platform): string {
   return '/etc/gemini-cli/settings.json';
 }
 
-/** The system settings file of Tars's that gemini agents run with. */
-export function geminiSystemSettingsFile(dataDir = DATA_DIR): string {
-  return path.join(dataDir, 'gemini', 'system-settings.json');
+/**
+ * The folder of the system settings file of Tars's that gemini agents run with: in the app's own data folder, which
+ * no agent is handed. Not under ~/.tars, which is in every agent's --add-dir: that file goes over every setting of
+ * every gemini agent, so one agent writing it would change them all, their sandbox or their approvals included (the
+ * Audit's note on #907).
+ */
+function geminiSettingsDir(): string {
+  return path.join(app.getPath('userData'), 'gemini');
+}
+
+/** What the file says, and nothing else. */
+const GEMINI_UPDATES_OFF = `${JSON.stringify({ general: { enableAutoUpdate: false, enableAutoUpdateNotification: false } }, null, 2)}\n`;
+
+/**
+ * Writes the file again, whatever is there: its fixed content, read only for the user. A change made to it between
+ * two launches is gone at the next. A link put in its place is replaced, never written through: the new file is
+ * renamed over the name, and only a file that is no link is made writable first, which a rename over it needs on
+ * Windows.
+ */
+function writeFixedFile(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tars-${process.pid}.tmp`;
+  try {
+    fs.rmSync(tmp, { force: true });
+    fs.writeFileSync(tmp, text, { mode: 0o444 });
+    fs.chmodSync(tmp, 0o444);
+    let current: fs.Stats | undefined;
+    try { current = fs.lstatSync(file); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
+    if (current && !current.isSymbolicLink()) fs.chmodSync(file, 0o644);
+    fs.renameSync(tmp, file);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 /**
@@ -71,15 +100,15 @@ export function geminiSystemSettingsFile(dataDir = DATA_DIR): string {
  * Qwen Code's (the Audit's M1 on #461). Tars's own file, inherited by a Tars started from a gemini agent's terminal,
  * is not an administrator's.
  */
-export function geminiUpdatesOffEnv({ platform = process.platform, env = process.env, dataDir = DATA_DIR, exists = fs.existsSync }: {
-  platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; dataDir?: string; exists?: (file: string) => boolean;
+export function geminiUpdatesOffEnv({ platform = process.platform, env = process.env, dir = geminiSettingsDir(), exists = fs.existsSync }: {
+  platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; dir?: string; exists?: (file: string) => boolean;
 } = {}): Record<string, string> {
-  const own = geminiSystemSettingsFile(dataDir);
+  const own = path.join(dir, 'system-settings.json');
   const named = env.GEMINI_CLI_SYSTEM_SETTINGS_PATH?.trim();
   if (named && path.resolve(named) !== path.resolve(own)) return {};
   const admin = geminiAdministratorFile(platform);
   if (exists(admin)) return {};
-  writeSharedJsonSync(own, { general: { enableAutoUpdate: false, enableAutoUpdateNotification: false } });
+  writeFixedFile(own, GEMINI_UPDATES_OFF);
   const sep = platform === 'win32' ? path.win32 : path.posix;
   return {
     GEMINI_CLI_SYSTEM_SETTINGS_PATH: own,
