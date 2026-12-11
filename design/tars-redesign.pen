@@ -841436,6 +841436,1701 @@
           ]
         }
       ]
+    },
+    {
+      "type": "frame",
+      "id": "sVZQ5",
+      "x": 30200,
+      "y": 3000,
+      "name": "Window · its page did not load (2.0.8)",
+      "theme": {
+        "mode": "dark"
+      },
+      "clip": true,
+      "width": 1600,
+      "height": 1000,
+      "fill": "#0E0E0D",
+      "layout": "none",
+      "children": [
+        {
+          "type": "frame",
+          "id": "RisvJ",
+          "x": 0,
+          "y": 0,
+          "name": "lights",
+          "height": 28,
+          "gap": 8,
+          "padding": [
+            0,
+            12
+          ],
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "C1UOrY",
+              "name": "l",
+              "width": 12,
+              "height": 12,
+              "fill": "#ff5f57"
+            },
+            {
+              "type": "frame",
+              "id": "l4bXv",
+              "name": "l",
+              "width": 12,
+              "height": 12,
+              "fill": "#febc2e"
+            },
+            {
+              "type": "frame",
+              "id": "oyx0t",
+              "name": "l",
+              "width": 12,
+              "height": 12,
+              "fill": "#28c840"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "jqCsG",
+          "x": 0,
+          "y": 0,
+          "name": "c",
+          "width": 1600,
+          "height": 1000,
+          "layout": "vertical",
+          "justifyContent": "center",
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "our0T",
+              "name": "could not open",
+              "layout": "vertical",
+              "gap": 14,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "QJwhq",
+                  "name": "mark",
+                  "width": 40,
+                  "height": 40,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "yW4gt",
+                      "x": 0,
+                      "y": 0,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "kcl9i",
+                      "x": 10.53,
+                      "y": 0,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Prrh5",
+                      "x": 21.05,
+                      "y": 0,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hypD8",
+                      "x": 31.58,
+                      "y": 0,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "VcOUy",
+                      "x": 0,
+                      "y": 10.53,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "R1LEl",
+                      "x": 10.53,
+                      "y": 10.53,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "E7G5Y7",
+                      "x": 21.05,
+                      "y": 10.53,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "kemS0",
+                      "x": 31.58,
+                      "y": 10.53,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "bB4hR",
+                      "x": 0,
+                      "y": 21.05,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "QrjWj",
+                      "x": 10.53,
+                      "y": 21.05,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "ItMlA",
+                      "x": 21.05,
+                      "y": 21.05,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Ktgcr",
+                      "x": 31.58,
+                      "y": 21.05,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "g7yZ2",
+                      "x": 0,
+                      "y": 31.58,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Vv5c8",
+                      "x": 10.53,
+                      "y": 31.58,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "W5PHV",
+                      "x": 21.05,
+                      "y": 31.58,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "bjToU",
+                      "x": 31.58,
+                      "y": 31.58,
+                      "name": "square",
+                      "fill": "#FF9E42",
+                      "width": 8.42,
+                      "height": 8.42
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "Cvn2N",
+                  "name": "t",
+                  "fill": "#F4F2EE",
+                  "content": "Tars could not open its window.",
+                  "fontFamily": "Geist",
+                  "fontSize": 18,
+                  "fontWeight": "600"
+                },
+                {
+                  "type": "text",
+                  "id": "h5d9K0",
+                  "name": "t",
+                  "fill": "#8A857D",
+                  "content": "app://-/index.html · ERR_FILE_NOT_FOUND",
+                  "fontFamily": "Geist Mono",
+                  "fontSize": 12.5,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "FGKlc",
+                  "name": "button Reload",
+                  "height": 32,
+                  "fill": "#FF9E42",
+                  "gap": 8,
+                  "padding": [
+                    0,
+                    16
+                  ],
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "UxlEY",
+                      "name": "rotate-ccw",
+                      "width": 15,
+                      "height": 15,
+                      "icon": "rotate-ccw",
+                      "library": "lucide",
+                      "fill": "#141210"
+                    },
+                    {
+                      "type": "text",
+                      "id": "d4eEh",
+                      "name": "t",
+                      "fill": "#141210",
+                      "content": "Reload",
+                      "fontFamily": "Geist",
+                      "fontSize": 13.5,
+                      "fontWeight": "500"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "jJGlH",
+      "x": 31900,
+      "y": 3000,
+      "name": "App menu · macOS (2.0.8)",
+      "theme": {
+        "mode": "dark"
+      },
+      "clip": true,
+      "width": 1600,
+      "height": 440,
+      "fill": "#0E0E0D",
+      "layout": "none",
+      "children": [
+        {
+          "type": "frame",
+          "id": "lIkWP",
+          "x": 0,
+          "y": 0,
+          "name": "menu bar",
+          "width": 1600,
+          "height": 24,
+          "fill": "#1c1c1e",
+          "gap": 4,
+          "padding": [
+            0,
+            12
+          ],
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "icon",
+              "id": "NDTIV",
+              "name": "apple",
+              "width": 13,
+              "height": 13,
+              "icon": "apple",
+              "library": "lucide",
+              "fill": "#f2f2f2"
+            },
+            {
+              "type": "frame",
+              "id": "CnvOs",
+              "name": "m Tars",
+              "height": 22,
+              "fill": "#2f6fde",
+              "gap": 8,
+              "padding": [
+                0,
+                8
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Oo4ZU",
+                  "name": "t",
+                  "fill": "#ffffff",
+                  "content": "Tars",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "600"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "dVYwa",
+              "name": "m Edit",
+              "height": 22,
+              "gap": 8,
+              "padding": [
+                0,
+                8
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "sxNFu",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Edit",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "YXdtJ",
+              "name": "m View",
+              "height": 22,
+              "gap": 8,
+              "padding": [
+                0,
+                8
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Ew5vh",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "View",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "jKQmc",
+              "name": "m Window",
+              "height": 22,
+              "gap": 8,
+              "padding": [
+                0,
+                8
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "e41siB",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Window",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "uOlXM",
+              "name": "m Help",
+              "height": 22,
+              "gap": 8,
+              "padding": [
+                0,
+                8
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "cgVDG",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Help",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "j3xkem",
+              "name": "sp",
+              "width": "fill_container",
+              "height": 1
+            },
+            {
+              "type": "text",
+              "id": "k4Bk06",
+              "name": "t",
+              "fill": "#f2f2f2",
+              "content": "Thu 11 Dec  09:12",
+              "fontFamily": "Geist",
+              "fontSize": 13,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "iFmAN",
+          "x": 30,
+          "y": 24,
+          "name": "Tars menu",
+          "fill": "#2a2a2c",
+          "stroke": "#3a3a3c",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 2,
+          "padding": 5,
+          "children": [
+            {
+              "type": "frame",
+              "id": "mGlDA",
+              "name": "i About Tars",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "M2PmR",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "About Tars",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "fNixF",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "BwWHW",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "ky8Nb",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "UG26o",
+              "name": "i Settings…",
+              "width": 240,
+              "height": 24,
+              "fill": "#2f6fde",
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "m7Pkc",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Settings…",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "pfdxY",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "JdHYi",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘,",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "b6XZl",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "o1lkVb",
+              "name": "i Services",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "P7tgd",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Services",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "KUBX9",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "LUB8I",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "›",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "H3zjMs",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "cC96o",
+              "name": "i Hide Tars",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "DrJiX",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Hide Tars",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "f9tX2",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "NVzD9",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘H",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "s8AZu",
+              "name": "i Hide Others",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "CwFar",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Hide Others",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "cMhWV",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "ZBHys",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌥⌘H",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "IkDJg",
+              "name": "i Show All",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "OIkhT",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Show All",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "CUl6c",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "ScrPo",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "tcgqR",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "e6pkz",
+              "name": "i Quit Tars",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "i0BH75",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Quit Tars",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "w3xhRz",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "H0vRoQ",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘Q",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "U6o3nx",
+          "x": 292,
+          "y": 24,
+          "name": "Edit menu",
+          "fill": "#2a2a2c",
+          "stroke": "#3a3a3c",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 2,
+          "padding": 5,
+          "children": [
+            {
+              "type": "frame",
+              "id": "cQgmN",
+              "name": "i Undo",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "R7FjO",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Undo",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "kJ8wF",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "OpyZP",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘Z",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "P7iIjO",
+              "name": "i Redo",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "O2DOC",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Redo",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "AHfbf",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "K0bTwD",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⇧⌘Z",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "MeoI2",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "cwWgO",
+              "name": "i Cut",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "rwGBQ",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Cut",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "t5b5nX",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "Gq5T5",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘X",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "g8HOr",
+              "name": "i Copy",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "zPPE0",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Copy",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "d4hkMl",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "Y7V74Y",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘C",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "dECUw",
+              "name": "i Paste",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "P4vx9",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Paste",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "c8zQAD",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "KknpR",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘V",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "vDehX",
+              "name": "i Paste and Match Style",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "zrZ8K",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Paste and Match Style",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "PkLn7",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "Z0KiJL",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌥⇧⌘V",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "kjBpO",
+              "name": "i Delete",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "sadmI",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Delete",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "W9TPjw",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "UGtYf",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "GEczB",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "t3jlP2",
+              "name": "i Select All",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "HJup8",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Select All",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "qc7dd",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "yLjyi",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘A",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Q07rKn",
+          "x": 554,
+          "y": 24,
+          "name": "View menu",
+          "fill": "#2a2a2c",
+          "stroke": "#3a3a3c",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 2,
+          "padding": 5,
+          "children": [
+            {
+              "type": "frame",
+              "id": "qn5LB",
+              "name": "i Actual Size",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "XKyBu",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Actual Size",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "WLOpN",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "Watr4",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘0",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "hPDBd",
+              "name": "i Zoom In",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "LCIAZ",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Zoom In",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "S4ZRc",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "pUAjz",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘+",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "vFEm9",
+              "name": "i Zoom Out",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "V8gi0",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Zoom Out",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "P9gC5",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "mhyLF",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘-",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Kn3c5",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "gO4At",
+              "name": "i Enter Full Screen",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "CtHVk",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Enter Full Screen",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "LRCY6",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "Aez8T",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌃⌘F",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "UCShL",
+          "x": 816,
+          "y": 24,
+          "name": "Window menu",
+          "fill": "#2a2a2c",
+          "stroke": "#3a3a3c",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 2,
+          "padding": 5,
+          "children": [
+            {
+              "type": "frame",
+              "id": "vcgdH",
+              "name": "i Minimize",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Z3R2d",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Minimize",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "xicOH",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "uE7Lh",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘M",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "zxaVx",
+              "name": "i Zoom",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "bg1KL",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Zoom",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "O294K",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "iPu6C",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "unD4c",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "lSfTQ",
+              "name": "i Close Window",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "T6g087",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Close Window",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "k4oXY",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "LJYvG",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "content": "⌘W",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "w1oDr",
+              "name": "sep",
+              "width": 240,
+              "height": 1,
+              "fill": "#3a3a3c"
+            },
+            {
+              "type": "frame",
+              "id": "ThNW5",
+              "name": "i Bring All to Front",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "CNROT",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Bring All to Front",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "nKYpD",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "rdfhN",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "EhkcJ",
+          "x": 1078,
+          "y": 24,
+          "name": "Help menu",
+          "fill": "#2a2a2c",
+          "stroke": "#3a3a3c",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 2,
+          "padding": 5,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Cnf4F",
+              "name": "i Tars on GitHub",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "oZIB7",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Tars on GitHub",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "KAeNQ",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "j2EaM",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "llfL5",
+              "name": "i Report an Issue",
+              "width": 240,
+              "height": 24,
+              "gap": 8,
+              "padding": [
+                0,
+                12
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "m4acu8",
+                  "name": "t",
+                  "fill": "#f2f2f2",
+                  "content": "Report an Issue",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "fM8AX",
+                  "name": "sp",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "poWKS",
+                  "name": "t",
+                  "fill": "#9a9a9a",
+                  "fontFamily": "Geist",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "yfeQm",
+          "x": 30,
+          "y": 400,
+          "name": "t",
+          "fill": "#8A857D",
+          "textGrowth": "fixed-width",
+          "width": 1540,
+          "content": "A published build. A development build adds Reload, Force Reload and Toggle Developer Tools under View. Windows and Linux: no menu, in any build.",
+          "fontFamily": "Geist",
+          "fontSize": 13,
+          "fontWeight": "normal"
+        }
+      ]
     }
   ],
   "themes": {

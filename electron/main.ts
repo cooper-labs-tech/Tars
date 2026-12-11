@@ -36,7 +36,7 @@ import * as path from 'path';
 import type { AppSettings, AgentStatus } from './types';
 
 // Constants
-import { APP_SETTINGS_FILE, API_PORT, API_TOKEN_FILE, DATA_DIR, DATA_DIR_MOVE, DATA_DIR_REWRITTEN, KANBAN_FILE, PRIVATE_DIR, dataPath } from './constants';
+import { APP_SETTINGS_FILE, API_PORT, API_TOKEN_FILE, DATA_DIR, DATA_DIR_MOVE, DATA_DIR_REWRITTEN, GITHUB_REPO, KANBAN_FILE, PRIVATE_DIR, dataPath } from './constants';
 import { timeIpcHandlers, startHealthMonitor, pageOf, ipcChannels } from './services/health/monitor';
 import { readSamples, onlyKnown, type Vocabulary } from './services/health/samples';
 import { APP_PAGES } from './services/health/pages';
@@ -52,8 +52,10 @@ import {
   getMainWindow,
   isDevBuild,
   revealMainWindow,
+  openPageInMainWindow,
 } from './core/window-manager';
 import { claimSingleInstance, installDesktopShell } from './core/desktop-lifecycle';
+import { openExternalUrl, OPENS_HTTPS } from './utils/external-url';
 
 import {
   agents,
@@ -658,8 +660,16 @@ app.whenReady().then(async () => {
   setupProtocolHandler();
 
   // Create the main window
-  // A packaged build's menu, without Developer Tools (core/devtools-policy.ts).
-  applyAppMenu();
+  // Tars's menu on macOS, none on Windows and Linux (core/devtools-policy.ts).
+  applyAppMenu({
+    openSettings: () => {
+      remakeMainWindow();
+      getMainWindow()?.show();
+      openPageInMainWindow('/settings');
+    },
+    openRepository: () => { openExternalUrl(`https://github.com/${GITHUB_REPO}`, OPENS_HTTPS, 'the Help menu'); },
+    reportIssue: () => { openExternalUrl(`https://github.com/${GITHUB_REPO}/issues/new`, OPENS_HTTPS, 'the Help menu'); },
+  });
   createWindow();
   uncaught.windowOpened();
   // Two data folders (core/data-dir-move.ts): which one Tars runs on is said

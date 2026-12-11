@@ -7,6 +7,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'When Tars cannot load its own window, the window is no longer left blank: one line says which address failed and why, with a Reload button that loads Tars again.',
+      'On Mac, Tars has its own menu: Settings opens from it and with Cmd+comma, Help leads to Tars on GitHub and to its issue page, and the version you download has no Reload or Developer Tools in it.',
+      'On Linux, Tars no longer shows a menu bar, as on Windows: its shortcuts, Ctrl+W and Ctrl+R among them, are keys the terminals use.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
