@@ -64,6 +64,12 @@ type View = { id: string; name: string; baseUrl: string; keySet: boolean; approv
 type Api = { electronAPI: Record<string, Record<string, (...a: unknown[]) => Promise<unknown>>> };
 const lines = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) as Array<{ method?: string; url?: string; headers?: Record<string, string> }>;
 
+
+/** The share switch's line, on and off with an address, as UploadView.tsx says it (the Audit's M1 on #896, and the
+ * owner's answer of 11/12: training follows sharing; off says only what it turns off). */
+const SHARE_ON = 'On. Sessions of the agents and projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.';
+const SHARE_OFF = 'Off. No session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.';
+
 test('the traces window: an endpoint added with its key never shown back, plain http, a moved address approved, the upload consent and its preview, closed models off by default', async () => {
   test.setTimeout(6 * 60_000);
   const home = fs.mkdtempSync('/tmp/dorothy-e2e-traces-window-');
@@ -260,7 +266,7 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     await expect.soft(share, 'the switch with no address').toBeDisabled();
     await address.fill('http://127.0.0.1:9/traces');
     await address.press('Enter');
-    await expect(page.getByText('Off. Nothing leaves this computer.', { exact: true }), 'the address typed is kept and saved').toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(SHARE_OFF, { exact: true }), 'the address typed is kept and saved').toBeVisible({ timeout: 15_000 });
     await expect(share, 'the switch, once an address is set').toBeEnabled({ timeout: 15_000 });
     await app.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers;
@@ -282,13 +288,13 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     expect.soft(doc, "the endpoint's address").not.toContain(standin.baseUrl);
     expect.soft(doc, 'what was masked').toMatch(/<(SECRET|HOME)_\d+>/);
     await share.click();
-    await expect(page.getByText('On. The sessions of the projects you opt in go to your back-office.', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(SHARE_ON, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect.soft(share, 'the switch on').toBeChecked();
     const consented = await api<{ uploadConsentAt?: string }>('traces', 'settings');
     await stepShot(page, '6-share-on');
     await address.fill('http://127.0.0.1:9/elsewhere');
     await address.press('Enter');
-    await expect(page.getByText('Off. Nothing leaves this computer.', { exact: true }), 'a new address turns sharing off').toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(SHARE_OFF, { exact: true }), 'a new address turns sharing off').toBeVisible({ timeout: 15_000 });
     const afterNewAddress = await api<{ uploadConsentAt?: string; uploadUrl?: string }>('traces', 'settings');
     keep({ consented, afterNewAddress });
     expect.soft(typeof consented.uploadConsentAt, 'the consent given').toBe('string');
@@ -348,7 +354,7 @@ test('the traces window: an endpoint added with its key never shown back, plain 
     expect.soft(consentFailed.box, "Electron's or the system's words under the switch").not.toMatch(/Error invoking remote method|ENOSPC|\.\./);
     await stepShot(page, '6c0-consent-failed');
     await share.click();
-    await expect(page.getByText('On. The sessions of the projects you opt in go to your back-office.', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(SHARE_ON, { exact: true })).toBeVisible({ timeout: 15_000 });
     // The pass main runs every 5 minutes, run now.
     const pass = await app.evaluate((_e, dist) => process.mainModule!.require(`${dist}/services/traces-runtime.js`).traceUploader().runOnce(), dist);
     const registered = await until(() => api<UploadState>('traces', 'uploadState'), s => s.registered === true, 15_000);
