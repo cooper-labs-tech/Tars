@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'The CLIs Tars starts no longer update themselves from an agent\'s terminal: Gemini, OpenCode, Pi, Grok and Amp now start with their own updater off, as Claude Code and Qwen Code already did, so a task Tars types can never answer an update screen, and nothing gets installed into your global packages behind your back. Updating a CLI stays yours, from your own terminal.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
