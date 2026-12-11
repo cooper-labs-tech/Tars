@@ -1,5 +1,6 @@
 import type { ElectronAPI } from '@/types/electron';
 import type { StatusTone } from '@/components/ui';
+import { ciBranch } from '@/lib/project-setup';
 
 /**
  * What the first run and New team say from main's answers (2.0.7, PR 584's channels; frame `First run (2.0.7) ·
@@ -138,7 +139,8 @@ export function setupItems(f: SetupFacts): SetupLine[] {
     });
   }
   if ('preview' in f.ci) {
-    lines.push({ step: 'ci', label: `A CI workflow for GitHub: ${f.ci.preview.checks.join(', ')} on each pull request.`, checked: true, seeIt: f.ci.preview.content });
+    const into = ciBranch(f.ci.preview.content);
+    lines.push({ step: 'ci', label: `A CI workflow for GitHub: ${f.ci.preview.checks.join(', ')} on each pull request${into ? ` into ${into}` : ''}.`, checked: true, seeIt: f.ci.preview.content });
   }
   if (!f.claudeMd.exists) {
     lines.push({ step: 'claudeMd', label: 'A short CLAUDE.md: the checks, each agent\'s area, and how a change is delivered.', checked: true, seeIt: f.claudeMd.preview });

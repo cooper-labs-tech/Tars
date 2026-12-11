@@ -21,10 +21,15 @@ function inProject(file: string, projectPath: string): string {
   return file.startsWith(root + '/') || file.startsWith(root + '\\') ? file.slice(root.length + 1) : file;
 }
 
+/** The branch a CI workflow's pull requests go into, read from the workflow itself; none when it names none. */
+export function ciBranch(content: string): string | undefined {
+  return /pull_request:\s*\n\s*branches:\s*\[([^\]]+)\]/.exec(content)?.[1]?.trim() || undefined;
+}
+
 /** The CI offer: its checks and the branch its pull requests go into; what the project has; or main's reason. */
 export function ciLine(ci: Offer['ci'], projectPath: string): OfferLine {
   if (ci.state === 'offer') {
-    const branch = /pull_request:\s*\n\s*branches:\s*\[([^\]]+)\]/.exec(ci.content)?.[1]?.trim();
+    const branch = ciBranch(ci.content);
     return { tone: 'waiting', text: `A CI workflow for GitHub: ${ci.checks.join(', ')} on each pull request${branch ? ` into ${branch}` : ''}.`, offer: true };
   }
   if (ci.state === 'present') return { tone: 'running', text: `Has a CI workflow: ${inProject(ci.path, projectPath)}`, offer: false };
