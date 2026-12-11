@@ -7,6 +7,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Agents can publish a page with a seventh MCP server, artifacts: an HTML file, or a folder with its CSS, JavaScript and images. Every version is kept; only the agent that published it can change it; its project\'s agents can read it, and another project\'s cannot. Tars keeps them in a folder of its own that no agent is handed, and checks each file before showing it. The window does not show them yet.',
+      'A published page runs walled off from Tars and from the network: it fetches nothing, not even its own files, cannot leave its page, open a window, download or use a permission, and no call into Tars answers it. Tested with a page that tries every way out it can, WebRTC over UDP and over TCP included: no request, no packet and no connection it made reached anything outside.',
+      'Only Tars\'s own window and its tray panel can call into Tars: any other page Tars shows is refused on every call.',
+      'A link that leaves Tars\'s window opens in your browser only when it is a web address (http or https), or in your mail app when it is a mail link; a file:, smb: or other link is refused instead of being handed to the system.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
@@ -44,10 +55,6 @@ export const CHANGELOG: Release[] = [
       'A new setting lets Claude in Chrome act with no question at all, for every agent of every project: off unless you turn it on, it takes away the safety review Claude Code gives each browser action (SECURITY.md says what it opens). Until Settings has a switch: quit Tars, write { "chromeActsWithoutAsking": true } into ~/.tars-private/owner-switches.json, start Tars again.',
       'Ask in terminal on a chat\'s page now opens the orchestrator\'s window on its terminal, where Claude Code\'s own dialog waits for your answer. The chat\'s page shows no terminal, so the question seemed to vanish.',
       'A worker agent no longer takes messages other sessions on the computer send it, and no longer has the tools to message them, on Claude Code and the providers that run it, Codex and Qwen Code. Orchestrators keep what their CLI and your own settings give them. And Tars no longer types into the dialog in which Claude Code holds such a message.',
-      'Agents can publish a page with a seventh MCP server, artifacts: an HTML file, or a folder with its CSS, JavaScript and images. Every version is kept; only the agent that published it can change it; its project\'s agents can read it, and another project\'s cannot. Tars keeps them in a folder of its own that no agent is handed, and checks each file before showing it. The window does not show them yet.',
-      'A published page runs walled off from Tars and from the network: it fetches nothing, not even its own files, cannot leave its page, open a window, download or use a permission, and no call into Tars answers it. Tested with a page that tries every way out it can, WebRTC over UDP and over TCP included: no request, no packet and no connection it made reached anything outside.',
-      'Only Tars\'s own window and its tray panel can call into Tars: any other page Tars shows is refused on every call.',
-      'A link that leaves Tars\'s window opens in your browser only when it is a web address (http or https), or in your mail app when it is a mail link; a file:, smb: or other link is refused instead of being handed to the system.',
     ],
   },
   {
