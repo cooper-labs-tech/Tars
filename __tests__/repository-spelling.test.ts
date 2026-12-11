@@ -4,7 +4,7 @@ import * as path from 'path';
 
 /**
  * The repository's address, spelled once everywhere it is shipped (QA's gate of
- * #349, the move from JeanBrasse/Tars to cooper-labs-tech/Tars on 2026-10-07).
+ * #349, the move from JeanBrasse/Tars to cooper-labs-tech/Tars on 2026-10-07, then to usetars/tars on 2026-12-10).
  * Read from the files on disk, never through an import a test could mock:
  * update-checker.test.ts mocks GITHUB_REPO with its own value, and a GITHUB_REPO
  * put back to the old owner passed the whole suite.
@@ -20,6 +20,17 @@ import * as path from 'path';
  *    spelling after a move, or another case of the same one.
  * 5. A file moves or a constant is renamed, and the test reads nothing: it must
  *    fail then, not pass on an empty list.
+ *
+ * Written before the move to usetars/tars (2026-12-10), which 1 to 5 would not
+ * have caught in full:
+ * 6. A document a contributor or an agent acts on (README, SPECS, OPERATIONS,
+ *    SECURITY, CLAUDE.md, the landing's README) still sends them to an older
+ *    owner: a link, a `gh ... --repo <owner>/Tars`, a `gh api repos/<owner>/Tars`.
+ *    The redirect hides it until somebody creates a repository at the old name,
+ *    and then the command reaches that one. A document that says where the
+ *    repository used to be (`moved from JeanBrasse/Tars`) names no link and no
+ *    command, and stays as written.
+ * 7. A document is renamed or loses its last address, and 6 reads nothing.
  */
 
 const ROOT = path.resolve(__dirname, '..');
@@ -61,6 +72,15 @@ const TEXT = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.sh', '.py', '.yaml', '.yml
 /** github.com/<owner>/Tars, raw.githubusercontent.com/<owner>/Tars and api.github.com/repos/<owner>/Tars, any case. */
 const TARS_LINK = /(?:github|githubusercontent)\.com\/(?:repos\/)?([\w.-]+\/tars)\b/gi;
 
+/** The documents whose addresses somebody follows or runs. */
+const DOCUMENTS = ['README.md', 'SPECS.md', 'OPERATIONS.md', 'SECURITY.md', 'CLAUDE.md', 'landing/README.md'];
+
+/**
+ * A repository a command names: `--repo <owner>/Tars`, `-R <owner>/Tars`, and a
+ * `gh api repos/<owner>/Tars/...` path (one not already a link, which TARS_LINK reads).
+ */
+const TARS_COMMAND = /(?:--repo[ =]|-R |(?<![\w.]\.com\/)\brepos\/)([\w.-]+\/tars)\b/gi;
+
 describe("the repository's address, one spelling", () => {
   it('1. the update check and electron-updater name the same repository', () => {
     const repo = published();
@@ -90,5 +110,18 @@ describe("the repository's address, one spelling", () => {
     // release page, the privacy policy, the landing's three, the plugin's two.
     expect(links.length, 'fewer Tars links than the move rewrote').toBeGreaterThanOrEqual(7);
     expect(links.filter(l => l.repo !== repo), `links to another spelling than ${repo}`).toEqual([]);
+  });
+
+  it('6, 7. every link and command to a Tars repository in the documents is the same one', () => {
+    const repo = published();
+    const found: Array<{ file: string; repo: string }> = [];
+    for (const file of DOCUMENTS) {
+      const text = read(file);
+      for (const m of [...text.matchAll(TARS_LINK), ...text.matchAll(TARS_COMMAND)]) found.push({ file, repo: m[1] });
+    }
+    // Six when this was written: CLAUDE.md's Repo line and its gh release list,
+    // README's two release links and its fork link, OPERATIONS's gh api runs.
+    expect(found.length, 'fewer addresses than the documents held').toBeGreaterThanOrEqual(6);
+    expect(found.filter(f => f.repo !== repo), `addresses of another spelling than ${repo}`).toEqual([]);
   });
 });

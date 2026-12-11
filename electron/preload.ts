@@ -112,12 +112,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('agent:stop', id, reason),
     remove: (id: string) =>
       ipcRenderer.invoke('agent:remove', id),
-    answerPermission: (id: string, decision: 'allow' | 'deny' | 'ask', reason?: string) =>
-      ipcRenderer.invoke('agent:answerPermission', id, decision, reason),
+    answerPermission: (id: string, decision: 'allow' | 'deny' | 'ask', reason?: string, fingerprint?: string) =>
+      ipcRenderer.invoke('agent:answerPermission', id, decision, reason, fingerprint),
+    permissionQuestion: (id: string) =>
+      ipcRenderer.invoke('agent:permissionQuestion', id),
     sendInput: (params: { id: string; input: string }) =>
       ipcRenderer.invoke('agent:input', params),
     wake: (id: string) =>
       ipcRenderer.invoke('agent:wake', id),
+    setFirstTask: (params: { id: string; task: string | null }) =>
+      ipcRenderer.invoke('agent:set-first-task', params),
+    inbox: (id: string) =>
+      ipcRenderer.invoke('agent:inbox', id),
     resize: (params: { id: string; cols: number; rows: number }) =>
       ipcRenderer.invoke('agent:resize', params),
     setSecondaryProject: (params: { id: string; secondaryProjectPath: string | null }) =>
@@ -466,6 +472,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('secrets:set', field, value),
   },
 
+  // The owner's switch, Claude in Chrome acts without asking (2.0.7): its own channel, kept in ~/.tars-private.
+  chromeWithoutAsking: {
+    get: () =>
+      ipcRenderer.invoke('chromeWithoutAsking:get'),
+    set: (on: boolean) =>
+      ipcRenderer.invoke('chromeWithoutAsking:set', on),
+  },
+
   appSettings: {
     get: () =>
       ipcRenderer.invoke('app:getSettings'),
@@ -576,6 +590,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('project:search-files', { root, query }),
     searchContent: (root: string, query: string) =>
       ipcRenderer.invoke('project:search-content', { root, query }),
+    // The first run (2.0.7, handlers/first-run-handlers.ts): made a repository, and what PR delivery still lacks
+    gitInit: (projectPath: string) =>
+      ipcRenderer.invoke('project:git-init', projectPath),
+    readiness: (projectPath: string) =>
+      ipcRenderer.invoke('project:readiness', projectPath),
   },
 
   shell: {
@@ -621,6 +640,41 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('template:export', ids),
     import: (payload: unknown) =>
       ipcRenderer.invoke('template:import', payload),
+  },
+
+  // The lessons agents draw from their corrections (electron/handlers/lessons-handlers.ts): the owner's acts, window only.
+  lessons: {
+    list: () =>
+      ipcRenderer.invoke('lessons:list'),
+    promote: (id: string) =>
+      ipcRenderer.invoke('lessons:promote', id),
+    withdraw: (id: string) =>
+      ipcRenderer.invoke('lessons:withdraw', id),
+    correctors: (projectPath: string) =>
+      ipcRenderer.invoke('lessons:correctors', projectPath),
+    setCorrectors: (projectPath: string, ids: string[]) =>
+      ipcRenderer.invoke('lessons:correctors:set', projectPath, ids),
+    // What the window shows in a project's inbox chat: the notices of refusals and the weekly summaries.
+    thread: (projectPath: string) =>
+      ipcRenderer.invoke('lessons:thread', projectPath),
+    // A refused lesson that looks like an agent being steered, at once (lessonNoticeAtOnce).
+    onNotice: (callback: (notice: unknown) => void) => {
+      const listener = (_: unknown, notice: unknown) => callback(notice);
+      ipcRenderer.on('lessons:notice', listener);
+      return () => ipcRenderer.removeListener('lessons:notice', listener);
+    },
+    // A project's weekly summary, as it is made.
+    onSummary: (callback: (summary: unknown) => void) => {
+      const listener = (_: unknown, summary: unknown) => callback(summary);
+      ipcRenderer.on('lessons:summary', listener);
+      return () => ipcRenderer.removeListener('lessons:summary', listener);
+    },
+    // A project's thread changed since it was told (the phone's answer came): read it again.
+    onChanged: (callback: (change: unknown) => void) => {
+      const listener = (_: unknown, change: unknown) => callback(change);
+      ipcRenderer.on('lessons:changed', listener);
+      return () => ipcRenderer.removeListener('lessons:changed', listener);
+    },
   },
 
   // Hermes integration (remote scheduler wiring)
@@ -748,6 +802,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('teamTemplate:create', input),
     delete: (id: string) =>
       ipcRenderer.invoke('teamTemplate:delete', id),
+  },
+
+  // What a project is offered so that the owner's workflow runs there (handlers/project-setup-handlers.ts): its CI
+  // workflow and its CLAUDE.md, written only on the owner's yes, and one permission level for its whole team.
+  projectSetup: {
+    offer: (projectPath: string) => ipcRenderer.invoke('project:setupOffer', projectPath),
+    writeCi: (projectPath: string) => ipcRenderer.invoke('project:writeCi', projectPath),
+    writeClaudeMd: (projectPath: string) => ipcRenderer.invoke('project:writeClaudeMd', projectPath),
+    setTeamPermissionMode: (projectPath: string, permissionMode: string) =>
+      ipcRenderer.invoke('project:setTeamPermissionMode', { projectPath, permissionMode }),
+  },
+
+  // A team deployed whole or not at all, its orchestrator started last (2.0.7, handlers/first-run-handlers.ts)
+  teams: {
+    deploy: (params: Record<string, unknown>) =>
+      ipcRenderer.invoke('teams:deploy', params),
   },
 
   // The heavy-run slot for the whole machine (services/heavy-slot.ts): who holds it, who waits and why, and the
@@ -1059,6 +1129,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Whether Tars keeps the computer awake now, and per which setting (2.0.5, services/keep-awake.ts).
   keepAwake: {
     state: () => ipcRenderer.invoke('keepAwake:state'),
+  },
+
+  // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts). Not `api`:
+  // no-shared-token-in-renderer.test.ts keeps that name out, since api.getToken() handed pages the shared token.
+  localApi: {
+    state: () => ipcRenderer.invoke('localApi:state'),
+    retry: () => ipcRenderer.invoke('localApi:retry'),
+    onStateChanged: (callback: (state: unknown) => void) => {
+      const listener = (_: unknown, state: unknown) => callback(state);
+      ipcRenderer.on('localApi:state-changed', listener);
+      return () => ipcRenderer.removeListener('localApi:state-changed', listener);
+    },
   },
 
   // Artifacts (A1 of the artifacts plan): what agents publish; a page is shown in a view over the rectangle given.

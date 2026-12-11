@@ -8,17 +8,27 @@
  *
  * The API server tells it its phase (services/api-server.ts): a module of its own, so the core can wait on it without
  * importing the server and everything the server imports.
+ *
+ * And the process holding the port, once the server found it (services/port-holder.ts): a refusal names it, so the
+ * agent's card and the window say who to quit (the Audit's sign-off of the design review's chapter 1). Its failures:
+ * __tests__/electron/core/port-held-refusal.test.ts.
  */
+import { API_PORT } from '../constants';
+import { holderSentence, type PortHolder } from '../services/port-holder';
 
 type Phase = 'stopped' | 'starting' | 'retrying' | 'listening' | 'failed';
 
 let phase: Phase = 'stopped';
+let holder: PortHolder | null = null;
 const waiters = new Set<() => void>();
 
 const decided = (p: Phase): boolean | undefined => (p === 'listening' || p === 'stopped' ? true : p === 'failed' ? false : undefined);
 
-export function noteApiPhase(next: Phase): void {
+export function noteApiPhase(next: Phase, heldBy?: PortHolder | null): void {
   phase = next;
+  // Forgotten once Tars listens; kept across a phase change that does not say (undefined).
+  if (next === 'listening') holder = null;
+  else if (heldBy !== undefined) holder = heldBy;
   if (decided(phase) === undefined) return;
   for (const w of [...waiters]) w();
 }
@@ -37,5 +47,20 @@ export function apiListening(): Promise<boolean> {
   });
 }
 
-/** Thrown by a start refused because Tars gave its port up: its agents could not call it back anyway. */
-export const NOT_LISTENING = 'Tars is not listening on its port (another process holds it), so no agent starts: its token would go to that process';
+/** How a refusal's words begin: what tells this reason from any other on an agent (core/no-terminal.ts). */
+export const PORT_HELD_HEAD = 'Tars cannot use its port';
+
+/** A start refused because Tars gave its port up: its agents could not call it back anyway, and their token would go
+ * to the process holding it. Its words name that process. */
+export class PortNotOurs extends Error {
+  readonly code = 'port_held' as const;
+  constructor(readonly holder: PortHolder | null) {
+    super(holderSentence(holder, API_PORT));
+    this.name = 'PortNotOurs';
+  }
+}
+
+/** The refusal for a start now, naming the holder last found. */
+export function notListening(): PortNotOurs {
+  return new PortNotOurs(holder);
+}

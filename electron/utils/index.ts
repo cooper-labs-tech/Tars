@@ -13,12 +13,12 @@ export function setMainWindow(window: BrowserWindow | null) {
   mainWindow = window;
 }
 
+/**
+ * The window's own code, served on app://. Inside the archive since the Audit's H2 on #591: the asar integrity fuse
+ * then covers it, which it did not while out/ was unpacked. Electron reads inside an archive as from a folder.
+ */
 export function getAppBasePath(): string {
-  let appPath = app.getAppPath();
-  if (appPath.includes('app.asar')) {
-    appPath = appPath.replace('app.asar', 'app.asar.unpacked');
-  }
-  return path.join(appPath, 'out');
+  return path.join(app.getAppPath(), 'out');
 }
 
 export function ensureDataDir() {
@@ -42,7 +42,7 @@ export function ensureDataDir() {
  * is the repository, so Tars's own two hundred and fifty lines of development
  * rules were handed to every agent in every unrelated project: draw the frame
  * in design/tars-redesign.pen first, never touch electron/, open the pull
- * request against cooper-labs-tech/Tars, run npm run e2e:guard before calling it
+ * request against usetars/tars, run npm run e2e:guard before calling it
  * done. Reading it was not even useful for Tars itself, where an agent already
  * loads that file natively as its project instructions.
  *

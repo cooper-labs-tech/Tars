@@ -21,7 +21,7 @@ import { ARTIFACT_CSP, ARTIFACT_SCHEME, artifactResponse, navigationAllowed, req
  *   sockets pass no request allowlist and no CSP rule, and with no proxy, disable_non_proxied_udp still let WebRTC
  *   reach a TURN server over TCP (the Audit's B1 on #854: 2 connections, 1,914 bytes, to a canary). Through the dead
  *   proxy they reach nothing; with SOCKS5 a TURN host's name is handed to the proxy, never looked up. It holds
- *   against the page, not against a process of the account that would listen on that port (SECURITY.md §9);
+ *   against the page, not against a process of the account that would listen on that port (SECURITY.md §12);
  * - webPreferences: sandbox, context isolation, no Node, no webview tag, and no preload in A1 (the comment picker's
  *   comes with A2). No app IPC channel answers this view (core/ipc.ts).
  *
