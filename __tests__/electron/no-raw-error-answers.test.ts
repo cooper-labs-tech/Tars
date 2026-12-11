@@ -1,0 +1,146 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { rawErrorUses, scanTree } from '../../scripts/raw-error-flow.mjs';
+
+/**
+ * No error's own text leaves main: main answers through electron/utils/answer-error.ts, which logs the error and
+ * answers Tars's sentence. The rule is a flow (scripts/raw-error-flow.mjs): an error, or a child's stderr, or anything made from one, may reach only
+ * console.*, answerError, errorCode, reportHandledError, an instanceof or a comparison, or a rethrow of the same value.
+ * The uses not migrated yet are in no-raw-error-answers.allow.json, keyed by file and line text, with their count.
+ *
+ * How it fails, written before the scanner:
+ * 1. A new use leaves main at a place the list does not hold: the window, the API or Telegram shows a path, a code or
+ *    a file's start again.
+ * 2. A use is migrated and the list keeps it: the list never shrinks, and a new use later takes its place unseen.
+ *    Every count is exact, and an entry that matches nothing fails.
+ * 3. It misses a form or a flow:`.message`, `?.message`, `as`, brackets, `String()`, a template,
+ *    `toString()`, `+`, `JSON.stringify()`, git's `.stderr`; a catch binding of any name, a `.catch` or an error
+ *    listener's parameter (destructured too), `.then`'s rejection handler, the first parameter of a child process's or
+ *    an fs callback, whatever their name, a helper's `err`, a node callback's `stderr`, a stream's stderr text; an
+ *    alias (`const`, or a `let` assigned in the catch), a stored property, a pushed list, an error's code shown, the
+ *    bare error handed to a helper, a concise arrow body, answerError's own sentence holding it (found by a mutant);
+ *    the error emitted under an event other than 'error'; a method call whose answer is only tested (a send).
+ * 4. A Refusal carries what it must not:an error's text in a hole, or a path of Tars's own (a
+ *    `*_FILE`, `*_DIR` or `*_PATH` constant, homedir(), getPath()), or a name made from one.
+ * 5. It counts what shows nothing: a log line (and a helper called inside one), answerError, errorCode,
+ *    reportHandledError, an instanceof, a code compared, a message tested, a helper (a function called by its name)
+ *    whose answer is only tested, a rethrow or a return of the same error (`Object.assign(err, ...)` included), the
+ *    error emitted as 'error', a value `.then` hands on, a parameter `e` of any other callback, a `.message` that is
+ *    not an error's, a child's stdout read on purpose, a parameter named `error` typed as a code, a Refusal holding
+ *    what the person typed. Or, fixed, it lets one through beside them: a branch that shows the text, an error
+ *    rebuilt around it.
+ * 6. It reads nothing and passes:a folder moved, a file it cannot parse. It counts the files it
+ *    reads, and fails loudly. It reads all of electron/ but the two boundaries that are there to take an error
+ *    whole: electron/utils/answer-error.ts and electron/services/error-reports/ (which strips the words itself).
+ *
+ * Known limits, each planted and pinned as missed, so that closing one shows: an allSettled result's `.reason`
+ * (Tars's own results name a field `reason` too), and a child's stdout read on a failure path (`if (r.status !== 0)
+ * throw ... r.stdout`), which needs the branch's sense; a success path's stdout is data.
+ */
+
+const ROOT = join(__dirname, '..', '..');
+const ALLOW_FILE = join(__dirname, 'no-raw-error-answers.allow.json');
+const key = (use: { file: string; text: string }) => `${use.file} | ${use.text}`;
+
+describe('no error\'s own text leaves main', () => {
+  it('1, 2, 6. the uses on the tree are exactly the ones listed, which may only shrink', () => {
+    const allowed: Record<string, number> = JSON.parse(readFileSync(ALLOW_FILE, 'utf-8'));
+    const { uses, files } = scanTree(ROOT, ['electron']);
+    expect(files, 'the main process files read').toBeGreaterThanOrEqual(300);
+    const counts: Record<string, number> = {};
+    for (const use of uses) counts[key(use)] = (counts[key(use)] ?? 0) + 1;
+    const added = Object.entries(counts).filter(([k, n]) => n > (allowed[k] ?? 0)).map(([k, n]) => `${k}: ${n} (listed ${allowed[k] ?? 0})`);
+    expect(added, `an error's text leaves main outside answerError (electron/utils/answer-error.ts):\n${added.join('\n')}`).toEqual([]);
+    const stale = Object.entries(allowed).filter(([k, n]) => (counts[k] ?? 0) < n).map(([k, n]) => `${k}: listed ${n}, found ${counts[k] ?? 0}`);
+    expect(stale, `migrated uses still listed: lower or remove them in ${ALLOW_FILE}:\n${stale.join('\n')}`).toEqual([]);
+  });
+
+  it('6. a folder it cannot find, or a file it cannot parse, fails loudly', () => {
+    expect(() => scanTree(ROOT, ['electron/no-such-folder'])).toThrow();
+    expect(() => rawErrorUses("ipcMain.handle('z', async () => { return { error: String(err) ", 'broken.ts')).toThrow(/could not be parsed/);
+  });
+
+  const CATCH = (body: string) => `ipcMain.handle('x:a', async () => { try { await f(); } catch (err) { ${body} } });`;
+  const COUNTED: Array<[string, string]> = [
+    ['err.message answered', CATCH("return { error: err instanceof Error ? err.message : 'no' };")],
+    ['err?.message', CATCH('return { error: (err as Error | undefined)?.message };')],
+    ['(e as Error).message sent', "ipcMain.on('x:a', () => { try { f(); } catch (e) { send({ error: (e as Error).message }); } });"],
+    ['err[\'message\']', CATCH("return { error: (err as Record<string, string>)['message'] };")],
+    ['String(err)', CATCH('return { success: false, error: String(err) };')],
+    ['a template thrown', CATCH('throw new Error(`could not go (${err})`);')],
+    ['toString()', CATCH('return { error: (err as Error).toString() };')],
+    ['a concatenation', CATCH("return { error: 'Failed: ' + err };")],
+    ['JSON.stringify(err)', CATCH('return { error: JSON.stringify(err) };')],
+    ['git\'s stderr', CATCH("return { error: String((err as { stderr?: unknown }).stderr ?? '') };")],
+    ['a catch binding of any name', "ipcMain.handle('x:a', async () => { try { await f(); } catch (failure) { return { error: (failure as Error).message }; } });"],
+    ['a .catch parameter', "ipcMain.handle('x:a', async () => { f().catch((problem) => send({ kind: 'done', error: (problem as Error).message })); });"],
+    ['an error listener', "ipcMain.handle('x:a', async () => new Promise((resolve) => { req.on('error', (err: Error) => resolve({ success: false, error: err.message })); }));"],
+    ['a helper\'s err parameter', 'function failure(err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) }; }'],
+    ['an arrow helper', 'const refusing = (call: () => void) => { try { call(); } catch (err) { return { error: String(err) }; } };'],
+    ['a node callback\'s stderr', "execFile('git', args, (err, stdout, stderr) => { if (err) return done({ error: stderr }); done({ out: stdout }); });"],
+    ['a stream\'s stderr text', "let stderr = ''; child.stderr.on('data', (d) => { stderr += d; }); child.on('close', () => reject(new Error(stderr)));"],
+    ['a const alias', CATCH("const why = (err as Error).message.split('\\n')[0]; return { error: why };")],
+    ['an alias of a child\'s output', "const r = spawnSync(bin, ['status']); const why = (r.stderr || r.stdout).toString().split('\\n')[0]; throw new Error(`The CLI did not answer: ${why}`);"],
+    ['a let assigned in the catch', "let problem: string | null = null; try { f(); } catch (err) { problem = (err as Error).message; } if (problem) throw new Error(`${problem} Nothing was moved.`);"],
+    ['a stored property', CATCH('state.lastError = (err as Error).message;')],
+    ['a pushed list', CATCH('errors.push(`${name}: ${(err as Error).message}`);')],
+    ['an error\'s code shown', CATCH('return { error: `not saved (${(err as NodeJS.ErrnoException).code})` };')],
+    ['the bare error handed to a helper', CATCH('return failure(err);')],
+    ['a concise arrow body', 'const text = f().catch((err) => (err as Error).message);'],
+    ['a Refusal with an error\'s text', CATCH('throw new Refusal(`Done, but the folder could not be moved (${err}).`);')],
+    ['a Refusal holding a path of Tars\'s own', 'if (!list) throw new Refusal(`${PROJECTS_FILE} holds no list.`);'],
+    ['a Refusal holding the home folder',"throw new Refusal(`Nothing was found in ${path.join(os.homedir(), '.tars')}.`);"],
+    ['a branch beside a tested helper', CATCH("return refused(err) ? 'Tars could not do it.' : (err as Error).message;")],
+    ['an error\'s text in answerError\'s own sentence', CATCH("return { success: false, ...answerError('x', err, `Tars could not do it (${(err as Error).message}).`) };")],
+    ['an error handed up with words of its own', "function explain(err: unknown) { return full ? new NoTerminalLeft() : new Error(`no terminal: ${err}`); }"],
+    ['a destructured .catch parameter', 'export const f = () => p().catch(({ message }) => ({ error: message }));'],
+    ['a destructured error listener parameter', "req.on('error', ({ message }) => resolve({ success: false, error: message }));"],
+    ['a method call whose answer is only tested, sending the text out', CATCH("if (!win.webContents.send('fail', (err as Error).message)) return null; return null;")],
+    ['the error emitted under an event other than error', CATCH("bus.emit('failed', err); return null;")],
+    ['a child process callback\'s first parameter, whatever its name', 'execFile(bin, args, (e, stdout) => resolve(e ? { error: e.message } : { out: stdout }));'],
+    ['an fs callback\'s first parameter, whatever its name', 'fs.readFile(file, (problem) => { if (problem) send(problem.message); });'],
+    ['.then\'s rejection handler, whatever its name', 'export const k = () => p().then(() => ({ ok: true }), (e) => ({ error: e.message }));'],
+    ['a Refusal holding an alias of a path of Tars\'s own', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${file} is not a list.`);"],
+  ];
+  it.each(COUNTED)('3, 4. it counts %s, once', (_name, text) => {
+    expect(rawErrorUses(text, 'planted.ts').map(use => use.text)).toHaveLength(1);
+  });
+
+  it('1. it names the channel or the function a use sits in', () => {
+    expect(rawErrorUses(COUNTED[0][1], 'planted.ts').map(use => use.where)).toEqual(['x:a']);
+    expect(rawErrorUses(COUNTED[13][1], 'planted.ts').map(use => use.where)).toEqual(['fn:failure']);
+  });
+
+  const CLEAN: Array<[string, string]> = [
+    ['log lines', CATCH("console.error('failed:', (err as Error).message); console.warn(`[y] ${String(err)}`); return { error: 'Tars could not do it.' };")],
+    ['answerError, errorCode and reportHandledError', CATCH("reportHandledError(err as Error); if (errorCode(err) === 'offline') return null; return { success: false, ...answerError('y', err, 'Tars could not do it.') };")],
+    ['an instanceof, a code compared, a message tested', CATCH("if (err instanceof SyntaxError) return null; if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []; if (/EPERM/.test((err as Error).message)) return null; if ((err as Error).message.includes('x')) return null; return { error: 'Tars could not do it.' };")],
+    ['a rethrow of the same error', "try { f(); } catch (err) { if (Date.now()) throw err; } new Promise((resolve, reject) => f().catch((err) => reject(err))); g().catch((err) => Promise.reject(err));"],
+    ['a .message that is not an error\'s', "ipcMain.handle('y:b', async () => { const result = await f(); return { error: result.message, text: chat.message, line: `${result}` }; });"],
+    ['a child\'s stdout read on purpose', "const out = execFileSync('git', ['status']).toString(); export const rows = out.split('\\n');"],
+    ['a Refusal holding what the person typed', 'throw new Refusal(`The label ${label} is already taken.`);'],
+    ['a catch with no binding', 'try { f(); } catch { return null; }'],
+    ['a helper called inside a log line', CATCH('console.error(`[x] could not read it: ${describeSecretFileError(err)}`); console.warn(`[x] ${cliFailureText(err)}`); return null;')],
+    ['a helper whose answer is only tested', CATCH("if (code(err) !== 'ENOENT') return undefined; if (!missing(err)) throw err; if (refused(err)) return null; return refused(err) && gone(err) ? 1 : 2;")],
+    ['an error parameter typed as a code', "const fail = (error: Exclude<ChatErrorCode, 'write_failed'>): ChatError => ({ error, reason: REASONS[error] });"],
+    ['the same error handed up', "function explain(err: unknown) { return full ? new NoTerminalLeft() : err; } const call = () => new Promise((resolve, reject) => execFile('git', [], (err, stdout) => { if (err) reject(Object.assign(err, { stdout })); }));"],
+    ['the error emitted as an error, to the error listeners', CATCH("bus.emit('error', err); return null;")],
+    ['a value .then hands on, and a parameter e of any other callback', "p().then((e) => send({ text: e.message })); win.on('close', (e) => e.preventDefault()); items.forEach((e) => show(e.message));"],
+    // Written after the guard read aliases and node callbacks: what those rules must leave alone.
+    ['a property, or a parameter, that shares a path alias\'s name', "const file = path.join(DATA_DIR, 'x.json'); throw new Refusal(`${entry.file} is not a list.`); function f(file: string) { throw new Refusal(`${file} is not a list.`); }"],
+    ['an fs watcher\'s listener, which gets no error', 'fs.watch(dir, (eventType, name) => send({ eventType, name }));'],
+  ];
+  it.each(CLEAN)('5. it counts nothing for %s', (_name, text) => {
+    expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
+  });
+
+  // Known limits, each pinned as missed: the day one is closed, its case fails here and moves to COUNTED.
+  const MISSED: Array<[string, string]> = [
+    ['an allSettled result\'s reason', "async function h() { const rs = await Promise.allSettled(ps); return rs.map(r => r.status === 'rejected' ? { error: String(r.reason) } : { ok: true }); }"],
+    ['a child\'s stdout read on a failure path', "const r = spawnSync(bin, ['logout']); if (r.status !== 0) throw new Error(`Claude Code did not log out: ${r.stdout}`);"],
+  ];
+  it.each(MISSED)('a known limit, not counted: %s', (_name, text) => {
+    expect(rawErrorUses(text, 'planted.ts')).toEqual([]);
+  });
+});
