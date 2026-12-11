@@ -292,7 +292,12 @@ describe('the follower, opencode', () => {
     const { db } = opencodeDb();
     db.prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?)').run('ses_mine', 'p', folder, 't', t - 500, t);
     const put = db.prepare('INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)');
-    for (let i = 0; i < 620; i++) put.run(`p${i}`, 'm', 'ses_mine', t, t + i, JSON.stringify(opencodePart(`c${i}`, { status: 'completed', start: t, end: t + 1, exit: 0 })));
+    // In one transaction. One at a time, each of the 620 rows is a commit of its own, written through to the disk:
+    // 7.5 s on pc-run's Linux, 15 ms in one transaction (12/12), so the test ran past its 5 s there, alone as in the
+    // whole suite (QA, #896). The two passes themselves take milliseconds.
+    db.transaction(() => {
+      for (let i = 0; i < 620; i++) put.run(`p${i}`, 'm', 'ses_mine', t, t + i, JSON.stringify(opencodePart(`c${i}`, { status: 'completed', start: t, end: t + 1, exit: 0 })));
+    })();
     db.close();
     const { logs, noted } = follower(() => [{ traceId: 'tr2', agentId: 'o', harness: 'opencode', folder, startedAt: t - 1000 }]);
     logs.tick();
