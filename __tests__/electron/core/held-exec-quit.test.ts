@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { skipOnWindows } from '../../setup/platform-limits';
 
 /**
  * A command Tars runs outside an agent's terminal ends with the quit (BAC-670, the class).
@@ -20,8 +22,18 @@ import * as path from 'node:path';
  * 5. A shell line (exec's way, execHeldAsync) is not held: the shell and its command outlive the quit.
  * 6. Over-correction: a command that answers in time is no longer read as execFile read it: its output, a non-zero
  *    exit as an error with its code and what it wrote, a missing binary as ENOENT, output past maxBuffer as an error.
+ * Added after the Audit's NO-MERGE of 29a9c53afd (the commands were ended by SIGKILL, where execFile's timeout sent
+ * SIGTERM, which git catches to remove its index.lock):
+ * 7. A git that writes (a commit, its index locked), ended by the quit or at its timeout, leaves its index.lock, and
+ *    every later git in that repository fails until someone removes it by hand.
+ * 8. A command that catches SIGTERM to clean up gets no time to.
+ * 9. A command that ignores SIGTERM outlives the quit, or the quit waits for it past its grace.
  * The stand-in is node and a script, started as a file with arguments: the same on Windows, with no npm shim.
  */
+
+const SIGNALS_REASON = 'Windows has no signal a console program can catch: taskkill without /F cannot end git or node there, '
+  + 'and /F ends them as execFile\'s timeout always did, so git\'s lock is not this test\'s on Windows; '
+  + 'these run on macOS, Linux and CI';
 
 const settle = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -132,4 +144,108 @@ describe('a command that answers is read as before (over-correction)', () => {
     const big = await held.execFileHeldAsync(process.execPath, ['-e', 'process.stdout.write("x".repeat(4096))'], { maxBuffer: 1024 }).catch(e => e);
     expect(big).toMatchObject({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
   });
+});
+
+/**
+ * A repository with a tracked file changed and a pre-commit hook that waits: `git commit -a` holds index.lock while
+ * the hook runs (a plain `git commit` writes the index and lets go of the lock before its hooks).
+ */
+function lockedCommit(): { repo: string; args: string[] } {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tars-held-git-')));
+  const hooks = path.join(repo, '.hooks');
+  fs.mkdirSync(hooks);
+  fs.writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh\nsleep 30\n', { mode: 0o755 });
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+  execFileSync('git', ['init', '-q', repo]);
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
+  execFileSync('git', ['-C', repo, 'add', 'a.txt']);
+  execFileSync('git', ['-C', repo, ...who, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'first']);
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'b\n');
+  return { repo, args: ['-C', repo, '-c', `core.hooksPath=${hooks}`, ...who, 'commit', '-a', '-q', '-m', 'x'] };
+}
+
+async function untilFile(file: string): Promise<void> {
+  for (const until = Date.now() + 10_000; !fs.existsSync(file) && Date.now() < until;) await settle(50);
+  expect(fs.existsSync(file), `${path.basename(file)} never appeared`).toBe(true);
+}
+
+/** A command that writes `.cleaned` 200 ms after SIGTERM and then exits; or, with `deaf`, ignores SIGTERM. */
+function terminable(deaf: boolean): { script: string; dir: string } {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tars-held-term-')));
+  const script = path.join(dir, 'cmd.js');
+  fs.writeFileSync(script, [
+    "const fs = require('fs');",
+    deaf
+      ? "process.on('SIGTERM', () => {});"
+      : "process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync(__filename + '.cleaned', ''); process.exit(0); }, 200));",
+    "fs.writeFileSync(__filename + '.started', String(process.pid));",
+    'setInterval(() => {}, 1 << 30);',
+    '',
+  ].join('\n'));
+  return { script, dir };
+}
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+describe('a command ended by the quit or its timeout may end itself first (the Audit on 29a9c53afd)', () => {
+  it.skipIf(skipOnWindows(SIGNALS_REASON))('7. a git commit ended by the quit leaves no index.lock', async () => {
+    const { probe, held } = await fresh();
+    const { repo, args } = lockedCommit();
+    try {
+      const end = held.execFileHeldAsync('git', args, { timeout: 60_000 }).then(() => null, e => e);
+      await untilFile(path.join(repo, '.git', 'index.lock'));
+      await probe.endVersionProbes();
+      expect(await end, 'a commit the quit ended was read as done').toBeTruthy();
+      expect(fs.existsSync(path.join(repo, '.git', 'index.lock')), 'the quit left git\'s index.lock').toBe(false);
+      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', 'commit', '-a', '-q', '-m', 'after']);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it.skipIf(skipOnWindows(SIGNALS_REASON))('7. a git commit past its timeout leaves no index.lock', async () => {
+    const { held } = await fresh();
+    const { repo, args } = lockedCommit();
+    try {
+      const err = held.execFileHeldAsync('git', args, { timeout: 3000 }).catch(e => e);
+      await untilFile(path.join(repo, '.git', 'index.lock'));
+      expect((await err)?.killed).toBe(true);
+      expect(fs.existsSync(path.join(repo, '.git', 'index.lock')), 'the timeout left git\'s index.lock').toBe(false);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it.skipIf(skipOnWindows(SIGNALS_REASON))('8. a command that cleans up on SIGTERM has the time to, at the quit', async () => {
+    const { probe, held } = await fresh();
+    const { script, dir } = terminable(false);
+    try {
+      const end = held.execFileHeldAsync(process.execPath, [script], { timeout: 60_000 }).catch(() => undefined);
+      await untilFile(`${script}.started`);
+      await probe.endVersionProbes();
+      await end;
+      expect(fs.existsSync(`${script}.cleaned`), 'the command got no time to clean up').toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('9. a command deaf to SIGTERM is gone once the quit has ended it, past the grace', async () => {
+    const { probe, held } = await fresh();
+    const { script, dir } = terminable(true);
+    try {
+      const end = held.execFileHeldAsync(process.execPath, [script], { timeout: 60_000 }).catch(() => undefined);
+      await untilFile(`${script}.started`);
+      const pid = Number(fs.readFileSync(`${script}.started`, 'utf8'));
+      const began = Date.now();
+      await probe.endVersionProbes();
+      const waited = Date.now() - began;
+      await end;
+      await settle(200);
+      expect(alive(pid), 'a command deaf to SIGTERM outlived the quit').toBe(false);
+      expect(waited, 'the quit waited past the grace').toBeLessThan(5_000);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
