@@ -4,7 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { snapshotWorkspace, readBlob } from '../../electron/services/workspace-snapshot';
-import { hasPosixModes } from '../setup/platform-limits';
+import { hasPosixModes, skipOnWindows } from '../setup/platform-limits';
+import { withGitStandIn, STAND_IN_REASON } from '../fixtures/git-stand-in';
 
 /**
  * The workspace snapshot a traced turn takes at its start and its end (trace feature B1): the HEAD, a hash of the
@@ -20,6 +21,9 @@ import { hasPosixModes } from '../setup/platform-limits';
  * 6. The snapshot writes into the agent's .git: an object, the index (git status refreshes it when it can take the
  *    lock), index.lock, a ref; or it fails, or removes the lock, when another process holds index.lock.
  * 7. A git call that hangs blocks the snapshot, or a timeout is recorded as an empty hash or a zero instead of null.
+ *    (QA's red on #896, 12/12, measured on pc-run's Linux.) A bound of 1 ms is no hang there: git often ends first,
+ *    and in 30 snapshots 26 read an empty tree (safeGit handed back a call cut off at its bound as an empty success,
+ *    safe-git.test.ts G12), 1 a whole one, 3 null. The test stands a git that never ends by itself in for git.
  * 8. A folder that is not a checkout, or does not exist, throws.
  * 9. A repository with no commit yet throws, or has no hash for its files.
  * 10. A path with spaces, quotes or non-ASCII letters is mangled (git quotes such paths unless told -z).
@@ -131,11 +135,15 @@ describe('the workspace snapshot', () => {
     expect(fs.readFileSync(path.join(repo, '.git', 'index.lock'), 'utf8')).toBe('held by someone else');
   });
 
-  it('7: a git call past its time records null, never an empty hash or a zero, and returns', async () => {
-    const s = await snapshotWorkspace(repo, { timeoutMs: 1 });
-    expect(s.head).toBeNull();
-    expect(s.tree).toBeNull();
-    expect(s.files).toBeNull();
+  it.skipIf(skipOnWindows(STAND_IN_REASON))('7: a git call past its time records null, never an empty hash or a zero, and returns', async () => {
+    for (const kind of ['clean', 'hang'] as const) {
+      const { result: s, leftRunning } = await withGitStandIn(repo, kind, () => snapshotWorkspace(repo, { timeoutMs: 300 }));
+      expect(s.head, kind).toBeNull();
+      expect(s.tree, kind).toBeNull();
+      expect(s.files, kind).toBeNull();
+      expect(s.ms, `${kind}: returns at its bound`).toBeLessThan(5_000);
+      expect((await leftRunning()).alive, `${kind}: left running`).toEqual([]);
+    }
   });
 
   it('8: a folder that is not a checkout, or is missing, gives nulls', async () => {
