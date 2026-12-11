@@ -119,6 +119,28 @@ export const PROVIDER_REGISTRY: ProviderDef[] = [
     defaultModel: 'gemini-3-flash',
   },
   {
+    id: 'antigravity',
+    label: 'Antigravity',
+    // Google's Antigravity CLI (agy). No vector mark in the tree: a lettered badge, teal as the CLIs with no brand
+    // colour of their own (Amp's rule above).
+    icon: { type: 'text', content: 'AG' },
+    accent: 'teal-500',
+    requiresCli: true,
+    // The slugs agy 1.5.27 runs (measured), each carrying its effort: agy refuses an effort its model lacks, so the
+    // level is in the model and Tars passes none. Default: agy's own choice, /model in its terminal.
+    models: [
+      { id: 'default', name: 'Default', description: "agy's own choice" },
+      { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)', description: 'Google' },
+      { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)', description: 'Google' },
+      { id: 'gemini-4-carbon-high', name: 'Gemini 4 Carbon (High)', description: 'Google' },
+      { id: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)', description: 'Google' },
+      { id: 'gemini-4-argon-medium', name: 'Gemini 4 Argon (Medium)', description: 'Google' },
+      { id: 'gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)', description: 'Fast' },
+      { id: 'gemini-3.1-pro-high', name: 'Gemini 3.1 Pro (High)', description: 'Google' },
+    ],
+    defaultModel: 'default',
+  },
+  {
     id: 'grok',
     label: 'Grok',
     icon: { type: 'svg-grok' },
@@ -400,6 +422,8 @@ export function computeProviderAvailability(
     claude: !!paths?.claude,
     codex: !!paths?.codex,
     gemini: !!paths?.gemini,
+    // Under its provider id, which every reader looks it up by; its CLI Paths key is the same word.
+    antigravity: !!paths?.antigravity,
     grok: !!paths?.grok,
     // By provider id, as every reader looks it up; its CLI Paths key is `qwencode`.
     'qwen-code': !!paths?.qwencode,

@@ -586,9 +586,12 @@ async function contributionFor(file: string): Promise<FileContribution | null> {
  * four megabytes with breaths, as readFileInSlices reads, and how many bytes
  * of whole lines that was. A line still being written waits for its end; a
  * last line with no newline after it is taken when it parses whole. Shared
- * with task-cost.ts, which reads the same transcripts the same way.
+ * with task-cost.ts, which reads the same transcripts the same way, and reads
+ * another CLI's (agy's) with that CLI's own `lineOf`.
  */
-export async function readGainedUsageLines(file: string, from: number, to: number): Promise<{ usage: UsageLine[]; consumed: number; lines: number } | null> {
+export async function readGainedUsageLines(
+  file: string, from: number, to: number, lineOf: (line: string) => UsageLine | null = usageLineOf,
+): Promise<{ usage: UsageLine[]; consumed: number; lines: number } | null> {
   const CHUNK = 4 * 1024 * 1024;
   let fd: number;
   try {
@@ -602,7 +605,7 @@ export async function readGainedUsageLines(file: string, from: number, to: numbe
   const take = (text: string) => {
     for (const line of text.split('\n')) {
       lines += 1;
-      const found = usageLineOf(line);
+      const found = lineOf(line);
       if (found) usage.push(found);
     }
   };

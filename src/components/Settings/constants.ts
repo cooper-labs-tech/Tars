@@ -193,6 +193,7 @@ export const DEFAULT_APP_SETTINGS = {
   hiddenProjects: [] as string[],
   cliPaths: {
     claude: '',
+    antigravity: '',
     codex: '',
     gemini: '',
     grok: '',

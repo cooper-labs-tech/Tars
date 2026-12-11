@@ -303,6 +303,17 @@ export const VOLATILE = {
     selector: 'div.space-y-2:has(ul li)',
     why: 'every changelog entry, which is new text on this page at every release; the page frame stays compared',
   },
+  'seed-project-names': {
+    surfaces: ['overlay-new-agent'],
+    // The project names of the Agents page behind the modal: each section's
+    // heading (src/app/agents/page.tsx, the <h2> in the div that carries the
+    // project's path as its title), left of the modal, so the modal stays
+    // compared. The seed's second project is named after a project on the
+    // confidentiality list, and a picture that shows it is not pushed: BAC-674
+    // renames it (#668 was closed unmerged), after which this mask goes.
+    selector: 'section > div[title] > h2',
+    why: "the seed's project names behind the modal, one of them a private name until BAC-674 renames it",
+  },
   // Windows only (`platforms`), so the darwin pictures, recorded without them,
   // compare as they always have. The Hermes webhook row reads the recording
   // machine's own Tailscale: its state and its tailnet name on one line, the

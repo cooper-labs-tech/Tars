@@ -28,6 +28,7 @@ export interface Skill {
 
 export interface CLIPaths {
   claude: string;
+  antigravity: string;
   codex: string;
   gemini: string;
   grok: string;

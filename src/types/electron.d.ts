@@ -615,6 +615,8 @@ export type AgentCharacter = 'robot' | 'ninja' | 'wizard' | 'astronaut' | 'knigh
 
 export type AgentProvider =
   | 'amp'
+  /** Google's Antigravity CLI, the binary `agy` (2.0.7); `gemini` is the Gemini CLI. */
+  | 'antigravity'
   | 'claude'
   | 'codex'
   | 'gemini'
@@ -2331,6 +2333,7 @@ export interface ElectronAPI {
       providerBudgets?: Record<string, number>;
   cliPaths?: {
         amp: string;
+        antigravity: string;
         claude: string;
         codex: string;
         gemini: string;
@@ -2414,6 +2417,7 @@ export interface ElectronAPI {
       providerBudgets?: Record<string, number>;
       cliPaths?: {
         amp: string;
+        antigravity: string;
         claude: string;
         codex: string;
         gemini: string;
@@ -2594,6 +2598,7 @@ export interface ElectronAPI {
     /** The last detection, cached in main for the app run and the saved paths; `refresh: true` looks again (a login shell and a probe of every CLI). */
     detect: (options?: { refresh?: boolean }) => Promise<{
       amp: string;
+      antigravity: string;
       claude: string;
       codex: string;
       gemini: string;
@@ -2609,6 +2614,7 @@ export interface ElectronAPI {
     }>;
     get: () => Promise<{
       amp: string;
+      antigravity: string;
       claude: string;
       codex: string;
       gemini: string;
@@ -2625,6 +2631,7 @@ export interface ElectronAPI {
     }>;
     save: (paths: {
       amp: string;
+      antigravity: string;
       claude: string;
       codex: string;
       gemini: string;

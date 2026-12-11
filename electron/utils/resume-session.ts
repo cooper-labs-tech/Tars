@@ -25,7 +25,8 @@ import { codexHome, codexRolloutOf } from '../providers/codex-cli';
  *
  * A codex agent's session is codex's rollout instead (2.0.4): kept in codex's
  * own home under the day it began, whatever the folder, and continued there by
- * `codex resume <id>` (providers/codex-cli.ts).
+ * `codex resume <id>` (providers/codex-cli.ts). An Antigravity CLI agent's is
+ * agy's conversation (2.0.7), under ~/.gemini/antigravity-cli/brain/<id>/.
  */
 
 /** Claude Code's project directory name for a filesystem path. */
@@ -92,6 +93,18 @@ export function resolveResumeSessionId(
 
     if (agent.provider === 'codex') {
       if (codexRolloutOf(sessionId, codexHome(process.env, homeDir))) return sessionId;
+      continue;
+    }
+
+    // An Antigravity CLI (agy) conversation is kept under agy's own home, whatever the folder it ran in
+    // (services/antigravity.ts agyTranscriptPath, which this cannot import either), and continued by
+    // `agy --conversation <id>`.
+    if (agent.provider === 'antigravity') {
+      try {
+        if (fs.existsSync(path.join(homeDir, '.gemini', 'antigravity-cli', 'brain', sessionId, '.system_generated', 'logs', 'transcript.jsonl'))) return sessionId;
+      } catch {
+        // An unreadable home directory is not a reason to fail the start.
+      }
       continue;
     }
 

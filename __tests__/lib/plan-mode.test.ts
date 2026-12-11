@@ -27,6 +27,8 @@ import { hasPlanMode, modeForProvider, noPlanReason, templateModeOf } from '../.
 describe('hasPlanMode', () => {
   it('offers plan to Claude Code (1)', () => {
     expect(hasPlanMode('claude')).toBe(true);
+    // agy's --mode plan (2.0.7).
+    expect(hasPlanMode('antigravity')).toBe(true);
   });
 
   it('refuses plan to the CLIs that are not claude (2)', () => {

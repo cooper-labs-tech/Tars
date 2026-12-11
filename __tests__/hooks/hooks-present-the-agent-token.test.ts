@@ -98,6 +98,7 @@ describe('every hook script', () => {
   const scripts = [
     ...fs.readdirSync(HOOKS).filter(f => f.endsWith('.sh') && f !== 'tars-hook.sh').map(f => path.join(HOOKS, f)),
     ...fs.readdirSync(path.join(HOOKS, 'gemini')).filter(f => f.endsWith('.sh')).map(f => path.join(HOOKS, 'gemini', f)),
+    ...fs.readdirSync(path.join(HOOKS, 'antigravity')).filter(f => f.endsWith('.sh')).map(f => path.join(HOOKS, 'antigravity', f)),
   ];
 
   it('sources the helper, posts to the hook routes with the token, and writes nothing to /tmp', () => {

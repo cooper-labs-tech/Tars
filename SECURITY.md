@@ -1281,6 +1281,7 @@ reports):
 | Gemini CLI 0.71 | Nothing at start (its ACP mode is a process of its own) | No | Nothing | Measured before sign-in only |
 | Grok 1.0.92 | Nothing at start; its dashboard and its shared daemon are the user's own choice in its config | No | Nothing | A user who turns the shared daemon on shares it between grok sessions |
 | Amp | Nothing local; its sessions meet through Amp's own servers | No | Nothing Tars can reach | Measured before sign-in only |
+| Antigravity CLI (agy) 1.5.27 | Not measured: it has `acp`, `agents`, `conversations` and `mic-serve` subcommands, and runs a language server in its own process | Not measured | Nothing | Not measured before sign-in: what it opens, if anything, waits for a signed-in session |
 
 Not Tars providers yet, measured the same way for when they are: Kilo 7.8.32
 and Kimi Code 2.8.1 open nothing at start; Goose 1.61.1 opens nothing in a

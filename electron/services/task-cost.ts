@@ -1,9 +1,10 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { readGainedUsageLines, pricingFor, costOf, diff, add, type Counts, type Pricing } from './transcript-usage';
+import { readGainedUsageLines, pricingFor, costOf, diff, add, type Counts, type Pricing, type UsageLine } from './transcript-usage';
 import { transcriptPath, transcriptRoots } from '../utils/resume-session';
 import { QWEN_PROVIDER_ID, qwenTranscriptPath } from './qwen-code';
+import { ANTIGRAVITY_PROVIDER_ID, AGY_CONVERSATION_ID, agyPricing, agyTranscriptPath, agyUsageLine } from './antigravity';
 import type { TaskRecord, TurnTokens } from './task-ledger';
 
 /**
@@ -97,7 +98,10 @@ export async function readTaskCosts(tasks: TaskRecord[], opts: { homeDir?: strin
   }
 }
 
-async function timedLinesOf(file: string, now: number): Promise<{ mtimeMs: number; lines: TimedLine[] } | null> {
+/** How one CLI's transcript line reads: Claude Code's by default (transcript-usage.ts), agy's its own. */
+type LineOf = (line: string) => UsageLine | null;
+
+async function timedLinesOf(file: string, now: number, lineOf?: LineOf): Promise<{ mtimeMs: number; lines: TimedLine[] } | null> {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(file);
@@ -112,7 +116,7 @@ async function timedLinesOf(file: string, now: number): Promise<{ mtimeMs: numbe
   // Grown, the same file: read from where it stopped. Anything else (shrunk,
   // replaced, rewritten to the same size with a new date) is read whole.
   const from = hit && hit.ino === stat.ino && stat.size > hit.size && hit.size >= hit.offset ? hit : { offset: 0, lines: [] as TimedLine[] };
-  const gained = await readGainedUsageLines(file, from.offset, stat.size);
+  const gained = await readGainedUsageLines(file, from.offset, stat.size, lineOf);
   // Only a real read is remembered: a failure kept would be a file missing for good.
   if (!gained) return null;
   const added: TimedLine[] = [];
@@ -127,6 +131,12 @@ async function timedLinesOf(file: string, now: number): Promise<{ mtimeMs: numbe
 
 /** The session's transcript and its subagents', under the first folder that holds it. */
 function filesOfSession(task: TaskRecord, sessionId: string, homeDir: string): string[] {
+  // agy's, under ~/.gemini/antigravity-cli, by its conversation alone (services/antigravity.ts).
+  if (task.provider === ANTIGRAVITY_PROVIDER_ID) {
+    if (!AGY_CONVERSATION_ID.test(sessionId)) return [];
+    const file = agyTranscriptPath(sessionId, homeDir);
+    return fs.existsSync(file) ? [file] : [];
+  }
   // Qwen Code's, under ~/.qwen (services/qwen-code.ts).
   if (task.provider === QWEN_PROVIDER_ID) {
     for (const root of transcriptRoots(task.worktreePath ?? undefined, task.projectPath ?? undefined)) {
@@ -150,6 +160,15 @@ function filesOfSession(task: TaskRecord, sessionId: string, homeDir: string): s
   return [];
 }
 
+/**
+ * When a task's replies start, as its transcript's times can say it: agy writes `created_at` to the second, the
+ * ledger to the millisecond, so an agy task starts at the second it began, or a reply written in that second would
+ * read as older than its task and be counted in none (the rule terminal-answer.ts reads the answer by).
+ */
+function ownStart(task: TaskRecord): number {
+  return task.provider === ANTIGRAVITY_PROVIDER_ID ? Math.floor(task.startedAt / 1000) * 1000 : task.startedAt;
+}
+
 async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise<Map<string, TaskCost>> {
   const homeDir = opts.homeDir ?? os.homedir();
   const out = new Map<string, TaskCost>();
@@ -158,7 +177,7 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
   const sessions = new Map<string, TaskRecord[]>();
   /** The sessions whose transcript was read. */
   const foundSessions = new Set<string>();
-  const files: Array<{ file: string; sessionId: string }> = [];
+  const files: Array<{ file: string; sessionId: string; lineOf?: LineOf }> = [];
   for (const task of tasks) {
     if (task.acp) {
       out.set(task.id, {
@@ -175,7 +194,8 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
       if (!list) {
         list = [];
         sessions.set(sessionId, list);
-        for (const file of filesOfSession(task, sessionId, homeDir)) files.push({ file, sessionId });
+        const lineOf = task.provider === ANTIGRAVITY_PROVIDER_ID ? (line: string) => agyUsageLine(line, sessionId) : undefined;
+        for (const file of filesOfSession(task, sessionId, homeDir)) files.push({ file, sessionId, lineOf });
       }
       list.push(task);
     }
@@ -184,8 +204,8 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
 
   const read: Array<{ sessionId: string; mtimeMs: number; lines: TimedLine[] }> = [];
   const now = Date.now();
-  for (const { file, sessionId } of files) {
-    const parsed = await timedLinesOf(file, now);
+  for (const { file, sessionId, lineOf } of files) {
+    const parsed = await timedLinesOf(file, now, lineOf);
     if (!parsed) continue;
     read.push({ sessionId, ...parsed });
     foundSessions.add(sessionId);
@@ -206,7 +226,7 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
       let taskId = prior?.taskId;
       if (!taskId) {
         let owner: TaskRecord | undefined;
-        for (const task of owners) if (task.startedAt <= line.at) owner = task;
+        for (const task of owners) if (ownStart(task) <= line.at) owner = task;
         if (!owner) continue;
         taskId = owner.id;
       }
@@ -226,7 +246,9 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
     }
   }
 
-  const prices = new Map<string, Pricing>();
+  const prices = new Map<string, Pricing | null>();
+  // agy's replies at the catalogue's Google price, or none (services/antigravity.ts agyPricing); every other's as the Usage page prices them.
+  const priceKey = (task: TaskRecord, model: string) => `${task.provider === ANTIGRAVITY_PROVIDER_ID ? 'agy' : 'claude'}:${model}`;
   const turnCounts = (t: TurnTokens): Counts => ({ ...ZERO, input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, write5m: t.cacheWrite });
   for (const task of tasks) {
     if (task.acp) continue;
@@ -267,16 +289,21 @@ async function costsOf(tasks: TaskRecord[], opts: { homeDir?: string }): Promise
     }
     const tokens: TaskTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const byModel: Record<string, number> = {};
-    let costUSD = 0;
+    let costUSD: number | null = 0;
     for (const [model, counts] of counted) {
-      let price = prices.get(model);
-      if (!price) {
-        price = pricingFor(model);
-        prices.set(model, price);
+      const key = priceKey(task, model);
+      let price = prices.get(key);
+      if (price === undefined) {
+        price = task.provider === ANTIGRAVITY_PROVIDER_ID ? agyPricing(model) : pricingFor(model);
+        prices.set(key, price);
       }
-      const cost = costOf(price, counts);
-      byModel[model] = cost;
-      costUSD += cost;
+      // A model with no known price: its tokens are counted, the task's cost is not known.
+      if (price === null) costUSD = null;
+      else {
+        const cost = costOf(price, counts);
+        byModel[model] = cost;
+        if (costUSD !== null) costUSD += cost;
+      }
       tokens.input += counts.input;
       tokens.output += counts.output;
       tokens.cacheRead += counts.cacheRead;

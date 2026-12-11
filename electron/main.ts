@@ -319,6 +319,7 @@ function loadAppSettings(): AppSettings {
     ampDefaultModel: '',
     cliPaths: {
       amp: '',
+      antigravity: '',
       claude: '',
       codex: '',
       gemini: '',

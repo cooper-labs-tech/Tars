@@ -82,7 +82,7 @@ export interface SleepFacts {
   procs: Proc[] | undefined;
   terminalPid: number | undefined;
   /** Which CLI runs in the terminal, as the process table names it: claude, unless codex (2.0.4). */
-  binary?: 'claude' | 'codex';
+  binary?: 'claude' | 'codex' | 'agy';
   /** What it started that runs outside its terminal's tree (bornOutsideOf); undefined where it cannot be read (Windows). */
   bornOutside?: number[];
 }
@@ -136,10 +136,16 @@ export function bornOutsideOf(agentId: string, terminalPid: number | undefined, 
   return born.filter(p => p.agentId === agentId && !inside.has(p.pid)).map(p => p.pid);
 }
 
+/** The CLI the sleep pass looks for under an agent's terminal: codex's, agy's, or claude's for every other. */
+function sleepBinary(binaryName: string): 'claude' | 'codex' | 'agy' {
+  return binaryName === 'codex' ? 'codex' : binaryName === 'agy' ? 'agy' : 'claude';
+}
+
 /** What the sleep rule reads of an agent, from the fleet as it is. Exported for its tests. */
 export function factsOf(agent: AgentStatus, procs: Proc[] | undefined, now: number, born?: BornProcess[]): SleepFacts {
   const terminal = agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
   const fleet = [...agents.values()];
+  const resumeId = resolveResumeSessionId(agent);
   return {
     agent,
     orchestrator: isSuperAgent(agent),
@@ -147,10 +153,14 @@ export function factsOf(agent: AgentStatus, procs: Proc[] | undefined, now: numb
     cliRunning: cliRunningIn(terminal),
     starting: sessionStarting(agent),
     // Tars resumes the claude binary's conversations, the providers that run
-    // it included, qwen code's (the same hooks), and codex's (2.0.4, `codex
-    // resume`), and only once their transcript or rollout is on disk: what the
-    // wake resumes is what this finds (consumeResumeSessionId).
-    resumable: (hasClaudeHooks(agent) || getProvider(agent.provider).binaryName === 'codex') && resolveResumeSessionId(agent) !== null,
+    // it included, qwen code's (the same hooks), codex's (2.0.4, `codex
+    // resume`) and agy's (2.0.7, `--conversation`, the same id), and only once
+    // their transcript or rollout is on disk: what the wake resumes is what
+    // this finds (consumeResumeSessionId). Never its own tombstone (the Audit's M2 on #871): an agy restarted with no
+    // prompt registers its new conversation only at its first prompt, so until then its id to resume is the one the
+    // restart killed, and woken on it, every post of it would be refused. It stays awake instead.
+    resumable: (hasClaudeHooks(agent) || ['codex', 'agy'].includes(getProvider(agent.provider).binaryName)) && resumeId !== null
+      && resumeId !== agent.lastKilledSessionId,
     owed: holdsFor(agent.id)
       || owedKanban().some((k) => k.agentId === agent.id)
       || waitingDeliveries().some((d) => d.targetAgentId === agent.id)
@@ -165,7 +175,7 @@ export function factsOf(agent: AgentStatus, procs: Proc[] | undefined, now: numb
     fieldInUse: !!terminal && !!fieldInUse(terminal),
     procs,
     terminalPid: terminal?.pid,
-    binary: getProvider(agent.provider).binaryName === 'codex' ? 'codex' : 'claude',
+    binary: sleepBinary(getProvider(agent.provider).binaryName),
     bornOutside: bornOutsideOf(agent.id, terminal?.pid, procs, born),
   };
 }

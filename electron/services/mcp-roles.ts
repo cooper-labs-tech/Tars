@@ -20,7 +20,9 @@ import { writeAtomicSync } from '../utils/secret-file';
  *   gemini: `--allowed-mcp-server-names`, its other servers (codex-provider.ts, qwen-code-provider.ts,
  *   gemini-provider.ts).
  * - opencode, amp, grok and pi read their servers from their own config with no per-run switch Tars could
- *   verify (none is installed where this was written): a worker of theirs keeps all seven.
+ *   verify (none is installed where this was written): a worker of theirs keeps all seven. So does the
+ *   Antigravity CLI's: agy 1.5.27 has no flag or session setting that limits the servers a session starts
+ *   (measured, services/antigravity.ts).
  */
 
 export const ORCHESTRATOR_ONLY_MCP: readonly string[] = ['claude-mgr-telegram', 'dorothy-x'];

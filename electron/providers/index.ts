@@ -1,6 +1,7 @@
 import type { AgentProvider } from '../types';
 import type { CLIProvider } from './cli-provider';
 import { AmpProvider } from './amp-provider';
+import { AntigravityProvider } from './antigravity-provider';
 import { ClaudeProvider } from './claude-provider';
 import { CodexProvider } from './codex-provider';
 import { GeminiProvider } from './gemini-provider';
@@ -33,6 +34,8 @@ export type {
 
 const providers: Record<string, CLIProvider> = {
   amp: new AmpProvider(),
+  // Google's Antigravity CLI, the binary agy: not the Gemini CLI below.
+  antigravity: new AntigravityProvider(),
   claude: new ClaudeProvider(),
   codex: new CodexProvider(),
   gemini: new GeminiProvider(),
