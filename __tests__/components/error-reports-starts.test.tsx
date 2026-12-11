@@ -6,7 +6,9 @@ vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   ...(await import('./hook-runtime')).hooks,
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+// The shell follows the pages main opens (useOpenPageFromMain): one router for every render.
+const router = vi.hoisted(() => ({ push: () => {} }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => router }));
 const store = vi.hoisted(() => ({
   mobileMenuOpen: false, setMobileMenuOpen: () => {}, darkMode: true, setDarkMode: () => {}, setVaultUnreadCount: () => {},
   updateBannerDismissed: false, setUpdateBannerDismissed: () => {}, setPendingUpdateVersion: () => {},
