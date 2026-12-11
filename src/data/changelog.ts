@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Tars\'s window now has a content security policy: a script runs in it only if it ships with Tars, and the window loads nothing from another site but the plugin marketplace\'s lists. A vault note shows only the pictures kept in the vault, and never loads a picture from the web.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
