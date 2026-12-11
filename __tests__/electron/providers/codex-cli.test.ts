@@ -69,11 +69,12 @@ describe("codex's permission flags", () => {
   const withOlder = all(codexFlagsFromHelp(HELP_OLDER));
 
   it('never --full-auto, nor an approval policy 0.163 has dropped', () => {
+    // 0.163's --help lists two policies, on-request and never (read 11/12): untrusted and on-failure are gone.
     for (const accepts of [with0163, withOlder]) {
       for (const mode of ['normal', 'auto', 'bypass', 'plan', undefined]) {
         const args = codexPermissionArgs(mode, accepts).join(' ');
         expect(args, String(mode)).not.toContain('--full-auto');
-        expect(args, String(mode)).not.toMatch(/untrusted|on-failure|on-request/);
+        expect(args, String(mode)).not.toMatch(/untrusted|on-failure/);
       }
     }
   });
@@ -83,11 +84,20 @@ describe("codex's permission flags", () => {
     expect(codexPermissionArgs('auto', withOlder)).toEqual(['--ask-for-approval', 'never', '--sandbox', 'workspace-write']);
   });
 
-  it("bypass: codex's own bypass; normal (and plan, refused for codex upstream): codex's own settings", () => {
+  it("bypass: codex's own bypass; plan (refused for codex upstream) and no mode: codex's own settings", () => {
     expect(codexPermissionArgs('bypass', with0163)).toEqual(['--dangerously-bypass-approvals-and-sandbox']);
-    expect(codexPermissionArgs('normal', with0163)).toEqual([]);
     expect(codexPermissionArgs(undefined, with0163)).toEqual([]);
     expect(codexPermissionArgs('plan', with0163)).toEqual([]);
+  });
+
+  // The Audit's B.3 on the 30-day take-up plan (11/12), measured on 0.163 in a throwaway CODEX_HOME
+  // (reports/resume-30-days/measure-codex-resume.cjs): `codex resume <id>` with no flag comes back with the approval
+  // policy its rollout recorded ("Workspace (never)" for a rollout run with never), so a normal agent resumed without
+  // approvals. With these flags it came back "Workspace (Ask for approval)". Written before the code.
+  it('normal: asks for approval inside the workspace sandbox, explicitly, so a resume never comes back wider', () => {
+    for (const accepts of [with0163, withOlder]) {
+      expect(codexPermissionArgs('normal', accepts)).toEqual(['--ask-for-approval', 'on-request', '--sandbox', 'workspace-write']);
+    }
   });
 });
 

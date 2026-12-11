@@ -25,7 +25,19 @@
  *     says `other`.
  * 11. The newest is not first.
  * 12. A very large transcript is read whole: only its head and its tail are, and it is listed all the same.
- * Pi's sessions: to measure first (PLAN.md section 7), their cases come with that measure.
+ * And from the Audit's read of the plan (AUDIT.md, B.1 to B.9), before the code:
+ * 13. (B.1) The title is the user's words summarised: a key, a password or a long number in it reaches the list as
+ *     it is. Masked before it leaves the service; a title with nothing left is null.
+ * 14. (B.2) The account is told from account 1 alone: a conversation's organisation (`session-owner`) is matched to
+ *     each Tars account's; none is `unknown`, two are `ambiguous`.
+ * 15. (B.4) The folder is any `cwd` a planted file writes: `/`, the home folder, ~/.tars-private, ~/.claude, CODEX_HOME,
+ *     a system folder, a relative path, a link into one of them. Each is listed with `folderIssue`, never as a folder
+ *     to take up.
+ * 16. (B.5) Tars's own sessions in `.claude/worktrees/`, and codex's (the marker after codex's own block) read as the
+ *     user's: not listed, counted.
+ * 17. (B.9) An unreadable file's reason quotes its text: only the line's number and kind.
+ * 18. Codex's one-shot runs (`source: exec`) read as conversations: counted, not listed; `vscode` sessions are listed.
+ * Pi's sessions: to measure first (PLAN.md section 10), their cases come with that measure.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -37,7 +49,8 @@ import { encodeProjectDirName } from '../../../electron/utils/resume-session';
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-12-11T12:00:00Z');
 const SECRET = 'the user said something private here';
-const ACCOUNT_ONE = '11111111-1111-4111-8111-111111111111';
+const ORG_ONE = '11111111-1111-4111-8111-111111111111';
+const ORG_TWO = '22222222-2222-4222-8222-222222222222';
 
 let home: string;
 let codexHome: string;
@@ -57,7 +70,7 @@ function claudeTranscript(folder: string, id: string, o: {
   const lines = [
     line({ type: 'permission-mode', permissionMode: 'default', sessionId: id }),
     line({ type: 'user', sessionId: id, cwd: folder, timestamp: iso(first), uuid: 'u1', message: { role: 'user', content: o.firstMessage ?? SECRET } }),
-    ...(o.owner ? [line({ type: 'session-owner', accountUuid: o.owner, organizationUuid: 'org', sessionId: id, via: 'oauth' })] : []),
+    ...(o.owner ? [line({ type: 'session-owner', accountUuid: 'acct-uuid-not-read', organizationUuid: o.owner, sessionId: id, via: 'oauth' })] : []),
     line({ type: 'last-prompt', lastPrompt: SECRET, sessionId: id }),
     ...(o.title ?? []).map(t => line({ type: 'ai-title', aiTitle: t, sessionId: id })),
     ...(o.extra ?? []),
@@ -71,7 +84,7 @@ function claudeTranscript(folder: string, id: string, o: {
 }
 
 /** A codex rollout as codex writes one, and its line in session_index.jsonl. */
-function codexRollout(folder: string, id: string, o: { name?: string; model?: string; lastAgo?: number; source?: string } = {}): string {
+function codexRollout(folder: string, id: string, o: { name?: string; model?: string; lastAgo?: number; source?: unknown; firstPrompt?: string } = {}): string {
   const last = o.lastAgo ?? DAY;
   const day = new Date(NOW - last);
   const dir = path.join(codexHome, 'sessions', String(day.getUTCFullYear()), String(day.getUTCMonth() + 1).padStart(2, '0'), String(day.getUTCDate()).padStart(2, '0'));
@@ -80,7 +93,8 @@ function codexRollout(folder: string, id: string, o: { name?: string; model?: st
   fs.writeFileSync(file, [
     line({ timestamp: iso(last + 600_000), type: 'session_meta', payload: { id, session_id: id, cwd: folder, source: o.source ?? 'cli', timestamp: iso(last + 600_000), originator: 'codex_cli_rs', cli_version: '0.163.0' } }),
     line({ timestamp: iso(last + 500_000), type: 'turn_context', payload: { cwd: folder, model: o.model ?? 'gpt-5.5-codex', turn_id: 't1' } }),
-    line({ timestamp: iso(last + 400_000), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: SECRET }] } }),
+    line({ timestamp: iso(last + 450_000), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>\n  <cwd>' + folder + '</cwd>\n</environment_context>' }] } }),
+    line({ timestamp: iso(last + 400_000), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: o.firstPrompt ?? SECRET }] } }),
     line({ timestamp: iso(last), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1', last_agent_message: SECRET } }),
   ].join('\n') + '\n');
   fs.utimesSync(file, day, day);
@@ -99,7 +113,7 @@ beforeEach(() => {
   codexHome = path.join(home, '.codex');
   fs.mkdirSync(path.join(home, '.claude', 'projects'), { recursive: true });
   fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true });
-  opts = { home, codexHome, now: NOW, days: 30, held: [], accountOneUuid: ACCOUNT_ONE };
+  opts = { home, codexHome, now: NOW, days: 30, held: [], accounts: [{ id: 'default', label: 'Account 1', organization: ORG_ONE }] };
 });
 
 const ID = (n: number) => `0000000${n}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
@@ -176,9 +190,10 @@ describe('Claude Code conversations of the last 30 days', () => {
     claudeTranscript(app, ID(1), { firstMessage: '[Tars: you are agent "Backend - a" (id x), worker of project /a.] ' + SECRET });
     claudeTranscript(path.join(app, '.worktrees', 'feat', 'x'), ID(2));
     claudeTranscript(app, ID(3));
+    claudeTranscript(path.join(app, '.claude', 'worktrees', 'y'), ID(4));
     const r = await listRecentConversations(opts);
     expect(r.conversations.map(c => c.id)).toEqual([ID(3)]);
-    expect(r.skipped.begunByTars).toBe(2);
+    expect(r.skipped.begunByTars).toBe(3);
     expect(JSON.stringify(r)).not.toContain('Backend - a');
   });
 
@@ -193,13 +208,63 @@ describe('Claude Code conversations of the last 30 days', () => {
     expect(byId[ID(2)]).toMatchObject({ provider: 'claude', unreadable: expect.any(String) });
   });
 
-  it('10. another account\'s conversation says other; account 1\'s says so', async () => {
+  it('17. an unreadable reason gives the line\'s number and kind, never its text', async () => {
     const app = folder('a');
-    claudeTranscript(app, ID(1), { owner: ACCOUNT_ONE });
-    claudeTranscript(app, ID(2), { owner: '22222222-2222-4222-8222-222222222222' });
+    const bad = path.join(home, '.claude', 'projects', encodeProjectDirName(app), `${ID(2)}.jsonl`);
+    fs.mkdirSync(path.dirname(bad), { recursive: true });
+    fs.writeFileSync(bad, `{"type":"user","cwd":"${app}"\n${SECRET} {not json\n`);
+    const [c] = (await listRecentConversations(opts)).conversations;
+    expect(c.unreadable).toMatch(/line \d/);
+    expect(JSON.stringify(c)).not.toContain(SECRET);
+    expect(c.unreadable).not.toContain('not json');
+  });
+
+  it('13. a title holding a key, a long number or a long hex run is masked', async () => {
+    const app = folder('a');
+    claudeTranscript(app, ID(1), { title: ['Deploy with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH key'] });
+    claudeTranscript(app, ID(2), { title: ['Card 4111111111111111 refund'] });
+    claudeTranscript(app, ID(3), { title: ['Commit 9f8e7d6c5b4a39281706f5e4d3c2b1a0 review'] });
+    claudeTranscript(app, ID(4), { title: ['sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH'] });
+    const r = await listRecentConversations(opts);
+    const byId = Object.fromEntries(r.conversations.map(c => [c.id, c]));
+    expect(JSON.stringify(r)).not.toMatch(/sk-ant-api03-abcdef|4111111111111111|9f8e7d6c5b4a39281706f5e4d3c2b1a0/);
+    expect(byId[ID(1)].title).toMatch(/^Deploy with .+ key$/);
+    expect(byId[ID(2)].title).toMatch(/^Card .+ refund$/);
+    expect(byId[ID(3)].title).toMatch(/^Commit .+ review$/);
+    expect(byId[ID(4)].title).toBeNull();
+  });
+
+  it('15. a folder a planted transcript names that a project could not be: listed with why, never as a folder', async () => {
+    const plain = folder('ok');
+    const link = path.join(home, 'work', 'link-to-home');
+    fs.symlinkSync(home, link);
+    const cases: Array<[number, string]> = [
+      [1, '/'], [2, home], [3, path.join(home, '.tars-private')], [4, path.join(home, '.claude')],
+      [5, codexHome], [6, '/usr'], [7, 'relative/path'], [8, link], [9, path.join(home, '.claude-accounts', 'acct-0a1b2c')],
+    ];
+    for (const [n, cwd] of cases) {
+      if (path.isAbsolute(cwd) && !fs.existsSync(cwd) && cwd.startsWith(home)) fs.mkdirSync(cwd, { recursive: true });
+      claudeTranscript(cwd, ID(n));
+    }
+    claudeTranscript(plain, `${ID(1).slice(0, -1)}b`);
     const byId = Object.fromEntries((await listRecentConversations(opts)).conversations.map(c => [c.id, c]));
-    expect(byId[ID(1)].account).toEqual({ id: 'default', label: expect.any(String) });
-    expect(byId[ID(2)].account).toBe('other');
+    for (const [n] of cases) expect(byId[ID(n)]?.folderIssue, `case ${n}`).toEqual(expect.any(String));
+    expect(byId[`${ID(1).slice(0, -1)}b`].folderIssue).toBeNull();
+  });
+
+  it('10, 14. each conversation on the Tars account of its organisation; none is unknown, two are ambiguous', async () => {
+    const app = folder('a');
+    claudeTranscript(app, ID(1), { owner: ORG_ONE });
+    claudeTranscript(app, ID(2), { owner: ORG_TWO });
+    claudeTranscript(app, ID(3), { owner: '33333333-3333-4333-8333-333333333333' });
+    const two = { ...opts, accounts: [...opts.accounts, { id: 'acct-0a1b2c', label: 'Work', organization: ORG_TWO }] };
+    const byId = Object.fromEntries((await listRecentConversations(two)).conversations.map(c => [c.id, c]));
+    expect(byId[ID(1)].account).toEqual({ id: 'default', label: 'Account 1' });
+    expect(byId[ID(2)].account).toEqual({ id: 'acct-0a1b2c', label: 'Work' });
+    expect(byId[ID(3)].account).toBe('unknown');
+    const shared = { ...opts, accounts: [...opts.accounts, { id: 'acct-0a1b2c', label: 'Work', organization: ORG_ONE }] };
+    const again = Object.fromEntries((await listRecentConversations(shared)).conversations.map(c => [c.id, c]));
+    expect(again[ID(1)].account).toBe('ambiguous');
   });
 
   it('11. newest first, across Claude Code and codex', async () => {
@@ -247,5 +312,42 @@ describe('codex conversations of the last 30 days', () => {
   it('5. no thread name: null', async () => {
     codexRollout(folder('svc'), ID(1));
     expect((await listRecentConversations(opts)).conversations[0].title).toBeNull();
+  });
+
+  it('18. one-shot runs (exec) are counted, not listed; a vscode session is listed', async () => {
+    const app = folder('svc');
+    codexRollout(app, ID(1), { source: 'exec' });
+    codexRollout(app, ID(2), { source: 'vscode' });
+    codexRollout(app, ID(3), { source: { subagent: { other: 'guardian' } } });
+    const r = await listRecentConversations(opts);
+    expect(r.conversations.map(c => c.id)).toEqual([ID(2)]);
+    expect(r.skipped).toMatchObject({ oneShot: 1, subagents: 1 });
+  });
+
+  it('7. a codex conversation an agent holds is listed as held', async () => {
+    codexRollout(folder('svc'), ID(1));
+    const r = await listRecentConversations({ ...opts, held: [{ agentId: 'ag-9', name: 'Codex - svc', sessionIds: [ID(1)] }] });
+    expect(r.conversations[0].held).toEqual({ agentId: 'ag-9', name: 'Codex - svc' });
+  });
+
+  it('8, 16. a codex conversation Tars began (its marker after codex\'s own block) is counted, not listed', async () => {
+    const app = folder('svc');
+    codexRollout(app, ID(1), { firstPrompt: '[Tars: you are agent "Codex - svc" (id x), worker of project /svc.] ' + SECRET });
+    codexRollout(app, ID(2));
+    const r = await listRecentConversations(opts);
+    expect(r.conversations.map(c => c.id)).toEqual([ID(2)]);
+    expect(r.skipped.begunByTars).toBe(1);
+  });
+
+  it('9, 17. an unreadable rollout is listed as such, its reason quoting nothing', async () => {
+    const day = path.join(codexHome, 'sessions', '2026', '12', '10');
+    fs.mkdirSync(day, { recursive: true });
+    const file = path.join(day, `rollout-2026-12-10T10-00-00-${ID(1)}.jsonl`);
+    fs.writeFileSync(file, `${SECRET}\n`);
+    const t = new Date(NOW - DAY);
+    fs.utimesSync(file, t, t);
+    const [c] = (await listRecentConversations(opts)).conversations;
+    expect(c).toMatchObject({ provider: 'codex', id: ID(1), unreadable: expect.stringMatching(/line 1/) });
+    expect(JSON.stringify(c)).not.toContain(SECRET);
   });
 });
