@@ -1,4 +1,5 @@
 import { closeEndpointSession, openEndpointSession } from '../services/traces-runtime';
+import * as os from 'os';
 import * as path from 'path';
 import * as pty from 'node-pty';
 import { spawnPty } from './pty-spawn';
@@ -145,13 +146,17 @@ export function spawnAgentPty(opts: {
   // rememberPanelSize.
   const size = panelSizeOf(agentId) ?? { cols: opts.cols, rows: opts.rows };
   const token = agentId ? mintAgentToken(agentId) : undefined;
-  // Its inference endpoint's session, when it runs on one (services/traces-runtime.ts): a token of this terminal's
-  // for the endpoint proxy, in the variables its harness reads it from. Never the endpoint's key.
-  const endpointSession = agentId ? openEndpointSession(agentId) : { env: {} as Record<string, string> };
   // The Claude account this agent starts on, when the option is on (see
   // core/account-env.ts): here for the reason this module exists, since an
   // account a caller forgot would be a CLI billed to the wrong subscription.
   const env = { ...withAccountEnv(opts.env, accountEnvFor(agentId, opts.cwd)) };
+  // Its inference endpoint's session, when it runs on one (services/traces-runtime.ts): a token of this terminal's
+  // for the endpoint proxy, in the variables its harness reads it from. Never the endpoint's key. Its trace's start
+  // records what the CLI loads as it starts here (services/start-context.ts): its folder, its environment (the
+  // account's config folder included), its command line.
+  const endpointSession = agentId
+    ? openEndpointSession(agentId, { binary: opts.binaryName, cwd: opts.cwd, home: env.HOME || os.homedir(), env, args: opts.args })
+    : { env: {} as Record<string, string> };
   // The pid of a claude that started Tars itself (a dev run, an e2e from an
   // agent): the state mod reads CLAUDE_PID as "another claude started this
   // CLI" and says nothing to Tars then (gate of #380). Never handed on.

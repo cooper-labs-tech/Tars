@@ -12,6 +12,7 @@ import {
   type MemoryWriteTarget,
 } from '../memory-hub';
 import { usableHermesConnection } from '../hermes-config';
+import { noteHookInjection } from '../traces-runtime';
 import { isOverseerHermesSession } from '../overseer-store';
 
 /**
@@ -73,6 +74,8 @@ export function registerMemoryRoutes(app: RouteApp, ctx: RouteContext): void {
         settings: memorySettings(ctx),
         hermes: usableHermesConnection(),
       });
+      // Part of what the agent's session starts from, served to its own hook (services/start-context.ts).
+      if (req.callerAgentId && context.trim()) noteHookInjection(req.callerAgentId, 'memory', context);
       sendJson({ context });
     } catch (err) {
       console.error('memory/context failed:', err);

@@ -17,6 +17,7 @@ import {
 } from './trace-store';
 import { InterruptKeys, interruptKeyOf, type InterruptKey } from '../core/interrupt-keys';
 import { takeSessionStart } from '../core/session-start';
+import { hashedFiles, injectedEntry, instructionFilesOf, setOpenSessionSink, startContextOf, takePromptInjections, withInjected, type Injected, type StartContextFile, type StartPlaces } from './start-context';
 import type { OneTaskQueue, QueueEvent } from '../core/one-task';
 import { liveTaskLedger } from './task-ledger';
 import { chooseGh, prStatesOfProjects, type PrState } from './github-watch';
@@ -659,6 +660,10 @@ interface LiveSession extends ProxySession {
   startRef?: string;
   /** The queued tasks the ledger named while it ran: their ref, when they entered the line and when their turn came. */
   named: Map<string, { ref: string; queuedAt: number; handedAt: number }>;
+  /** What it started from, as recorded in its start (start-context.ts): what Tars injects later is added to it. */
+  startFiles?: StartContextFile[];
+  /** Its CLI reads what a SessionStart hook returns (claude's binary; qwen fires the hook and reads none of it). */
+  readsHookContext?: boolean;
 }
 const sessions = new Map<string, LiveSession>();
 const waits = new Map<string, Extract<HoldEvent, { since: number }>>();
@@ -1064,10 +1069,12 @@ export function endpointLaunchForAgent(agentId: string | undefined, harness: str
  * At an agent terminal's spawn: its endpoint session, minted, and the variables that carry its token. Empty for an
  * agent on no endpoint. The token is revoked by closeEndpointSession when the terminal exits.
  */
-export function openEndpointSession(agentId: string): { env: Record<string, string>; token?: string } {
+export function openEndpointSession(agentId: string, places?: Omit<StartPlaces, 'dataDir'>): { env: Record<string, string>; token?: string } {
   if (!deps) return { env: {} };
   // Why this terminal opens, said by its start: read once, whether or not the session is traced.
   const note = takeSessionStart(agentId);
+  // What Tars put in the prompt this terminal starts on (start-context.ts): taken by this spawn alone, traced or not.
+  const injected = takePromptInjections(agentId);
   const agent = agentOf(agentId);
   if (!onEndpoint(agent) || !agent.model) return { env: {} };
   const harness = String(agent.provider);
@@ -1103,6 +1110,10 @@ export function openEndpointSession(agentId: string): { env: Record<string, stri
         training: trainable,
       });
       const start = startOf(agent, traceId, note);
+      // What it starts from: the instruction files its harness loads now, and what Tars injected into its prompt.
+      live.startFiles = injected.reduce(withInjected, places ? hashedFiles(instructionFilesOf({ ...places, dataDir: DATA_DIR })) : []);
+      start.startContext = startContextOf(harness, live.startFiles);
+      live.readsHookContext = places?.binary === 'claude';
       traceStore().setStart(traceId, start);
       // The session that had this task before reads the link on its last turn (trace feature B3): sent again with it.
       if (start.redelegatedFrom) traceStore().touch(start.redelegatedFrom);
@@ -1277,6 +1288,34 @@ function startOf(agent: AgentStatus, traceId: string, note: ReturnType<typeof ta
   }
   return start;
 }
+
+/**
+ * What Tars injects into a session after its terminal started (start-context.ts): the bootstrap and the memory a
+ * SessionStart hook is served, added to the start of the agent's newest traced session, hashed as served, when its CLI
+ * reads them. The first of each is the start's: a later one (a hook after a /clear or a compaction) leaves it as it is.
+ */
+export function noteHookInjection(agentId: string, what: Injected, text: string): void {
+  const live = liveSessionOf(agentId);
+  if (live?.readsHookContext) addToStart(live, injectedEntry(what, text));
+}
+
+/** An injection added to a session's start context, once per label: whether it was added. */
+function addToStart(live: LiveSession | undefined, entry: StartContextFile): boolean {
+  if (!live?.startFiles) return false;
+  const files = withInjected(live.startFiles, entry);
+  if (files === live.startFiles) return false;
+  live.startFiles = files;
+  try {
+    if (traceStore().setStart(live.traceId, { startContext: startContextOf(live.harness, files) })) changed();
+  } catch (err) {
+    console.error(`[traces] start context not recorded: ${(err as Error).message}`);
+  }
+  return true;
+}
+
+// What Tars composes into a first prompt goes to the agent's traced session already open when that session takes it
+// (the window's Start spawns the terminal first), else to the next spawn (start-context.ts notePromptInjection).
+setOpenSessionSink((agentId, entry) => addToStart(liveSessionOf(agentId), entry));
 
 /** The newest traced session of an agent's terminal. */
 function liveSessionOf(agentId: string): LiveSession | undefined {

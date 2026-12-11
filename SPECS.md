@@ -310,6 +310,34 @@ from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key
   kind only (never who), the task's ref and asker, when it entered the agent's queue and was handed over, the
   session's first request at the endpoint, and the commit and branch the agent's folder was on (a branch over the
   back-office's 255 bytes, UTF-8, is left out of the upload whole, never cut);
+- the start also holds the instruction files the session loaded at its start (`startContext`,
+  `services/start-context.ts`), in every traced session: one SHA-256 over the lot, then each file its harness reads
+  as it starts, as measured for each traced harness at its pinned version (codex 0.163.0, qwen-code 0.25.2, pi 1.5.2,
+  opencode 1.19.6), every file and folder each one names in its requests read, not only planted markers: its context
+  files (AGENTS.md, QWEN.md, CLAUDE.md and the like, opencode's CONTEXT.md when neither of the two others is there, in
+  its folder, the folders above it and the CLI's own folder, one per folder where the CLI reads one), each skill's
+  SKILL.md (at any depth for codex, pi and opencode, one level for qwen; codex's own skills, which it writes into
+  `$CODEX_HOME/skills/.system` at its start; opencode's in `~/.opencode` and `$OPENCODE_CONFIG_DIR` too), qwen's rules
+  and what QWEN.md imports with @, qwen's two auto memory indexes (the user's MEMORY.md and the project's), and what
+  codex's config.toml names or holds; each by a typed label (`repo:AGENTS.md`, `user:~/.codex/AGENTS.md`,
+  `user:~/.agents/skills/<name>/SKILL.md`, `repo:QWEN.md#import-1`), and its SHA-256: null when absent, `unreadable`
+  when it is there and is not a regular file Tars could read (a folder, a FIFO, no permission, over 8 MiB), or for a
+  folder that could not be listed or whose walk stopped at its limits (8 folders deep, 4000 entries, 200 rows: the rows
+  found are kept), `unresolved` for an opencode config's `instructions`, `skills.paths` and `skills.urls`, which Tars
+  does not follow (a reader takes neither for absent); then what Tars injects at that start (`tars:agent-guide`,
+  `tars:memory`, `tars:bootstrap`, `tars:orchestrator-instructions`), hashed as Tars injects it. A label never holds
+  an absolute path, a folder above the session's by name, or the folder a variable sets (it is named by the variable,
+  `user:$CODEX_HOME/AGENTS.md`, whenever the variable is set); it does hold the names of the files and folders inside
+  the folders a CLI reads, as the user or the project named them (a skill's folder, a rule's file), and qwen's project
+  memory folder as `{project}`. The walk follows no link under qwen's rules (qwen follows none) and walks below no
+  linked skill folder whose real path leaves its skills folder (its own SKILL.md is listed); a file is read through a
+  descriptor opened without blocking, so a FIFO in its place cannot hold the main process. Read from the CLIs' code,
+  not measured: codex's AGENTS.override.md and its experimental_instructions_file and instructions keys, pi's
+  CLAUDE.md fallback, qwen's QWEN_CODE_MEMORY_BASE_DIR and QWEN_RUNTIME_DIR, a qwen rules folder that is itself a
+  link (read, as qwen reads it), the configs in `~/.opencode` and `$OPENCODE_CONFIG_DIR`, and opencode's
+  `skills.urls`, which it fetches. Not listed: qwen's local and team memory, which a project must turn on. Read at
+  the terminal's spawn, before the CLI reads the files: a file changed between the two (codex rewrites its `.system`
+  skills when its own set changes), or later in the session, is not followed;
 - the outcome holds the branch, the head, held requests and errors, the requests given up while held, and the tasks
   of the task ledger the session ran, its own first: each with its id, source, parent, asker, status, queue times,
   first request and end, and `alsoIn` when the same task ran in another session. The list keeps the last 50, fewer
