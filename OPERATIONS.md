@@ -492,24 +492,45 @@ removed after measuring that nothing in the app listens for it.
 ### Private names: `npm run check:names`
 
 ```bash
-node scripts/check-private-names.mjs              # every hit, the name masked
-node scripts/check-private-names.mjs --quiet      # exit code only
+node scripts/check-private-names.mjs                        # every place, nothing of the name
+node scripts/check-private-names.mjs --quiet                # exit code only
+node scripts/check-private-names.mjs --commits origin/main..HEAD   # a PR's commit messages
+node scripts/check-private-names.mjs --text body.txt        # a PR's body: gh pr view N --json body -q .body > body.txt
+node scripts/check-private-names.mjs --no-list              # where no list can be: prints NOT CHECKED, exits 0
+node scripts/add-private-name.mjs [--warn-until BAC-674]    # adds a name typed on stdin, never as an argument
 ```
 
 The repository is public, and the names that must never appear in it (real first names, e-mail
-addresses) cannot be written into a check without publishing them. So the list lives outside it,
-in `~/.tars-private/private-names.txt` (`TARS_PRIVATE_NAMES` names another file), one entry per
-line, `#` for a comment. Without that file the check says it checked nothing and passes: CI and
-contributors have no list. A list that names nobody fails it, and so does a tree git cannot list.
+addresses, private projects' names) cannot be written into it in any form. A fingerprint is no
+way out: a name that can be guessed (a word, a word and a few digits) is found from its hash in
+seconds (the Audit's B on #898). So the list lives outside the repository only, in
+`~/.tars-private/private-names.txt` (`TARS_PRIVATE_NAMES` names another file), one entry per
+line, `#` for a comment, and `[warn until <ticket>] name` for a name being renamed away, which is
+reported with a `WARNING` and does not fail. A line that cannot be read for sure fails the check,
+and so do a list that names nobody and a tree git cannot list. `add-private-name.mjs` reads the
+name on stdin (no echo at a terminal), prints none of it, and keeps the list at 0600 in a 0700
+folder.
 
-It reads every file git tracks or would add (`git ls-files --cached --others
---exclude-standard`), as it stands on disk, and its path, which is published as much. A single word is found where it stands as a word,
-in any case: in prose, and in an identifier or a path, where camelCase, SCREAMING_CASE,
-snake_case, a dash, a plural `s` or an escape such as `%5c` or `\n` ends it. Inside another word
-it is that word, so a hash in `package-lock.json` holds no name. Anything else, an e-mail address
-or two words, is found exactly as written. Binary files are counted, not read: look at the
-pictures. Exit 1 lists each hit as `file:line:column` with the name masked, so the report can be
-pasted into a PR.
+**Never silent.** Without the list the check fails: `no private list: names not checked`, exit 2.
+Where no list can be (a CI, a contributor's clone), `--no-list` prints `NOT CHECKED` and exits 0;
+that is never a check. The check counts only where the list is: on the Mac, in QA's gate and the
+Audit's.
+
+It reads every file git tracks or would add (`git ls-files --cached
+--others --exclude-standard`), as it stands on disk, and its path, which is published as much.
+An entry of words (letters, digits, and dashes, underscores or spaces between them) is found
+where its words stand as words, in a row, in any case and without accents: in prose, and in an
+identifier or a path, where camelCase, SCREAMING_CASE, snake_case, a dash, a digit, a plural `s`
+or an escape such as `%5c` or `\n` cuts it; a name of two words glued as well. Anything else, an
+e-mail address, is found exactly as written. Binary files are counted, not read: look at the
+pictures. Exit 1 lists each place as `file:line:column` with the list's line, and nothing of the
+text around it, its path segment masked whole: the words around a name can tell it, so the
+report can be pasted into a PR.
+
+**What it does not find.** A single word is found only as a whole word. Inside another word it
+is that word: "atomic" does not hold "Tom", and a hash in `package-lock.json` holds no name. So a
+first name glued in lowercase inside a longer word (`zeldanotes`) is not found. A plural `s` is
+the one ending it takes.
 
 What replaces a name: JeanBrasse, or "the maintainer", in prose; a neutral home in a path
 (`/Users/demo`, `C:\Users\owner`, `C:\Users\Sam Lee` where a test needs a space); the user in
