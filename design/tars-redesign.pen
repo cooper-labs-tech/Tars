@@ -917559,7 +917559,7 @@
                                           "fill": "$text-secondary",
                                           "textGrowth": "fixed-width",
                                           "width": 440,
-                                          "content": "On. Sessions of the projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.",
+                                          "content": "On. Sessions of the agents and projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.",
                                           "fontFamily": "$font-ui",
                                           "fontSize": 11.5,
                                           "fontWeight": "normal"
@@ -918787,7 +918787,7 @@
                                           "fill": "$text-secondary",
                                           "textGrowth": "fixed-width",
                                           "width": 440,
-                                          "content": "On. Sessions of the projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.",
+                                          "content": "On. Sessions of the agents and projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.",
                                           "fontFamily": "$font-ui",
                                           "fontSize": 11.5,
                                           "fontWeight": "normal"
@@ -961901,7 +961901,7 @@
                       "fill": "$text-secondary",
                       "textGrowth": "fixed-width",
                       "width": 440,
-                      "content": "Off. Nothing leaves this computer: no session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.",
+                      "content": "Off. No session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.",
                       "fontFamily": "$font-ui",
                       "fontSize": 11.5,
                       "fontWeight": "normal"
@@ -962020,7 +962020,7 @@
                       "fill": "$text-secondary",
                       "textGrowth": "fixed-width",
                       "width": 440,
-                      "content": "Off. Nothing leaves this computer: no session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.",
+                      "content": "Off. No session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.",
                       "fontFamily": "$font-ui",
                       "fontSize": 11.5,
                       "fontWeight": "normal"
