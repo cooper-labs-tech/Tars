@@ -12,7 +12,8 @@
 //
 // The ways it fails (Tars-Frontend-2's list, completed):
 // 1. Sign in shows while Claude's sign-in is still being checked (FRO-871).
-// 2. The setup is not one list, or a line is not ticked by default; the GitHub line is not ticked with gh signed in.
+// 2. The setup is not one list, or a line is not ticked by default; the GitHub line is not ticked with gh signed in;
+//    the CI's line does not name the branch its pull requests go into, the one the workflow "see it" shows runs on.
 // 3. Something is written before Deploy: a repository, the CI, CLAUDE.md, or a call of gh repo create.
 // 4. A line unticked is written all the same.
 // 5. The CI is not offered, or not committed, for a folder with no GitHub remote (gh signed out).
@@ -31,9 +32,10 @@
 // Red on #889 (6336a8940c), which has the channels and not the window. The artefact: values.json (each step's line,
 // the list, the outcomes, the agents' first tasks, gh's calls, what the folder holds before and after), screenshots.
 import { test, expect, _electron as electron, type Locator, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
@@ -103,9 +105,10 @@ if (args[0] === 'repo' && args[1] === 'create') {
   execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/octocat/' + name + '.git']);
   execFileSync('git', ['config', 'remote.origin.pushurl', bare]);
   execFileSync('git', ['push', '-q', '-u', 'origin', 'HEAD']);
-  // 13. From now on a push goes over ssh, which Tars's git allows (utils/safe-git.ts: https, http, ssh, never a
-  // folder), through the stand-in ssh: a push of Tars's own lands in the remote, and is counted.
-  if (process.platform !== 'win32') execFileSync('git', ['config', 'remote.origin.pushurl', 'ssh://git@github.invalid' + bare]);
+  // 13. From now on a push goes over http, which Tars's git allows (utils/safe-git.ts: https, http, ssh, never a
+  // folder), to the test's git server: a push of Tars's own lands in this repository, and is counted.
+  const served = path.join(dir, 'git-server-url');
+  if (fs.existsSync(served)) execFileSync('git', ['config', 'remote.origin.pushurl', fs.readFileSync(served, 'utf8') + '/' + name + '.git']);
   process.stdout.write('✓ Created repository octocat/' + name + ' on github.com\\n');
   process.exit(0);
 }
@@ -114,30 +117,50 @@ process.exit(1);
 }
 
 /**
- * 13. ssh as git runs it for a push or a fetch (`ssh [options] host "git-receive-pack '<path>'"`), on the sandbox's PATH
- * (sandbox-clis, first): it writes each call into ssh-calls.jsonl, in `dir`, and serves the repository at <path> on
- * this machine, the bare repository the stand-in gh made. Not on Windows, where the sandbox keeps the caller's PATH.
+ * 13. GitHub as a push meets it: git's own smart HTTP (`git http-backend`, run as CGI) over the bare repositories in
+ * `root`, on 127.0.0.1, in this test's process. Every request is written into `log`. Over http, which Tars's git
+ * allows, on every system: no stand-in on a PATH, which Git for Windows would put its own ssh before.
  */
-function standInSsh(home: string, dir: string): void {
-  if (process.platform === 'win32') return;
-  const clis = path.join(home, 'sandbox-clis');
-  fs.mkdirSync(clis, { recursive: true });
-  writeNodeCli(path.join(clis, 'ssh'), `
-const fs = require('fs');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const args = process.argv.slice(2);
-fs.appendFileSync(path.join(${JSON.stringify(dir)}, 'ssh-calls.jsonl'), JSON.stringify({ args }) + '\\n');
-if (args.includes('-G')) process.exit(0);
-const m = /^git-(receive-pack|upload-pack) '(.+)'$/.exec(args[args.length - 1] || '');
-if (!m) { process.stderr.write('stand-in ssh: not a git command\\n'); process.exit(255); }
-try { execFileSync('git', [m[1], m[2]], { stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); }
-`);
+async function gitServer(root: string, log: string): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    fs.appendFileSync(log, JSON.stringify({ method: req.method, path: url.pathname, query: url.search }) + '\n');
+    const cgi = spawn('git', ['http-backend'], {
+      env: {
+        ...process.env, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: '1', REMOTE_USER: 'octocat', REMOTE_ADDR: '127.0.0.1',
+        REQUEST_METHOD: req.method ?? 'GET', PATH_INFO: url.pathname, QUERY_STRING: url.search.slice(1),
+        CONTENT_TYPE: req.headers['content-type'] ?? '', HTTP_CONTENT_ENCODING: req.headers['content-encoding'] ?? '',
+        ...(req.headers['content-length'] ? { CONTENT_LENGTH: req.headers['content-length'] } : {}),
+      },
+    });
+    req.pipe(cgi.stdin);
+    const out: Buffer[] = [];
+    cgi.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+    cgi.on('close', () => {
+      const all = Buffer.concat(out);
+      const end = all.indexOf('\r\n\r\n');
+      if (end < 0) { res.writeHead(500); res.end(); return; }
+      let status = 200;
+      const headers: Record<string, string> = {};
+      for (const line of all.subarray(0, end).toString('latin1').split('\r\n')) {
+        const at = line.indexOf(':');
+        const name = line.slice(0, at).trim();
+        const value = line.slice(at + 1).trim();
+        if (name.toLowerCase() === 'status') status = Number.parseInt(value, 10);
+        else if (name) headers[name] = value;
+      }
+      res.writeHead(status, headers);
+      res.end(all.subarray(end + 4));
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }) };
 }
-/** 13. The pushes that reached the stand-in ssh, failed or not. */
-const sshPushes = (bin: string): number => {
-  const f = path.join(bin, 'ssh-calls.jsonl');
-  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(l => l.includes('git-receive-pack')).length : 0;
+/** 13. The pushes that reached the git server, failed or not: each begins by asking for receive-pack's refs. */
+const pushAttempts = (bin: string): number => {
+  const f = path.join(bin, 'git-server.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(l => l.includes('service=git-receive-pack')).length : 0;
 };
 
 function seed(tag: string, gh: 'signed-in' | 'signed-out' | 'fails') {
@@ -155,14 +178,13 @@ function seed(tag: string, gh: 'signed-in' | 'signed-out' | 'fails') {
   if (gh === 'fails') fs.writeFileSync(path.join(bin, 'gh-fail'), '');
   const claude = standInClaude(bin);
   const ghPath = standInGh(bin, github);
-  standInSsh(home, bin);
   fs.writeFileSync(path.join(home, '.tars', 'agents.json'), '[]');
   fs.writeFileSync(path.join(home, '.tars', 'projects.json'), '[]');
   fs.writeFileSync(path.join(home, '.tars', 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
   fs.writeFileSync(path.join(home, '.tars', 'app-settings.json'), JSON.stringify({
     autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', cliPaths: { claude, gh: ghPath },
   }, null, 2));
-  return { home, project, bin };
+  return { home, project, bin, github };
 }
 
 const ghCalls = (bin: string): Array<{ args: string[] }> => {
@@ -180,12 +202,13 @@ const git = (cwd: string, ...args: string[]): string => {
 };
 const CI_FILE = '.github/workflows/ci.yml';
 /**
- * 13. Where the CI's yes went: chore/ci, main, the checkout, the remote gh made (a bare repository, reached through
- * the stand-in ssh), and the pushes that reached that ssh.
+ * 13. Where the CI's yes went: chore/ci, main, the checkout, the remote gh made (a bare repository under `github`,
+ * pushed to through the test's git server), and the pushes that reached that server.
  */
-function ciState(project: string, bin: string) {
+function ciState(project: string, bin: string, github: string) {
   const files = (ref: string) => git(project, 'ls-tree', '-r', '--name-only', ref).split('\n');
-  const remote = git(project, 'config', '--get', 'remote.origin.pushurl').replace(/^ssh:\/\/git@github\.invalid/, '');
+  const pushUrl = git(project, 'config', '--get', 'remote.origin.pushurl');
+  const remote = pushUrl ? path.join(github, path.basename(pushUrl)) : '';
   return {
     ciBranch: { hasCi: files('refs/heads/chore/ci').includes(CI_FILE), ahead: git(project, 'rev-list', '--count', 'refs/heads/main..refs/heads/chore/ci') },
     ciWorktree: fs.existsSync(path.join(project, '.worktrees', 'chore', 'ci', CI_FILE)),
@@ -197,9 +220,9 @@ function ciState(project: string, bin: string) {
     },
     pushed: {
       upstream: git(project, 'for-each-ref', '--format=%(upstream)', 'refs/heads/chore/ci'),
-      remote: remote !== '',
+      served: pushUrl.startsWith('http://127.0.0.1:'),
       remoteHasCiBranch: remote !== '' && git(remote, 'rev-parse', '--verify', '-q', 'refs/heads/chore/ci') !== '',
-      sshPushes: sshPushes(bin),
+      pushAttempts: pushAttempts(bin),
     },
   };
 }
@@ -226,8 +249,11 @@ async function open(home: string, project: string, port: number) {
 
 test('the first run checks Claude without offering Sign in, sets the folder up in one ticked list at a one-click deploy, and writes nothing before it', async () => {
   test.setTimeout(5 * 60_000);
-  const { home, project, bin } = seed('main', 'signed-in');
+  const { home, project, bin, github } = seed('main', 'signed-in');
   const values: Record<string, unknown> = {};
+  // 13. The repository gh makes is pushed to through this server, which counts every push.
+  const server = await gitServer(github, path.join(bin, 'git-server.jsonl'));
+  fs.writeFileSync(path.join(bin, 'git-server-url'), server.url);
   const { app, page, panel, step, errors } = await open(home, project, Number(apiPort(31331)));
   try {
     await expect(panel).toBeVisible({ timeout: 60_000 });
@@ -248,9 +274,16 @@ test('the first run checks Claude without offering Sign in, sets the folder up i
       await expect(step('project').locator(`[data-setup-item="${s}"]`).getByRole('checkbox')).toBeChecked();
     }
     await expect(step('project').locator('[data-setup-item="github"]')).toContainText('Create a private GitHub repository and push');
-    // see it: the CI workflow as main would write it.
-    await step('project').locator('[data-setup-item="ci"]').getByRole('button', { name: 'see it' }).click();
+    // see it: the CI workflow as main would write it. The CI's line names the branch its pull requests go into, the
+    // one the workflow shown runs on (src/lib/project-setup.ts ciLine reads it there; the 2.0.8 frames say "on each
+    // pull request into main"; the Audit on 0f68944789, t-339a3c46).
+    const ci = step('project').locator('[data-setup-item="ci"]');
+    await ci.getByRole('button', { name: 'see it' }).click();
     await expect(page.getByText(/name: CI|npm run test/).first()).toBeVisible();
+    const workflow = (await ci.locator('pre').textContent()) ?? '';
+    values.ciBranchShown = /pull_request:\s*\n\s*branches:\s*\[([^\]]+)\]/.exec(workflow)?.[1]?.trim() ?? null;
+    expect(values.ciBranchShown, 'see it shows the branch the workflow runs on').toBe('main');
+    await expect(ci).toContainText(`on each pull request into ${values.ciBranchShown}.`);
     await page.keyboard.press('Escape');
 
     // 3. Nothing written before Deploy.
@@ -284,12 +317,12 @@ test('the first run checks Claude without offering Sign in, sets the folder up i
     const ciLine = page.locator('[data-setup-outcome="ci"]');
     await expect(ciLine).toContainText('Committed the CI workflow on chore/ci, not pushed');
     values.ciOutcome = (await ciLine.innerText()).trim();
-    values.ci = ciState(project, bin);
+    values.ci = ciState(project, bin, github);
     expect(values.ci).toEqual({
       ciBranch: { hasCi: true, ahead: '1' },
       ciWorktree: true,
       main: { head: 'main', status: '', treeHasCi: false, checkoutHasCi: false },
-      pushed: { upstream: '', remote: true, remoteHasCiBranch: false, sshPushes: 0 },
+      pushed: { upstream: '', served: true, remoteHasCiBranch: false, pushAttempts: 0 },
     });
 
     // 7. The orchestrator's first task, where it arrives: its claude's argv and what was typed into it, the brief, then
@@ -316,6 +349,7 @@ test('the first run checks Claude without offering Sign in, sets the folder up i
   } finally {
     recordValues(values);
     await app.close();
+    await server.close();
   }
 });
 
