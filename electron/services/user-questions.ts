@@ -10,7 +10,7 @@ import { hasOrchestratorPowers } from '../core/agent-role';
 import { chatNameOf, namedChatOf } from '../core/chat-inbox';
 import { chatTag } from './chat-addressing';
 import { agents } from '../core/agent-manager';
-import { ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
+import { ptyProcesses, waitsForTurnEnd, writeProgrammaticInput } from '../core/pty-manager';
 import { cliRunningIn } from '../core/agent-pty';
 import { onRelayReply, receiptFor, relaySend, relayWasSent, tellUser, type RelayReply } from './hermes-relay';
 import { dialogShown } from '../core/agent-launch';
@@ -237,7 +237,10 @@ async function answerQuestion(reply: RelayReply, now: number): Promise<void> {
   }
   save(list.map(x => (x.id === q.id ? { ...x, state: 'answered' as const } : x)), now);
   const heldBy = outcome !== 'held' ? undefined
-    : dialogShown(agent, terminal) ? 'dialog' as const : heldForPerson ? 'draft' as const : undefined;
+    : dialogShown(agent, terminal) ? 'dialog' as const
+      // agy's turn, where nothing goes in (pty-manager.ts setRestOnlyProbe): it goes in when the turn ends.
+      : waitsForTurnEnd(terminal!) ? 'turn' as const
+        : heldForPerson ? 'draft' as const : undefined;
   await tell(receiptFor(q.agentName, heldBy));
 }
 

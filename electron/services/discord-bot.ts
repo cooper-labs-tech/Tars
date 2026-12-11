@@ -348,8 +348,10 @@ export async function sendToSuperAgentFromDiscord(channelId: string, message: st
             const superAgentInstructionsPath = getSuperAgentInstructionsPath();
             return fs.existsSync(superAgentInstructionsPath) ? superAgentInstructionsPath : undefined;
           },
-          reply: outcome => {
+          reply: (outcome, detail) => {
             if (outcome === 'no-terminal') return say('❌ Failed to connect to Super Agent terminal.');
+            // Held for an agy turn (pty-manager.ts setRestOnlyProbe): said, rather than "processing" while it waits.
+            if (outcome === 'typed' && detail?.heldBy === 'turn') return say('👑 Super Agent got it: it goes in when its turn ends.');
             if (outcome === 'typed') return say('👑 Super Agent is processing...');
             return say('👑 Super Agent is processing your request...');
           },

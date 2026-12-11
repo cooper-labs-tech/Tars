@@ -16,7 +16,7 @@ import { isSuperAgent, getSuperAgentInstructionsPath } from '../utils';
 import { hasOrchestratorPowers } from '../core/agent-role';
 import { getProvider } from '../providers';
 import type { CLIProvider } from '../providers/cli-provider';
-import { launchPrompt, writeProgrammaticInput, type MessageSender } from '../core/pty-manager';
+import { launchPrompt, waitsForTurnEnd, writeProgrammaticInput, type MessageSender } from '../core/pty-manager';
 import { agentInbox } from './agent-inbox';
 import { recordLaunched } from './agent-inbox-recorder';
 import { cliRunningIn, shellReady, agentPtyEnv } from '../core/agent-pty';
@@ -425,7 +425,7 @@ export function stopNow(fleet: BotFleet, agent: AgentStatus): void {
 export type ForwardOutcome = 'no-terminal' | 'typed' | 'refused' | 'started';
 
 /** With `typed`: what the message waits behind, when it is held rather than in the field yet. */
-export type ForwardDetail = { heldBy: 'dialog' | 'draft' };
+export type ForwardDetail = { heldBy: 'dialog' | 'turn' | 'draft' };
 
 /**
  * A chat message to the orchestrator: typed into its session when a CLI runs
@@ -486,7 +486,9 @@ export async function forwardToOrchestrator(
       // sent it can be told what that is (JeanBrasse's answer 24 of 2026-10-05).
       const heldBy = outcome !== 'held' ? undefined
         : dialogShown(orchestrator, ptyProcess) ? 'dialog' as const
-          : heldForPerson ? 'draft' as const : undefined;
+          // agy's turn, where nothing goes in (pty-manager.ts setRestOnlyProbe): it goes in when the turn ends.
+          : waitsForTurnEnd(ptyProcess) ? 'turn' as const
+            : heldForPerson ? 'draft' as const : undefined;
       await opts.reply('typed', heldBy ? { heldBy } : undefined);
       return;
     }

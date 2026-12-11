@@ -115,9 +115,14 @@ export function wireDialogProbe(): void {
   setTurnInProgressProbe(agentId => agents.get(agentId)?.status === 'running');
   // A turn of a CLI whose dialogs Tars cannot see (agy's): nothing is typed into it, by any path. Its own turn, not
   // holdsMessages: a delegated task whose turn has come holds the agent, and would wait for the very rest it opens.
-  setRestOnlyProbe(agentId => {
+  // And a terminal the agent no longer owns: a stop or a restart took it (agent-stop.ts, agent-restart.ts) and its tree
+  // is being ended, seconds later. What it holds waits for its exit, which drops it and tells each sender, never typed
+  // into the CLI being ended (the Audit's M1 on #881).
+  setRestOnlyProbe((agentId, terminal) => {
     const agent = agents.get(agentId);
-    return !!agent && typedOnlyAtRest(agent) && agent.status === 'running';
+    if (!agent || !typedOnlyAtRest(agent)) return false;
+    if (!agent.ptyId || ptyProcesses.get(agent.ptyId) !== terminal) return true;
+    return agent.status === 'running';
   });
 }
 

@@ -22,6 +22,14 @@ import * as os from 'node:os';
  * W9. Once a message went in and its turn began, the next waits for that turn's end: two are never typed back to back
  *     into one agy turn.
  * W10. claude changes: the same writes into a claude turn still go in (Claude Code queues them; its dialogs are seen).
+ *
+ * Added after the Audit's gate of #881 at a8d17ffc0d (reports/audit-881.md), before the code:
+ * W11. (M1) A stop during the wait clears the agent's terminal and leaves `running` at once, then ends the terminal
+ *      seconds later: in that window the held message is typed into the agy being ended, and its sender is told it
+ *      was written (ask_user's question stays `answered`, never reopened). The same for a restart, whose new terminal
+ *      takes the agent while the old one ends. It must wait for the old terminal's exit, then be dropped, once.
+ * W12. (L1) A Slack or Discord message held for an agy orchestrator's turn is answered `typed` with no reason, as if it
+ *      went in: the reason is the turn's end (heldBy 'turn').
  */
 
 type FakePty = { pid: number; process: string; write: ReturnType<typeof vi.fn>; kill: ReturnType<typeof vi.fn>; resize: ReturnType<typeof vi.fn>; onData: ReturnType<typeof vi.fn>; onExit: ReturnType<typeof vi.fn> };
@@ -38,7 +46,9 @@ vi.mock('../../../electron/utils/broadcast', () => ({ broadcastToAllWindows: vi.
 vi.mock('../../../electron/utils/path-builder', () => ({ buildFullPath: vi.fn(() => '/usr/bin') }));
 
 import { agents, wireDialogProbe } from '../../../electron/core/agent-manager';
-import { ptyProcesses, resetTerminalInput, writeProgrammaticInput, type WriteOrigin } from '../../../electron/core/pty-manager';
+import { ptyProcesses, resetTerminalInput, terminalExited, writeProgrammaticInput, type WriteOrigin } from '../../../electron/core/pty-manager';
+import { forwardToOrchestrator, type BotFleet } from '../../../electron/services/bot-core';
+import type { AppSettings } from '../../../electron/types';
 import { spawnAgentPty } from '../../../electron/core/agent-pty';
 import type { AgentStatus } from '../../../electron/types';
 
@@ -48,7 +58,7 @@ function withCli(id: string, provider: 'antigravity' | 'claude', status: AgentSt
   ptyProcesses.set(`pty-${id}`, terminal as never);
   const agent = {
     id, name: id.toUpperCase(), role, status, provider, projectPath: os.tmpdir(), skills: [], output: [], lastActivity: new Date().toISOString(),
-    ptyId: `pty-${id}`, currentSessionId: `sess-${id}`, permissionMode: 'auto',
+    ptyId: `pty-${id}`, ptyCwd: os.tmpdir(), currentSessionId: `sess-${id}`, permissionMode: 'auto',
   } as unknown as AgentStatus;
   agents.set(id, agent);
   return { agent, terminal };
@@ -125,5 +135,62 @@ describe('what the wait leaves as it was', () => {
     writeProgrammaticInput(terminal as never, p.text, true, p.origin(agent.id));
     await later(3000);
     expect(typedInto(terminal)).toContain(p.text.slice(0, 8));
+  });
+});
+
+describe('a message held for an agy turn, when the agent is stopped or restarted during the wait (W11, the Audit\'s M1)', () => {
+  function held(agentId: string, terminal: FakePty, text: string) {
+    const told = { written: 0, dropped: 0 };
+    writeProgrammaticInput(terminal as never, text, true, {
+      agentId, from: 'the user via Telegram', sender: { kind: 'user', via: 'Telegram' },
+      onWritten: () => { told.written += 1; }, onDropped: () => { told.dropped += 1; },
+    });
+    return told;
+  }
+
+  it('a stop: nothing is typed into the agy being ended; at its exit the sender is told dropped, once, never written', async () => {
+    const { agent, terminal } = withCli('ag', 'antigravity', 'running');
+    const told = held(agent.id, terminal, 'STOPPED-W11 use staging');
+    await later(1000);
+    // stopAgent's first, synchronous step (core/agent-stop.ts): the terminal taken from the agent, `stopped`. Its
+    // tree is ended after, which takes seconds (the process table read, then the grace).
+    ptyProcesses.delete(agent.ptyId!);
+    agent.ptyId = undefined;
+    agent.status = 'stopped';
+    await later(3000);
+    expect(typedInto(terminal), 'typed into the agy being ended').not.toContain('STOPPED-W11');
+    expect(told.written).toBe(0);
+    terminalExited(terminal as never);
+    expect(told).toEqual({ written: 0, dropped: 1 });
+  });
+
+  it('a restart: nothing is typed into the old terminal, now another\'s, while the new one runs', async () => {
+    const { agent, terminal } = withCli('ag', 'antigravity', 'running');
+    const told = held(agent.id, terminal, 'RESTARTED-W11 use staging');
+    await later(1000);
+    // restartNow: the old terminal taken from the agent, then the new one, at rest before its first turn.
+    ptyProcesses.delete(agent.ptyId!);
+    const fresh = spawnAgentPty({ binaryName: 'agy', shell: '/bin/bash', args: ['-l'], runsCommand: false, cwd: os.tmpdir(), cols: 120, rows: 30, env: { CLAUDE_AGENT_ID: agent.id } }) as unknown as FakePty;
+    fresh.process = 'agy';
+    ptyProcesses.set('pty-ag-2', fresh as never);
+    agent.ptyId = 'pty-ag-2';
+    agent.status = 'idle';
+    await later(3000);
+    expect(typedInto(terminal)).not.toContain('RESTARTED-W11');
+    terminalExited(terminal as never);
+    expect(told).toEqual({ written: 0, dropped: 1 });
+  });
+});
+
+describe('the sender of a message held for an agy turn is told why (W12, the Audit\'s L1)', () => {
+  it('Slack or Discord to an agy orchestrator in a turn: typed, held for the turn\'s end', async () => {
+    const { agent } = withCli('lead', 'antigravity', 'running', 'orchestrator');
+    const fleet: BotFleet = { agents, ptyProcesses: ptyProcesses as never, settings: () => ({}) as AppSettings, saveAgents: () => {}, initAgentPty: async () => 'unused' };
+    const replies: unknown[][] = [];
+    await forwardToOrchestrator(fleet, agent, 'Discord', {
+      message: 'DISCORD-W12 status please', context: '', permissionMode: 'auto', resume: false,
+      systemPromptFile: () => undefined, reply: (...args: unknown[]) => { replies.push(args); },
+    });
+    expect(replies).toEqual([['typed', { heldBy: 'turn' }]]);
   });
 });

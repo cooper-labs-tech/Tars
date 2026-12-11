@@ -400,13 +400,25 @@ export function setDialogProbe(probe: DialogProbe | null): void {
 /**
  * Whether this agent's CLI is in a turn where it may draw a dialog Tars cannot see: agy's, whose permission and trust
  * dialogs are not measured (core/end-of-turn.ts typedOnlyAtRest). Nothing is typed into such a turn, by any path, the
- * owner's own words included: it waits for the turn's end, as a dialog is waited out (the Audit's L6 on #871). Set by
- * agent-manager, which knows the agents; unset, nothing waits for it.
+ * owner's own words included: it waits for the turn's end, as a dialog is waited out (the Audit's L6 on #871). And
+ * while the agent no longer owns this terminal (a stop or a restart took it, and its tree is being ended): it waits
+ * for the terminal's exit, which drops it and tells its sender (terminalExited), never typed into the CLI being
+ * ended (the Audit's M1 on #881). Set by agent-manager, which knows the agents; unset, nothing waits for it.
  */
-let restOnlyProbe: DialogProbe | null = null;
+export type RestOnlyProbe = (agentId: string, ptyProcess: pty.IPty) => boolean;
+let restOnlyProbe: RestOnlyProbe | null = null;
 
-export function setRestOnlyProbe(probe: DialogProbe | null): void {
+export function setRestOnlyProbe(probe: RestOnlyProbe | null): void {
   restOnlyProbe = probe;
+}
+
+/**
+ * Whether what this terminal holds waits for its CLI's turn to end, or for the terminal's exit (setRestOnlyProbe):
+ * for a sender's receipt, which says why (heldBy 'turn').
+ */
+export function waitsForTurnEnd(ptyProcess: pty.IPty): boolean {
+  const state = inputs.get(ptyProcess);
+  return !!state && !state.gone && unseenDialogPossibleIn(ptyProcess, state);
 }
 
 function turnRunning(agentId: string): boolean {
@@ -435,7 +447,7 @@ function unseenDialogPossibleIn(ptyProcess: pty.IPty, state: TerminalInput): boo
   const agentId = state.agentId ?? terminalOwner.get(ptyProcess);
   if (!restOnlyProbe || !agentId) return false;
   try {
-    return restOnlyProbe(agentId);
+    return restOnlyProbe(agentId, ptyProcess);
   } catch (err) {
     // As for a dialog: refusing to write is the side that cannot answer one.
     console.warn('[pty] could not read whether a turn runs where a dialog cannot be seen, holding the message:', err);
