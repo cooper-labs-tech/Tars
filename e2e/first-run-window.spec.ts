@@ -25,7 +25,8 @@
 // 11. An uncaught error in the page.
 // Red on #889 (6336a8940c), which has the channels and not the window. The artefact: values.json (each step's line,
 // the list, the outcomes, the agents' first tasks, gh's calls, what the folder holds before and after), screenshots.
-import { test, expect, _electron as electron, type Page } from '@playwright/test';
+import { test, expect, _electron as electron, type Locator, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -300,6 +301,100 @@ test('Edit the team opens New team, whose one Deploy applies the ticked list', a
     await expect.poll(async () => (await agents(page)).length, { timeout: 120_000 }).toBeGreaterThan(0);
     values.after = { holds: holds(project), ghRepoCreate: ghCalls(bin).filter(c => c.args[0] === 'repo').length };
     expect(values.after).toEqual({ holds: { git: true, claudeMd: true, workflows: false }, ghRepoCreate: 1 });
+    expect(values.errors = errors).toEqual([]);
+  } finally {
+    recordValues(values);
+    await app.close();
+  }
+});
+
+/**
+ * 12. "see it" on the CLAUDE.md line shows, byte for byte, the CLAUDE.md the deploy writes (the Audit's NO-MERGE of
+ * #888 at 713f686a51: the preview was made without the team the deploy writes it with). Once on the one-click deploy,
+ * once after Edit the team removes a member, the preview having followed the change while open (t-d84df614).
+ * Red at 713f686a51, green at d472f5f9dc. Artefact: values.json holds both texts' lengths, their sha256 and, when they
+ * differ, the first byte where they part, with the lines around it.
+ */
+const claudeRow = (step: (name: string) => Locator) => step('project').locator('[data-setup-item="claudeMd"]');
+/** The text "see it" shows, opening it when it is closed: through a DOM click, since New team's dialog may cover it. */
+async function preview(step: (name: string) => Locator): Promise<string | null> {
+  const row = claudeRow(step);
+  if (await row.locator('pre').count() === 0) {
+    const see = row.getByRole('button', { name: 'see it' });
+    if (await see.count() === 0) return null;
+    await see.dispatchEvent('click');
+    if (await row.locator('pre').count() === 0) return null;
+  }
+  return row.locator('pre').textContent();
+}
+/** The CLAUDE.md written, against the text shown: equal byte for byte, or where they part. */
+function compare(shown: string, project: string) {
+  const file = path.join(project, 'CLAUDE.md');
+  const written = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  const a = Buffer.from(shown, 'utf8');
+  const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex').slice(0, 16);
+  if (!written) return { equal: false, shown: { bytes: a.length, sha256: sha(a) }, written: null };
+  let at = 0;
+  while (at < a.length && at < written.length && a[at] === written[at]) at++;
+  const equal = a.length === written.length && at === a.length;
+  const around = (b: Buffer) => b.subarray(Math.max(0, at - 80), at + 80).toString('utf8');
+  return { equal, shown: { bytes: a.length, sha256: sha(a) }, written: { bytes: written.length, sha256: sha(written) }, ...(equal ? {} : { partAt: at, shownAround: around(a), writtenAround: around(written) }) };
+}
+
+test('12. "see it" shows, byte for byte, the CLAUDE.md the one-click deploy writes', async () => {
+  test.setTimeout(5 * 60_000);
+  const values: Record<string, unknown> = {};
+  const { home, project } = seed('seeit', 'signed-in');
+  const { app, page, step, errors } = await open(home, project, Number(apiPort(31335)));
+  try {
+    await step('project').getByRole('button', { name: 'Add a folder' }).click({ timeout: 60_000 });
+    await expect(step('project').locator('[data-setup-item]')).toHaveCount(4, { timeout: 30_000 });
+    await expect(claudeRow(step).getByRole('button', { name: 'see it' })).toBeVisible({ timeout: 30_000 });
+    await claudeRow(step).getByRole('button', { name: 'see it' }).click();
+    await expect.poll(() => preview(step), { timeout: 30_000 }).toMatch(/\S/);
+    const shown = (await preview(step)) ?? '';
+    await page.screenshot({ path: test.info().outputPath('12-see-it.png') });
+    await step('team').getByRole('button', { name: /^Deploy \d+ agents?$/ }).click();
+    await expect.poll(() => fs.existsSync(path.join(project, 'CLAUDE.md')), { timeout: 120_000 }).toBe(true);
+    values.oneClick = compare(shown, project);
+    expect(values.oneClick, 'the CLAUDE.md written is the one "see it" showed').toMatchObject({ equal: true });
+    expect(values.errors = errors).toEqual([]);
+  } finally {
+    recordValues(values);
+    await app.close();
+  }
+});
+
+test('12. after Edit the team removes a member, "see it" follows, and New team\'s Deploy writes what it shows', async () => {
+  test.setTimeout(5 * 60_000);
+  const values: Record<string, unknown> = {};
+  const { home, project } = seed('seeit-edit', 'signed-in');
+  const { app, page, step, errors } = await open(home, project, Number(apiPort(31336)));
+  try {
+    await step('project').getByRole('button', { name: 'Add a folder' }).click({ timeout: 60_000 });
+    await expect(step('project').locator('[data-setup-item]')).toHaveCount(4, { timeout: 30_000 });
+    await expect(claudeRow(step).getByRole('button', { name: 'see it' })).toBeVisible({ timeout: 30_000 });
+    await claudeRow(step).getByRole('button', { name: 'see it' }).click();
+    await expect.poll(() => preview(step), { timeout: 30_000 }).toMatch(/\S/);
+    const before = (await preview(step)) ?? '';
+
+    await step('team').getByRole('button', { name: 'Edit the team' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'New team' })).toBeVisible({ timeout: 30_000 });
+    const removers = dialog.getByTitle('Remove this member');
+    const membersBefore = await removers.count();
+    await removers.last().click();
+    await expect(removers).toHaveCount(membersBefore - 1);
+    // The preview follows the team New team would deploy, while it is open.
+    await expect.poll(async () => { const t = await preview(step); return t !== null && /\S/.test(t) && t !== before; }, { timeout: 30_000 }).toBe(true);
+    const shown = (await preview(step)) ?? '';
+    await page.screenshot({ path: test.info().outputPath('12-see-it-after-edit.png') });
+    values.edit = { membersBefore, membersAfter: membersBefore - 1, previewChanged: shown !== before };
+
+    await dialog.getByRole('button', { name: /^Deploy \d+ agents?$/ }).click();
+    await expect.poll(() => fs.existsSync(path.join(project, 'CLAUDE.md')), { timeout: 120_000 }).toBe(true);
+    values.afterEdit = compare(shown, project);
+    expect(values.afterEdit, 'the CLAUDE.md written is the one "see it" showed after the edit').toMatchObject({ equal: true });
     expect(values.errors = errors).toEqual([]);
   } finally {
     recordValues(values);
