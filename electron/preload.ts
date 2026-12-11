@@ -157,6 +157,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('agent:queue', listener);
       return () => ipcRenderer.removeListener('agent:queue', listener);
     },
+    // A worktree Delete left git deleting, which git then could not remove (BAC-647): why, in one sentence.
+    onWorktreeKept: (callback: (notice: { agentId: string; name: string; worktreeKept: string }) => void) => {
+      const listener = (_: unknown, notice: { agentId: string; name: string; worktreeKept: string }) => callback(notice);
+      ipcRenderer.on('agent:worktree-kept', listener);
+      return () => ipcRenderer.removeListener('agent:worktree-kept', listener);
+    },
     stopTask: (agentId: string, ref: string) =>
       ipcRenderer.invoke('agent:task-stop', agentId, ref),
     onTask: (callback: (event: unknown) => void) => {

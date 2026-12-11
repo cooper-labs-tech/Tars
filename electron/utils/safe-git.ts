@@ -1,4 +1,4 @@
-import { execFile, execFileSync, type ExecFileOptions, type StdioOptions } from 'child_process';
+import { execFile, execFileSync, spawn, type ExecFileOptions, type StdioOptions } from 'child_process';
 import * as os from 'os';
 import { gitCommand } from '../platform/git-command';
 
@@ -154,6 +154,26 @@ export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions 
     filters = filterOverrides(await call(['--no-optional-locks', ...globals(), ...LOOKUP]).then((r) => r.stdout, () => ''));
   }
   return call(argvOf(args, filters));
+}
+
+/**
+ * git, the same way, in a process group of its own (a console group on Windows) and with no time limit: what must
+ * finish even if Tars quits or its group is signalled halfway, a worktree's removal (core/agent-remove.ts). It never
+ * rejects: its exit code (null when a signal ended it) and its stderr.
+ */
+export async function safeGitDetached(cwd: string, args: string[], opts: Pick<SafeGitOptions, 'env'> = {}): Promise<{ code: number | null; stderr: string }> {
+  const env = safeGitEnv(process.env, opts.env);
+  let filters: string[] = [];
+  if (needsFilters(args)) {
+    filters = await safeGit(cwd, [...LOOKUP], opts).then((r) => filterOverrides(r.stdout), () => []);
+  }
+  return new Promise((resolve) => {
+    let stderr = '';
+    const child = spawn(gitCommand(), argvOf(args, filters), { cwd, env, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    child.stderr?.on('data', (chunk: Buffer) => { if (stderr.length < 64 * 1024) stderr += chunk.toString('utf8'); });
+    child.on('error', (err) => resolve({ code: -1, stderr: `fatal: ${err.message}` }));
+    child.on('close', (code) => resolve({ code, stderr }));
+  });
 }
 
 /** git, synchronously, the same way: what execFileSync('git', ...) gave (a Buffer, unless an encoding is asked for). */

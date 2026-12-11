@@ -2675,6 +2675,11 @@ When the save fails, or the worktree holds files git ignores other than rebuilda
 an e2e run under `test-results/`), the log says why and the worktree is left at its path, with the
 work in it.
 
+git deletes the worktree in a process of its own, which Delete waits for 2 s (2.0.8): a larger one goes
+on after Delete has answered, and after a quit of Tars too. To see it: `ps -axo pid,pgid,command | grep
+'worktree remove'`. A failure then is logged as `[agent:remove] <name>: git could not remove it (...)`
+and shown as a notification; the folder stays where it was, with what git could not delete.
+
 ### CLI path detection
 
 `detectCLIPaths()` runs `$SHELL -ilc 'echo $PATH'` (5 s timeout) to pick up `.zshrc`/`.bashrc`
