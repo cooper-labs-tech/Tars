@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import * as os from 'os';
 import { HeavySlot, SLOTS_DEFAULT, type SlotAsk, type SlotMachine, type SlotSnapshot, type SlotTicket } from './heavy-slot';
 import { readMachine, swapOutMbPer10s } from './health/machine';
@@ -126,7 +126,7 @@ async function machineNow(): Promise<SlotMachine> {
 function readTable(): Promise<Array<{ pid: number; ppid: number; kb: number; cpu: number }> | undefined> {
   if (process.platform === 'win32') return Promise.resolve(undefined);
   return new Promise(done => {
-    execFile('ps', ['-A', '-o', 'pid=,ppid=,rss=,%cpu='], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (err, stdout) => {
+    execFileHeld('ps', ['-A', '-o', 'pid=,ppid=,rss=,%cpu='], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (err, stdout) => {
       if (err) return done(undefined);
       const rows: Array<{ pid: number; ppid: number; kb: number; cpu: number }> = [];
       for (const line of String(stdout).split('\n')) {

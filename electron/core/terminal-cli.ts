@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from './held-exec';
 import * as fs from 'fs';
 
 /**
@@ -110,7 +110,7 @@ function readProcStat(pid: number): string | undefined {
 
 function parentPidFromPs(pid: number): Promise<number | undefined> {
   return new Promise((resolve) => {
-    execFile('ps', ['-o', 'ppid=', '-p', String(pid)], { timeout: 5_000 }, (error, stdout) => {
+    execFileHeld('ps', ['-o', 'ppid=', '-p', String(pid)], { timeout: 5_000 }, (error, stdout) => {
       resolve(error ? undefined : asPid(String(stdout).trim()));
     });
   });

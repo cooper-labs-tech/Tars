@@ -2,8 +2,7 @@ import { ipcMain } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { exec } from 'child_process';
-import { promisify } from 'util';
+import { execHeldAsync } from '../core/held-exec';
 import { buildFullPath } from '../utils/path-builder';
 import type { AppSettings } from '../types';
 import { joinPathEntries, withPath } from '../platform';
@@ -11,7 +10,8 @@ import {
   CliNotRunnableError, execCli, findWindowsCli, stdioServerCommand, windowsCliDirs, windowsGcloudDirs, type CliLookup,
 } from '../providers/cli-exec';
 
-const execAsync = promisify(exec);
+// Held for the quit (BAC-670): `gws auth status` ran on after it, and held on Linux what Tars had inherited.
+const execAsync = execHeldAsync;
 
 /**
  * gws or gcloud on Windows: looked up in Node, PATHEXT and all, where Windows

@@ -1,4 +1,4 @@
-import { exec, execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import { buildFullPath } from './path-builder';
 import { getProvider } from '../providers';
 import { cliInvocation } from '../providers/cli-exec';
@@ -81,9 +81,10 @@ IMPORTANT: Respond with ONLY the JSON object, no markdown, no explanation, just 
           resolve(stdout.trim());
         }
       };
-      // No console window for it: Tars is a GUI program, the CLI a console one.
-      if (windowsCli) execFile(windowsCli.file, windowsCli.args, { ...options, windowsHide: true }, done);
-      else exec(command, options, done);
+      // No console window for it: Tars is a GUI program, the CLI a console one. Held for the quit (BAC-670): a
+      // `claude -p` asked as the quit began ran on after it, up to its 30 s.
+      if (windowsCli) execFileHeld(windowsCli.file, windowsCli.args, { ...options, windowsHide: true }, done);
+      else execFileHeld(command, [], { ...options, shell: true }, done);
     });
 
     // Parse the JSON response

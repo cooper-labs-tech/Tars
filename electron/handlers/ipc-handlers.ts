@@ -2642,7 +2642,8 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
       // Fallback: also check via claude mcp list if not found
       if (!configured) {
         try {
-          const { exec, execFile } = await import('child_process');
+          // Held for the quit (BAC-670): a `claude mcp list` asked as the quit began ran on after it.
+          const { execFileHeld } = await import('../core/held-exec');
           await new Promise<void>((resolve) => {
             const done = (_err: Error | null, stdout: string) => {
               if (stdout) configured = stdout.includes('tasmania');
@@ -2652,7 +2653,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
             // found (a .exe, or an npm claude.cmd read through to node and its
             // script), by argv, with no cmd.exe.
             if (process.platform !== 'win32') {
-              exec('claude mcp list', { timeout: 3000 }, done);
+              execFileHeld('claude mcp list', [], { timeout: 3000, shell: true }, done);
               return;
             }
             // Looked up on the PATH an agent gets, as execCli does, and started
@@ -2663,7 +2664,7 @@ function registerTasmaniaHandlers(deps: IpcHandlerDependencies): void {
               resolve();
               return;
             }
-            execFile(claude.file, [...claude.prefixArgs, 'mcp', 'list'], { timeout: 3000, env, windowsHide: true }, done);
+            execFileHeld(claude.file, [...claude.prefixArgs, 'mcp', 'list'], { timeout: 3000, env, windowsHide: true }, done);
           });
         } catch {
           // claude CLI not available

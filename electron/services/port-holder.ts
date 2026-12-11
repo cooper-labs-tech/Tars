@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -38,7 +38,7 @@ const TIMEOUT_MS = 4_000;
 
 function runFile(file: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+    execFileHeld(file, args, { timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
       if (err) reject(err); else resolve(String(stdout));
     });
   });

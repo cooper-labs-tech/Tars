@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from '../../core/held-exec';
 import * as fs from 'fs';
 import * as os from 'os';
 
@@ -161,7 +161,7 @@ export function treeMemory(terminals: Array<{ id: string; pid: number }>, table:
 
 function run(file: string, args: string[]): Promise<string | null> {
   return new Promise(resolve => {
-    execFile(file, args, { timeout: 10_000, maxBuffer: 16 * MB }, (err, stdout) => resolve(err ? null : String(stdout)));
+    execFileHeld(file, args, { timeout: 10_000, maxBuffer: 16 * MB }, (err, stdout) => resolve(err ? null : String(stdout)));
   });
 }
 

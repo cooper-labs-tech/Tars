@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import type { AgentStatus } from '../types';
 import { agents } from '../core/agent-manager';
 import { ptyProcesses } from '../core/pty-manager';
@@ -62,7 +62,7 @@ export function parseProcesses(out: string): Proc[] {
 
 export function readProcesses(): Promise<Proc[] | undefined> {
   return new Promise(done => {
-    execFile('ps', ['-A', '-o', 'pid=,ppid=,stat=,etime=,command='], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (err, stdout) => {
+    execFileHeld('ps', ['-A', '-o', 'pid=,ppid=,stat=,etime=,command='], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (err, stdout) => {
       done(err ? undefined : parseProcesses(String(stdout)));
     });
   });

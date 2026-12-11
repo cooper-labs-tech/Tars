@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { isQuitting } from '../core/quit-state';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -149,8 +150,13 @@ interface Run {
   ms: number;
 }
 
+/**
+ * Not held for the quit (core/held-exec.ts), unlike every other command Tars runs: an install ended half way leaves
+ * the CLI broken, so one running finishes. None starts once the quit has begun (BAC-670).
+ */
 function runFile(file: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, cwd: string): Promise<Run> {
   const started = Date.now();
+  if (isQuitting()) return Promise.resolve({ code: 'quitting', stdout: '', stderr: 'Tars is quitting', ms: 0 });
   return new Promise(resolve => {
     execFile(file, args, { env: childEnv(file, env), timeout, cwd, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       let code: number | string = 0;
