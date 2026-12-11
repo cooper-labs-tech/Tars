@@ -71,6 +71,11 @@ export interface RecentConversationsOptions {
   held: Array<{ agentId: string; name: string; sessionIds: string[] }>;
   /** Tars's Claude accounts, with the organisation `claude auth status` gave for each. */
   accounts: Array<{ id: string; label: string; organization: string | null }>;
+  /**
+   * Accounts whose `projects/` is a folder of their own, not the link to ~/.claude/projects (provision.ts
+   * projectsProblem): each a source of its own, its conversations that account's (the Audit's E.3).
+   */
+  claudeRoots?: Array<{ accountId: string; label: string; dir: string }>;
   /** Secrets Tars holds, masked out of titles as the trace scrubber masks them. */
   secrets?: string[];
   onProgress?: (e: { key: string; state: 'reading' | ConversationSource['state']; count: number }) => void;
@@ -255,10 +260,16 @@ export async function listRecentConversations(o: RecentConversationsOptions): Pr
     o.onProgress?.({ key: entry.key, state: entry.state, count: entry.count });
   };
 
-  // Claude Code: every account's transcripts are in ~/.claude/projects (accounts 2+ link theirs there, provision.ts).
+  // Claude Code: every account's transcripts are in ~/.claude/projects (accounts 2+ link theirs there, provision.ts),
+  // but for an account whose projects folder is its own, read as a source of its own.
   const one = o.accounts.find(a => a.id === 'default');
-  const projects = path.join(o.home, '.claude', 'projects');
-  await source('claude:default', `Claude Code${one ? ` · ${one.label}` : ''}`, projects, async () => {
+  const roots: Array<{ accountId: string | null; key: string; label: string; dir: string }> = [
+    { accountId: null, key: 'claude:default', label: `Claude Code${one ? ` · ${one.label}` : ''}`, dir: path.join(o.home, '.claude', 'projects') },
+    ...(o.claudeRoots ?? []).map(r => ({ accountId: r.accountId, key: `claude:${r.accountId}`, label: `Claude Code · ${r.label}`, dir: r.dir })),
+  ];
+  for (const root of roots) {
+  const projects = root.dir;
+  await source(root.key, root.label, projects, async () => {
     let count = 0;
     for (const dir of fs.readdirSync(projects, { withFileTypes: true })) {
       if (!dir.isDirectory()) continue;
@@ -283,13 +294,18 @@ export async function listRecentConversations(o: RecentConversationsOptions): Pr
         if ((ended ?? st.mtimeMs) < cutoff) { skipped.olderThan++; continue; }
         const org = lastOf(all, x => (x.type === 'session-owner' ? str(x.organizationUuid) : null));
         const mine = org ? o.accounts.filter(a => a.organization === org) : [];
+        // An account's own folder is that account's; elsewhere, its organisation's. No session-owner line: nobody can
+        // tell among several accounts (the Audit's E.2), so it is unknown then, as an organisation Tars does not have.
+        const owner = root.accountId ? o.accounts.find(a => a.id === root.accountId) : undefined;
         Object.assign(c, {
           folder,
           title: maskTitle(lastOf(all, x => (x.type === 'custom-title' ? str(x.customTitle) ?? str(x.title) : x.type === 'ai-title' ? str(x.aiTitle) : null)), o.secrets),
           lastActiveAt: new Date(ended ?? st.mtimeMs).toISOString(),
           model: lastOf(all, x => (x.type === 'assistant' && isObj(x.message) ? str(x.message.model) : null)),
           organization: org,
-          account: !org ? null : mine.length === 1 ? { id: mine[0].id, label: mine[0].label } : mine.length > 1 ? 'ambiguous' : 'unknown',
+          account: owner ? { id: owner.id, label: owner.label }
+            : !org ? (o.accounts.length > 1 ? 'unknown' : null)
+              : mine.length === 1 ? { id: mine[0].id, label: mine[0].label } : mine.length > 1 ? 'ambiguous' : 'unknown',
         });
         await finish(c, file);
         count++;
@@ -297,6 +313,7 @@ export async function listRecentConversations(o: RecentConversationsOptions): Pr
     }
     return count;
   });
+  }
 
   // Codex: rollouts of interactive sessions (cli, vscode); one-shot runs (exec) and subagents counted.
   const sessions = path.join(o.codexHome, 'sessions');

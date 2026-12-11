@@ -14,8 +14,10 @@ import { modelsForProvider } from '../services/model-catalog';
 import { readSecrets } from '../services/settings-secrets';
 import { readAccountsSettings } from '../services/claude-accounts/registry';
 import { claudeAuthStatus } from '../services/claude-accounts/auth';
+import { projectsProblem } from '../services/claude-accounts/provision';
+import { setStartGate } from '../core/agent-launch';
 import { folderIssueOf, listRecentConversations, type ConversationProvider, type RecentConversationsResult } from '../services/recent-conversations';
-import { freeToResume, takeUpConversations, type TakeUpConfig } from '../services/conversation-takeup';
+import { conversationFileOf, freeToResume, takeUpConversations, type TakeUpConfig } from '../services/conversation-takeup';
 
 /**
  * The window's channels for the last 30 days of conversations (3.0.0's first run, "Celles des 30 jours"):
@@ -84,20 +86,6 @@ function openByAnyProcess(file: string): Promise<boolean | null> {
   });
 }
 
-/** The file a taken-up agent's conversation lives in, for the first start's check. */
-function conversationFile(agent: { provider: ConversationProvider; sessionId: string; projectPath: string }, home: string): string | null {
-  if (agent.provider === 'claude') {
-    const dir = path.join(home, '.claude', 'projects');
-    try {
-      for (const d of fs.readdirSync(dir)) {
-        const f = path.join(dir, d, `${agent.sessionId}.jsonl`);
-        if (fs.existsSync(f)) return f;
-      }
-    } catch { /* none */ }
-  }
-  return null;
-}
-
 export function registerConversationsHandlers(deps: ConversationsDeps): {
   /** At a taken-up agent's first start: null when it may start, else why not (the Audit's B.6). */
   firstStartRefusal(agent: AgentStatus): Promise<string | null>;
@@ -114,6 +102,16 @@ export function registerConversationsHandlers(deps: ConversationsDeps): {
     return (env.PATH ?? '').split(path.delimiter).some(d => d && fs.existsSync(path.join(d, binary)));
   };
 
+  /** The accounts whose projects folder is their own (provision.ts projectsProblem): read as sources of their own. */
+  const ownRoots = () => readAccountsSettings().accounts
+    .filter(a => a.id !== 'default' && a.configDir && projectsProblem(a.configDir))
+    .map(a => ({ accountId: a.id, label: a.label, dir: path.join(a.configDir as string, 'projects') }));
+  const claudeRoots = () => [path.join(home, '.claude', 'projects'), ...ownRoots().map(r => r.dir)];
+  const fileOf = (a: { provider: ConversationProvider; sessionId: string; projectPath: string }) =>
+    conversationFileOf(a, { codexHome: guards.codexHome, claudeRoots: claudeRoots() });
+
+  /** `claude auth status`'s organisation per account, kept for the window's session (10 minutes): a list reopened asks once. */
+  const orgs = new Map<string, { organization: string | null; at: number }>();
   /** Each Tars account's organisation, from Claude Code's own status output (never accounts 2+'s .claude.json). */
   const accounts = async () => {
     const settings = readAccountsSettings();
@@ -121,8 +119,13 @@ export function registerConversationsHandlers(deps: ConversationsDeps): {
     const list = settings.accounts.filter(a => a.id === 'default' || (settings.enabled && a.enabled));
     if (!list.some(a => a.id === 'default')) list.unshift({ id: 'default', label: 'Account 1', configDir: null, enabled: true });
     return Promise.all(list.map(async a => {
+      const kept = orgs.get(a.id);
+      if (kept && Date.now() - kept.at < 10 * 60_000) return { id: a.id, label: a.label, organization: kept.organization };
       let organization: string | null = null;
-      try { organization = (await claudeAuthStatus(binary, a.configDir ?? null)).orgId; } catch { /* not asked: unknown */ }
+      try {
+        organization = (await claudeAuthStatus(binary, a.configDir ?? null)).orgId;
+        orgs.set(a.id, { organization, at: Date.now() });
+      } catch { /* not asked: unknown, and asked again next time */ }
       return { id: a.id, label: a.label, organization };
     }));
   };
@@ -131,6 +134,7 @@ export function registerConversationsHandlers(deps: ConversationsDeps): {
     home, codexHome: guards.codexHome, piDir: guards.piDir, days,
     held: heldSessions(deps.agents.values()),
     accounts: await accounts(),
+    claudeRoots: ownRoots(),
     secrets: secretValues(),
     openElsewhere: openByAnyProcess,
     cliInstalled: installed,
@@ -153,7 +157,7 @@ export function registerConversationsHandlers(deps: ConversationsDeps): {
     return takeUpConversations({ keys, accounts: picked }, {
       list: () => list(30),
       openElsewhere: async c => {
-        const file = c.provider === 'claude' ? conversationFile({ provider: 'claude', sessionId: c.id, projectPath: c.folder }, home) : null;
+        const file = fileOf({ provider: c.provider, sessionId: c.id, projectPath: c.folder });
         return file ? openByAnyProcess(file) : c.openElsewhere;
       },
       takenNames: folder => new Set([...deps.agents.values()].filter(a => a.projectPath === folder).map(a => a.name ?? '')),
@@ -178,7 +182,8 @@ export function registerConversationsHandlers(deps: ConversationsDeps): {
       newAgentMode: () => 'auto',
       offersModel: (provider, model) => {
         const known = provider === 'codex' ? readCodexModels(guards.codexHome).map(m => m.id) : modelsForProvider(provider).map(m => m.id);
-        return known.length === 0 || known.includes(model);
+        // An empty catalogue tells nothing: passed, and the answer says it could not be checked.
+        return known.length === 0 ? null : known.includes(model);
       },
       codexHome: guards.codexHome,
       platform: process.platform,
@@ -186,19 +191,27 @@ export function registerConversationsHandlers(deps: ConversationsDeps): {
     });
   });
 
-  return {
-    async firstStartRefusal(agent) {
-      const from = agent.takenUpFrom;
-      if (!from || from.started) return null;
-      const verdict = await freeToResume({ provider: from.provider, sessionId: from.sessionId, projectPath: agent.projectPath }, {
-        openElsewhere: async a => { const f = conversationFile(a, home); return f ? openByAnyProcess(f) : null; },
-        folderProblem: folder => folderIssueOf(folder, guards),
-        platform: process.platform,
-      });
-      if (!verdict.ok) return verdict.reason;
-      from.started = new Date().toISOString();
-      deps.saveAgents();
-      return null;
-    },
+  const firstStartRefusal = async (agent: AgentStatus): Promise<string | null> => {
+    const from = agent.takenUpFrom;
+    if (!from || from.started) return null;
+    const conv = { provider: from.provider, sessionId: from.sessionId, projectPath: agent.projectPath };
+    const verdict = await freeToResume(conv, {
+      openElsewhere: async a => { const f = fileOf(a); return f ? openByAnyProcess(f) : null; },
+      folderProblem: folder => folderIssueOf(folder, guards),
+      platform: process.platform,
+      lastActiveAt: async () => { const f = fileOf(conv); try { return f ? fs.statSync(f).mtimeMs : null; } catch { return null; } },
+      now: () => Date.now(),
+    });
+    if (!verdict.ok) return verdict.reason;
+    from.started = new Date().toISOString();
+    deps.saveAgents();
+    return null;
   };
+  // Every start consults it, the window's and a task's (core/agent-launch.ts; the Audit's E.1 on #903).
+  setStartGate(async agentId => {
+    const agent = deps.agents.get(agentId);
+    return agent ? firstStartRefusal(agent) : null;
+  });
+
+  return { firstStartRefusal };
 }

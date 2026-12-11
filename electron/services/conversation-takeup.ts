@@ -1,4 +1,6 @@
+import * as fs from 'fs';
 import * as path from 'path';
+import { codexRolloutOf } from '../providers/codex-cli';
 import type { AgentPermissionMode } from '../types';
 import type { ConversationProvider, RecentConversation } from './recent-conversations';
 
@@ -42,7 +44,8 @@ export interface TakeUpDeps {
   create(config: TakeUpConfig): Promise<{ id: string }>;
   /** The mode the window gives a new agent. */
   newAgentMode(): AgentPermissionMode;
-  offersModel(provider: ConversationProvider, model: string): boolean;
+  /** Whether the provider still offers the model; null when Tars cannot tell (its catalogue unread). */
+  offersModel(provider: ConversationProvider, model: string): boolean | null;
   /** The CODEX_HOME Tars runs codex with: the one its conversations are read from. */
   codexHome: string;
   platform: NodeJS.Platform;
@@ -112,9 +115,10 @@ export async function takeUpConversations(
 
     const name = nameFor(c, deps.takenNames(c.folder));
     const offered = c.model ? deps.offersModel(c.provider, c.model) : false;
+    const unchecked = offered === null;
     const config: TakeUpConfig = {
       projectPath: c.folder, name, provider: c.provider, permissionMode: deps.newAgentMode(), role: 'worker',
-      ...(offered && c.model ? { model: c.model } : {}),
+      ...(offered !== false && c.model ? { model: c.model } : {}),
       ...(pin ? { claudeAccountPin: pin } : {}),
       description: c.title,
       resume: c.provider === 'codex' ? { sessionId: c.id, codexHome: deps.codexHome } : { sessionId: c.id },
@@ -124,7 +128,10 @@ export async function takeUpConversations(
       made++;
       madeNow.set(key, name);
       if (!addedProjects.has(c.folder)) { deps.addProject(c.folder); addedProjects.add(c.folder); }
-      results.push({ key, success: true, agentId: id, name, ...(c.model && !offered ? { note: `${c.model} is no longer offered: it starts on the default model.` } : {}) });
+      const note = !c.model ? undefined
+        : unchecked ? `${c.model}: whether it is still offered could not be checked, so it starts on it.`
+          : !offered ? `${c.model} is no longer offered: it starts on the default model.` : undefined;
+      results.push({ key, success: true, agentId: id, name, ...(note ? { note } : {}) });
     } catch (err) {
       const why = (err instanceof Error ? err.message : String(err)).replace(/[.\s]+$/, '');
       refuse(key, 'failed', `The agent could not be made: ${why}.`);
@@ -139,12 +146,47 @@ export async function takeUpConversations(
  */
 export async function freeToResume(
   agent: { provider: ConversationProvider; sessionId: string; projectPath: string },
-  deps: { openElsewhere(agent: { provider: ConversationProvider; sessionId: string; projectPath: string }): Promise<boolean | null>; folderProblem(folder: string): string | null; platform: NodeJS.Platform },
+  deps: {
+    openElsewhere(agent: { provider: ConversationProvider; sessionId: string; projectPath: string }): Promise<boolean | null>;
+    folderProblem(folder: string): string | null;
+    platform: NodeJS.Platform;
+    /** When its conversation was last written (its file's time), for Windows's rule. */
+    lastActiveAt?(): Promise<number | null>;
+    now?(): number;
+  },
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const problem = deps.folderProblem(agent.projectPath);
   if (problem) return { ok: false, reason: `Its folder no longer passes a project's guards: ${problem.replace(/[.\s]+$/, '')}.` };
-  if ((await deps.openElsewhere(agent)) === true) {
-    return { ok: false, reason: 'Its conversation is open in another terminal: close it there, then start this agent.' };
+  const open = await deps.openElsewhere(agent);
+  if (open === true) return { ok: false, reason: 'Its conversation is open in another terminal: close it there, then start this agent.' };
+  // Windows cannot tell whether a file is open (the Audit's E.3): one written in the last 10 minutes may still be.
+  if (open === null && deps.platform === 'win32' && deps.lastActiveAt) {
+    const at = await deps.lastActiveAt();
+    if (at !== null && (deps.now ? deps.now() : Date.now()) - at < RECENT_MS) {
+      return { ok: false, reason: 'Its conversation was active in the last 10 minutes, and Windows cannot tell whether it is still open: close it, then start this agent.' };
+    }
   }
   return { ok: true };
+}
+
+/**
+ * The file a conversation lives in, to ask whether a process holds it open (the Audit's E.3): a codex rollout under
+ * CODEX_HOME/sessions (codexRolloutOf), a Claude Code transcript in any of the projects folders the listing reads
+ * (~/.claude/projects, and an account's own). Null when it is not found.
+ */
+export function conversationFileOf(
+  agent: { provider: ConversationProvider; sessionId: string; projectPath: string },
+  where: { codexHome: string; claudeRoots: string[] },
+): string | null {
+  if (agent.provider === 'codex') return codexRolloutOf(agent.sessionId, where.codexHome) ?? null;
+  if (agent.provider !== 'claude' || !/^[0-9a-zA-Z-]{8,64}$/.test(agent.sessionId)) return null;
+  for (const root of where.claudeRoots) {
+    let dirs: string[];
+    try { dirs = fs.readdirSync(root); } catch { continue; }
+    for (const d of dirs) {
+      const f = path.join(root, d, `${agent.sessionId}.jsonl`);
+      if (fs.existsSync(f)) return f;
+    }
+  }
+  return null;
 }
