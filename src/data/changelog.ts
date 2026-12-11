@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-10',
+    updates: [
+      'The data folder notice now writes ~ only for a home folder that starts the path: a folder such as /mnt/data/home/alice/.tars is shown whole, where it used to read /mnt/data~/.tars.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
