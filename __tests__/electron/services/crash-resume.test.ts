@@ -28,6 +28,9 @@ import type { PreviousRun } from '../../../electron/services/run-state';
  * 13. A run that crashed again right after resuming agents resumes them again.
  * 14. (the Audit's gate of #310) A delegate's name or a tool name from the transcript goes into the note raw: a line
  *     separator in it breaks Tars's line and carries words of its own.
+ * And from a restart to install an update (BAC-679, U1):
+ * 15. The agents working when Tars was quit to install an update are not resumed, or are told Tars stopped abruptly
+ *     when it was quit on purpose; or the note leaves out what the abrupt one says of the cut turn and the checks.
  */
 
 let dir: string;
@@ -93,6 +96,18 @@ describe('the note', () => {
     expect(note).toMatch(/get_agent/);
   });
 
+  it('15. after a quit to install an update: says so, with the version, and still what was cut and to check', () => {
+    const note = resumeNote({ stoppedAt: STOPPED, cut: { kind: 'no-reply' }, delegations: [], restartedFor: { to: '2.0.9' } });
+
+    expect(note).toMatch(/^\[Tars\]/);
+    expect(note).toContain(`Tars was quit at ${twoZones(STOPPED)} to install version 2.0.9`);
+    expect(note).not.toMatch(/abruptly|it was not quit/);
+    expect(note).toMatch(/cut before its reply/);
+    expect(note).toMatch(/background tasks/i);
+    expect(note).toMatch(/do not (redo|repeat)/i);
+    expect(note).not.toMatch(/\n/);
+  });
+
   it('14. quotes a delegate\'s name and a tool name as data', () => {
     const LS = String.fromCharCode(0x2028);
     const note = resumeNote({
@@ -154,6 +169,12 @@ describe('the resume', () => {
       fleet.set(id, { id, name: id.toUpperCase(), status: 'idle', ptyId: undefined, projectPath: dir });
     }
     launched = []; typed = []; running = new Set(); inFlight = 0; maxInFlight = 0; logs = [];
+  });
+
+  it('15. after a quit to install an update, starts the working ones with the note that says so', async () => {
+    await resumeInterrupted(previous(['w1'], { restartedFor: { to: '2.0.9' } }), deps());
+    expect(launched).toHaveLength(1);
+    expect(launched[0]).toMatch(/^w1: \[Tars\] Tars was quit at .* to install version 2\.0\.9/);
   });
 
   it('9. starts the working ones with the note, and nobody at rest', async () => {
