@@ -35,9 +35,15 @@ import { DEV_URL, apiPort } from './ports.mjs';
 const CHECK_MS = 6000;
 const BRIEF = 'Build the landing page.';
 
-/** A claude signed in, whose `auth status` answers only after CHECK_MS: long enough to see the step while it checks. */
+/**
+ * A claude signed in, whose `auth status` answers only after CHECK_MS: long enough to see the step while it checks.
+ * Started as an agent's CLI, it writes into claude-io.jsonl, beside it, its argv and everything typed into it, with the
+ * agent it runs for (CLAUDE_AGENT_ID): where a first task arrives, as an argument or typed into its session.
+ */
 function standInClaude(dir: string): string {
   return writeNodeCli(path.join(dir, 'claude'), `
+const fs = require('fs');
+const path = require('path');
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('2.1.345 (Claude Code)'); process.exit(0); }
 if (args[0] === 'auth' && args[1] === 'status') {
@@ -47,9 +53,25 @@ if (args[0] === 'auth' && args[1] === 'status') {
   }, ${CHECK_MS});
   return;
 }
+const io = path.join(${JSON.stringify(dir)}, 'claude-io.jsonl');
+const rec = (o) => fs.appendFileSync(io, JSON.stringify({ at: Date.now(), agent: process.env.CLAUDE_AGENT_ID || null, ...o }) + '\\n');
+rec({ argv: args });
+process.stdin.on('data', (d) => rec({ stdin: d.toString() }));
 setInterval(() => {}, 60000);
 `);
 }
+
+/** What reached `agentId`'s claude: its argv and what was typed into it, in order, bracketed paste marks dropped. */
+function reached(bin: string, agentId: string): string {
+  const f = path.join(bin, 'claude-io.jsonl');
+  if (!fs.existsSync(f)) return '';
+  return fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
+    .filter(r => r.agent === agentId)
+    .map(r => (r.argv ? (r.argv as string[]).join(' ') : String(r.stdin)))
+    .join('\n')
+    .replace(/\x1b\[20[01]~/g, '');
+}
+const CI_DELIVERY = 'Deliver the CI branch chore/ci as a pull request';
 
 /** gh 2.88.1 as #889's spec words it: signed in when `gh-signed-in` exists; `repo create` fails when `gh-fail` does. */
 function standInGh(dir: string, github: string): string {
@@ -114,7 +136,7 @@ const holds = (project: string) => ({
   claudeMd: fs.existsSync(path.join(project, 'CLAUDE.md')),
   workflows: fs.existsSync(path.join(project, '.github', 'workflows')),
 });
-type Agent = { name: string; role?: string; firstTask?: { text: string } };
+type Agent = { id: string; name: string; role?: string; firstTask?: { text: string } };
 const agents = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { agent: { list(): Promise<Agent[]> } } }).electronAPI.agent.list());
 
 /** Opens the app on the first run, the folder picker answering `project`; returns the panel and its steps. */
@@ -190,13 +212,22 @@ test('the first run checks Claude without offering Sign in, sets the folder up i
     expect((values.after as { holds: { git: boolean } }).holds.git).toBe(true);
     expect((values.after as { ghRepoCreate: number }).ghRepoCreate).toBe(1);
 
-    // 7. The orchestrator's first task: the brief, then the CI branch to deliver as a pull request.
+    // 7. The orchestrator's first task, where it arrives: its claude's argv and what was typed into it, the brief, then
+    // the CI branch's delivery. Not agent.list()'s firstTask: the first run deploys the team started, and main empties
+    // that field once the launch has typed the task (core/first-task.ts, as in 2.0.7).
     await expect.poll(async () => (await agents(page)).length, { timeout: 60_000 }).toBeGreaterThan(0);
     const list = await agents(page);
-    values.agents = list.map(a => ({ name: a.name, role: a.role, firstTask: a.firstTask?.text ?? null }));
     const lead = list.find(a => a.role === 'orchestrator');
-    expect(lead?.firstTask?.text).toMatch(/as a pull request/);
-    if (await brief.count()) expect(lead?.firstTask?.text.startsWith(BRIEF)).toBe(true);
+    expect(lead, 'the team has its orchestrator').toBeTruthy();
+    await expect.poll(() => reached(bin, lead!.id), { timeout: 90_000, message: 'the CI delivery reached the orchestrator\'s claude' }).toContain(CI_DELIVERY);
+    const got = reached(bin, lead!.id);
+    values.agents = list.map(a => ({ name: a.name, role: a.role }));
+    values.leadReceived = got;
+    const briefed = await brief.count() > 0;
+    if (briefed) {
+      expect(got).toContain(BRIEF);
+      expect(got.indexOf(BRIEF), 'the brief comes before the CI delivery').toBeLessThan(got.indexOf(CI_DELIVERY));
+    }
 
     await page.screenshot({ path: test.info().outputPath('end.png') });
     // 11. No page error.
