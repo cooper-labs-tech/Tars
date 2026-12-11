@@ -148,6 +148,14 @@ describe('the notary credentials', () => {
     }
     expect(base).not.toHaveProperty('CSC_NAME');
   });
+
+  it('BAC-684. the release build looks for its identity even when run from an agent, which Tars hands "false"', () => {
+    // Every agent's terminal has CSC_IDENTITY_AUTO_DISCOVERY=false (core/agent-pty.ts), so that a bench build never
+    // signs itself with the owner's Developer ID; the release's own build, and it alone, turns it back on.
+    const env = signingEnv({ PATH: '/bin', CSC_IDENTITY_AUTO_DISCOVERY: 'false' }, { hash: HASH_A, name: ID_A, team: 'TEAMONE111' }, { kind: 'profile', profile: 'Tars' });
+    expect(env.CSC_IDENTITY_AUTO_DISCOVERY).toBe('true');
+    expect(env.CSC_NAME).toBe(HASH_A);
+  });
 });
 
 describe('the preflight, before anything is built', () => {
