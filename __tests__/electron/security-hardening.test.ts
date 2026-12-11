@@ -237,6 +237,31 @@ describe('dev-mode gate', () => {
       expect(navigates('https://attacker.example')).toBe(false);
     });
 
+    /**
+     * P1 of the artifacts plan (U12.13), written before the fix (2026-12-08).
+     * How it fails:
+     * 1. A navigation off app:// with a scheme other than http(s) (file:, smb:,
+     *    ms-msdt:, search-ms:, javascript:, tars-artifact:) is handed to
+     *    shell.openExternal, which opens whatever the system maps it to,
+     *    where setWindowOpenHandler already keeps to http(s).
+     * 2. Over-correction: an https: or http: link no longer opens in the
+     *    browser, or a navigation off app:// is let through.
+     */
+    it('opens externally only what setWindowOpenHandler opens: http(s), never another scheme', async () => {
+      setPackaged(true);
+      const { shell } = await import('electron');
+      const openExternal = vi.mocked(shell.openExternal);
+      openExternal.mockClear();
+      const navigates = fakeWindow();
+      for (const url of ['file:///etc/passwd', 'smb://attacker.example/share', 'ms-msdt:/id PCWDiagnostic', 'search-ms:query=x', 'javascript:alert(1)', 'tars-artifact://art-0123456789ab/v1/index.html']) {
+        expect(navigates(url), url).toBe(false);
+      }
+      expect(openExternal).not.toHaveBeenCalled();
+      expect(navigates('https://example.com/docs')).toBe(false);
+      expect(navigates('http://example.com/')).toBe(false);
+      expect(openExternal.mock.calls.map((c) => c[0])).toEqual(['https://example.com/docs', 'http://example.com/']);
+    });
+
     it('keeps a packaged build on app:// only', () => {
       // The localhost whitelist shipped too, so a link surface could walk the
       // privileged renderer onto any http://localhost:PORT the user was running.

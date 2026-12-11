@@ -7,6 +7,8 @@ import { isUnder, samePath } from '../platform/path-compare';
  * Why a folder may not be handed to an agent besides its project (claude's and
  * codex's --add-dir, gemini's --include-directories), or null when it may.
  *
+ * Never ~/.tars-private, nor the artifacts store (registerUnhandedFolder, below).
+ *
  * Never ~/.tars-private: nothing under it is ever passed to a CLI (CLAUDE.md),
  * and create_agent and update_agent took any folder that existed (the Audit's
  * L1 on #480). Refused: that folder, a folder inside it, and a folder that holds
@@ -21,7 +23,7 @@ import { isUnder, samePath } from '../platform/path-compare';
  * a C:\ path by POSIX rules, and a folder inside the private one was not inside
  * it (update-agent-route.test.ts 12b on a Windows PC, 2026-10-20).
  */
-export function handedFolderProblem(folder: string, where: { privateDir: string } = { privateDir: PRIVATE_DIR }): string | null {
+export function handedFolderProblem(folder: string, where: { privateDir: string; artifactsDir?: string } = { privateDir: PRIVATE_DIR, artifactsDir: unhanded }): string | null {
   // A `.` or `..` is refused as written: the system follows a link before it goes up, path.resolve goes up on the
   // text first, so proj/lnk/../x was read as proj/x (the Audit's M1 on #503).
   if (folder.split(/[\\/]/).some(seg => seg === '.' || seg === '..')) {
@@ -30,18 +32,33 @@ export function handedFolderProblem(folder: string, where: { privateDir: string 
   const rules: NodeJS.Platform = path.sep === '\\' ? 'win32' : 'linux';
   const same = (a: string, b: string) => samePath(a, b, rules);
   const under = (a: string, b: string) => isUnder(a, b, rules);
-  const privates = places(where.privateDir);
-  for (const place of places(folder)) {
-    for (const priv of privates) {
-      if (same(place, priv) || under(place, priv)) {
-        return `${folder} is ${same(place, priv) ? '' : 'inside '}${where.privateDir}, which agents are never handed`;
-      }
-      if (under(priv, place)) {
-        return `${folder} holds ${where.privateDir}, which agents are never handed: name a folder of its own`;
+  const refused = [where.privateDir, ...(where.artifactsDir ? [where.artifactsDir] : [])];
+  const spots = places(folder);
+  for (const never of refused) {
+    const nevers = places(never);
+    for (const place of spots) {
+      for (const priv of nevers) {
+        if (same(place, priv) || under(place, priv)) {
+          return `${folder} is ${same(place, priv) ? '' : 'inside '}${never}, which agents are never handed`;
+        }
+        if (under(priv, place)) {
+          return `${folder} holds ${never}, which agents are never handed: name a folder of its own`;
+        }
       }
     }
   }
   return null;
+}
+
+/**
+ * The artifacts store (services/artifacts/store.ts, in userData), which main registers at its start, before any
+ * agent is launched: what agents published and the database the window shows, refused like ~/.tars-private. Its
+ * place comes from Electron (app.getPath), which this module does not reach, hence the registration.
+ */
+let unhanded: string | undefined;
+
+export function registerUnhandedFolder(folder: string): void {
+  unhanded = folder;
 }
 
 /** A folder as spelled, and where it really is: its own real path, or its nearest made parent's with the rest after it. */

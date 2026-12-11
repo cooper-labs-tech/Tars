@@ -1512,3 +1512,88 @@ text in it: an attempt, a reason, a quote, a lesson or what a correction was
 about that the window shows masked, or that a name added to the list since would
 mask, is left out and said to be in the window; the digest fits in one Telegram
 message. Off macOS the summary says the check only catches a careless edit.
+
+---
+
+## 12. Agent content in a renderer: the window's IPC and its links
+
+Written on 2026-12-08 with the first step of the artifacts (A1 of their plan),
+before any artifact is shown: a published page will be an agent's code, run in
+a renderer of its own. These two lines hold for every renderer from now on.
+
+**No app IPC channel answers a renderer that is not Tars's window.** Every
+channel of the main process (the 262 `ipcMain.handle` and the one `ipcMain.on`
+of 23 files, and the Sentry SDK's renderer channels) is registered through
+`electron/core/ipc.ts`. Its guard runs a listener only for an event whose sender
+is the main window's or the tray panel's webContents (`hardenWindow` trusts
+those two and no other), from that webContents' top frame, on what that window
+navigates by (`app://`, or the dev server's loopback in a development build).
+Anything else is refused before the listener runs: an `invoke` rejects naming
+the channel, a `send` is dropped, and both are logged. eslint refuses `ipcMain`
+taken from `electron` anywhere but that file, and a test reads every file of
+`electron/` for it. The SDK's one `handle` (`sentry-ipc.feedback`), which Tars's
+preload never calls, is removed.
+
+What it means: an exploit of a renderer that shows agent content (the artifacts
+view, a print or export window) reaches no terminal, no agent, no setting and
+no file through IPC. Measured in the real app (`e2e/ipc-sender-guard.spec.ts`):
+a second window made with the very same preload, on the very same page, has its
+`electronAPI` and is refused (the spec calls `keepAwake:state`; the same wrapper
+holds every channel); every listener and handler on
+Electron's own `ipcMain` carries the guard's mark. What it does not mean: the
+window itself is no less privileged than before, and a page that runs in it
+(none does) would hold every channel. The window's own CSP is #651.
+
+**A published page is untrusted code.** It runs in a view of its own
+(`services/artifacts/view.ts`), on an in-memory session of its own whose only
+handler is the `tars-artifact` scheme's: the app's session cannot load an
+artifact, and an artifact cannot load the app. Every answer carries a CSP that
+allows no connection (not even to the page's own files), no form, no frame, no
+worker, and `nosniff`; every request off the shown artifact's own origin,
+`data:` and `blob:` is cancelled; every navigation off the same artifact and
+every window are refused (the window is told the address, to offer copying it,
+never to open it); every permission is refused and every download cancelled.
+WebRTC's sockets pass neither the request allowlist nor any CSP rule, so it has
+two walls of its own: the view keeps it off UDP (`disable_non_proxied_udp`), and
+the session's proxy is a dead one (SOCKS5 on `127.0.0.1:9`, loopback not
+bypassed), set before the first load, so WebRTC over TCP (a TURN server,
+`turn:...?transport=tcp` or `turns:`) reaches nothing either. It has no Node, no
+preload, and no app IPC channel answers it. Measured with canaries in the real
+app (`e2e/artifacts-comment-loop.spec.ts`, 2026-12-08): 0 HTTP requests, 0 UDP
+packets, 0 TCP connections. Without the dead proxy, the Audit measured 2 TCP
+connections and 1,914 bytes reaching a TURN canary (its B1 on #854), and the
+spec measured the same on that build: until then, "nothing gets out" had been
+measured for HTTP and UDP only. An iframe in the window was measured too, and
+let WebRTC and its own navigation out: that is why the view. What it does not
+mean: a page still runs what it likes inside its own origin, uses the CPU it
+likes until the window stops it, and shows the user whatever it wants to show;
+and the dead proxy holds against the page, not against a process of the
+account that would listen on that port (§1).
+
+**The publisher of an artifact is the token's agent.** The artifacts routes
+(`services/api-routes/artifacts-routes.ts`, what mcp-artifacts calls) take an
+agent's own terminal token and nothing else: the shared token, a delegated
+run's token, a Hermes secret and a token whose agent left the fleet are
+refused; Tars's own pass reads. The publisher, its project, its chat and its
+session come from the fleet's record of that agent, never from the request.
+Only the publisher writes an artifact; an agent reads its own project's and no
+other's. Like everything a token decides (§3), this stops mistakes and crossed
+wires, not an agent that reads another's token.
+
+**The store is in userData, and is not a wall.** `<userData>/artifacts` holds
+what agents published: `artifacts.db` and the files by their hash. It is in no
+`--add-dir` and `handed-folder.ts` refuses it (the store, a folder inside it, a
+folder holding it), as it refuses `~/.tars-private`; it is still readable by
+any process of the user. What protects what is shown: each file is checked
+against its hash before it is served, so a file altered on disk is refused, not
+shown. mcp-artifacts reads only what the agent names by an absolute path,
+follows no link, and reads nothing of `~/.tars-private`, so a mistake does not
+publish it to the project; an agent with a shell could read it itself.
+
+**The window opens only web links outside.** A navigation off `app://` used to
+be handed to `shell.openExternal` whatever its scheme, where `window.open` was
+already kept to `http:` and `https:`. Now both go through
+`utils/external-url.ts`, which opens a web page (`http:`, `https:`) or a mail
+link and nothing else: `file:`, `smb:`, and on Windows `ms-msdt:` or
+`search-ms:`, are refused and logged, not handed to whatever the system maps
+them to.

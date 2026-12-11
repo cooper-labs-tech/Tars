@@ -149,6 +149,42 @@ export interface LessonSummary {
 
 /** What "Send a diagnostic" answers: how many samples left and their first and last time (ISO), or why nothing did. */
 /** The last error report's answer (errorReports:last). */
+/** An artifact's kind (A1 publishes pages; the others come with later PRs of the artifacts plan). */
+export type ArtifactKind = 'page' | 'doc' | 'sheet' | 'slides' | 'data' | 'design' | 'whiteboard';
+
+/** An artifact as the window lists it. Sharing is only-you: seen in Tars's window and nowhere else. */
+export interface ArtifactItem {
+  id: string;
+  kind: ArtifactKind;
+  title: string;
+  publisherId: string;
+  publisherName: string;
+  projectPath: string;
+  chatId: string | null;
+  sessionId: string | null;
+  createdBy: 'publisher' | 'user';
+  sharing: 'only-you';
+  created: string;
+  updated: string;
+  lastOpened: string | null;
+  head: number;
+  deleted: string | null;
+}
+
+export interface ArtifactVersion {
+  version: number;
+  author: 'publisher' | 'user' | 'restore' | 'accepted';
+  message: string | null;
+  entry: string;
+  files: number;
+  bytes: number;
+  restoredFrom: number | null;
+  created: string;
+}
+
+/** The view's rectangle, in window coordinates, whole pixels. */
+export interface ArtifactBounds { x: number; y: number; width: number; height: number }
+
 export interface ErrorReportsLast {
   /** When Sentry answered, ISO. */
   at: string;
@@ -3193,6 +3229,35 @@ export interface ElectronAPI {
      * the system refused it, so the computer may sleep (asked again at each change of the fleet, and every 30 s).
      */
     state: () => Promise<{ mode: 'while-working' | 'always' | 'never'; active: boolean; since?: string; working: number; refused?: true }>;
+  };
+
+  /**
+   * Artifacts (A1 of the artifacts plan): what agents publish with mcp-artifacts, read across every project (the
+   * gallery). Each call answers { success: true, ... } or { success: false, error } with a sentence to show as it
+   * is. A page is shown in a native view laid over the rectangle given, in window coordinates: nothing the window
+   * draws covers it, so hide it while a menu or a dialog is open and show the capture hide answers in its place.
+   */
+  artifacts: {
+    list: (query?: {
+      projectPath?: string; agentId?: string; chatId?: string; kind?: ArtifactKind; query?: string;
+      sort?: 'updated' | 'opened'; cursor?: string | null; limit?: number;
+    }) => Promise<{ success: true; items: ArtifactItem[]; next: string | null } | { success: false; error: string }>;
+    /** `open: true` when the user opens it: Recents orders by that. */
+    get: (query: { id: string; version?: number; open?: boolean }) => Promise<
+      | { success: true; artifact: ArtifactItem; versions: ArtifactVersion[]; version: ArtifactVersion; files: Array<{ path: string; sha256: string; size: number; mime: string }> }
+      | { success: false; error: string }>;
+    show: (query: { id: string; version: number; bounds: ArtifactBounds }) => Promise<{ success: true } | { success: false; error: string }>;
+    setBounds: (bounds: ArtifactBounds) => Promise<{ success: true } | { success: false; error: string }>;
+    /** Hides the view; `capture` is its last picture as a data URL, for the placeholder, or null. */
+    hide: () => Promise<{ success: true; capture: string | null } | { success: false; error: string }>;
+    /** From 0.25 to 5. */
+    zoom: (factor: number) => Promise<{ success: true } | { success: false; error: string }>;
+    /** An artifact was published (version 1) or got a new version. */
+    onChanged: (callback: (change: { id: string; version: number; what: 'published' | 'version' }) => void) => () => void;
+    /** The page tried to open an address or a window: refused; the window may offer to copy it, never open it. */
+    onLinkRefused: (callback: (event: { id: string | null; url: string }) => void) => () => void;
+    /** The page stopped answering: the window may offer to stop it. */
+    onUnresponsive: (callback: (event: { id: string | null }) => void) => () => void;
   };
 
   errorReports: {

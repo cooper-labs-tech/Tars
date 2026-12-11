@@ -150,11 +150,14 @@ async function launchAndQuit(round: number) {
     await page.waitForLoadState('domcontentloaded');
     await settleFleet(app);
     // Two shells besides the four agents: killAllPty ends every map.
-    await app.evaluate(async ({ ipcMain }, cwd) => {
+    await app.evaluate(async ({ ipcMain, BrowserWindow }, { cwd, shown }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (e: unknown, ...a: unknown[]) => Promise<{ id: string }>> })._invokeHandlers;
       const create = handlers.get('pty:create')!;
-      for (let i = 0; i < 2; i++) await create({}, { cwd, cols: 80, rows: 24 });
-    }, home);
+      // The window the test drives: the IPC guard (core/ipc.ts) answers Tars's own window only.
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === shown);
+      if (!win) throw new Error(`no window shows ${shown}`);
+      for (let i = 0; i < 2; i++) await create({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, { cwd, cols: 80, rows: 24 });
+    }, { cwd: home, shown: page.url() });
     await page.waitForTimeout(4_000);
     // The launched electron.exe (the cmd.exe root's child), for 2b's tighter bound.
     const mainPid = await app.evaluate(() => process.pid);

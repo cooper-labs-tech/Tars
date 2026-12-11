@@ -56,8 +56,8 @@ npm ci
 Since Electron 44 the `electron` package has no install script: its binary is downloaded the first time
 something asks for it (`require('electron')`, `npx electron`, Playwright's launch), into
 `node_modules/electron/dist`. `npx install-electron` fetches it ahead of time, which a first E2E run wants.
-The six MCP servers under `mcp-*/` have **their own** `package.json` and are installed
-separately by the build scripts (`cd mcp-memory && npm install && npm run build`, ×6). You do
+The seven MCP servers under `mcp-*/` have **their own** `package.json` and are installed
+separately by the build scripts (`cd mcp-memory && npm install && npm run build`, ×7). You do
 not need them installed to run `npm run dev` or `npm test`.
 
 ---
@@ -551,7 +551,7 @@ passes on your Mac and fails there is a finding, not noise.
 npm run electron:pack
 ```
 
-`tsc -p electron/tsconfig.json`, then build all six MCP bundles, then
+`tsc -p electron/tsconfig.json`, then build all seven MCP bundles, then
 `electron-builder --dir --mac` as **Tars Sandbox**: its own name, bundle id
 (`xyz.cooperlabs.tars.sandbox`, so macOS keeps its settings, notifications and Application
 Support folder apart from Tars's) and icon (`build/sandbox-icon.icns`, the mark's grid in grey
@@ -622,7 +622,7 @@ git status src/app
 npm run electron:build
 ```
 
-`build:renderer` + `tsc` + all six MCP bundles + `electron-builder --mac`
+`build:renderer` + `tsc` + all seven MCP bundles + `electron-builder --mac`
 (targets `dmg` and `zip`), then `scripts/prune-releases.mjs`. It needs a Developer ID
 Application identity in the keychain (*Signing and notarization*): without one it fails. Output: `release/` of the checkout
 it runs in. To publish, do not stop here: `npm run release` runs this build itself, see
@@ -912,7 +912,7 @@ npm run release:win                # build, check, and add the Windows files to 
    files yet. A GitHub it cannot ask is a refusal, not a pass;
 2. builds, without `CI`, `GH_TOKEN` or `GITHUB_TOKEN`: the app icon (`scripts/make-app-ico.mjs`
    writes `build/icon.ico` from `public/icon.svg`), `npm run build:renderer`, the main process,
-   the six MCP bundles, then `electron-builder --win --x64 --config
+   the seven MCP bundles, then `electron-builder --win --x64 --config
    build/electron-builder-win.json --publish never`. That file is `package.json` `build` plus
    the exclusion of what the packaged app never loads (`next`, `@next/*`, `sharp`, `@img/*`,
    better-sqlite3's `deps/` and non-win32 prebuilds, node-pty's darwin prebuilds), written at
@@ -1713,7 +1713,7 @@ side).
 
 ## MCP servers
 
-Six servers ship inside the app, built from `mcp-*/` into `dist/bundle.js` and copied to
+Seven servers ship inside the app, built from `mcp-*/` into `dist/bundle.js` and copied to
 `process.resourcesPath/<name>/dist/bundle.js` by `extraResources`:
 
 | directory | registered as | resolver |
@@ -1724,6 +1724,7 @@ Six servers ship inside the app, built from `mcp-*/` into `dist/bundle.js` and c
 | `mcp-vault` | `claude-mgr-vault` | `getMcpVaultPath()` |
 | `mcp-socialdata` | `dorothy-socialdata` | `getMcpSocialDataPath()` |
 | `mcp-x` | `dorothy-x` | `getMcpXPath()` |
+| `mcp-artifacts` | `tars-artifacts` | `getMcpArtifactsPath()` |
 
 Plus `tasmania` when `appSettings.tasmaniaEnabled` and the configured
 `tasmaniaServerPath` exists on disk. The six run on `~/.tars/bin/tars-mcp-node`, the app's own binary
@@ -1735,8 +1736,8 @@ on the first signed build an N-API module of such a server failed there and load
 2.0.5: it sent with Tars's own bot's token, and every start takes it out of each CLI a 2.0.4 registered it in
 (`retireTelegramMcp`, `electron/services/hermes-relay-switch.ts`), relay on or off.
 
-**Shared between agents** (2.0.5, `services/mcp-shared.ts`). The six run once for every agent: orchestrator, memory,
-kanban, vault, socialdata and x (mcp-telegram, which stayed per agent, is gone in 2.0.5).
+**Shared between agents** (2.0.5, `services/mcp-shared.ts`). The seven run once for every agent: orchestrator, memory,
+kanban, vault, socialdata, x and artifacts (mcp-telegram, which stayed per agent, is gone in 2.0.5).
 - **How they run.** `setupMcpOrchestrator` starts each with `TARS_MCP_SHARED=1` on the app's own Node, writes a
   secret on its stdin, and reads the loopback port it says on its stdout (`listening <port>`). It is started again
   if it ends, at most five times a minute; the quit closes its stdin and stops it by its own process
@@ -1769,11 +1770,11 @@ kanban, vault, socialdata and x (mcp-telegram, which stayed per agent, is gone i
 
 Each server builds itself (`npm run build` in its folder): `tsc` checks the types, and esbuild
 bundles `src/index.ts` into `dist/bundle.js`, with `mcp-shared/` in it. That folder is what the
-six share: the client to Tars, the tool table they register through, one request read whole,
+seven share: the client to Tars, the tool table they register through, one request read whole,
 the settings file. It imports node's builtins only; a package imported from there would resolve
 from the repository's root, not from the server's own lock.
 
-What the six answer is recorded in `__tests__/mcp/contracts/`. Before changing a server:
+What the first six answer is recorded in `__tests__/mcp/contracts/` (mcp-artifacts, which came after, is tested by `__tests__/mcp/mcp-artifacts.test.ts` and `e2e/artifacts-publish.spec.ts`). Before changing a server:
 
 ```bash
 node __tests__/mcp/contracts/mcp-servers.contract.mjs            # builds the six, compares

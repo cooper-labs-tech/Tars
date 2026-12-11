@@ -8,6 +8,7 @@ import { localFileServes } from '../utils/window-file-access';
 import { titleBarOptions } from '../platform/desktop-shell';
 import { installEditContextMenu } from './edit-context-menu';
 import { devToolsAllowed } from './devtools-policy';
+import { trustAppRenderer } from './ipc';
 
 // Global reference to the main window
 let mainWindow: BrowserWindow | null = null;
@@ -213,6 +214,16 @@ export function registerProtocolSchemes() {
         corsEnabled: true,
       },
     },
+    {
+      // A published page (services/artifacts/view.ts): standard, so each artifact is an origin of its own, and
+      // secure, and nothing else. Not CORS-enabled, no fetch API, no CSP bypass, no code cache. Its handler is on the
+      // artifacts session only: the app's own session cannot load it.
+      scheme: 'tars-artifact',
+      privileges: {
+        standard: true,
+        secure: true,
+      },
+    },
   ]);
 }
 
@@ -241,6 +252,8 @@ export function hardenWindow(window: BrowserWindow): void {
   window.webContents.on('will-navigate', (event, url) => {
     if (isOurs(url)) return;
     event.preventDefault();
+    // P1 of the artifacts plan holds through openExternalUrl: a web page or a
+    // mail link, never file:, smb:, ms-msdt:, search-ms: or tars-artifact:.
     openExternalUrl(url, OPENS_WEB, 'a link the window followed');
   });
 
@@ -250,6 +263,10 @@ export function hardenWindow(window: BrowserWindow): void {
   });
 
   window.webContents.on('will-attach-webview', event => event.preventDefault());
+
+  // Its renderer is Tars's own: the app's IPC channels answer it, from its top
+  // frame on what isOurs allows, and answer no other renderer (core/ipc.ts).
+  trustAppRenderer(window.webContents, isOurs);
 
   // Windows: cut, copy, paste and select all on a right click in text (edit-context-menu.ts).
   installEditContextMenu(window.webContents);

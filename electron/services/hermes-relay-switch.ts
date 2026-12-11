@@ -14,7 +14,7 @@ const TELEGRAM_MCP = 'claude-mgr-telegram';
 
 /** The servers Tars bundles, in the order it registers them. */
 export function bundledMcpServers(): string[] {
-  return ['claude-mgr-orchestrator', 'tars-memory', 'claude-mgr-kanban', 'claude-mgr-vault', 'dorothy-socialdata', 'dorothy-x'];
+  return ['claude-mgr-orchestrator', 'tars-memory', 'claude-mgr-kanban', 'claude-mgr-vault', 'dorothy-socialdata', 'dorothy-x', 'tars-artifacts'];
 }
 
 /**

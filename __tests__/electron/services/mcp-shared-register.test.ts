@@ -63,7 +63,7 @@ afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(dir, { recursive: true, force: t
 
 describe('the shared servers in claude\'s config', () => {
   it('G1, G5, G6. each shared server is an HTTP entry in mcp.json, on this Tars\'s API, its header naming the variable', () => {
-    expect([...SHARED_MCP_SERVERS].sort()).toEqual(['claude-mgr-kanban', 'claude-mgr-orchestrator', 'claude-mgr-vault', 'dorothy-socialdata', 'dorothy-x', 'tars-memory']);
+    expect([...SHARED_MCP_SERVERS].sort()).toEqual(['claude-mgr-kanban', 'claude-mgr-orchestrator', 'claude-mgr-vault', 'dorothy-socialdata', 'dorothy-x', 'tars-artifacts', 'tars-memory']);
     vi.stubEnv('CLAUDE_MGR_API_TOKEN', 'a-real-token-0123456789');
     expect(writeSharedMcpEntries(API, files)).toBe('written');
     const servers = read(role('mcp.json')).mcpServers;

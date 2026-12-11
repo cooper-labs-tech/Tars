@@ -1,6 +1,7 @@
 import * as os from 'os';
 import * as path from 'path';
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
+import { ipcMain } from '../../core/ipc';
 import { DATA_DIR } from '../../constants';
 import { ReportBudget } from './budget';
 import { errorReportOptions } from './options';
@@ -69,6 +70,8 @@ function dsn(): string {
 /** The SDK's IPCMode.Classic channels, which the preload's `__SENTRY_IPC__` sends on. */
 const RENDERER_CHANNELS = 'sentry-ipc.';
 const ENVELOPE_CHANNEL = 'sentry-ipc.envelope';
+/** The SDK's one `handle`: Tars's preload never sends on it (its sendFeedback answers {} locally). */
+const FEEDBACK_CHANNEL = 'sentry-ipc.feedback';
 /** Far above any error report (report.ts caps one at a few tens of kilobytes). */
 const MAX_ENVELOPE = 1_000_000;
 
@@ -89,8 +92,14 @@ function dropped(channel: string, why: unknown): void {
  * text or bytes, or is larger than any report, never reaches the SDK; what
  * throws in its listener is logged and dropped. Other channels are not
  * touched.
+ *
+ * They are registered again through core/ipc.ts, so they answer the main
+ * window and the tray panel only, like every app channel (M1 of the artifacts
+ * plan): the SDK registered them on Electron's own ipcMain. Its feedback
+ * handler, which nothing of Tars calls, is removed rather than lifted.
  */
 function guardRendererBridge(): void {
+  ipcMain.removeHandler(FEEDBACK_CHANNEL);
   for (const channel of ipcMain.eventNames()) {
     if (typeof channel !== 'string' || !channel.startsWith(RENDERER_CHANNELS)) continue;
     const listeners = ipcMain.listeners(channel) as Listener[];

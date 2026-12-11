@@ -21,6 +21,7 @@ import { registerOwnerWordsRoutes } from './owner-words-routes';
 import { registerInboxRoutes } from './inbox-routes';
 import { registerLessonsRoutes } from './lessons-routes';
 import { registerWorktreeRoutes } from './worktree-routes';
+import { registerArtifactsRoutes } from './artifacts-routes';
 
 export function registerAllRoutes(app: RouteApp, ctx: RouteContext): void {
   registerBusRoutes(app);
@@ -50,6 +51,8 @@ export function registerAllRoutes(app: RouteApp, ctx: RouteContext): void {
   registerLessonsRoutes(app);
   // A worktree per task, for any project (services/project-worktrees.ts).
   registerWorktreeRoutes(app);
+  // What agents publish, read by their project (services/artifacts, SECURITY.md §12).
+  registerArtifactsRoutes(app);
 }
 
 export type { RouteApp, RouteContext, RouteRequest, SendJson, RouteHandler, RouteDefinition } from './types';

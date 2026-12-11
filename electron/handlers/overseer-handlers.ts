@@ -1,4 +1,5 @@
-import { ipcMain, dialog } from 'electron';
+import { dialog } from 'electron';
+import { ipcMain } from '../core/ipc';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getMainWindow } from '../core/window-manager';

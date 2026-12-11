@@ -13,10 +13,10 @@
     "test:coverage": "vitest run --coverage",
     "electron:dev": "concurrently \"npm run dev\" \"npm run electron:start\"",
     "electron:start": "wait-on http://localhost:3000 && tsc -p electron/tsconfig.json && node scripts/electron-dev.mjs .",
-    "electron:build": "node scripts/build-renderer.mjs && bash -c 'set -e; tsc -p electron/tsconfig.json; cd mcp-memory && npm install && npm run build && cd ..; cd mcp-orchestrator && npm install && npm run build && cd ..; cd mcp-kanban && npm install && npm run build && cd ..; cd mcp-vault && npm install && npm run build && cd ..; cd mcp-socialdata && npm install && npm run build && cd ..; cd mcp-x && npm install && npm run build && cd ..; electron-builder --mac; node scripts/prune-releases.mjs'",
+    "electron:build": "node scripts/build-renderer.mjs && bash -c 'set -e; tsc -p electron/tsconfig.json; cd mcp-memory && npm install && npm run build && cd ..; cd mcp-orchestrator && npm install && npm run build && cd ..; cd mcp-kanban && npm install && npm run build && cd ..; cd mcp-vault && npm install && npm run build && cd ..; cd mcp-socialdata && npm install && npm run build && cd ..; cd mcp-x && npm install && npm run build && cd ..; cd mcp-artifacts && npm install && npm run build && cd ..; electron-builder --mac; node scripts/prune-releases.mjs'",
     "release": "node scripts/release.mjs",
     "release:win": "node scripts/release-win.mjs",
-    "electron:pack": "tsc -p electron/tsconfig.json && cd mcp-memory && npm install && npm run build && cd .. && cd mcp-orchestrator && npm install && npm run build && cd .. && cd mcp-kanban && npm install && npm run build && cd .. && cd mcp-vault && npm install && npm run build && cd .. && cd mcp-socialdata && npm install && npm run build && cd .. && cd mcp-x && npm install && npm run build && cd .. && electron-builder --dir --mac -c.productName=\"Tars Sandbox\" -c.extraMetadata.productName=\"Tars Sandbox\" -c.extraMetadata.tarsSandbox=true -c.appId=xyz.cooperlabs.tars.sandbox -c.mac.icon=build/sandbox-icon.icns -c.mac.identity=null -c.mac.forceCodeSigning=false -c.mac.notarize=false -c.electronFuses.resetAdHocDarwinSignature=true && node scripts/prune-releases.mjs",
+    "electron:pack": "tsc -p electron/tsconfig.json && cd mcp-memory && npm install && npm run build && cd .. && cd mcp-orchestrator && npm install && npm run build && cd .. && cd mcp-kanban && npm install && npm run build && cd .. && cd mcp-vault && npm install && npm run build && cd .. && cd mcp-socialdata && npm install && npm run build && cd .. && cd mcp-x && npm install && npm run build && cd .. && cd mcp-artifacts && npm install && npm run build && cd .. && electron-builder --dir --mac -c.productName=\"Tars Sandbox\" -c.extraMetadata.productName=\"Tars Sandbox\" -c.extraMetadata.tarsSandbox=true -c.appId=xyz.cooperlabs.tars.sandbox -c.mac.icon=build/sandbox-icon.icns -c.mac.identity=null -c.mac.forceCodeSigning=false -c.mac.notarize=false -c.electronFuses.resetAdHocDarwinSignature=true && node scripts/prune-releases.mjs",
     "e2e": "playwright test",
     "e2e:auto": "node scripts/scope-checks.mjs",
     "e2e:update": "playwright test --update-snapshots",
@@ -114,6 +114,14 @@
       {
         "from": "mcp-x",
         "to": "mcp-x",
+        "filter": [
+          "package.json",
+          "dist/bundle.js"
+        ]
+      },
+      {
+        "from": "mcp-artifacts",
+        "to": "mcp-artifacts",
         "filter": [
           "package.json",
           "dist/bundle.js"

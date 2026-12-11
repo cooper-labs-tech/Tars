@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { ipcMain } from '../core/ipc';
 import { agents } from '../core/agent-manager';
 import { lessonsStore } from '../services/lessons-runtime';
 import { defaultsBoundIn, suggestedCorrectors } from '../services/default-correctors';

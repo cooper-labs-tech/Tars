@@ -24,9 +24,10 @@ import { updateSharedJsonSync, type SharedJsonOutcome } from '../utils/shared-fi
  *   copies, registered as before.
  */
 
-/** The servers one process serves for every agent: all six Tars ships. */
+/** The servers one process serves for every agent: all seven Tars ships (mcp-artifacts since A1 of the artifacts plan). */
 export const SHARED_MCP_SERVERS: readonly string[] = [
   'claude-mgr-orchestrator', 'tars-memory', 'claude-mgr-kanban', 'claude-mgr-vault', 'dorothy-socialdata', 'dorothy-x',
+  'tars-artifacts',
 ];
 
 /**
@@ -39,6 +40,7 @@ export const ORCHESTRATOR_ONLY_MCP: readonly string[] = ['claude-mgr-telegram', 
 const BUNDLE_DIR: Record<string, string> = {
   'claude-mgr-orchestrator': 'mcp-orchestrator', 'tars-memory': 'mcp-memory', 'claude-mgr-kanban': 'mcp-kanban',
   'claude-mgr-vault': 'mcp-vault', 'dorothy-socialdata': 'mcp-socialdata', 'dorothy-x': 'mcp-x',
+  'tars-artifacts': 'mcp-artifacts',
 };
 
 type Target = { port: number; secret: string };

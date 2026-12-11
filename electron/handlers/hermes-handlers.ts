@@ -1,4 +1,5 @@
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
+import { ipcMain } from '../core/ipc';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
