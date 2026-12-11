@@ -34,18 +34,22 @@ import { app } from 'electron';
  * - qwen: general.enableAutoUpdate false, in the settings file of Tars's each agent runs with (services/qwen-code.ts).
  * - codex: `-c check_for_update_on_startup=false` on its command line (codex-provider.ts, #863).
  */
-const UPDATES_OFF: Record<string, () => Record<string, string>> = {
+const UPDATES_OFF: Record<string, (notes?: string[]) => Record<string, string>> = {
   claude: () => ({ DISABLE_AUTOUPDATER: '1' }),
   opencode: () => ({ OPENCODE_DISABLE_AUTOUPDATE: '1' }),
   pi: () => ({ PI_SKIP_VERSION_CHECK: '1' }),
   grok: () => ({ GROK_DISABLE_AUTOUPDATER: '1' }),
   amp: () => ({ AMP_SKIP_UPDATE_CHECK: '1' }),
-  gemini: () => geminiUpdatesOffEnv(),
+  gemini: (notes) => geminiUpdatesOffEnv({ notes }),
 };
 
-/** The environment that turns off the updater of the CLI `binaryName` names, for one run; {} for another binary. */
-export function updatesOffEnv(binaryName: string): Record<string, string> {
-  return UPDATES_OFF[binaryName]?.() ?? {};
+/**
+ * The environment that turns off the updater of the CLI `binaryName` names, for one run; {} for another binary.
+ * Never throws: a switch Tars cannot set leaves the updater on and the CLI starts, with a line for its terminal in
+ * `notes` that says why.
+ */
+export function updatesOffEnv(binaryName: string, notes?: string[]): Record<string, string> {
+  return UPDATES_OFF[binaryName]?.(notes) ?? {};
 }
 
 /** Where gemini reads its system settings by default, the file through which an administrator enforces controls (settings.ts:124-134). */
@@ -90,6 +94,14 @@ function writeFixedFile(file: string, text: string): void {
   }
 }
 
+/** What the agent's terminal shows when the file could not be written. */
+function geminiUpdaterOnNote(file: string | undefined, err: unknown): string {
+  const why = (err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message ?? String(err);
+  return `[Tars] Gemini's updater is on for this agent: Tars could not write ${file ?? 'its settings file'} (${why}), `
+    + 'the file that turns it off, and Gemini has no other switch for it. Gemini may show an update notice or update '
+    + 'itself in this terminal. Make that folder writable, then restart the agent.';
+}
+
 /**
  * GEMINI_CLI_SYSTEM_SETTINGS_PATH naming a file of Tars's that turns off gemini's update check and its install, with
  * the system defaults kept where gemini would have read them: gemini looks for those beside the system settings file
@@ -99,16 +111,36 @@ function writeFixedFile(file: string, text: string): void {
  * Tars was started with names. Pointing gemini at Tars's file would drop its controls without a word, as it did for
  * Qwen Code's (the Audit's M1 on #461). Tars's own file, inherited by a Tars started from a gemini agent's terminal,
  * is not an administrator's.
+ *
+ * A file Tars cannot write (the app's data folder not writable, a file where its folder should be) never stops the
+ * start: before 2.0.8 a gemini agent started with its updater on, and it still does then, since gemini has no other
+ * switch for it (no variable, no flag: SOURCES.md; DEV=true means a run from its source). Nothing is named, and a
+ * line in `notes` says why, which spawnAgentPty prints in the agent's terminal (QA's NO-MERGE on e09921bdd0).
  */
-export function geminiUpdatesOffEnv({ platform = process.platform, env = process.env, dir = geminiSettingsDir(), exists = fs.existsSync }: {
-  platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; dir?: string; exists?: (file: string) => boolean;
+export function geminiUpdatesOffEnv({ platform = process.platform, env = process.env, dir, exists = fs.existsSync, notes }: {
+  platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; dir?: string; exists?: (file: string) => boolean; notes?: string[];
 } = {}): Record<string, string> {
-  const own = path.join(dir, 'system-settings.json');
+  const updaterOn = (file: string | undefined, err: unknown): Record<string, string> => {
+    const note = geminiUpdaterOnNote(file, err);
+    console.warn(note);
+    notes?.push(note);
+    return {};
+  };
+  let own: string;
+  try {
+    own = path.join(dir ?? geminiSettingsDir(), 'system-settings.json');
+  } catch (err) {
+    return updaterOn(undefined, err);
+  }
   const named = env.GEMINI_CLI_SYSTEM_SETTINGS_PATH?.trim();
   if (named && path.resolve(named) !== path.resolve(own)) return {};
   const admin = geminiAdministratorFile(platform);
   if (exists(admin)) return {};
-  writeFixedFile(own, GEMINI_UPDATES_OFF);
+  try {
+    writeFixedFile(own, GEMINI_UPDATES_OFF);
+  } catch (err) {
+    return updaterOn(own, err);
+  }
   const sep = platform === 'win32' ? path.win32 : path.posix;
   return {
     GEMINI_CLI_SYSTEM_SETTINGS_PATH: own,

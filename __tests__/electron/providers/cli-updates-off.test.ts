@@ -54,18 +54,36 @@ import * as path from 'node:path';
  * 13. gemini: a change made to that file between two launches outlives the next launch, because the file is only
  *     written when missing, or because the write follows a link put in its place. It is written again at every
  *     launch, its fixed content, read only for the user, the link replaced and not followed.
+ * 14. gemini: that file cannot be written (the app's data folder not writable, a file where its folder should be, a
+ *     locked folder), and the error stops the start: the gemini agent no longer starts at all, where it started
+ *     before (QA's NO-MERGE on e09921bdd0, task-never-started.test.ts). It starts, with no exception. gemini has no
+ *     other switch for its updater (no variable, no flag: SOURCES.md; DEV=true means a run from its source), so it
+ *     starts with its updater on, and its terminal says why, where the user sees the agent start, not only in a log.
  */
 
-const spawnCalls: Array<{ args: string[]; env: Record<string, string> }> = [];
+const spawnCalls: Array<{ args: string[]; env: Record<string, string>; terminal: unknown }> = [];
 
-vi.mock('node-pty', () => ({
-  spawn: vi.fn((_shell: string, args: string[], opts: { env: Record<string, string> }) => {
-    spawnCalls.push({ args, env: opts.env });
-    return { onData: vi.fn(), onExit: vi.fn(), kill: vi.fn(), write: vi.fn(), pid: 1, resize: vi.fn() };
-  }),
-}));
+// A terminal whose output its listeners hear, as node-pty's: its data event is what the window, the kept output and
+// the mirror read (14).
+vi.mock('node-pty', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    spawn: vi.fn((_shell: string, args: string[], opts: { env: Record<string, string> }) => {
+      const out = new EventEmitter();
+      const terminal = {
+        onData: (listener: (data: string) => void) => { out.on('data', listener); return { dispose: () => out.off('data', listener) }; },
+        emit: (event: string, ...args: unknown[]) => out.emit(event, ...args),
+        onExit: vi.fn(), kill: vi.fn(), write: vi.fn(), pid: 1, resize: vi.fn(),
+      };
+      spawnCalls.push({ args, env: opts.env, terminal });
+      return terminal;
+    }),
+  };
+});
 vi.mock('uuid', () => ({ v4: vi.fn(() => 'test-uuid') }));
-vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() }, BrowserWindow: vi.fn(), Notification: vi.fn() }));
+/** The app's data folder, which a test can make one Tars cannot write (14). */
+const appPaths = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => appPaths.userData || os.tmpdir() }, BrowserWindow: vi.fn(), Notification: vi.fn() }));
 vi.mock('../../../electron/utils/broadcast', () => ({ broadcastToAllWindows: vi.fn() }));
 vi.mock('../../../electron/utils/agents-tick', () => ({ scheduleTick: vi.fn() }));
 vi.mock('../../../electron/services/agent-events', () => ({ emitAgentStatus: vi.fn() }));
@@ -76,6 +94,7 @@ import { managedCliEnv } from '../../../electron/providers/cli-provider';
 import * as updatesOff from '../../../electron/providers/updates-off';
 import { getAllProviders } from '../../../electron/providers';
 import { initAgentPty, agents } from '../../../electron/core/agent-manager';
+import { shellReady, SHELL_QUIET_MS } from '../../../electron/core/agent-pty';
 import { writeQwenAgentSettings } from '../../../electron/services/qwen-code';
 import { app } from 'electron';
 import { DATA_DIR } from '../../../electron/constants';
@@ -116,6 +135,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  appPaths.userData = '';
 });
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tars-updates-off-'));
@@ -283,5 +303,75 @@ describe('it reaches the process, whoever starts it and whatever the shell says 
       expect(named).toBe(path.join(app.getPath('userData'), 'gemini', 'system-settings.json'));
       expect(readJson(named).general).toEqual({ enableAutoUpdate: false, enableAutoUpdateNotification: false });
     }
+  });
+});
+
+describe('gemini: a file Tars cannot write never stops the agent, and the user is told (14)', () => {
+  /** A folder Tars cannot make: a file stands where it would be. The same on every system, and for root too. */
+  const blocked = () => {
+    const file = path.join(tmp(), 'not-a-folder');
+    fs.writeFileSync(file, '');
+    return path.join(file, 'gemini');
+  };
+  const adminHere = () => fs.existsSync(process.platform === 'darwin' ? '/Library/Application Support/GeminiCli/settings.json' : process.platform === 'win32' ? 'C:\\ProgramData\\gemini-cli\\settings.json' : '/etc/gemini-cli/settings.json');
+
+  it('the file cannot be written: no exception, nothing named, and a note that says why', () => {
+    const dir = blocked();
+    const notes: string[] = [];
+    let env: Record<string, string> | undefined;
+    expect(() => { env = updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: {}, dir, exists: () => false, notes }); }).not.toThrow();
+    expect(env, 'gemini pointed at a file that is not there').toEqual({});
+    expect(notes.length).toBe(1);
+    expect(notes[0]).toContain(path.join(dir, 'system-settings.json'));
+    expect(notes[0]).toMatch(/updater is on/);
+    expect(notes[0]).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a folder locked against Tars, the same', () => {
+    const parent = tmp();
+    fs.chmodSync(parent, 0o555);
+    try {
+      const notes: string[] = [];
+      expect(updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: {}, dir: path.join(parent, 'gemini'), exists: () => false, notes })).toEqual({});
+      expect(notes.length).toBe(1);
+    } finally {
+      fs.chmodSync(parent, 0o755);
+    }
+  });
+
+  it('nothing to say when it was written', () => {
+    const notes: string[] = [];
+    updatesOff.geminiUpdatesOffEnv({ platform: 'linux', env: {}, dir: tmp(), exists: () => false, notes });
+    expect(notes).toEqual([]);
+  });
+
+  it('the app\'s data folder not writable: the gemini agent starts, and its terminal says why', async () => {
+    appPaths.userData = path.dirname(blocked());
+    const a = agent({ id: 'w-gemini-blocked', provider: 'gemini' });
+    agents.set(a.id, a);
+    await initAgentPty(a, null, vi.fn(), vi.fn());
+    expect(spawnCalls.length, 'the agent did not start').toBe(1);
+    expect(spawnCalls[0].env.GEMINI_CLI_SYSTEM_SETTINGS_PATH).toBeUndefined();
+    await new Promise((resolve) => setImmediate(resolve));
+    const shown = agents.get(a.id)!.output.join('');
+    if (!adminHere()) {
+      expect(shown, 'the terminal says nothing of the updater left on').toContain('[Tars] ');
+      expect(shown).toContain(path.join(appPaths.userData, 'gemini', 'system-settings.json'));
+      expect(shown).toMatch(/updater is on/);
+    }
+  });
+
+  it('that line is not the shell speaking: a launch still waits for the shell\'s own first words', async () => {
+    appPaths.userData = path.dirname(blocked());
+    const a = agent({ id: 'w-gemini-quiet', provider: 'gemini' });
+    agents.set(a.id, a);
+    await initAgentPty(a, null, vi.fn(), vi.fn());
+    await new Promise((resolve) => setImmediate(resolve));
+    if (adminHere()) return;
+    expect(agents.get(a.id)!.output.join('')).toContain('[Tars] ');
+    let ready = false;
+    void shellReady(spawnCalls[0].terminal as never).then(() => { ready = true; });
+    await new Promise((resolve) => setTimeout(resolve, SHELL_QUIET_MS * 4));
+    expect(ready, 'Tars\'s line was taken for a shell at its prompt, and a launch would be typed into a shell still starting').toBe(false);
   });
 });

@@ -353,10 +353,11 @@ export function enforcesOrchestratorMode(binaryName: string): boolean {
  * Only for the binary that reads them. The fourteen providers that re-point the
  * claude binary get them. Every other CLI Tars starts gets its own updater's
  * switch instead, the one it reads (providers/updates-off.ts, 2.0.8): an update
- * screen at start would take the Enter of a task Tars types.
+ * screen at start would take the Enter of a task Tars types. A switch Tars cannot
+ * set leaves that updater on and says why in `notes`, for the agent's terminal.
  */
-export function managedCliEnv(binaryName: string): Record<string, string> {
-  if (binaryName !== 'claude') return updatesOffEnv(binaryName);
+export function managedCliEnv(binaryName: string, notes?: string[]): Record<string, string> {
+  if (binaryName !== 'claude') return updatesOffEnv(binaryName, notes);
   return { ...updatesOffEnv('claude'), CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' };
 }
 
