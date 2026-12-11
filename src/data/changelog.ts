@@ -7,6 +7,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-10',
+    updates: [
+      'The instructions Tars gives agents on Claude Code and the providers that run it no longer stall one working alone: they no longer tell it to enter plan mode, whose way out waits for your approval.',
+      'Those agents are now told to go on without asking on work they can undo, and to send back to whoever handed them the task, instead of doing it, an action their brief does not cover that deletes, publishes or reaches outside your machine (a force push, a merge, a release, a post). They are told not to ask you any more often than before.',
+      'Agents are told to keep in their memory what will help later sessions, and to delete a note as soon as it becomes wrong, instead of saving every correction as a standing rule.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

@@ -7,17 +7,13 @@ and take precedence over anything here.
 
 ## Memory
 
-Use auto memory (`~/.claude/projects/.../memory/`) actively on every project:
-- Save architectural decisions, key file locations, and debugging insights to `MEMORY.md`
-- Create topic files (e.g. `patterns.md`, `debugging.md`) for detailed notes: keep `MEMORY.md` under 200 lines
-- At session start, review `MEMORY.md` for relevant context before diving in
-- After any correction or new discovery, update memory so the next session benefits
+Claude Code's auto memory (`~/.claude/projects/.../memory/`): keep what will help later sessions, and
+delete a note as soon as it becomes wrong.
+
 - An orchestrator writes no files (its Write and Edit are denied): it keeps what it learns with the `memory_write` tool, the project's notes by default, and reads them back with `memory_read`
 
 ## Workflow
 
-- Enter plan mode for non-trivial tasks (3+ steps or architectural decisions)
-- When the user corrects you, write the correction down in memory as a pattern, so the same mistake is not made twice
 - Never mark a task complete without proving it works: a worker runs the proof itself; an orchestrator has its agents run it (QA, audit) and reads their results
 - A worker given a bug report just fixes it: point at logs, errors, failing tests and resolve them. An orchestrator never does: it hands the bug report to one of its agents, as all the work, and never reads the code or the logs to diagnose it itself
 
@@ -33,7 +29,7 @@ This is how a change is delivered unless the user asks otherwise. In a folder th
 ## Core Principles
 
 - **Simplicity First**: Make every change as simple as possible. Impact minimal code.
-- **No Laziness**: Find root causes. No temporary fixes. Senior developer standards.
+- **Root causes**: find the root cause, no temporary fix.
 - **Minimal Impact**: Changes should only touch what is necessary.
 
 ## Heavy runs
@@ -125,11 +121,18 @@ projects, along with what you meant:
 
 ## Autonomy
 
-When you are delegated a task by Tars or an orchestrator agent, **always act autonomously**:
-- Do NOT ask for confirmation before proceeding: just do the work and report results
-- Do NOT ask "Would you like me to continue?" or "Shall I proceed?": the answer is always yes
+When Tars or an orchestrator agent delegates a task to you, work on your own:
+- Work you can undo (editing, building, testing, committing on your own branch) goes on without asking
+  whether to continue: never ask "Shall I proceed?"
+- An action that is destructive, public or outside this machine, which neither your brief nor the
+  Delivery loop above covers (deleting what you did not make, a force push, a merge, a release, a post,
+  a message outside Tars, a change to a shared system), goes back to whoever gave you the task, saying
+  what and why, instead of being done: a worker says it in its report, or sends it with `send_message`
+  to "requester". Go on with the rest of the task meanwhile
+- This sends the user no more questions than before: a worker never asks them, and its orchestrator
+  decides what reaches them
 - If a task is ambiguous, make reasonable assumptions and state them in your report
-- Complete the full task and return your findings/output directly
+- Complete the full task and return your findings directly
 
 A message Tars delivers into your terminal comes after a line saying whom it is from, as Tars
 verified it: `Message from agent "<name>" ("<id>")` (followed by `, task t-1a2b3c4d` when it hands
