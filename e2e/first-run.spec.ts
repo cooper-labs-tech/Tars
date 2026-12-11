@@ -144,15 +144,16 @@ for (const newInterface of [true, false]) {
       // 4. A plain folder, said so.
       await step('project').getByRole('button', { name: 'Add a folder' }).click();
       await expect(step('project')).toContainText('harbor', { timeout: 30_000 });
-      // What it lacks for pull requests, in main's order (PR 584's readiness): the repository first, then a remote.
-      await expect(step('project').locator('[data-lack]').first()).toHaveText(/Not a git repository\./, { timeout: 30_000 });
-      await expect(step('project').locator('[data-lack="remote"]')).toContainText('No remote');
-      seen.lacks = await step('project').locator('[data-lack]').allInnerTexts();
+      // 2.0.8 (FRO-869): what it lacks is the setup list under the folder, the repository first, ticked.
+      await expect(step('project').locator('[data-setup-item]').first()).toHaveAttribute('data-setup-item', 'repository', { timeout: 30_000 });
+      await expect(step('project').locator('[data-setup-item="repository"]').getByRole('checkbox')).toBeChecked();
+      seen.lacks = await step('project').locator('[data-lack], [data-setup-item]').allInnerTexts();
       seen.project = (await step('project').innerText()).replace(/\s+/g, ' ');
       await stepShot(page, `${tag}2-folder-added`);
 
       // 5, 6. New team on it: deployed as it is, every member made, none with a worktree (PR 585's team).
-      await step('team').getByRole('button', { name: 'Deploy the team' }).click();
+      // 2.0.8 (FRO-872): Deploy N agents deploys as drawn; New team is Edit the team, one click away.
+      await step('team').getByRole('button', { name: 'Edit the team' }).click();
       const teamDialog = page.getByRole('dialog');
       // 11. The team alone: no switch to One agent.
       await expect(teamDialog.getByRole('heading', { name: 'New team' })).toBeVisible({ timeout: 30_000 });

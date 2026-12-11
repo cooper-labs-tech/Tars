@@ -1,0 +1,277 @@
+// E2E: the first run's window in 2.0.8 (FRO-868 to FRO-872), written before the window's code (QA, 11/12, t-9cfff393)
+// from the tickets and Tars-Frontend-2's eleven ways it can fail, on #889's channels. A sandbox Tars with a stand-in
+// claude (its `auth status` answering late) and a stand-in gh, set as the CLIs Tars runs; nothing goes to GitHub.
+//
+// The window's contract this spec names (Tars-Frontend-2 implements it in #888):
+// - the panel `region "First run"`, its steps `[data-first-run-step="claude" | "project" | "team"]` (2.0.7);
+// - under the folder, one list: `[data-setup-item="repository" | "github" | "ci" | "claudeMd"]`, each with its
+//   checkbox, and a `see it` button where the line writes a file;
+// - `[data-github-line]`, with a `sign in to GitHub` button when gh is signed out;
+// - in the team step, `Deploy N agents` (one click) and `Edit the team`;
+// - after the deploy, `[data-setup-outcome="<step>"]`, one sentence a step, in main's order.
+//
+// The ways it fails (Tars-Frontend-2's list, completed):
+// 1. Sign in shows while Claude's sign-in is still being checked (FRO-871).
+// 2. The setup is not one list, or a line is not ticked by default; the GitHub line is not ticked with gh signed in.
+// 3. Something is written before Deploy: a repository, the CI, CLAUDE.md, or a call of gh repo create.
+// 4. A line unticked is written all the same.
+// 5. The CI is not offered, or not committed, for a folder with no GitHub remote (gh signed out).
+// 6. The steps run out of main's order, or one that fails stops the team from being made (the orchestrator's choice
+//    of 11/12: each step says its own sentence, and the team is made).
+// 7. The orchestrator's first task does not carry, after the brief, the CI branch to deliver as a pull request.
+// 8. Deploying the team as drawn takes two clicks (FRO-872).
+// 9. Edit the team, then Deploy in New team, loses the list or the deploy.
+// 10. The note "Your team's permission level is chosen when you deploy it" is still shown (FRO-872).
+// 11. An uncaught error in the page.
+// Red on #889 (6336a8940c), which has the channels and not the window. The artefact: values.json (each step's line,
+// the list, the outcomes, the agents' first tasks, gh's calls, what the folder holds before and after), screenshots.
+import { test, expect, _electron as electron, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launchSandboxed, recordValues, writeNodeCli } from './fixture.mjs';
+import { DEV_URL, apiPort } from './ports.mjs';
+
+const CHECK_MS = 6000;
+const BRIEF = 'Build the landing page.';
+
+/** A claude signed in, whose `auth status` answers only after CHECK_MS: long enough to see the step while it checks. */
+function standInClaude(dir: string): string {
+  return writeNodeCli(path.join(dir, 'claude'), `
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('2.1.345 (Claude Code)'); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'status') {
+  setTimeout(() => {
+    console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'new.user@example.com', subscriptionType: 'pro' }));
+    process.exit(0);
+  }, ${CHECK_MS});
+  return;
+}
+setInterval(() => {}, 60000);
+`);
+}
+
+/** gh 2.88.1 as #889's spec words it: signed in when `gh-signed-in` exists; `repo create` fails when `gh-fail` does. */
+function standInGh(dir: string, github: string): string {
+  return writeNodeCli(path.join(dir, 'gh'), `
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const dir = ${JSON.stringify(dir)};
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, 'gh-calls.jsonl'), JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
+if (args[0] === '--version') { console.log('gh version 2.88.1 (2026-03-12)'); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'status') {
+  if (fs.existsSync(path.join(dir, 'gh-signed-in'))) { process.stderr.write('github.com\\n  ✓ Logged in to github.com account octocat (keyring)\\n'); process.exit(0); }
+  process.stderr.write('You are not logged into any GitHub hosts. To log in, run: gh auth login\\n'); process.exit(1);
+}
+if (args[0] === 'repo' && args[1] === 'create') {
+  if (fs.existsSync(path.join(dir, 'gh-fail'))) { process.stderr.write('error connecting to api.github.com\\n'); process.exit(1); }
+  const name = args[2];
+  const bare = path.join(${JSON.stringify(github)}, name + '.git');
+  fs.mkdirSync(bare, { recursive: true });
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/octocat/' + name + '.git']);
+  execFileSync('git', ['config', 'remote.origin.pushurl', bare]);
+  execFileSync('git', ['push', '-q', '-u', 'origin', 'HEAD']);
+  process.stdout.write('✓ Created repository octocat/' + name + ' on github.com\\n');
+  process.exit(0);
+}
+process.exit(1);
+`);
+}
+
+function seed(tag: string, gh: 'signed-in' | 'signed-out' | 'fails') {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `tars-first-run-window-${tag}-`)));
+  const project = path.join(home, 'work', 'harbor');
+  const bin = path.join(home, 'stand-in');
+  const github = path.join(home, 'github');
+  for (const d of [path.join(home, '.claude'), path.join(home, '.tars'), bin, project, github]) fs.mkdirSync(d, { recursive: true });
+  // A Node stack with a test script: the CI Tars offers can run it.
+  fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'harbor', scripts: { test: 'node -e 1' } }, null, 2));
+  fs.writeFileSync(path.join(project, 'package-lock.json'), '{}\n');
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ numStartups: 0, projects: {} }, null, 2), { mode: 0o600 });
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Sandbox User\n\temail = sandbox@example.com\n[protocol "https"]\n\tallow = never\n');
+  if (gh !== 'signed-out') fs.writeFileSync(path.join(bin, 'gh-signed-in'), '');
+  if (gh === 'fails') fs.writeFileSync(path.join(bin, 'gh-fail'), '');
+  const claude = standInClaude(bin);
+  const ghPath = standInGh(bin, github);
+  fs.writeFileSync(path.join(home, '.tars', 'agents.json'), '[]');
+  fs.writeFileSync(path.join(home, '.tars', 'projects.json'), '[]');
+  fs.writeFileSync(path.join(home, '.tars', 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
+  fs.writeFileSync(path.join(home, '.tars', 'app-settings.json'), JSON.stringify({
+    autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9', cliPaths: { claude, gh: ghPath },
+  }, null, 2));
+  return { home, project, bin };
+}
+
+const ghCalls = (bin: string): Array<{ args: string[] }> => {
+  const f = path.join(bin, 'gh-calls.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+};
+const holds = (project: string) => ({
+  git: fs.existsSync(path.join(project, '.git')),
+  claudeMd: fs.existsSync(path.join(project, 'CLAUDE.md')),
+  workflows: fs.existsSync(path.join(project, '.github', 'workflows')),
+});
+type Agent = { name: string; role?: string; firstTask?: { text: string } };
+const agents = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { agent: { list(): Promise<Agent[]> } } }).electronAPI.agent.list());
+
+/** Opens the app on the first run, the folder picker answering `project`; returns the panel and its steps. */
+async function open(home: string, project: string, port: number) {
+  const app = await launchSandboxed(electron, home, {
+    env: { NODE_ENV: 'development', DOROTHY_DEV_URL: `${DEV_URL}/`, DOROTHY_API_PORT: String(port), DOROTHY_E2E: '1' },
+  });
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as never;
+  }, project);
+  const page = await app.firstWindow();
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${DEV_URL}/chats`, { waitUntil: 'domcontentloaded' });
+  const panel = page.getByRole('region', { name: 'First run' });
+  const step = (name: string) => panel.locator(`[data-first-run-step="${name}"]`);
+  return { app, page, panel, step, errors };
+}
+
+test('the first run checks Claude without offering Sign in, sets the folder up in one ticked list at a one-click deploy, and writes nothing before it', async () => {
+  test.setTimeout(5 * 60_000);
+  const { home, project, bin } = seed('main', 'signed-in');
+  const values: Record<string, unknown> = {};
+  const { app, page, panel, step, errors } = await open(home, project, Number(apiPort(31331)));
+  try {
+    await expect(panel).toBeVisible({ timeout: 60_000 });
+    // 1. While claude auth status has not answered: checking, and no Sign in.
+    await expect(step('claude')).toContainText(/checking/i, { timeout: 15_000 });
+    values.claudeWhileChecking = (await step('claude').innerText()).trim();
+    expect(await step('claude').getByRole('button', { name: 'Sign in' }).count()).toBe(0);
+    await expect(step('claude')).toContainText('new.user@example.com', { timeout: CHECK_MS + 30_000 });
+    await expect(step('claude').getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+
+    // 2. One list under the folder, in main's order, every line ticked, the GitHub line among them.
+    await step('project').getByRole('button', { name: 'Add a folder' }).click();
+    const items = step('project').locator('[data-setup-item]');
+    await expect(items).toHaveCount(4, { timeout: 30_000 });
+    values.list = await items.evaluateAll(els => els.map(e => ({ step: e.getAttribute('data-setup-item'), text: (e as HTMLElement).innerText.trim() })));
+    expect((values.list as Array<{ step: string }>).map(i => i.step)).toEqual(['repository', 'github', 'ci', 'claudeMd']);
+    for (const s of ['repository', 'github', 'ci', 'claudeMd']) {
+      await expect(step('project').locator(`[data-setup-item="${s}"]`).getByRole('checkbox')).toBeChecked();
+    }
+    await expect(step('project').locator('[data-setup-item="github"]')).toContainText('Create a private GitHub repository and push');
+    // see it: the CI workflow as main would write it.
+    await step('project').locator('[data-setup-item="ci"]').getByRole('button', { name: 'see it' }).click();
+    await expect(page.getByText(/name: CI|npm run test/).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // 3. Nothing written before Deploy.
+    values.before = { holds: holds(project), ghRepoCreate: ghCalls(bin).filter(c => c.args[0] === 'repo').length };
+    expect(values.before).toEqual({ holds: { git: false, claudeMd: false, workflows: false }, ghRepoCreate: 0 });
+
+    // 4. CLAUDE.md unticked.
+    await step('project').locator('[data-setup-item="claudeMd"]').getByRole('checkbox').uncheck();
+
+    // 10. No permission note. 8. One click deploys the team as drawn.
+    await expect(step('team')).not.toContainText(/permission level is chosen when you deploy/i);
+    const deploy = step('team').getByRole('button', { name: /^Deploy \d+ agents?$/ });
+    await expect(deploy).toBeVisible();
+    await expect(step('team').getByRole('button', { name: 'Edit the team' })).toBeVisible();
+    const brief = step('team').getByRole('textbox');
+    if (await brief.count()) await brief.first().fill(BRIEF);
+    await deploy.click();
+
+    // 6. The outcomes, in main's order, one sentence each; 4. none for CLAUDE.md.
+    const outcomes = page.locator('[data-setup-outcome]');
+    await expect(outcomes.first()).toBeVisible({ timeout: 120_000 });
+    values.outcomes = await outcomes.evaluateAll(els => els.map(e => ({ step: e.getAttribute('data-setup-outcome'), text: (e as HTMLElement).innerText.trim() })));
+    expect((values.outcomes as Array<{ step: string }>).map(o => o.step)).toEqual(['repository', 'github', 'ci']);
+    values.after = { holds: holds(project), ghRepoCreate: ghCalls(bin).filter(c => c.args[0] === 'repo').length };
+    expect((values.after as { holds: { claudeMd: boolean } }).holds.claudeMd).toBe(false);
+    expect((values.after as { holds: { git: boolean } }).holds.git).toBe(true);
+    expect((values.after as { ghRepoCreate: number }).ghRepoCreate).toBe(1);
+
+    // 7. The orchestrator's first task: the brief, then the CI branch to deliver as a pull request.
+    await expect.poll(async () => (await agents(page)).length, { timeout: 60_000 }).toBeGreaterThan(0);
+    const list = await agents(page);
+    values.agents = list.map(a => ({ name: a.name, role: a.role, firstTask: a.firstTask?.text ?? null }));
+    const lead = list.find(a => a.role === 'orchestrator');
+    expect(lead?.firstTask?.text).toMatch(/as a pull request/);
+    if (await brief.count()) expect(lead?.firstTask?.text.startsWith(BRIEF)).toBe(true);
+
+    await page.screenshot({ path: test.info().outputPath('end.png') });
+    // 11. No page error.
+    values.errors = errors;
+    expect(errors).toEqual([]);
+  } finally {
+    recordValues(values);
+    await app.close();
+  }
+});
+
+test('gh signed out: no GitHub line but sign in to GitHub, the CI still offered and committed; a GitHub step that fails leaves the team made', async () => {
+  test.setTimeout(5 * 60_000);
+  const values: Record<string, unknown> = {};
+  // 5. gh signed out: the list without the GitHub line, the CI kept.
+  {
+    const { home, project } = seed('out', 'signed-out');
+    const { app, step, errors } = await open(home, project, Number(apiPort(31332)));
+    try {
+      await step('project').getByRole('button', { name: 'Add a folder' }).click({ timeout: 60_000 });
+      await expect(step('project').locator('[data-setup-item]')).toHaveCount(3, { timeout: 30_000 });
+      values.listSignedOut = await step('project').locator('[data-setup-item]').evaluateAll(els => els.map(e => e.getAttribute('data-setup-item')));
+      expect(values.listSignedOut).toEqual(['repository', 'ci', 'claudeMd']);
+      await expect(step('project').locator('[data-github-line]').getByRole('button', { name: 'sign in to GitHub' })).toBeVisible();
+      await step('team').getByRole('button', { name: /^Deploy \d+ agents?$/ }).click({ timeout: 30_000 });
+      await expect(step('team').locator('[data-setup-outcome="ci"]').or(step('project').locator('[data-setup-outcome="ci"]')).first()).toBeVisible({ timeout: 120_000 });
+      values.ciSignedOut = holds(project);
+      expect(values.errors1 = errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  }
+  // 6. gh's repo create fails: its own sentence, the next steps applied, and the team made all the same.
+  {
+    const { home, project } = seed('fails', 'fails');
+    const { app, page, step, errors } = await open(home, project, Number(apiPort(31333)));
+    try {
+      await step('project').getByRole('button', { name: 'Add a folder' }).click({ timeout: 60_000 });
+      await expect(step('project').locator('[data-setup-item]')).toHaveCount(4, { timeout: 30_000 });
+      await step('team').getByRole('button', { name: /^Deploy \d+ agents?$/ }).click();
+      const github = page.locator('[data-setup-outcome="github"]');
+      await expect(github).toBeVisible({ timeout: 120_000 });
+      values.githubFailed = (await github.innerText()).trim();
+      values.outcomesFailed = await page.locator('[data-setup-outcome]').evaluateAll(els => els.map(e => e.getAttribute('data-setup-outcome')));
+      expect(values.outcomesFailed).toEqual(['repository', 'github', 'ci', 'claudeMd']);
+      expect(holds(project).claudeMd).toBe(true);
+      await expect.poll(async () => (await agents(page)).length, { timeout: 60_000 }).toBeGreaterThan(0);
+      values.agentsAfterFailure = (await agents(page)).map(a => a.name);
+      expect(values.errors2 = errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  }
+  recordValues(values);
+});
+
+test('Edit the team opens New team, whose one Deploy applies the ticked list', async () => {
+  test.setTimeout(5 * 60_000);
+  const values: Record<string, unknown> = {};
+  const { home, project, bin } = seed('edit', 'signed-in');
+  const { app, page, step, errors } = await open(home, project, Number(apiPort(31334)));
+  try {
+    await step('project').getByRole('button', { name: 'Add a folder' }).click({ timeout: 60_000 });
+    await expect(step('project').locator('[data-setup-item]')).toHaveCount(4, { timeout: 30_000 });
+    // 9. Edit, then Deploy from New team: one click there, the list applied.
+    await step('team').getByRole('button', { name: 'Edit the team' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'New team' })).toBeVisible({ timeout: 30_000 });
+    await dialog.getByRole('button', { name: /^Deploy \d+ agents?$/ }).click();
+    await expect.poll(async () => (await agents(page)).length, { timeout: 120_000 }).toBeGreaterThan(0);
+    values.after = { holds: holds(project), ghRepoCreate: ghCalls(bin).filter(c => c.args[0] === 'repo').length };
+    expect(values.after).toEqual({ holds: { git: true, claudeMd: true, workflows: false }, ghRepoCreate: 1 });
+    expect(values.errors = errors).toEqual([]);
+  } finally {
+    recordValues(values);
+    await app.close();
+  }
+});
