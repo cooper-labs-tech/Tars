@@ -11,7 +11,7 @@ export const CHANGELOG: Release[] = [
     version: '2.0.8',
     date: '2026-12-11',
     updates: [
-      'Deleting an agent or a chat no longer freezes Tars while its worktree is deleted: the window and its agents keep working, Delete answers within two seconds, and a large worktree finishes deleting on its own, even if you quit Tars meanwhile. If it then cannot be deleted, a notification says why and where the folder stays.',
+      'Deleting an agent or a chat no longer freezes Tars while its worktree is deleted: the window and its agents keep working, Delete no longer waits for git to finish a large worktree, and git finishes it even if you quit Tars. If git cannot delete it while Tars is open, a notification says why and where the folder stays.',
     ],
   },
   {
