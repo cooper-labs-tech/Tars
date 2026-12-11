@@ -14,8 +14,8 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * W1. In a build that takes the packaged rule, the main window opens Developer Tools when any code asks
  *     (webContents.openDevTools), or the application menu (macOS, Linux) still has Toggle Developer Tools.
  * W2. In a development build they no longer open, or the menu lost them.
- * W3. On Windows a menu appears.
- * W4. The packaged menu lost Edit's Paste (text fields on macOS take their shortcuts from it).
+ * W3. On Windows or Linux a menu appears, in any build (Tars's menu is macOS's alone since 2.0.8, core/devtools-policy.ts).
+ * W4. The macOS menu lost Edit's Paste (text fields on macOS take their shortcuts from it).
  * Red on main 58f2863b44: W1 (they open, and the default menu has the item). The artefact: values.json (the menu's
  * roles and whether Developer Tools opened, for each launch).
  */
@@ -57,10 +57,10 @@ for (const packagedRule of [true, false]) {
         expect(seen.labels.join('|')).not.toMatch(/developer tools/i);
       } else {
         expect(seen.opened).toBe(true);
-        if (process.platform !== 'win32') expect(seen.roles).toContain('toggledevtools');
+        if (process.platform === 'darwin') expect(seen.roles).toContain('toggledevtools');
       }
-      if (process.platform === 'win32') expect(seen.hasMenu).toBe(false);
-      else expect(seen.roles).toContain('paste');
+      if (process.platform === 'darwin') expect(seen.roles).toContain('paste');
+      else expect(seen.hasMenu).toBe(false);
     } finally {
       await app.close();
       await removeHome(home);

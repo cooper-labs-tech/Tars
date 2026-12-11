@@ -1,8 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { MenuItemConstructorOptions } from 'electron';
-import { devToolsAllowed, appMenuTemplate } from '../../../electron/core/devtools-policy';
+
+const set: unknown[] = [];
+vi.mock('electron', () => ({
+  app: { isPackaged: false },
+  Menu: {
+    setApplicationMenu: (menu: unknown) => { set.push(menu); },
+    buildFromTemplate: (template: unknown) => ({ template }),
+  },
+}));
+
+import { devToolsAllowed, appMenuTemplate, appMenuFor, applyAppMenu, type AppMenuActions } from '../../../electron/core/devtools-policy';
 
 /**
  * No Developer Tools in a shipped Tars (the Audit's sign-off of the design review's chapter 1, C5 on Q7): on main,
@@ -11,16 +21,30 @@ import { devToolsAllowed, appMenuTemplate } from '../../../electron/core/devtool
  *
  * How it can fail, written before the code:
  * D1. A packaged build allows them (webPreferences.devTools true or unset), so any code path can open them.
- * D2. A packaged build's menu, on macOS or Linux, still has Toggle Developer Tools, anywhere in it, or its shortcut.
- * D3. The packaged menu loses what people use: Quit, Hide and About on macOS; Undo, Cut, Copy, Paste and Select All
- *     (on macOS a text field takes its shortcuts from the menu, so without Edit nothing can be pasted); Reload, the
- *     zoom and full screen; Minimize and Close.
  * D4. A development or test build loses them: `npm run electron:dev` opens them, the E2E suite keeps the rule it had.
- * D5. Windows gets a menu: it has none (core/desktop-lifecycle.ts).
  * D6. The test switch widens: DOROTHY_E2E_PACKAGED may only turn them off, and only with DOROTHY_E2E.
  * D7. A window Tars creates does not take the rule: every `new BrowserWindow(`, `new WebContentsView(` and
  *     `new BrowserView(` under electron/ passes `devTools: devToolsAllowed()` in its webPreferences. (The Audit's M1 on
  *     #861: D7 looked for BrowserWindow alone, so #854's artifacts view, a WebContentsView, escaped it.)
+ *
+ * Tars's menu (the owner's decision of 11/12, "Le menu de Tars", frame 68-69b of the chapter 1 board), written before
+ * its code:
+ * M1. macOS's menu is not the frame's: Tars, Edit, View, Window, Help, in that order; Tars's own items About Tars,
+ *     Settings... on Cmd+comma, Services, Hide Tars, Hide Others, Show All, Quit Tars, with the frame's separators.
+ * M2. A build without Developer Tools (packaged, or a test build under the packaged rule) has Reload, Force Reload or
+ *     Toggle Developer Tools anywhere in its menu, or one of their shortcuts (Cmd+R, Shift+Cmd+R, Alt+Cmd+I).
+ * M3. The macOS menu loses what people use: Edit's undo, redo, cut, copy, paste, paste and match style, delete and
+ *     select all (a text field on macOS takes its shortcuts from the menu, so without Edit nothing can be pasted);
+ *     View's actual size, zoom in, zoom out and full screen; Window's minimize, zoom, close and bring all to front;
+ *     Quit as the quit role (before-quit runs, and every terminal is ended).
+ * M4. Settings... does anything but open Settings through the action Tars gives, or sits on another key than
+ *     Cmd+comma (Command+, and not CmdOrCtrl, which would bind Ctrl+comma where a menu exists).
+ * M5. Help's two items open anything but the repository and its new issue page, through the actions Tars gives.
+ * M6. A development build on macOS loses Reload, Force Reload or Toggle Developer Tools (`npm run electron:dev`).
+ * M7. Windows or Linux gets a menu, in any build (the parity decision: none on either; Windows's has been none since
+ *     core/desktop-lifecycle.ts).
+ * M8. applyAppMenu leaves Electron's default menu where Tars sets none (it must set null, or the default comes back with
+ *     its Developer Tools), or builds macOS's menu without the actions it was given.
  */
 
 function flatten(items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
@@ -28,6 +52,24 @@ function flatten(items: MenuItemConstructorOptions[]): MenuItemConstructorOption
 }
 const roles = (items: MenuItemConstructorOptions[]) => flatten(items).map((i) => String(i.role ?? '').toLowerCase());
 const accelerators = (items: MenuItemConstructorOptions[]) => flatten(items).map((i) => String(i.accelerator ?? '').toLowerCase());
+/** A menu as its words: a label, else its role, '-' for a separator. */
+const words = (items: MenuItemConstructorOptions[]) => items.map((i) => (i.type === 'separator' ? '-' : String(i.label ?? i.role)));
+const submenu = (items: MenuItemConstructorOptions[], label: string) =>
+  (items.find((i) => i.label === label)?.submenu ?? []) as MenuItemConstructorOptions[];
+const item = (items: MenuItemConstructorOptions[], label: string) => flatten(items).find((i) => i.label === label);
+
+const calls: string[] = [];
+const actions: AppMenuActions = {
+  openSettings: () => calls.push('settings'),
+  openRepository: () => calls.push('repository'),
+  reportIssue: () => calls.push('issue'),
+};
+const click = (i: MenuItemConstructorOptions | undefined) => (i?.click as unknown as (() => void) | undefined)?.();
+
+beforeEach(() => {
+  calls.length = 0;
+  set.length = 0;
+});
 
 describe('Developer Tools by build', () => {
   it('D1. a packaged build allows none', () => {
@@ -44,29 +86,71 @@ describe('Developer Tools by build', () => {
   });
 });
 
-describe('the menu', () => {
-  for (const platform of ['darwin', 'linux'] as const) {
-    it(`D2. ${platform}, packaged: no Toggle Developer Tools and no shortcut for it`, () => {
-      const t = appMenuTemplate(platform, false)!;
-      expect(roles(t)).not.toContain('toggledevtools');
-      expect(accelerators(t).filter((a) => /alt\+(cmd|command)\+i|ctrl\+shift\+i|cmdorctrl\+shift\+i|f12/.test(a))).toEqual([]);
-      expect(JSON.stringify(t)).not.toMatch(/devtools/i);
-    });
-    it(`D3. ${platform}, packaged: what people use is kept`, () => {
-      const r = roles(appMenuTemplate(platform, false)!);
-      for (const role of ['undo', 'redo', 'cut', 'copy', 'paste', 'selectall', 'reload', 'resetzoom', 'zoomin', 'zoomout', 'togglefullscreen', 'minimize']) {
-        expect(r, role).toContain(role);
+describe("Tars's menu", () => {
+  it('M1. macOS: the frame\'s five menus, and Tars\'s own items in its order', () => {
+    const t = appMenuTemplate('darwin', false, actions)!;
+    expect(t.map((m) => m.label)).toEqual(['Tars', 'Edit', 'View', 'Window', 'Help']);
+    expect(words(submenu(t, 'Tars'))).toEqual(['About Tars', '-', 'Settings…', '-', 'Services', '-', 'Hide Tars', 'Hide Others', 'Show All', '-', 'Quit Tars']);
+    expect(words(submenu(t, 'Help'))).toEqual(['Tars on GitHub', 'Report an Issue']);
+  });
+
+  for (const allow of [false, true]) {
+    it(`M2, M6. macOS, ${allow ? 'a development build: Reload, Force Reload and Developer Tools are in View' : 'no Developer Tools: no Reload, no Force Reload, no Developer Tools, nor their keys'}`, () => {
+      const t = appMenuTemplate('darwin', allow, actions)!;
+      const devRoles = ['reload', 'forcereload', 'toggledevtools'];
+      if (allow) {
+        for (const role of devRoles) expect(roles(submenu(t, 'View')), role).toContain(role);
+      } else {
+        for (const role of devRoles) expect(roles(t), role).not.toContain(role);
+        expect(accelerators(t).filter((a) => /(cmd|command|cmdorctrl)\+r$|shift\+(cmd|command|cmdorctrl)\+r|alt\+(cmd|command)\+i|ctrl\+shift\+i|f12/.test(a))).toEqual([]);
+        expect(JSON.stringify(t)).not.toMatch(/devtools|reload/i);
       }
-      if (platform === 'darwin') for (const role of ['about', 'hide', 'quit', 'close']) expect(r, role).toContain(role);
-      else expect(r).toContain('quit');
-    });
-    it(`D4. ${platform}, development: no menu of Tars's own, Electron's default stays`, () => {
-      expect(appMenuTemplate(platform, true)).toBeNull();
     });
   }
-  it('D5. Windows gets no menu', () => {
-    expect(appMenuTemplate('win32', false)).toBeNull();
-    expect(appMenuTemplate('win32', true)).toBeNull();
+
+  it('M3. macOS: what people use is kept, each in its menu', () => {
+    const t = appMenuTemplate('darwin', false, actions)!;
+    expect(roles(submenu(t, 'Edit')).filter(Boolean)).toEqual(['undo', 'redo', 'cut', 'copy', 'paste', 'pasteandmatchstyle', 'delete', 'selectall']);
+    expect(roles(submenu(t, 'View')).filter(Boolean)).toEqual(['resetzoom', 'zoomin', 'zoomout', 'togglefullscreen']);
+    expect(roles(submenu(t, 'Window')).filter(Boolean)).toEqual(['minimize', 'zoom', 'close', 'front']);
+    expect(roles(submenu(t, 'Tars')).filter(Boolean)).toEqual(['about', 'services', 'hide', 'hideothers', 'unhide', 'quit']);
+    expect(item(t, 'Quit Tars')?.role).toBe('quit');
+  });
+
+  it('M4. Settings... opens Settings through the action, on Cmd+comma', () => {
+    const t = appMenuTemplate('darwin', false, actions)!;
+    const settings = item(t, 'Settings…');
+    expect(settings?.accelerator).toBe('Command+,');
+    expect(settings?.role).toBeUndefined();
+    click(settings);
+    expect(calls).toEqual(['settings']);
+  });
+
+  it('M5. Help opens the repository and its new issue page through the actions', () => {
+    const t = appMenuTemplate('darwin', false, actions)!;
+    click(item(t, 'Tars on GitHub'));
+    click(item(t, 'Report an Issue'));
+    expect(calls).toEqual(['repository', 'issue']);
+  });
+
+  it('M7. Windows and Linux get no menu, in any build', () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      for (const allow of [false, true]) expect(appMenuTemplate(platform, allow, actions), `${platform} ${allow}`).toBeNull();
+    }
+  });
+
+  it('M8. applyAppMenu sets none on Windows and Linux, and macOS\'s menu with the actions it was given', () => {
+    applyAppMenu(actions, 'linux');
+    applyAppMenu(actions, 'win32');
+    expect(set).toEqual([null, null]);
+    applyAppMenu(actions, 'darwin');
+    expect(set).toHaveLength(3);
+    const built = (set[2] as { template: MenuItemConstructorOptions[] }).template;
+    expect(built.map((m) => m.label)).toEqual(['Tars', 'Edit', 'View', 'Window', 'Help']);
+    click(item(built, 'Settings…'));
+    click(item(appMenuFor('darwin')!, 'Report an Issue'));
+    expect(calls).toEqual(['settings', 'issue']);
+    expect(appMenuFor('linux')).toBeNull();
   });
 });
 
