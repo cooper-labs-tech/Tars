@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Agents no longer get Claude Code\'s own computer use, the tool that lets Claude see your whole screen and click and type on it. If you had turned it on in Claude Code, your agents in Tars lose it: it would have acted on your screen with nothing of Tars asking you first, and Tars\'s own way to let an agent use the computer is still being built.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
