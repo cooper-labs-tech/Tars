@@ -7,6 +7,7 @@
 // treats false like null. Each helper below is one of those, named after it,
 // so a reader can hold the runner against the script line by line.
 
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
@@ -146,6 +147,51 @@ export function apiUrl(env = process.env) {
 /** `Bearer <token>`, `Bearer ` and nothing when the token is empty, as `printf "Authorization: Bearer %s"` sends it. */
 export function bearer(token) {
   return `Bearer ${token ?? ''}`;
+}
+
+/** A process's parent and the words of its command line: /proc on Linux, else ps. Undefined when neither reads. */
+function processOf(pid) {
+  try {
+    if (fs.existsSync(`/proc/${pid}/stat`)) {
+      // After the name in parentheses, which may hold spaces: the state, then the parent.
+      const parent = fs.readFileSync(`/proc/${pid}/stat`, 'utf-8').replace(/^.*\) /s, '').split(' ')[1] ?? '';
+      const words = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf-8').split('\0').filter(Boolean);
+      return { parent, words };
+    }
+    const parent = execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf-8', timeout: 2000 }).trim();
+    const words = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf-8', timeout: 2000 }).trim().split(/\s+/);
+    return { parent, words };
+  } catch {
+    return undefined;
+  }
+}
+
+const SHELLS = ['sh', 'dash', 'bash', 'zsh', 'ksh', 'ash'];
+const isShell = (proc) => !!proc && SHELLS.includes(path.basename(proc.words[0] ?? '').replace(/^-/, ''));
+const runs = (proc, name) => !!proc && proc.words.some((w) => [name, `${name}.js`].includes(path.basename(w)));
+
+/**
+ * tars-hook.sh's tars_cli_pid_of: the CLI a hook runs under, for a CLI that sets no CLAUDE_PID (BAC-668). From the
+ * hook's parent, past a shell the CLI ran it through, then one step up at most, to the parent when it too runs the CLI
+ * named `name` and is not a shell: gemini 0.73.0 relaunches itself into a child that runs the hooks (measured
+ * 2026-12-11), and the step names the one its terminal started. Never two steps: a gemini that gemini's shell tool
+ * execs (bash 5 execs a command's last word) is that child's own child, and would climb to the terminal's (the Audit
+ * on #894). On Windows, '': gemini runs its hooks through PowerShell, whose parent Node cannot
+ * read without starting another PowerShell, and the route reads no parent there either (core/terminal-cli.ts).
+ */
+export function cliPidOf(parentPid, name, platform = process.platform) {
+  if (platform === 'win32' || !/^[0-9]+$/.test(String(parentPid))) return '';
+  let pid = String(parentPid);
+  let proc = processOf(pid);
+  if (isShell(proc) && /^[0-9]+$/.test(proc.parent)) {
+    pid = proc.parent;
+    proc = processOf(pid);
+  }
+  if (runs(proc, name) && /^[0-9]+$/.test(proc.parent)) {
+    const up = processOf(proc.parent);
+    if (!isShell(up) && runs(up, name)) pid = proc.parent;
+  }
+  return pid;
 }
 
 /** The Authorization header of a post: none at all for a null token, as curl sends none when tars_auth prints nothing. */

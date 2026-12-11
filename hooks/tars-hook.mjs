@@ -38,6 +38,7 @@ import {
 
 const CONTINUE = '{"continue":true,"suppressOutput":true}\n';
 const env = process.env;
+import { cliPidOf } from './tars-hook-lib.mjs';
 
 function readStdin() {
   return new Promise(resolve => {
@@ -369,7 +370,7 @@ async function taskCompleted(input) {
 async function geminiSessionStart(input) {
   const sessionId = jqRaw(input, ['session_id']);
   await postJson(`${apiUrl()}/api/hooks/status`, token(),
-    JSON.stringify({ agent_id: geminiAgent(sessionId), session_id: sessionId, status: 'running', source: 'startup' }));
+    JSON.stringify({ agent_id: geminiAgent(sessionId), session_id: sessionId, status: 'running', source: 'startup', cli_pid: env.CLAUDE_PID ?? '' }));
   return CONTINUE;
 }
 
@@ -489,6 +490,12 @@ if (!handler) {
 try {
   // Asked once, as tars-hook.sh does when a hook sources it.
   tokenOk = await tarsProvesInstance(env);
+  // Which CLI posts, as the gemini .sh name it (tars_cli_pid_of, BAC-668): gemini itself, never a CLAUDE_PID inherited.
+  if (event.startsWith('gemini/')) {
+    const cli = cliPidOf(process.ppid, 'gemini');
+    if (cli) env.CLAUDE_PID = cli;
+    else delete env.CLAUDE_PID;
+  }
   const input = parseInput(await readStdin());
   finish(await handler(input));
 } catch (error) {

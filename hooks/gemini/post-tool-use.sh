@@ -1,5 +1,7 @@
 #!/bin/bash
 source "$(dirname "${BASH_SOURCE[0]}")/../tars-hook.sh"
+# Which CLI posts: gemini itself, never a CLAUDE_PID inherited (tars_cli_pid_of, BAC-668).
+TARS_CLI_PID=$(tars_cli_pid_of "$PPID" gemini)
 # Post-tool-use hook for tars memory system (Gemini CLI)
 
 INPUT=$(cat)

@@ -626,7 +626,8 @@ const CASES: Case[] = [
     payload: { session_id: S, cwd: PROJECT, hook_event_name: 'SessionStart' },
     env: GEMINI_AGENT,
     requests: [
-      { method: 'POST', path: '/api/hooks/status', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, status: 'running', source: 'startup' } },
+      // cli_pid: the CLI the hook names (tars_cli_pid_of, BAC-668): its parent here, this test's process, neither a shell nor gemini.
+      { method: 'POST', path: '/api/hooks/status', auth: 'Bearer tok-g', body: { agent_id: 'gem-1', session_id: S, status: 'running', source: 'startup', cli_pid: String(process.pid) } },
     ],
     stdout: CONTINUE,
   },
