@@ -24,6 +24,9 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * T4. The owner's Enter after that forgery records the forged answer, or a second answer to the same question.
  * T5. A worker of alpha lists the answer.
  * Red on 2a1e39ae1e (main): owner_words lists nothing from the terminal (T1), so there is nothing to relay (T2).
+ * And red at 746557d0af on QA's Linux VM (its gate of #884): the witness was told of the Enter only after the key went
+ * to the terminal, and the stand-in wrote its answer before Tars noted where the transcript ended (dialog-keys.test.ts,
+ * K6). The keys go through `electronAPI.agent.sendInput`, the bridge's one method for a person's keys.
  * The artefact: values.json (every tool answer, the transcript, the bytes lead-b received), a screenshot, the trace.
  */
 
@@ -91,7 +94,7 @@ type Api = { electronAPI: {
   agent: {
     start(p: { id: string; prompt: string }): Promise<unknown>;
     list(): Promise<Array<{ id: string; cliRunning?: boolean }>>;
-    input(p: { id: string; input: string }): Promise<unknown>;
+    sendInput(p: { id: string; input: string }): Promise<unknown>;
   };
 } };
 type ToolAnswer = { text: string; isError: boolean };
@@ -203,7 +206,7 @@ test('the owner\'s answer to an orchestrator\'s question in its terminal is kept
       const a = agents.get('lead-a');
       return req(`${dist}/core/terminal-mirror.js`).dialogOnScreen(ptyProcesses.get(a.ptyId)) as boolean;
     }, { dist });
-    const type = (input: string) => page.evaluate((input) => (window as unknown as Api).electronAPI.agent.input({ id: 'lead-a', input }), input);
+    const type = (input: string) => page.evaluate((input) => (window as unknown as Api).electronAPI.agent.sendInput({ id: 'lead-a', input }), input);
 
     // T1. The first question; the owner picks the second option from the window: an arrow, then Enter.
     fs.writeFileSync(path.join(home, 'ask-0'), '');

@@ -739,7 +739,7 @@ export function draftOf(ptyProcess: pty.IPty): Draft {
 
 /**
  * Who hears of the keys a person types into a dialog: the witness of the owner's answers (services/owner-answers.ts).
- * Told after the key is written, and never of what Tars types itself.
+ * Told before the key is written, so it can note the transcript before the CLI answers; never of what Tars types itself.
  */
 let dialogKeysListener: ((agentId: string, data: string) => void) | null = null;
 
@@ -777,8 +777,10 @@ export function writeHumanInput(ptyProcess: pty.IPty, data: string): void {
   // while Tars owns the field: a message whose Enter waits out a dialog must
   // not keep the person from answering it (takeField).
   if (dialogOpenIn(ptyProcess, state)) {
-    ptyProcess.write(data);
+    // Told first: the witness notes where the CLI's transcript ends before the CLI can take this key and write its
+    // answer there (QA's gate of #884, red on a fast machine when told after).
     tellDialogKeys(state.agentId ?? terminalOwner.get(ptyProcess), data);
+    ptyProcess.write(data);
     return;
   }
   if (isKeystroke(data)) {

@@ -11,6 +11,10 @@ import type { IPty } from 'node-pty';
  * K3. A dialog key is not told, or told for another terminal's agent, or without the key itself.
  * K4. A listener that throws stops the key from reaching the dialog.
  * K5. A terminal with no known owner is told under some other agent's id.
+ * And from QA's gate of #884 (its own E2E red on a fast Linux VM), written before the fix:
+ * K6. The listener hears the key only after it is written to the terminal: the CLI can take the answer and write it
+ *     into its transcript before the witness notes where the transcript ended, and the answer is lost with no word.
+ *     The witness must hear the key before the CLI can.
  */
 
 vi.mock('node-pty', () => ({ spawn: vi.fn() }));
@@ -93,6 +97,18 @@ describe('the dialog keys pty-manager tells of', () => {
     const a = makeTerminal();
     writeHumanInput(a.pty, '\r');
     expect(told).toEqual([]);
+    resetTerminalInput(a.pty);
+  });
+
+  it('K6: the listener hears the key before it is written to the terminal', () => {
+    const a = makeTerminal();
+    rememberTerminalOwner(a.pty, 'lead-a');
+    dialogFor.add('lead-a');
+    const writtenWhenTold: number[] = [];
+    onDialogKeys(() => writtenWhenTold.push(a.written.length));
+    writeHumanInput(a.pty, '\r');
+    expect(writtenWhenTold).toEqual([0]);
+    expect(a.written).toEqual(['\r']);
     resetTerminalInput(a.pty);
   });
 });
