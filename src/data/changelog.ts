@@ -7,6 +7,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Deploying a team can now set up its project in the same yes: make the folder a git repository, create its private repository on GitHub, add the CI workflow and write CLAUDE.md, in that order, each said in one sentence. Delivering the CI branch as a pull request is then the orchestrator\'s first task, instead of a step left to you.',
+      'Signing in to GitHub and creating a private repository for a project no longer send you to a shell: gh auth login runs in a Tars terminal, and gh repo create runs in the project, named after its folder.',
+      'Once Claude Code is signed in, agents\' terminals no longer open on its own first screens, its theme and then its security notes: Tars marks its onboarding done, as it already did for your other Claude accounts.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

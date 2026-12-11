@@ -37,6 +37,23 @@
  * 14. With several Claude accounts, the deploy goes ahead when any one is signed in, and a member starts on one that
  *     is not: the sign-in asked is the one of the accounts the members will start on (newAgentSignIn,
  *     claude-accounts/launch.ts), and a refusal names those that are signed out, in its error and for each member.
+ * And from FRO-869 (the owner's 2.0.8: one checked list for the project's setup, applied at deploy), before the code:
+ * 15. The list is applied out of order, or partly: the steps asked run in the order repository, github, ci,
+ *     claudeMd, each once, before any member is made, and every answer carries each step's outcome in one sentence.
+ *     A step that fails does not stop the next ones (each says itself why it cannot be done).
+ * 16. A deploy refused by its own checks (not a project, members it cannot tell apart, busy, Claude Code signed out
+ *     or missing) has already written into the folder: nothing of the list runs then.
+ * 17. A plain folder whose members ask for worktrees is refused for not being a repository while the list would make
+ *     it one: with the repository step asked, the deploy goes on; when that step fails, it is refused then, with the
+ *     list's outcomes, and no member made.
+ * 18. The CI branch is left for the user to hand over ("ask your orchestrator"): its delivery is the orchestrator's
+ *     first task, after the brief, or alone without one. With no orchestrator in the team nobody gets it, and the
+ *     CI's line says so.
+ * 19. The CLAUDE.md names a team that is not the one deployed: its step is given the members as they will be named
+ *     on the project, with their roles and saved prompts.
+ * 20. A member that cannot be made after the list was applied hides what was written: the failure carries the
+ *     list's outcomes too.
+ * 21. A deploy with no list (every window before 2.0.8) writes anything: no step runs.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { deployTeam, type TeamDeployDeps, type TeamDeployParams } from '../../../electron/services/team-deploy';
@@ -65,6 +82,8 @@ let branches: Set<string>;
 let roles: Record<string, string>;
 let worktrees: Set<string>;
 let firstTasks: Record<string, string>;
+let setupFails: Set<string>;
+let setupTeams: Record<string, Array<{ name?: string; role?: string; savedPrompt?: string }>>;
 
 beforeEach(() => {
   log = [];
@@ -79,6 +98,8 @@ beforeEach(() => {
   firstTasks = {};
   worktrees = new Set();
   failAfterWorktree = false;
+  setupFails = new Set();
+  setupTeams = {};
   let n = 0;
   const made = new Map<string, string>();
   const branchOf = new Map<string, string>();
@@ -114,6 +135,15 @@ beforeEach(() => {
     },
     saveRole: (id, role) => { roles[made.get(id)!] = role; },
     setFirstTask: (id, task) => { log.push(`first task of ${made.get(id)}`); firstTasks[made.get(id)!] = task; },
+    setupStep: async (step, _p, team) => {
+      log.push(`setup ${step}`);
+      setupTeams[step] = team.map(m => ({ name: m.name, role: m.role, savedPrompt: m.savedPrompt }));
+      if (setupFails.has(step)) return { step, done: false, text: `The ${step} step failed.` };
+      if (step === 'repository') repo = true;
+      return step === 'ci'
+        ? { step, done: true, text: 'Committed .github/workflows/ci.yml on chore/ci, not pushed.', branch: 'chore/ci' }
+        : { step, done: true, text: `The ${step} step was done.` };
+    },
   };
 });
 
@@ -312,5 +342,114 @@ describe('a team deploy', () => {
     release();
     expect(await first).toMatchObject({ success: true });
     expect(await deploy({ members: [member('Docs')] })).toMatchObject({ success: true });
+  });
+});
+
+describe('the project\'s setup list, applied at deploy (FRO-869)', () => {
+  const ALL = { repository: true, github: true, ci: true, claudeMd: true };
+
+  it('15. runs the steps asked in order, before any member, and says each', async () => {
+    const r = await deploy({ setup: { claudeMd: true, ci: true, repository: true, github: true }, startOnDeploy: false });
+    expect(r).toMatchObject({ success: true });
+    expect(log.slice(0, 5)).toEqual(['setup repository', 'setup github', 'setup ci', 'setup claudeMd', 'create Frontend - my-app']);
+    expect(r.setup.map(s => [s.step, s.done])).toEqual([['repository', true], ['github', true], ['ci', true], ['claudeMd', true]]);
+    expect(r.setup.every(s => s.text.length > 0 && !s.text.includes('\n'))).toBe(true);
+  });
+
+  it('15. a step that fails does not stop the next ones', async () => {
+    setupFails.add('github');
+    const r = await deploy({ setup: ALL, startOnDeploy: false });
+    expect(r).toMatchObject({ success: true });
+    expect(r.setup.map(s => [s.step, s.done])).toEqual([['repository', true], ['github', false], ['ci', true], ['claudeMd', true]]);
+    expect(r.setup[1].text).toBe('The github step failed.');
+  });
+
+  it('15. runs only the steps asked', async () => {
+    const r = await deploy({ setup: { ci: true, repository: false }, startOnDeploy: false });
+    expect(log.filter(l => l.startsWith('setup'))).toEqual(['setup ci']);
+    expect(r.setup.map(s => s.step)).toEqual(['ci']);
+  });
+
+  it('16. a deploy refused by its own checks runs nothing of the list', async () => {
+    signIn = 'signed-out';
+    expect(await deploy({ setup: ALL })).toMatchObject({ success: false, code: 'signed-out', setup: [] });
+    signIn = 'cli-missing';
+    expect(await deploy({ setup: ALL })).toMatchObject({ success: false, code: 'cli-missing', setup: [] });
+    signIn = 'signed-in';
+    expect(await deploy({ setup: ALL, projectPath: '/somewhere/else' })).toMatchObject({ success: false, code: 'not-a-project', setup: [] });
+    expect(await deploy({ setup: ALL, members: [member('A'), member('A')] })).toMatchObject({ success: false, code: 'invalid', setup: [] });
+    expect(log).toEqual([]);
+  });
+
+  it('17. a plain folder with the repository step asked takes its members with worktrees', async () => {
+    repo = false;
+    const r = await deploy({ setup: { repository: true }, startOnDeploy: false });
+    expect(r).toMatchObject({ success: true });
+    expect(log[0]).toBe('setup repository');
+  });
+
+  it('17. when the repository step fails, refused for the worktrees then, with the list said, and nobody made', async () => {
+    repo = false;
+    setupFails.add('repository');
+    const r = await deploy({ setup: { repository: true, claudeMd: true } });
+    expect(r).toMatchObject({ success: false, code: 'not-a-repository' });
+    expect(r.setup.map(s => [s.step, s.done])).toEqual([['repository', false], ['claudeMd', true]]);
+    expect(log.filter(l => l.startsWith('create'))).toEqual([]);
+  });
+
+  it('17. with no repository step, a plain folder is refused before anything is written', async () => {
+    repo = false;
+    expect(await deploy({ setup: { claudeMd: true } })).toMatchObject({ success: false, code: 'not-a-repository', setup: [] });
+    expect(log).toEqual([]);
+  });
+
+  it('18. the CI branch\'s delivery is the orchestrator\'s first task, after the brief', async () => {
+    const r = await deploy({ setup: { ci: true }, startOnDeploy: false });
+    expect(r).toMatchObject({ success: true });
+    const task = firstTasks['Orchestrator - my-app'];
+    expect(task.startsWith('Build the login page.')).toBe(true);
+    expect(task).toMatch(/Deliver the CI branch chore\/ci as a pull request/);
+    expect(Object.keys(firstTasks)).toEqual(['Orchestrator - my-app']);
+  });
+
+  it('18. without a brief, the delivery alone; without the CI step, no delivery', async () => {
+    await deploy({ setup: { ci: true }, brief: '', startOnDeploy: false });
+    expect(firstTasks['Orchestrator - my-app']).toMatch(/^Deliver the CI branch chore\/ci as a pull request/);
+    names = new Set();
+    firstTasks = {};
+    const other = await deployTeam({ projectPath: PROJECT, members: [member('Lead', { role: 'orchestrator' })], brief: 'Ship it.', startOnDeploy: false, setup: { ci: true }, }, { ...deps, setupStep: async (step) => ({ step, done: false, text: 'The project has no remote.' }) });
+    expect(other).toMatchObject({ success: true });
+    expect(firstTasks['Lead - my-app']).toBe('Ship it.');
+  });
+
+  it('18. with no orchestrator, nobody gets the delivery and the CI line says so', async () => {
+    const r = await deploy({ setup: { ci: true }, members: [member('Frontend'), member('Backend')], startOnDeploy: false });
+    expect(r).toMatchObject({ success: true });
+    expect(Object.values(firstTasks).some(t => /CI branch/.test(t))).toBe(false);
+    const ci = r.setup.find(s => s.step === 'ci')!;
+    expect(ci.text).toMatch(/no orchestrator/i);
+    expect(ci.text).toContain('chore/ci');
+  });
+
+  it('19. the CLAUDE.md step is given the team as it will be named on the project', async () => {
+    await deploy({ setup: { claudeMd: true }, startOnDeploy: false });
+    expect(setupTeams.claudeMd).toEqual([
+      { name: 'Orchestrator - my-app', role: 'orchestrator', savedPrompt: undefined },
+      { name: 'Frontend - my-app', role: undefined, savedPrompt: 'You own src/.' },
+      { name: 'Backend - my-app', role: undefined, savedPrompt: undefined },
+    ]);
+  });
+
+  it('20. a member that cannot be made after the list still says what the list wrote', async () => {
+    failCreate = 'Backend';
+    const r = await deploy({ setup: { ci: true, claudeMd: true } });
+    expect(r).toMatchObject({ success: false, code: 'failed' });
+    expect(r.setup.map(s => [s.step, s.done])).toEqual([['ci', true], ['claudeMd', true]]);
+  });
+
+  it('21. no list, no step', async () => {
+    const r = await deploy({ startOnDeploy: false });
+    expect(r).toMatchObject({ success: true, setup: [] });
+    expect(log.some(l => l.startsWith('setup'))).toBe(false);
   });
 });

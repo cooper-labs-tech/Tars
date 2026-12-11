@@ -5,7 +5,7 @@ import * as path from 'path';
 import { buildFullPath } from '../utils/path-builder';
 import { safeGit, safeGitEnv } from '../utils/safe-git';
 import { probeVersion } from '../core/version-probe';
-import { resolveCliBinary } from '../platform';
+import { resolveCliBinary, withPath } from '../platform';
 import { githubRepoOf } from './github-watch';
 
 /**
@@ -26,8 +26,8 @@ export interface ProjectGitOptions {
   isProject: (projectPath: string) => boolean;
   /** The gh to run: by name, found on the shell's PATH, unless a test names another. */
   gh?: string;
-  /** Added to the environment the commands run with. */
-  env?: NodeJS.ProcessEnv;
+  /** Added to the environment the commands run with (PATH: the one gh and git are found on). */
+  env?: Record<string, string | undefined>;
 }
 
 export type GitInitResult =
@@ -97,14 +97,22 @@ function runGit(args: string[], cwd: string, opts: ProjectGitOptions, timeout = 
   );
 }
 
-/** gh, by name on the shell's PATH (it is not git: safeGit's rules are git's). */
+/**
+ * gh, by name on the shell's PATH or the path Settings names (it is not git: safeGit's rules are git's). On Windows
+ * the name is resolved first (platform/cli-binary.ts): a gh.exe, or an npm shim's node and script; none is gh's
+ * absence, as ENOENT is elsewhere.
+ */
 function run(binary: string, args: string[], cwd: string, opts: ProjectGitOptions, timeout = 30_000): Promise<Ran> {
-  const env: NodeJS.ProcessEnv = { ...process.env, PATH: buildFullPath(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', ...opts.env };
+  // One PATH under one spelling (Windows reads whichever of Path and PATH it meets first): Settings' or Tars's.
+  const { PATH: wanted, ...rest } = opts.env ?? {};
+  const env = withPath({ ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', ...rest }, wanted ?? buildFullPath(), process.platform) as NodeJS.ProcessEnv;
   // The folder is the one named, never a repository an inherited variable points at.
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
+  const resolved = resolveCliBinary(binary, env, process.platform);
+  if (!resolved.ok) return Promise.resolve({ code: null, stdout: '', stderr: '', missing: true });
   return new Promise(resolve => {
-    execFile(binary, args, { cwd, env, timeout, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(resolved.file, [...resolved.prefixArgs, ...args], { cwd, env, timeout, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0;
       resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), missing: (err as NodeJS.ErrnoException | null)?.code === 'ENOENT' });
     });
@@ -193,11 +201,16 @@ function readGh(out: Ran): GhState {
   return { installed: true, signedIn: null, account: null, error: firstLine(text) || `gh auth status: exit ${out.code}` };
 }
 
+/** What gh says of github.com now: installed, signed in, and as whom. Run in `cwd` (the home folder by default). */
+export async function ghState(opts: Pick<ProjectGitOptions, 'gh' | 'env'>, cwd: string = os.homedir()): Promise<GhState> {
+  return readGh(await run(opts.gh ?? 'gh', ['auth', 'status', '--hostname', 'github.com'], cwd, { isProject: () => false, ...opts }, 15_000));
+}
+
 /** What PR delivery needs, read for one project: git, the repository and its first commit, a remote, and gh signed in. */
 export async function projectReadiness(projectPath: string, opts: ProjectGitOptions): Promise<ProjectReadiness> {
   const p = projectFolder(projectPath, opts);
   if (!p) return { success: false, code: 'not-a-project', error: `${projectPath} is not one of Tars's projects` };
-  const gh = readGh(await run(opts.gh ?? 'gh', ['auth', 'status', '--hostname', 'github.com'], p, opts, 15_000));
+  const gh = await ghState(opts, p);
   if (!(await gitThere(opts))) {
     return { success: true, projectPath: p, git: { installed: false, repository: false, hasCommit: false, branch: null }, remote: null, gh, missing: ['git'] };
   }
@@ -224,4 +237,104 @@ export async function projectReadiness(projectPath: string, opts: ProjectGitOpti
   if (!gh.installed) missing.push('gh');
   else if (gh.signedIn === false) missing.push('gh-sign-in');
   return { success: true, projectPath: p, git: { installed: true, repository, hasCommit, branch }, remote, gh, missing };
+}
+
+/**
+ * The repository name GitHub takes for a folder: letters, digits, '.', '_' and '-', any run of anything else one '-',
+ * never a '-' or a '.' first (gh would read "-rf" as an option) or last, 100 at most. Null when nothing is left.
+ */
+export function githubRepoName(folderName: string): string | null {
+  const name = String(folderName ?? '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[-.]+/, '')
+    .slice(0, 100)
+    .replace(/[-.]+$/, '');
+  return name ? name : null;
+}
+
+export type CreateGithubRepositoryResult =
+  | { success: true; repository: string; url: string }
+  | {
+      success: false;
+      error: string;
+      code: 'not-a-project' | 'not-a-repository' | 'has-remote' | 'gh-missing' | 'gh-signed-out' | 'invalid-name' | 'push-failed' | 'failed';
+      /** push-failed, or has-remote on a GitHub remote the branch never reached: the command that finishes the work. */
+      finish?: string;
+    };
+
+/** The branch checked out, or null when HEAD is detached. */
+async function currentBranch(p: string, opts: ProjectGitOptions): Promise<string | null> {
+  const named = await runGit(['symbolic-ref', '--short', '-q', 'HEAD'], p, opts);
+  return named.code === 0 ? named.stdout.trim() || null : null;
+}
+
+/** `git push -u <remote> <branch>` when the branch checked out was never pushed to that remote, else null. */
+async function unpushed(p: string, remote: string, opts: ProjectGitOptions): Promise<string | null> {
+  const branch = await currentBranch(p, opts);
+  if (!branch) return null;
+  const tracked = await runGit(['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`], p, opts);
+  return tracked.code === 0 ? null : `git push -u ${remote} ${branch}`;
+}
+
+/** How to install gh, on this system, in one clause. */
+function installGh(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'darwin') return 'brew install gh';
+  if (platform === 'win32') return 'winget install GitHub.cli';
+  return 'your distribution\'s gh package, or cli.github.com';
+}
+
+/** gh's words as one sentence: its first line that says something, without its prefixes and the call it names. */
+function ghSentence(out: Ran): string {
+  const line = `${out.stderr}\n${out.stdout}`.split('\n')
+    .map(l => l.replace(/^(?:[\s!✗✓-]|X(?=\s))+/, '').replace(/^(GraphQL|HTTP \d+|error|fatal): /i, '').replace(/\s*\([a-zA-Z]+\)\s*$/, '').trim())
+    .find(Boolean) ?? '';
+  return line.replace(/[.:]+$/, '');
+}
+
+/**
+ * The project published as a private GitHub repository, on the user's yes in the window (FRO-870): `gh repo create
+ * <folder name> --private --source . --push`, by argv in the project's folder, never a shell. Only a project with a
+ * first commit and no remote, gh installed and signed in, all checked before gh runs: gh would otherwise create an
+ * empty repository on GitHub, then fail. What went wrong is one sentence, in gh's own words.
+ */
+export async function createGithubRepository(projectPath: string, opts: ProjectGitOptions): Promise<CreateGithubRepositoryResult> {
+  const refuse = (code: Exclude<CreateGithubRepositoryResult, { success: true }>['code'], error: string, finish?: string | null): CreateGithubRepositoryResult =>
+    ({ success: false, code, error, ...(finish ? { finish } : {}) });
+  const p = projectFolder(projectPath, opts);
+  if (!p) return refuse('not-a-project', `${projectPath} is not one of Tars's projects.`);
+  const inside = await runGit(['rev-parse', '--is-inside-work-tree'], p, opts);
+  if (inside.missing) return refuse('not-a-repository', 'git is not installed, or not on the PATH Tars reads.');
+  if (inside.code !== 0 || inside.stdout.trim() !== 'true') return refuse('not-a-repository', 'The folder is not a git repository yet: make it one first, then publish it.');
+  if ((await runGit(['rev-parse', '--verify', '--quiet', 'HEAD'], p, opts)).code !== 0) {
+    return refuse('not-a-repository', 'The repository has no first commit yet: GitHub would get an empty repository.');
+  }
+  const remotes = (await runGit(['remote'], p, opts)).stdout.split('\n').map(r => r.trim()).filter(Boolean);
+  if (remotes.length) {
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+    const url = (await runGit(['remote', 'get-url', remote], p, opts)).stdout.trim();
+    // A GitHub remote the branch never reached: a first push that failed (the Audit's gate of #889), said with its end.
+    const finish = githubRepoOf(url) ? await unpushed(p, remote, opts) : null;
+    return refuse('has-remote', `The project has a remote already, ${remote} (${url}): Tars creates no second repository${finish ? `, and its branch was never pushed to it: finish it with ${finish}` : ''}.`, finish);
+  }
+  const name = githubRepoName(path.basename(p));
+  if (!name) return refuse('invalid-name', `GitHub takes no repository name from the folder's name, ${path.basename(p)}: rename the folder, or create the repository with gh yourself.`);
+  const gh = await ghState(opts, p);
+  if (!gh.installed) return refuse('gh-missing', `The GitHub CLI is not installed: install it (${installGh()}), then sign in to GitHub.`);
+  if (gh.signedIn !== true) return refuse('gh-signed-out', `The GitHub CLI is not signed in${gh.error ? ` (${gh.error.replace(/[.:]+$/, '')})` : ''}: sign in to GitHub first.`);
+
+  const created = await run(opts.gh ?? 'gh', ['repo', 'create', name, '--private', '--source', '.', '--push'], p, opts, 180_000);
+  // What gh left, read back from the repository: the remote it added and where it points.
+  const origin = (await runGit(['remote', 'get-url', 'origin'], p, opts)).stdout.trim();
+  const repository = origin ? githubRepoOf(origin) : undefined;
+  if (created.code === 0 && repository) {
+    console.log(`[project] ${p} published as the private GitHub repository ${repository}`);
+    return { success: true, repository, url: `https://github.com/${repository}` };
+  }
+  const why = ghSentence(created) || (created.code === null ? 'gh did not finish in 3 minutes' : `gh exited with ${created.code}`);
+  if (repository) {
+    const branch = await currentBranch(p, opts);
+    const finish = branch ? `git push -u origin ${branch}` : null;
+    return refuse('push-failed', `The private repository ${repository} was created on GitHub, but the push failed: ${why}.${finish ? ` Finish it with ${finish}.` : ''}`, finish);
+  }
+  return refuse('failed', `GitHub did not create the repository: ${why}.`);
 }

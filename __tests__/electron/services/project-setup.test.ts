@@ -3,7 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { setupOffer, writeCi, writeClaudeMd, teamOf, acceptedProject } from '../../../electron/services/project-setup';
+import { setupOffer, writeCi, writeClaudeMd, teamOf, acceptedProject, claudeMdTeam } from '../../../electron/services/project-setup';
+import { plannedTeam } from '../../../electron/services/team-deploy';
+import { gitInit } from '../../../electron/services/project-git';
 
 /**
  * What Tars offers a project so that the owner's workflow runs there with nothing set up by hand (2.0.7, W3, W5 and W7
@@ -36,6 +38,15 @@ import { setupOffer, writeCi, writeClaudeMd, teamOf, acceptedProject } from '../
  *     a project Tars knows, never the home folder nor a root.
  * F4. (L3) A failure once the worktree is made (a file named .github, a commit refused) leaves chore/ci and its
  *     worktree behind, and the next yes answers "exists"; or git with an email and no name refuses the commit.
+ *
+ * From the Audit's NO-MERGE on #888 (2.0.8's first run, reports/audit-888.md), written before the fix:
+ * P1. "See it" shows a CLAUDE.md built from the agents the project has, none at a first run, while the deploy writes
+ *     one built from the team it deploys: the user approves one file and gets another. The offer takes the team to
+ *     deploy (claudeMdTeam, the same function the deploy's step uses), and names it as it will be named.
+ * P2. The bytes shown are not the bytes written: on a plain folder the offer is read before the repository exists, the
+ *     write after the deploy made it. What the offer shows is what the deploy writes, byte for byte.
+ * P3. The team changed after "See it" keeps the old preview: a different team gives a different content (the window
+ *     asks again after "Edit the team").
  */
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -147,6 +158,41 @@ describe('the CLAUDE.md offer', () => {
     expect(offer.content.trim().split('\n').length).toBeLessThanOrEqual(40);
     expect(await writeClaudeMd(dir, team)).toMatchObject({ path: path.join(dir, 'CLAUDE.md') });
     expect(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')).toBe(offer.content);
+  });
+});
+
+describe('the CLAUDE.md shown is the one the deploy writes (the Audit on #888)', () => {
+  const members = [
+    { name: 'Orchestrator', character: 'robot', provider: 'claude', permissionMode: 'auto', skills: [], role: 'orchestrator', savedPrompt: 'You orchestrate.' },
+    { name: 'Frontend', character: 'robot', provider: 'claude', permissionMode: 'auto', skills: [], savedPrompt: 'You own the UI of the shop.' },
+  ] as Parameters<typeof plannedTeam>[0];
+
+  it('P1. on a first run, with no agent yet, the offer names the team to deploy as it will be named', async () => {
+    const dir = project({ 'package.json': pkg({ test: 'vitest run' }) });
+    const offer = (await setupOffer(dir, claudeMdTeam(dir, [], plannedTeam(members, dir)))).claudeMd as { state: string; content: string };
+    expect(offer.content).toContain(`**Orchestrator - ${path.basename(dir)}** (orchestrator)`);
+    expect(offer.content).toContain(`**Frontend - ${path.basename(dir)}**: You own the UI of the shop.`);
+    expect(offer.content).not.toContain('No agent yet');
+  });
+
+  it('P2. a plain folder: the offer read before the repository exists is byte for byte what the deploy writes after it', async () => {
+    const dir = path.join(root, `plain-${++n}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), pkg({ test: 'vitest run' }));
+    const fleet = [{ name: 'Old hand - x', role: 'worker', projectPath: dir, savedPrompt: 'Was here before.' }];
+    const shown = ((await setupOffer(dir, claudeMdTeam(dir, fleet, plannedTeam(members, dir)))).claudeMd as { content: string }).content;
+    expect((await gitInit(dir, { isProject: () => true })).success).toBe(true);
+    expect(await writeClaudeMd(dir, claudeMdTeam(dir, fleet, plannedTeam(members, dir)))).toMatchObject({ path: path.join(dir, 'CLAUDE.md') });
+    expect(Buffer.compare(fs.readFileSync(path.join(dir, 'CLAUDE.md')), Buffer.from(shown, 'utf8'))).toBe(0);
+    expect(shown).toContain('Old hand - x');
+  });
+
+  it('P3. another team, another preview', async () => {
+    const dir = project({ 'package.json': pkg({ test: 'vitest run' }) });
+    const a = ((await setupOffer(dir, claudeMdTeam(dir, [], plannedTeam(members, dir)))).claudeMd as { content: string }).content;
+    const b = ((await setupOffer(dir, claudeMdTeam(dir, [], plannedTeam([members[0]], dir)))).claudeMd as { content: string }).content;
+    expect(a).not.toBe(b);
+    expect(b).not.toContain('Frontend');
   });
 });
 

@@ -1631,6 +1631,9 @@ added on the Projects page, or an agent's), never the home folder nor a root (`a
     pull requests to the default branch and pushes to it, nothing else. Made to pass its first run: setup-node caches
     only with a lock file, pnpm's setup gets `version: 9` unless `packageManager` names pnpm, and pytest is installed
     with the project.
+  - On a folder that is not a repository yet, or has no remote, the answer says why and carries `preview`, the
+    workflow as it would be written on main, for the first run's "see it" before its list makes the repository and
+    publishes it (2.0.8).
   - CLAUDE.md: the checks, each agent of the project's area (its role's first sentences), the gate loop.
 - `writeCi(projectPath)`: the workflow committed on `chore/ci` in a worktree of its own (`newWorktree`), the user's
   checkout untouched; never pushed: the project's agents deliver it through the gate loop. Refused when the project has
@@ -1641,6 +1644,9 @@ added on the Projects page, or an agent's), never the home folder nor a root (`a
 - `writeClaudeMd(projectPath)`: at the project's root, never over one (`wx`).
 - `setTeamPermissionMode(projectPath, mode)`: every agent of the project, never another project's nor a chat's runner
   (whose settings are its orchestrator's), through `updateAgent`, the window's `agent:update` path.
+
+The first run applies the same writes in one yes since 2.0.8: `teams.deploy`'s `setup` list (SPECS.md, The first run),
+the CI's branch then handed to the orchestrator as its first task.
 
 ## The disk janitor
 

@@ -20,7 +20,12 @@ export type Stack = 'node' | 'python' | 'go' | 'rust';
 export type CiOffer =
   | { state: 'offer'; path: string; content: string; checks: string[]; stack: Stack }
   | { state: 'present'; path: string }
-  | { state: 'not_a_repository' | 'no_remote' | 'not_github' | 'unknown_stack'; why: string };
+  /**
+   * `preview`: on a folder the first run's list will make a repository and publish (FRO-869), the workflow as it
+   * would be written then, on main, for the window's "see it". Nothing is written until the list's yes.
+   */
+  | { state: 'not_a_repository' | 'no_remote'; why: string; preview?: { content: string; checks: string[] } }
+  | { state: 'not_github' | 'unknown_stack'; why: string };
 
 export type ClaudeMdOffer = { state: 'offer'; path: string; content: string } | { state: 'present'; path: string };
 
@@ -102,13 +107,26 @@ async function isRepository(projectPath: string): Promise<boolean> {
   return exists(projectPath) && (await git(projectPath, ['rev-parse', '--is-inside-work-tree']).then(r => r.stdout.trim(), () => '')) === 'true';
 }
 
+/** The workflow a folder's stack would get, on `branch`: what the preview shows. */
+function previewOf(projectPath: string, branch: string): { content: string; checks: string[] } | undefined {
+  const d = detect(projectPath);
+  if (!d || (!d.checks.length && !d.install)) return undefined;
+  return { content: workflow(d, branch), checks: [d.install, ...d.checks].filter(Boolean) };
+}
+
 async function ciOffer(projectPath: string): Promise<CiOffer> {
-  if (!(await isRepository(projectPath))) return { state: 'not_a_repository', why: `${projectPath} is not a git repository: CI runs on a repository's pull requests.` };
+  if (!(await isRepository(projectPath))) {
+    const preview = previewOf(projectPath, 'main');
+    return { state: 'not_a_repository', why: `${projectPath} is not a git repository: CI runs on a repository's pull requests.`, ...(preview ? { preview } : {}) };
+  }
   const workflows = path.join(projectPath, '.github', 'workflows');
   const present = exists(workflows) ? fs.readdirSync(workflows).find(f => /\.ya?ml$/.test(f)) : undefined;
   if (present) return { state: 'present', path: path.join(workflows, present) };
   const origin = await git(projectPath, ['remote', 'get-url', 'origin']).then(r => r.stdout.trim(), () => '');
-  if (!origin) return { state: 'no_remote', why: 'The project has no remote: QA runs its checks locally at each gate.' };
+  if (!origin) {
+    const preview = previewOf(projectPath, await localDefault(projectPath).catch(() => 'main'));
+    return { state: 'no_remote', why: 'The project has no remote: QA runs its checks locally at each gate.', ...(preview ? { preview } : {}) };
+  }
   if (!/github\.com[:/]/.test(origin)) return { state: 'not_github', why: `Its remote is not on GitHub (${origin}): Tars offers GitHub Actions only.` };
   const d = detect(projectPath);
   if (!d || (!d.checks.length && !d.install)) return { state: 'unknown_stack', why: 'Tars finds no package.json, pyproject.toml, requirements.txt, go.mod or Cargo.toml: it does not know what to check.' };
@@ -232,6 +250,16 @@ export async function writeClaudeMd(projectPath: string, team: readonly TeamMemb
   if (offer.state === 'present') return { error: `The project has a CLAUDE.md already: ${offer.path}. Tars writes nothing over it.`, code: 'exists' };
   fs.writeFileSync(offer.path, offer.content, { flag: 'wx' });
   return { path: offer.path };
+}
+
+/**
+ * The team a CLAUDE.md names: the project's agents (teamOf), then the members a deploy will make, as they will be
+ * named, those already there once. The offer ("See it") and the deploy's own step both take it, so the file shown is
+ * the file written, byte for byte (the Audit's NO-MERGE on #888).
+ */
+export function claudeMdTeam<A extends TeamMember>(projectPath: string, fleet: Iterable<A>, planned: readonly TeamMember[]): TeamMember[] {
+  const present = teamOf(projectPath, fleet);
+  return [...present, ...planned.filter(m => !present.some(a => a.name === m.name))];
 }
 
 /** A project's team: its agents, never another project's, nor a chat's runner, whose settings are its orchestrator's. */
