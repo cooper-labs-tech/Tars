@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Quitting Tars now ends the commands it started outside the agents\' terminals, such as the codex sign-in check, git, gh or gws, on every system. Until now one still running went on after Tars was gone, and on Linux it held open what Tars was started with, so a script or a test waiting for Tars to close never saw it close. Each command first gets a second to end itself, so git removes its lock, and none starts once the quit has begun.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

@@ -28,6 +28,8 @@ import { skipOnWindows } from '../../setup/platform-limits';
  *    every later git in that repository fails until someone removes it by hand.
  * 8. A command that catches SIGTERM to clean up gets no time to.
  * 9. A command that ignores SIGTERM outlives the quit, or the quit waits for it past its grace.
+ * 10. The quit waits the whole grace for a command whose group has already ended on SIGTERM (QA's low note on
+ *     0b06f80969: every quit with a command running took a second more).
  * The stand-in is node and a script, started as a file with arguments: the same on Windows, with no npm shim.
  */
 
@@ -248,4 +250,23 @@ describe('a command ended by the quit or its timeout may end itself first (the A
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe('the quit waits no longer than the commands it ends (QA on 0b06f80969)', () => {
+  it('10. a command that ends at once on SIGTERM does not hold the quit for the grace', async () => {
+    const { probe, held } = await fresh();
+    const { script, dir } = standIn();
+    try {
+      const end = held.execFileHeldAsync(process.execPath, [script], { timeout: 60_000 }).catch(() => undefined);
+      await untilStarted(script);
+      const began = Date.now();
+      await probe.endVersionProbes();
+      const waited = Date.now() - began;
+      await end;
+      expect(waited, 'the quit waited the grace for a command already gone').toBeLessThan(probe.END_GRACE_MS / 2);
+      await nothingWritesAfter(script, 'the quit');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
 });

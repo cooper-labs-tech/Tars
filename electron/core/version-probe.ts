@@ -32,17 +32,36 @@ export const END_GRACE_MS = 1_000;
 
 const stillRuns = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
 
+/** Whether any process of the group led by `pid` is still there (a zombie leader not yet reaped included). */
+function groupLives(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** How often endProbe looks whether what it asked to end has ended, during the grace. */
+const GRACE_LOOK_MS = 25;
+
 /**
  * The probe's whole group, then the probe itself should it have left it: SIGTERM, then SIGKILL to what is left
- * after the grace. Resolves once the SIGKILL is sent. Also for the other commands Tars runs in a group of their own
- * so the quit ends them (claude-accounts/auth.ts, core/held-exec.ts).
+ * after the grace. Resolves as soon as the group has ended (QA's note on 0b06f80969: a quit waited the whole second
+ * for commands already gone), else once the SIGKILL is sent. Also for the other commands Tars runs in a group of
+ * their own so the quit ends them (claude-accounts/auth.ts, core/held-exec.ts).
  */
 export function endProbe(child: ChildProcess, graceMs = END_GRACE_MS): Promise<void> {
   const pid = child.pid;
   if (pid === undefined) return Promise.resolve();
-  const afterGrace = (then: () => Promise<void> | void) => new Promise<void>(resolve => {
-    const timer = setTimeout(() => { void Promise.resolve(then()).catch(() => {}).finally(resolve); }, graceMs);
-    timer.unref?.();
+  const graceThen = (ended: () => boolean, then: () => Promise<void> | void) => new Promise<void>(resolve => {
+    const until = Date.now() + graceMs;
+    const look = () => {
+      if (ended()) { resolve(); return; }
+      if (Date.now() >= until) { void Promise.resolve(then()).catch(() => {}).finally(resolve); return; }
+      setTimeout(look, Math.min(GRACE_LOOK_MS, Math.max(until - Date.now(), 0))).unref?.();
+    };
+    setTimeout(look, 0).unref?.();
   });
   // Windows has no process groups and no signal a console program can catch:
   // taskkill /T without /F asks the tree to close, which a console program
@@ -53,11 +72,11 @@ export function endProbe(child: ChildProcess, graceMs = END_GRACE_MS): Promise<v
   if (process.platform === 'win32') {
     if (!stillRuns(child)) return Promise.resolve();
     void killTree(pid, 'win32', undefined, false).catch(() => {});
-    return afterGrace(async () => { if (stillRuns(child)) await killTree(pid).catch(() => {}); });
+    return graceThen(() => !stillRuns(child), async () => { if (stillRuns(child)) await killTree(pid).catch(() => {}); });
   }
   try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
   try { if (stillRuns(child)) child.kill('SIGTERM'); } catch { /* already gone */ }
-  return afterGrace(() => {
+  return graceThen(() => !stillRuns(child) && !groupLives(pid), () => {
     try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
     try { if (stillRuns(child)) child.kill('SIGKILL'); } catch { /* already gone */ }
   });
