@@ -26,8 +26,8 @@ export interface ProjectGitOptions {
   isProject: (projectPath: string) => boolean;
   /** The gh to run: by name, found on the shell's PATH, unless a test names another. */
   gh?: string;
-  /** Added to the environment the commands run with. */
-  env?: NodeJS.ProcessEnv;
+  /** Added to the environment the commands run with (PATH: the one gh and git are found on). */
+  env?: Record<string, string | undefined>;
 }
 
 export type GitInitResult =

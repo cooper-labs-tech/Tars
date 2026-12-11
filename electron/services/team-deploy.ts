@@ -250,6 +250,7 @@ export async function deployTeam(params: TeamDeployParams, deps: TeamDeployDeps)
     // to hand over. A team with no orchestrator made here leaves it to the project's own, and its line says so.
     const brief = params.brief?.trim();
     const lead = made.find(x => x.member.role === 'orchestrator');
+    const leadless = !members.some(m => m.role === 'orchestrator');
     const ci = setup.find(o => o.step === 'ci' && o.done && o.branch);
     if (ci) {
       ci.text = lead
@@ -262,7 +263,7 @@ export async function deployTeam(params: TeamDeployParams, deps: TeamDeployDeps)
     if (lead) {
       const task = [brief, delivery].filter(Boolean).join('\n\n');
       if (task) deps.setFirstTask(lead.id, task);
-    } else if (brief && !members.some(m => m.role === 'orchestrator')) {
+    } else if (brief && leadless) {
       for (const { id } of made) deps.setFirstTask(id, brief);
     }
     // Started in the same order, the orchestrator after its whole team: the launch types its first task.
