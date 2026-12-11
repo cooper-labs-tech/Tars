@@ -6,6 +6,8 @@ import { v4 as uuidv4 } from 'uuid';
 import type { AgentStatus } from '../types';
 import { agents, saveAgents } from '../core/agent-manager';
 import { fieldInUse, ptyProcesses, withSenderLine, writeProgrammaticInput, WRITE_SETTLE_MS, type MessageSender } from '../core/pty-manager';
+import { agentInbox } from './agent-inbox';
+import { recordLaunched } from './agent-inbox-recorder';
 import { dialogOpen, launchAgent, sessionStarted, sessionStarting, setSlotGate, SENDER_WAIT_MS, type SlotGate } from '../core/agent-launch';
 import { cliRunningIn } from '../core/agent-pty';
 import { fallAsleep } from '../core/agent-asleep';
@@ -451,6 +453,8 @@ export async function sendToChat(chatId: unknown, text: unknown, opts: { sender?
         : { trigger: 'owner', via: 'chat' });
       const result = await launchAgent(runner.id, note ? `${note}\n\n${said}` : said, options);
       if (!result.success) return failed(result.error);
+      // The message the runner starts on is in its inbox, typed into its terminal (the Audit's M1 on #713).
+      if (opts.sender) recordLaunched(agentInbox(), runner.id, agents.get(runner.id)?.ptyId, { sender: opts.sender, text });
       return { success: true, chatId: chat.id, runnerId: runner.id, how: 'launched' };
     } finally {
       reserved.delete(runner.id);

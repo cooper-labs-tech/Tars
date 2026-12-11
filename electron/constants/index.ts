@@ -115,7 +115,7 @@ export const HERMES_GATEWAYS_FILE = path.join(PRIVATE_DIR, 'hermes-gateways.json
 
 // Updates come from the fork. Pointing this at the upstream repo offered an
 // upstream build as an update to a fork install, which would overwrite it.
-export const GITHUB_REPO = 'cooper-labs-tech/Tars';
+export const GITHUB_REPO = 'usetars/tars';
 
 export const MIME_TYPES: { [key: string]: string } = {
   '.html': 'text/html',

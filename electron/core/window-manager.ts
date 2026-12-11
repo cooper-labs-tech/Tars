@@ -1,11 +1,13 @@
-import { BrowserWindow, protocol, app, shell } from 'electron';
+import { BrowserWindow, protocol, app } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { getAppBasePath } from '../utils';
+import { openExternalUrl, OPENS_WEB } from '../utils/external-url';
 import { MIME_TYPES } from '../constants';
 import { localFileServes } from '../utils/window-file-access';
 import { titleBarOptions } from '../platform/desktop-shell';
 import { installEditContextMenu } from './edit-context-menu';
+import { devToolsAllowed } from './devtools-policy';
 
 // Global reference to the main window
 let mainWindow: BrowserWindow | null = null;
@@ -129,6 +131,8 @@ export function createWindow() {
     // against it, and a window that is never composited photographs blank.
     show: !e2e,
     webPreferences: {
+      // None in a packaged build, whatever asks (core/devtools-policy.ts).
+      devTools: devToolsAllowed(),
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -193,10 +197,11 @@ export function registerProtocolSchemes() {
         secure: true,
         supportFetchAPI: true,
         corsEnabled: true,
-        // V8 keeps what it compiled of the renderer's bundle, in userData's
-        // Code Cache, and a later launch reads it instead of compiling the
-        // whole Next.js bundle again. Standard schemes only.
-        codeCache: true,
+        // No codeCache (the Audit's M2 on #864): Chromium would keep what V8
+        // compiled of the window's scripts in userData's Code Cache, which any
+        // process of the account writes, and the window holds the whole
+        // electronAPI. app:// is only served by a packaged build, which
+        // compiles the window's code from its archive at every start.
       },
     },
     {
@@ -232,14 +237,15 @@ export function hardenWindow(window: BrowserWindow): void {
   const isOurs = (url: string) =>
     url.startsWith('app://') || (isDevBuild() && isLoopbackHttp(url));
 
+  // Anything else goes to the browser when it is a web page, and nowhere when it is not (utils/external-url.ts).
   window.webContents.on('will-navigate', (event, url) => {
     if (isOurs(url)) return;
     event.preventDefault();
-    void shell.openExternal(url);
+    openExternalUrl(url, OPENS_WEB, 'a link the window followed');
   });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    openExternalUrl(url, OPENS_WEB, 'a window the page opened');
     return { action: 'deny' };
   });
 

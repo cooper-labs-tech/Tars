@@ -276,7 +276,7 @@ export interface TraceTotals { count: number; bytes: number; tokensIn: number; t
 
 /** Why a session went: the user deleted it, it passed its days (retention), or the store passed its cap. */
 export type TraceDeletionReason = 'user' | 'retention' | 'cap';
-/** A tombstone as a reader gets it: the back-office's deletions feed's fields (backoffice/API.md § 6.4), one install. */
+/** A tombstone as a reader gets it: the back-office's deletions feed's fields (the upload API v1), one install. */
 export interface TraceDeletion { sessionId: string; reason: TraceDeletionReason; at: number }
 
 /**
@@ -1173,7 +1173,7 @@ export class TraceStore {
 
   /**
    * The tombstones after a cursor, oldest first, a page at a time: the back-office's deletions feed's shape and cursor
-   * rules (backoffice/API.md § 6.4), `nextCursor` even on an empty page, `more` when the page was cut at its limit
+   * rules (the upload API v1), `nextCursor` even on an empty page, `more` when the page was cut at its limit
    * (1 to 500, 100 by default). No `install`: the loopback is one install.
    */
   deletions(q: { cursor?: string; limit?: number } = {}): { deletions: TraceDeletion[]; nextCursor: string; more: boolean } {

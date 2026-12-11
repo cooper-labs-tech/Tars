@@ -14,7 +14,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { serveShared, SHARED_TRANSPORT_OPTIONS } from "../../mcp-shared/src/shared-host.js";
 
-import { registerAgentTools, registerChatTools, registerDiskTools, registerGuideTools, registerHeavySlotTools, registerMessagingTools, registerRoomTools, registerEndpointTools, registerVerdictTools } from "./tools/index.js";
+import { registerAgentTools, registerChatTools, registerDiskTools, registerGuideTools, registerHeavySlotTools, registerMessagingTools, registerRoomTools, registerWorktreeTools, registerEndpointTools, registerVerdictTools } from "./tools/index.js";
 
 // Create MCP server
 /** The server and its tools: one per call when shared, one for this agent on stdio. */
@@ -34,6 +34,7 @@ function createServer(): McpServer {
   registerDiskTools(server);
   registerEndpointTools(server);
   registerVerdictTools(server);
+  registerWorktreeTools(server);
   return server;
 }
 

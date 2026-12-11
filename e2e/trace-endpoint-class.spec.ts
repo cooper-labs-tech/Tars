@@ -9,7 +9,7 @@ import { startStandIn, MODEL_ID } from './stand-in-openai-endpoint.mjs';
 import { DEV_URL, apiPort } from './ports.mjs';
 
 /**
- * Who serves a traced session's model, on what leaves (01/12, the back-office's contract: backoffice/API.md § 5,
+ * Who serves a traced session's model, on what leaves (01/12, the back-office's contract: the upload API v1,
  * `endpointProvider` and `endpointHost`): the class of the address the owner approved, comparable across installs, and
  * the host only for a public API on Tars's list. The real app, four stand-in Qwen Code agents, each on an endpoint of
  * its own, all approved:

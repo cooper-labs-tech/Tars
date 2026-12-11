@@ -3,7 +3,7 @@ import * as path from 'path';
 import { homeUserName } from '../platform/home-spellings';
 
 /**
- * A gate's report as Tars keeps it and sends it (the Audit's C1 on #723, 02/12; backoffice/API.md, Outcome,
+ * A gate's report as Tars keeps it and sends it (the Audit's C1 on #723, 02/12; the upload API v1, Outcome,
  * `gates[].report`: "a path in the project's reports, relative"). A recorder gives any string up to 1,000 characters,
  * and a report is often an absolute path under the owner's home: as given, it would carry the account's name and the
  * folders above the project to the back office, and to the local reader.

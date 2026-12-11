@@ -186,7 +186,7 @@ time and tokens, and the sum of its tasks' own costs.
 Download the latest release for macOS 13 (Ventura) or later, or for Windows 10 or 11
 (64-bit):
 
-**[github.com/cooper-labs-tech/Tars/releases/latest](https://github.com/cooper-labs-tech/Tars/releases/latest)**
+**[github.com/usetars/tars/releases/latest](https://github.com/usetars/tars/releases/latest)**
 
 On Windows, run `Tars-Setup-<version>.exe`. It installs for your account only, with
 no administrator rights, and adds Tars to the Start menu and the desktop. The
@@ -195,7 +195,9 @@ anyway. Tars updates itself from the same releases as on macOS. Closing the wind
 keeps your agents working, with Tars in the tray; Quit Tars in the tray's menu ends it.
 
 Then point Tars at a folder. It finds the CLIs already installed on your machine:
-you do not configure paths unless something lives somewhere unusual.
+you do not configure paths unless something lives somewhere unusual. The first window
+leads you through it (2.0.7): sign in to Claude, add the folder, deploy its team with
+the orchestrator's first task as its brief.
 
 It also keeps claude and Amp up to date, when an agent runs them, at launch and every half
 hour, under the same "Check for updates" switch as Tars itself, so a model
@@ -418,7 +420,7 @@ from it.
 
 This is a fork of [Charlie85270/Dorothy](https://github.com/Charlie85270/Dorothy),
 substantially rewritten. Issues and pull requests go to
-[cooper-labs-tech/Tars](https://github.com/cooper-labs-tech/Tars); nothing is pushed
+[usetars/tars](https://github.com/usetars/tars); nothing is pushed
 upstream.
 
 ## License

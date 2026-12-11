@@ -11,7 +11,7 @@ import { TraceUploader, type UploaderDeps } from '../../electron/services/trace-
 import { hasPosixModes } from '../setup/platform-limits';
 
 /**
- * Uploading opted-in traces to a back-office (the trace back-office's HTTP API v1, backoffice/API.md): register the
+ * Uploading opted-in traces to a back-office (the trace back-office's HTTP API v1): register the
  * install, then per session the blobs it is missing and one batch of rows, compressed, idempotent, resumable.
  *
  * How it fails, written before the code (19/11):
@@ -132,7 +132,7 @@ import { hasPosixModes } from '../setup/platform-limits';
  *     now (`installIdSent`), so the window restates main's rule and says "sent now" while nothing goes: after a
  *     deletion whose install file could be neither removed nor emptied, or for an id that is no canonical uuid; or it
  *     says false while the header really goes.
- * 52. (Who serves the model, 01/12, backoffice/API.md § 5, migration 012_endpoint_class.) A session's `endpointProvider`
+ * 52. (Who serves the model, 01/12, the upload API v1) A session's `endpointProvider`
  *     is missing, or is not the class of the address the owner approved when the session was traced (an address the
  *     endpoint moved to since is not that one); or `endpointHost` goes for a host off the public list, so a private or
  *     network address reaches the back-office; or the address itself goes; or a session with no address stored is given
@@ -156,7 +156,7 @@ class FakeBackOffice {
   sessions = new Map<string, Record<string, unknown>>();
   rows: Array<Record<string, unknown>> = [];
   failNext: Array<{ status: number; retryAfter?: string; code?: string }> = [];
-  /** Request fields this back-office does not know: a batch carrying one is refused, 422 invalid_batch (API.md § 8). */
+  /** Request fields this back-office does not know: a batch carrying one is refused, 422 invalid_batch (the upload API v1). */
   unknownRequestFields: string[] = [];
   down = false;
   async start() {
@@ -1171,7 +1171,7 @@ describe('the install id an endpoint may be told (trace feature A4)', () => {
   });
 });
 
-describe('who serves the model, on each session (backoffice/API.md § 5, endpointProvider and endpointHost)', () => {
+describe('who serves the model, on each session (the upload API v1, endpointProvider and endpointHost)', () => {
   /** A session traced at `baseUrl` (the address the owner approved then), and what its upload says of it. */
   const sessionAt = (traceId: string, baseUrl: string | undefined) => {
     store.openTrace({ traceId, projectPath: PROJECT, agentId: 'agent-1', agentName: 'Q', harness: 'qwen-code', endpointId: 'ep-000001', endpointName: 'Remote host', ...(baseUrl ? { endpointBaseUrl: baseUrl } : {}), model: 'open-coder-1', startedAt: 1000 });

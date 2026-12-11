@@ -1,6 +1,6 @@
 /**
  * Who serves an endpoint's model, comparable across installs, for each traced session that leaves (01/12; the
- * back-office's contract: backoffice/API.md § 5, `endpointProvider` and `endpointHost`). Classified from the address
+ * back-office's contract: the upload API v1, `endpointProvider` and `endpointHost`). Classified from the address
  * the owner approved, the one the session was traced at (trace-store.ts endpointBaseUrlOf), never resolved:
  * - a public API host on Tars's own list (PUBLIC_API_HOSTS), compared lowercase and whole: its provider, and its host;
  * - an address on this machine or a private network (isPrivateHost, the proxy's own rule): `local`, no host;
