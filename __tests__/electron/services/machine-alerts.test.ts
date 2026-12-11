@@ -38,6 +38,13 @@ import { readMachine } from '../../../electron/services/health/machine';
  * A14. A disk that does not answer (a network home whose server is gone): statfs blocks the main process, so the whole
  *     window; or a read is started at every pass, each holding one of libuv's four threads. The disk is read off the
  *     loop, at most one read at a time, given up after its wait, unknown then.
+ * And from the Audit's gate of #883 at eba68110d9 (11/12), written before the change:
+ * A15. Two callers at once (the slot's reading and the health sample): the second gets the disk unknown at once, and
+ *     the slot holds every further run back as unreadable. Both await the read on its way and get its figure; unknown
+ *     only past the wait.
+ * A16. An alert that reached nobody (every orchestrator asleep, or none) leaves no trace an owner can read after a
+ *     night: each alert is written to Tars's log (~/.tars/logs/machine-alerts.log), then whom it reached, whom it did
+ *     not and why, and what was owed and dropped (its level rearmed, or a deeper alert said).
  */
 
 const GB = (diskFreeGb: number | null, at = 0): AlertReading => ({ at, diskFreeGb, memFreePct: 50, swapUsedMb: 0 });
@@ -169,7 +176,9 @@ type Told = { project: string; text: string };
 function runner(answers: Record<string, string | (() => Promise<string>)>) {
   let reading: AlertReading | null = null;
   const told: Told[] = [];
+  const logged: string[] = [];
   const alerts = createMachineAlerts({
+    log: line => { logged.push(line); },
     read: async () => reading,
     projects: () => Object.keys(answers),
     tell: (project, text) => {
@@ -179,7 +188,7 @@ function runner(answers: Record<string, string | (() => Promise<string>)>) {
     },
   });
   const pass = async (r: AlertReading | null) => { reading = r; await alerts.pass(); await new Promise(res => setImmediate(res)); };
-  return { alerts, told, pass };
+  return { alerts, told, pass, logged };
 }
 
 describe('who is told', () => {
@@ -242,6 +251,22 @@ describe('who is told', () => {
     expect(told).toHaveLength(1);
   });
 
+  it('A16. each alert, whom it reached, whom not and why, and what was dropped, in Tars\'s log', async () => {
+    let answer = 'not-now';
+    const { pass, logged } = runner({ '/p/harbor': () => Promise.resolve(answer), '/p/meridian': 'not-running' });
+    await pass(GB(9));
+    expect(logged[0]).toBe('disk under 10 GB (9 GB free), owed to /p/harbor, /p/meridian');
+    expect(logged).toContain("disk under 10 GB: /p/meridian's orchestrator not told (not-running)");
+    await pass(GB(12.5));
+    expect(logged).toContain("disk under 10 GB: /p/harbor's orchestrator not told (dropped: the level rearmed)");
+    await pass(GB(9));
+    await pass(GB(5));
+    expect(logged).toContain("disk under 10 GB: /p/harbor's orchestrator not told (dropped: a deeper alert)");
+    answer = 'typed';
+    await pass(GB(5));
+    expect(logged).toContain("disk under 6 GB: /p/harbor's orchestrator told");
+  });
+
   it('A12. a read that throws or gives nothing tells nothing, and the next pass still works', async () => {
     const told: Told[] = [];
     let n = 0;
@@ -280,6 +305,19 @@ describe('the seams', () => {
     expect(await machineAlertsReader(env, false, real, readFile)()).toBeNull();
     files['/e2e/machine.json'] = JSON.stringify({ diskFreeGb: 'nine', memFreePct: 50 });
     expect((await machineAlertsReader(env, false, real, readFile)())).toMatchObject({ diskFreeGb: null, memFreePct: 50, swapUsedMb: null });
+  });
+});
+
+describe('two callers of the disk at once', () => {
+  it('A15. both get the figure of the one read on its way', async () => {
+    let calls = 0;
+    const statfs = () => { calls++; return new Promise<{ bavail: number; bsize: number }>(res => setTimeout(() => res({ bavail: 7 * 1024 * 1024, bsize: 1024 }), 20)); };
+    const [a, b] = await Promise.all([
+      readMachine({ platform: 'win32', statfs, diskWaitMs: 2_000 }),
+      readMachine({ platform: 'win32', statfs, diskWaitMs: 2_000 }),
+    ]);
+    expect([a.diskFreeGb, b.diskFreeGb]).toEqual([7, 7]);
+    expect(calls).toBe(1);
   });
 });
 
