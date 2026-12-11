@@ -25,11 +25,13 @@
  *      app, and the dmg is then signed, notarized and stapled, its manifest
  *      entry recomputed;
  *   3. check the artifacts: latest-mac.yml names this version, the size and
- *      sha512 it gives the dmg and the zip are the files', and the built app
+ *      sha512 it gives the dmg and the zip are the files', the zip's block map
+ *      is the zip's (what makes an update a difference), and the built app
  *      says this version; then a quarantined copy of the dmg and of its app,
  *      judged as Gatekeeper judges a download;
  *   4. write the notes from that changelog entry;
- *   5. gh release create, on the exact commit built;
+ *   5. gh release create, on the exact commit built, with the dmg, the zip, its
+ *      block map and latest-mac.yml;
  *   6. read back what GitHub serves: the tag on that commit, the digest of every
  *      asset, latest-mac.yml byte for byte, and /releases/latest;
  *   7. from a worktree, move (never copy) the build into the main checkout's
@@ -48,6 +50,7 @@ import {
   renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
+import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -292,13 +295,47 @@ export async function verifyArtifacts(releaseDir, version) {
   if (manifest.path !== basename(found.zip.file) || manifest.sha512 !== found.zip.sha512) {
     throw new Refusal('the top-level path and sha512 of latest-mac.yml are not those of the zip');
   }
+  const blockmap = await checkZipBlockMap(found.zip.file);
 
   const plist = join(releaseDir, 'mac-arm64', 'Tars.app', 'Contents', 'Info.plist');
   const shown = await run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist]);
   if (shown.code !== 0) throw new Refusal(`could not read the version of the built app in ${plist}`);
   if (shown.stdout.trim() !== version) throw new Refusal(`the built app says ${shown.stdout.trim()}, not ${version}`);
 
-  return { dmg: found.dmg.file, zip: found.zip.file, yml };
+  return { dmg: found.dmg.file, zip: found.zip.file, blockmap, yml };
+}
+
+/**
+ * The zip's block map, published beside it: electron-updater downloads a mac update as a difference only when both
+ * the installed version's release and the new one carry `<zip>.blockmap` (MacUpdater, from the second update made in
+ * the app, the first one having no update.zip cached). It must be this zip's: from any other, the file the updater
+ * assembles fails the sha512 of latest-mac.yml, and it downloads the whole zip without a word. So it is made again
+ * from the zip by electron-builder's own code and compared, block by block.
+ */
+async function checkZipBlockMap(zip) {
+  const blockmap = `${zip}.blockmap`;
+  const name = basename(blockmap);
+  if (!existsSync(blockmap)) throw new Refusal(`${name} does not exist: every mac update would be downloaded whole`);
+  const read = file => JSON.parse(gunzipSync(readFileSync(file)).toString('utf8'));
+  let built;
+  try {
+    built = read(blockmap);
+  } catch {
+    throw new Refusal(`${name} cannot be read as a block map`);
+  }
+  const { buildBlockMap } = createRequire(import.meta.url)('app-builder-lib/out/targets/blockmap/blockmap');
+  const dir = mkdtempSync(join(tmpdir(), 'tars-release-blockmap-'));
+  let made;
+  try {
+    await buildBlockMap(zip, 'gzip', join(dir, name));
+    made = read(join(dir, name));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (JSON.stringify(built.files) !== JSON.stringify(made.files)) {
+    throw new Refusal(`${name} is not the block map of ${basename(zip)}: an update would assemble a wrong file and download the whole zip`);
+  }
+  return blockmap;
 }
 
 /** Step 4. The v1.7.1 notes are the model; a long dash is refused, not replaced. */
@@ -406,13 +443,13 @@ export async function moveToCanonical({ fromDir, toDir, version, repo }) {
 }
 
 /** Step 6. What GitHub serves, against what was built. */
-async function readBack({ repo, version, head, dmg, zip, yml }) {
+async function readBack({ repo, version, head, dmg, zip, blockmap, yml }) {
   const ref = await ghJson(['api', `repos/${repo}/git/ref/tags/v${version}`]);
   let target = ref.object?.sha;
   if (ref.object?.type === 'tag') target = (await ghJson(['api', `repos/${repo}/git/tags/${target}`])).object?.sha;
   if (target !== head) throw new Refusal(`v${version} points at ${target}, not at the commit built ${head}`);
 
-  for (const file of [dmg, zip, yml]) {
+  for (const file of [dmg, zip, blockmap, yml]) {
     const local = `sha256:${await sha256Of(file)}`;
     let digest;
     for (let attempt = 0; attempt < 5 && !digest; attempt++) {
@@ -498,7 +535,7 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd(), 
         : `3. no artifacts in ${releaseDir} yet: would check them once built`);
     } else {
       artifacts = await verifyArtifacts(releaseDir, version);
-      log(`3. artifacts checked: ${basename(artifacts.dmg)}, ${basename(artifacts.zip)} and latest-mac.yml agree, and the app says ${version}`);
+      log(`3. artifacts checked: ${basename(artifacts.dmg)}, ${basename(artifacts.zip)} and latest-mac.yml agree, ${basename(artifacts.blockmap)} is the zip's block map, and the app says ${version}`);
       // Pinned to the team of the identity that signed, read from it at run time.
       const judged = await signing.verify({ dmg: artifacts.dmg, team: signed.identity.team, log: line => log(`3b. ${line}`) });
       for (const line of judged.passed) log(`3b. ${line}`);
@@ -515,7 +552,8 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd(), 
 
     const dmgName = artifacts ? artifacts.dmg : join(releaseDir, `Tars-${version}-arm64.dmg`);
     const zipName = artifacts ? artifacts.zip : join(releaseDir, `Tars-${version}-arm64-mac.zip`);
-    const create = ['release', 'create', `v${version}`, dmgName, zipName, manifest, '--repo', repo, '--target', head,
+    // The block map before the manifest: an updater that reads this version's latest-mac.yml finds it there.
+    const create = ['release', 'create', `v${version}`, dmgName, zipName, `${zipName}.blockmap`, manifest, '--repo', repo, '--target', head,
       '--title', `Tars ${version}`, '--latest', '--notes-file'];
 
     if (dryRun) {
