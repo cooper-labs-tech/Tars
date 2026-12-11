@@ -13,6 +13,12 @@ import { resolveCliBinary, killTree } from '../platform';
  * own, so what it starts ends with it, and the quit's first pass ends every
  * group still running (endVersionProbes, main.ts). One asked for during the
  * quit is refused.
+ *
+ * What codex is asked at an agent's launch (`codex login status`, `codex
+ * --help`, providers/codex-cli.ts) goes the same way since BAC-670 (probeCli),
+ * and so does the login shell asked for its CODEX_HOME (holdForQuit): two
+ * `codex login status` outlived a quit on Linux, init's children, holding the
+ * descriptors Tars had inherited.
  */
 
 const running = new Set<ChildProcess>();
@@ -36,13 +42,38 @@ export function endProbe(child: ChildProcess): void {
   try { child.kill('SIGKILL'); } catch { /* already gone */ }
 }
 
-export function probeVersion(
+/**
+ * Keeps a command Tars started, in a group of its own, for the quit to end (endVersionProbes). The function it
+ * returns lets go of it, and says whether it still held it: false once the quit has ended it.
+ */
+export function holdForQuit(child: ChildProcess): () => boolean {
+  running.add(child);
+  return () => running.delete(child);
+}
+
+/** How a probe ended: its exit code, or the signal that ended it, and what it said. */
+export interface ProbeEnd {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * `<binary> <args>`, run so that the quit ends it, in a process group of its own, ended whole at its time and at
+ * the quit. Resolves with how it ended; rejects when it could not be started, did not answer in `timeoutMs`, was
+ * ended by the quit, or was asked for during it (`what` names it then). Also what codex is asked at an agent's
+ * launch (providers/codex-cli.ts, BAC-670: two `codex login status` outlived the quit on Linux).
+ */
+export function probeCli(
   binary: string,
+  args: readonly string[],
   env: NodeJS.ProcessEnv,
-  timeoutMs = 8000,
-): Promise<{ stdout: string; stderr: string }> {
+  timeoutMs: number,
+  what: string,
+): Promise<ProbeEnd> {
   try {
-    refuseWhileQuitting('version probe');
+    refuseWhileQuitting(what);
   } catch (err) {
     return Promise.reject(err);
   }
@@ -51,34 +82,44 @@ export function probeVersion(
   // and its script. Elsewhere it is the binary as given.
   const cli = resolveCliBinary(binary, env, process.platform);
   if (!cli.ok) return Promise.reject(new Error(cli.detail));
+  const line = [binary, ...args].join(' ');
   return new Promise((resolve, reject) => {
     // detached: a group of its own, which endProbe() can signal whole; a timeout on
     // the binary alone would leave what it started running. Not on Windows,
     // where it would open a console of its own and taskkill ends the tree.
-    const child = spawn(cli.file, [...cli.prefixArgs, '--version'], {
+    const child = spawn(cli.file, [...cli.prefixArgs, ...args], {
       env, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    running.add(child);
+    const release = holdForQuit(child);
     let stdout = '';
     let stderr = '';
     child.stdout?.on('data', d => { stdout += String(d); });
     child.stderr?.on('data', d => { stderr += String(d); });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; endProbe(child); }, timeoutMs);
-    const settle = (err: Error | null) => {
+    const settle = (err: Error | null, code: number | null = null, signal: NodeJS.Signals | null = null) => {
       clearTimeout(timer);
-      if (!running.delete(child) && !err) err = new Error(`${binary} --version was ended by the quit`);
+      if (!release() && !err) err = new Error(`${line} was ended by the quit`);
       endProbe(child);
       if (err) reject(err);
-      else resolve({ stdout, stderr });
+      else resolve({ code, signal, stdout, stderr });
     };
     child.on('error', err => settle(err));
     child.on('close', (code, signal) => {
-      if (timedOut) settle(new Error(`${binary} --version did not answer in ${timeoutMs} ms`));
-      else if (code === 0) settle(null);
-      else settle(new Error(`${binary} --version ${signal ? `was ended by ${signal}` : `exited with ${code}`}${stderr ? `: ${stderr.trim()}` : ''}`));
+      if (timedOut) settle(new Error(`${line} did not answer in ${timeoutMs} ms`));
+      else settle(null, code, signal);
     });
   });
+}
+
+export async function probeVersion(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 8000,
+): Promise<{ stdout: string; stderr: string }> {
+  const { code, signal, stdout, stderr } = await probeCli(binary, ['--version'], env, timeoutMs, 'version probe');
+  if (code === 0) return { stdout, stderr };
+  throw new Error(`${binary} --version ${signal ? `was ended by ${signal}` : `exited with ${code}`}${stderr ? `: ${stderr.trim()}` : ''}`);
 }
 
 /** Ends every probe still running and what it started. For the quit. */

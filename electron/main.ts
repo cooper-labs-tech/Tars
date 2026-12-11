@@ -1167,7 +1167,9 @@ app.on('before-quit', (event) => {
       // A claude asked for an account's usage (get_usage) just before the quit.
       ['endUsageProbes', endUsageProbes],
       // A CLI's --version asked for by Settings just before the quit: amp's
-      // kept writing into the home after Tars was gone (gate of #298).
+      // kept writing into the home after Tars was gone (gate of #298). And
+      // what a codex agent's launch asks codex and the login shell: two
+      // `codex login status` outlived the quit on Linux (BAC-670).
       ['endVersionProbes', endVersionProbes],
       // A `claude auth status` the accounts list started just before the
       // quit: it wrote .claude.json into the home after Tars was gone.
