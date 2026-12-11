@@ -28,12 +28,11 @@ const MODES: SegmentedOption<AgentPermissionMode>[] = [
  * `First run (2.0.7) · states`, its rows `what a project is offered`, `after yes, and what is not offered`, `see it`
  * and `a project's panel, its team there`): its CI workflow and its CLAUDE.md, each written only on the user's yes,
  * and, in a project's panel once it has agents, one permission level for its whole team. Main decides what applies.
- * `firstRun`: under the first run's folder step, where the team does not exist yet; else a project's panel.
+ * The first run has its own list of the same offers since 2.0.8 (FirstRun, FRO-869).
  */
-export default function ProjectSetup({ projectPath, agents, firstRun = false, tracked = true, onAddToTars }: {
+export default function ProjectSetup({ projectPath, agents, tracked = true, onAddToTars }: {
   projectPath: string;
   agents?: readonly AgentStatus[];
-  firstRun?: boolean;
   /** One of Tars's projects (added, or an agent's): main offers nothing for a folder Claude Code has only seen. */
   tracked?: boolean;
   /** Adds the folder to Tars, as + Project does; the offers are read once it is. */
@@ -157,15 +156,11 @@ export default function ProjectSetup({ projectPath, agents, firstRun = false, tr
 
   return (
     <div data-project-setup={projectPath} className="flex flex-col gap-2">
-      {firstRun
-        ? <p className="text-[13px] text-foreground">Offered for {name}</p>
-        : <PanelCaption>Set up for your team</PanelCaption>}
+      <PanelCaption>Set up for your team</PanelCaption>
       {known.error && <Line line={{ tone: 'error', text: known.error }} />}
       {offerRow('ci', ci, answered.ci, 'add the CI workflow')}
       {offerRow('claude-md', md, answered.claudeMd, 'write CLAUDE.md')}
-      {firstRun ? (
-        <p className="text-[11.5px] leading-[1.45] text-text-muted">Your team&apos;s permission level is chosen when you deploy it: New team, Options, Permissions.</p>
-      ) : team.length > 0 && (
+      {team.length > 0 && (
         <>
           <div data-setup="permission" className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-foreground">Every agent of {name} works in</span>

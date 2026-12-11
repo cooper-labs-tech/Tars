@@ -8,6 +8,7 @@ import { isElectron } from '@/hooks/useElectron';
 import { DndContext } from '@dnd-kit/core';
 import { useElectronAgents, useElectronFS, useElectronSkills } from '@/hooks/useElectron';
 import FirstRun from '@/components/FirstRun';
+import { useFirstRunHold } from '@/components/FirstRun/hold';
 import { panelAgentsKey } from './utils/panelAgentsKey';
 import { useMultiTerminal } from './hooks/useMultiTerminal';
 import { useTerminalGrid } from './hooks/useTerminalGrid';
@@ -56,6 +57,8 @@ export default function TerminalsView() {
     createAgent,
   } = useElectronAgents();
   const { projects, openFolderDialog } = useElectronFS();
+  // The first run stays while its own deploy runs and until Continue (2.0.8, FirstRun/hold.ts).
+  const firstRunHeld = useFirstRunHold(st => st.held);
   const { installedSkills, refresh: refreshSkills } = useElectronSkills();
 
   // Read-only snapshot for callbacks that need the current agent list at call
@@ -735,7 +738,7 @@ export default function TerminalsView() {
         {/* Terminal grid - takes full space, relative for sidebar panel */}
         <div className="flex-1 min-h-0 relative mt-2">
           {/* No agent in any project: a new user's first run in place of the empty grid (frame `First run (2.0.7) · states`). */}
-          {!isLoading && agents.length === 0 ? <FirstRun /> : <TerminalGrid
+          {firstRunHeld || (!isLoading && agents.length === 0) ? <FirstRun /> : <TerminalGrid
             agents={filteredAgents}
             visiblePanels={grid.visiblePanels}
             rglLayout={grid.rglLayout}

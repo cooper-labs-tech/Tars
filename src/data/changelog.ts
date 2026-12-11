@@ -14,6 +14,9 @@ export const CHANGELOG: Release[] = [
       'Deploying a team can now set up its project in the same yes: make the folder a git repository, create its private repository on GitHub, add the CI workflow and write CLAUDE.md, in that order, each said in one sentence. Delivering the CI branch as a pull request is then the orchestrator\'s first task, instead of a step left to you.',
       'Signing in to GitHub and creating a private repository for a project no longer send you to a shell: gh auth login runs in a Tars terminal, and gh repo create runs in the project, named after its folder.',
       'Once Claude Code is signed in, agents\' terminals no longer open on its own first screens, its theme and then its security notes: Tars marks its onboarding done, as it already did for your other Claude accounts.',
+      'In the first run, that setup is one list under the folder, with only what the folder still needs: every line ticked, the private GitHub repository, the CI workflow and CLAUDE.md each with see it, and nothing written before you deploy. A GitHub CLI that is not signed in gets its sign-in button there. After the deploy, each step says what it did until you continue.',
+      'The first run\'s Claude step no longer offers Sign in while Tars is still asking Claude Code whether it is signed in, so a signed-in user is not led to sign in again.',
+      'The team deploys from the first run in one click, with its first task typed beside it; Edit the team opens New team on the folder, which applies the same list. The note on the team\'s permission level, a choice already made, is gone.',
     ],
   },
   {
