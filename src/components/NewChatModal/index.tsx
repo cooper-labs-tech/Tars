@@ -22,7 +22,7 @@ import { ReplaceOrchestratorDialog } from './ReplaceOrchestratorDialog';
 import type { PendingReplace } from './ReplaceOrchestratorDialog';
 import { modeForProvider } from '@/lib/plan-mode';
 import { ipcReason } from '@/lib/ipc-error';
-import { deployOutcome, gitInitLine } from '@/lib/first-run';
+import { deployOutcome, gitInitLine, setupLines } from '@/lib/first-run';
 import { ClaudeAccountLoginModal } from '@/components/Settings/ClaudeAccountLoginModal';
 
 const MODE_OPTIONS: SegmentedOption<CreationMode>[] = [
@@ -72,6 +72,8 @@ export default function NewChatModal({
   initialOrchestrator,
   initialMode,
   teamOnly,
+  setup,
+  onMembers,
   // `initialStep`, `onManageTemplates` and `existingSuperAgent` are still
   // accepted by the props type but no longer read - see types.ts for why each
   // one lost its home in the one-screen redesign.
@@ -432,6 +434,10 @@ export default function NewChatModal({
     () => editedMembers.filter((_, i) => selectedMemberIdx.has(i)),
     [editedMembers, selectedMemberIdx],
   );
+  // The first run's CLAUDE.md preview follows the team this Deploy would deploy.
+  useEffect(() => {
+    if (open && mode === 'team') onMembers?.(selectedMembers);
+  }, [open, mode, selectedMembers, onMembers]);
 
   // Make it a repository: main's git init and a first commit (PR 584), then the members keep their worktrees.
   const makeRepository = useCallback(async () => {
@@ -456,7 +462,7 @@ export default function NewChatModal({
     setDeployOffer(null);
     let answer: Awaited<ReturnType<typeof deploy>>;
     try {
-      answer = await deploy({ projectPath, members: selectedMembers, brief: teamBrief.trim() || undefined, startOnDeploy, signedOutOk: opts?.signedOutOk });
+      answer = await deploy({ projectPath, members: selectedMembers, brief: teamBrief.trim() || undefined, startOnDeploy, signedOutOk: opts?.signedOutOk, setup });
     } catch (err) {
       setDeploying(false);
       setDeployTone('error');
@@ -465,17 +471,19 @@ export default function NewChatModal({
     }
     setDeploying(false);
     const outcome = deployOutcome(answer, { brief: teamBrief, lead: selectedMembers.find(m => m.role === 'orchestrator')?.name });
+    // A step of the first run's setup list that did not hold, in main's words; it never stops the deploy itself.
+    const missed = setupLines(answer.setup).filter(l => l.tone === 'error').map(l => l.text);
     if (answer.success) {
       if (answer.agentIds.length > 0) onTeamDeployed?.(answer.agentIds);
       // Said before it closes: what it skipped or did not start.
-      if (outcome.lines.length === 0) { onClose(); return; }
+      if (outcome.lines.length === 0 && missed.length === 0) { onClose(); return; }
       setDeployed(true);
     }
     if (outcome.offer === 'repository') setPlainFolder(true);
     setDeployOffer(outcome.offer);
-    setDeployTone(outcome.tone);
-    setDeployErrors(outcome.lines);
-  }, [projectPath, selectedMembers, teamBrief, startOnDeploy, onTeamDeployed, onClose]);
+    setDeployTone(answer.success && missed.length ? 'waiting' : outcome.tone);
+    setDeployErrors([...missed, ...outcome.lines]);
+  }, [projectPath, selectedMembers, teamBrief, startOnDeploy, onTeamDeployed, onClose, setup]);
 
   // A team with an orchestrator member, deployed into a project that already
   // has one, takes the role from it. Not when that member is the orchestrator
