@@ -53,6 +53,18 @@ import { afterAll } from 'vitest';
 const PRODUCT_PREFIXES = ['CLAUDE', 'ANTHROPIC_', 'DOROTHY_', 'AMP_', 'OR_', 'DISABLE_', 'TARS_'];
 
 /**
+ * Git's own, by prefix too: GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE and GIT_OBJECT_DIRECTORY say which
+ * repository a git works on, GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT/KEY/VALUE hand it configuration, and the rest
+ * (GIT_SSH_COMMAND, GIT_ASKPASS, GIT_EXEC_PATH...) name programs it runs. Whatever started the suite may have set them:
+ * git exports GIT_DIR to its hooks, `rebase --exec`, `bisect run` and `submodule foreach` run their commands under it,
+ * and an agent may export it. On 2026-12-10 the real checkout's .git/config held what safe-git.test.ts G10 and G11
+ * write with `git config` in their own throwaway repository: core.sshCommand, core.askPass, a credential helper,
+ * protocol.tarstestx.allow and two remotes, each naming a program in an agent's temporary folder. A test that wants
+ * one of them sets it itself, as worktree.test.ts sets its author.
+ */
+const GIT_PREFIX = 'GIT_';
+
+/**
  * Kept on purpose, with the reason, because each one breaks something real.
  *
  * These are not in the namespaces above, so nothing here would remove them
@@ -95,7 +107,7 @@ const keptWereSet = Object.keys(KEPT).filter(key => process.env[key] !== undefin
 
 for (const key of Object.keys(process.env)) {
   if (key in KEPT) continue;
-  if (!PRODUCT_PREFIXES.some(prefix => key.startsWith(prefix))) continue;
+  if (!PRODUCT_PREFIXES.some(prefix => key.startsWith(prefix)) && !key.startsWith(GIT_PREFIX)) continue;
   removed[key] = process.env[key] as string;
   delete process.env[key];
 }

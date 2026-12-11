@@ -26,6 +26,21 @@ export function sharedGitConfig(start: string): string | null {
 }
 
 /**
+ * The shared configuration of the checkout a folder's node_modules resolves into, or null. A source archive made to
+ * test in, when no worktree can be made, is in no repository, and links its node_modules to a checkout's (QA's and
+ * Backend's benches are made that way): a git aimed at that checkout from there writes the file every worktree shares.
+ */
+export function linkedCheckoutConfig(start: string): string | null {
+  let modules: string;
+  try {
+    modules = fs.realpathSync(path.join(start, 'node_modules'));
+  } catch {
+    return null;
+  }
+  return sharedGitConfig(path.dirname(modules));
+}
+
+/**
  * Its entries as `git config --list` spells them (section, subsection, key in lower case, `=`, the
  * value), without those of a tracking branch: every worktree's `git push -u` adds those, while a run
  * goes on, and they open nothing.
