@@ -23,9 +23,15 @@
 // 9. Edit the team, then Deploy in New team, loses the list or the deploy.
 // 10. The note "Your team's permission level is chosen when you deploy it" is still shown (FRO-872).
 // 11. An uncaught error in the page.
+// 12. "see it" does not show the CLAUDE.md the deploy writes (below, with its two tests).
+// 13. The CI's yes is not committed on chore/ci in .worktrees/chore/ci, or touches main (the checkout off main or
+//     dirty, or the workflow in main's tree or checkout), or pushes chore/ci, or the window does not say where it went
+//     and that nothing was pushed. Ported from project-setup-window.spec.ts's first-run cases, which tested the setup
+//     panel this window replaced (t-f722f36e).
 // Red on #889 (6336a8940c), which has the channels and not the window. The artefact: values.json (each step's line,
 // the list, the outcomes, the agents' first tasks, gh's calls, what the folder holds before and after), screenshots.
 import { test, expect, _electron as electron, type Locator, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -97,12 +103,42 @@ if (args[0] === 'repo' && args[1] === 'create') {
   execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/octocat/' + name + '.git']);
   execFileSync('git', ['config', 'remote.origin.pushurl', bare]);
   execFileSync('git', ['push', '-q', '-u', 'origin', 'HEAD']);
+  // 13. From now on a push goes over ssh, which Tars's git allows (utils/safe-git.ts: https, http, ssh, never a
+  // folder), through the stand-in ssh: a push of Tars's own lands in the remote, and is counted.
+  if (process.platform !== 'win32') execFileSync('git', ['config', 'remote.origin.pushurl', 'ssh://git@github.invalid' + bare]);
   process.stdout.write('✓ Created repository octocat/' + name + ' on github.com\\n');
   process.exit(0);
 }
 process.exit(1);
 `);
 }
+
+/**
+ * 13. ssh as git runs it for a push or a fetch (`ssh [options] host "git-receive-pack '<path>'"`), on the sandbox's PATH
+ * (sandbox-clis, first): it writes each call into ssh-calls.jsonl, in `dir`, and serves the repository at <path> on
+ * this machine, the bare repository the stand-in gh made. Not on Windows, where the sandbox keeps the caller's PATH.
+ */
+function standInSsh(home: string, dir: string): void {
+  if (process.platform === 'win32') return;
+  const clis = path.join(home, 'sandbox-clis');
+  fs.mkdirSync(clis, { recursive: true });
+  writeNodeCli(path.join(clis, 'ssh'), `
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(${JSON.stringify(dir)}, 'ssh-calls.jsonl'), JSON.stringify({ args }) + '\\n');
+if (args.includes('-G')) process.exit(0);
+const m = /^git-(receive-pack|upload-pack) '(.+)'$/.exec(args[args.length - 1] || '');
+if (!m) { process.stderr.write('stand-in ssh: not a git command\\n'); process.exit(255); }
+try { execFileSync('git', [m[1], m[2]], { stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); }
+`);
+}
+/** 13. The pushes that reached the stand-in ssh, failed or not. */
+const sshPushes = (bin: string): number => {
+  const f = path.join(bin, 'ssh-calls.jsonl');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(l => l.includes('git-receive-pack')).length : 0;
+};
 
 function seed(tag: string, gh: 'signed-in' | 'signed-out' | 'fails') {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `tars-first-run-window-${tag}-`)));
@@ -119,6 +155,7 @@ function seed(tag: string, gh: 'signed-in' | 'signed-out' | 'fails') {
   if (gh === 'fails') fs.writeFileSync(path.join(bin, 'gh-fail'), '');
   const claude = standInClaude(bin);
   const ghPath = standInGh(bin, github);
+  standInSsh(home, bin);
   fs.writeFileSync(path.join(home, '.tars', 'agents.json'), '[]');
   fs.writeFileSync(path.join(home, '.tars', 'projects.json'), '[]');
   fs.writeFileSync(path.join(home, '.tars', 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: 9, authMode: 'token' }));
@@ -137,6 +174,35 @@ const holds = (project: string) => ({
   claudeMd: fs.existsSync(path.join(project, 'CLAUDE.md')),
   workflows: fs.existsSync(path.join(project, '.github', 'workflows')),
 });
+/** git read in `cwd`, its output trimmed; '' when git refuses (a ref that is not there). */
+const git = (cwd: string, ...args: string[]): string => {
+  try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+};
+const CI_FILE = '.github/workflows/ci.yml';
+/**
+ * 13. Where the CI's yes went: chore/ci, main, the checkout, the remote gh made (a bare repository, reached through
+ * the stand-in ssh), and the pushes that reached that ssh.
+ */
+function ciState(project: string, bin: string) {
+  const files = (ref: string) => git(project, 'ls-tree', '-r', '--name-only', ref).split('\n');
+  const remote = git(project, 'config', '--get', 'remote.origin.pushurl').replace(/^ssh:\/\/git@github\.invalid/, '');
+  return {
+    ciBranch: { hasCi: files('refs/heads/chore/ci').includes(CI_FILE), ahead: git(project, 'rev-list', '--count', 'refs/heads/main..refs/heads/chore/ci') },
+    ciWorktree: fs.existsSync(path.join(project, '.worktrees', 'chore', 'ci', CI_FILE)),
+    main: {
+      head: git(project, 'rev-parse', '--abbrev-ref', 'HEAD'),
+      status: git(project, 'status', '--porcelain', '--untracked-files=no'),
+      treeHasCi: files('refs/heads/main').includes(CI_FILE),
+      checkoutHasCi: fs.existsSync(path.join(project, CI_FILE)),
+    },
+    pushed: {
+      upstream: git(project, 'for-each-ref', '--format=%(upstream)', 'refs/heads/chore/ci'),
+      remote: remote !== '',
+      remoteHasCiBranch: remote !== '' && git(remote, 'rev-parse', '--verify', '-q', 'refs/heads/chore/ci') !== '',
+      sshPushes: sshPushes(bin),
+    },
+  };
+}
 type Agent = { id: string; name: string; role?: string; firstTask?: { text: string } };
 const agents = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { agent: { list(): Promise<Agent[]> } } }).electronAPI.agent.list());
 
@@ -212,6 +278,19 @@ test('the first run checks Claude without offering Sign in, sets the folder up i
     expect((values.after as { holds: { claudeMd: boolean } }).holds.claudeMd).toBe(false);
     expect((values.after as { holds: { git: boolean } }).holds.git).toBe(true);
     expect((values.after as { ghRepoCreate: number }).ghRepoCreate).toBe(1);
+
+    // 13. The CI's yes: committed on chore/ci in its own worktree, one commit past main; main untouched; chore/ci never
+    // pushed, though the remote gh made is there to push it to. And the window says so.
+    const ciLine = page.locator('[data-setup-outcome="ci"]');
+    await expect(ciLine).toContainText('Committed the CI workflow on chore/ci, not pushed');
+    values.ciOutcome = (await ciLine.innerText()).trim();
+    values.ci = ciState(project, bin);
+    expect(values.ci).toEqual({
+      ciBranch: { hasCi: true, ahead: '1' },
+      ciWorktree: true,
+      main: { head: 'main', status: '', treeHasCi: false, checkoutHasCi: false },
+      pushed: { upstream: '', remote: true, remoteHasCiBranch: false, sshPushes: 0 },
+    });
 
     // 7. The orchestrator's first task, where it arrives: its claude's argv and what was typed into it, the brief, then
     // the CI branch's delivery. Not agent.list()'s firstTask: the first run deploys the team started, and main empties
