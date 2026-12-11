@@ -82,6 +82,8 @@ type Breakage = {
   noAppImage?: boolean; ymlVersion?: string; wrongSize?: boolean; wrongSha?: boolean; noBlockMap?: boolean;
   wrongBlockMapSize?: boolean; appVersion?: string; feedOwner?: string; noPty?: boolean; conpty?: boolean;
   noSqlite?: boolean; noHooks?: boolean; noMcp?: string;
+  /** better-sqlite3 as npm ci leaves it on Linux: its N-API prebuild, prebuilds/linux-x64.node, with no build/. */
+  sqlitePrebuild?: boolean;
 };
 
 function linuxBuild(releaseDir: string, version: string, broken: Breakage = {}) {
@@ -122,7 +124,7 @@ function linuxBuild(releaseDir: string, version: string, broken: Breakage = {}) 
   };
   if (!broken.noPty) put('node_modules/node-pty/build/Release/pty.node');
   if (broken.conpty) put('node_modules/node-pty/build/Release/conpty.node');
-  if (!broken.noSqlite) put('node_modules/better-sqlite3/build/Release/better_sqlite3.node');
+  if (!broken.noSqlite) put(broken.sqlitePrebuild ? 'node_modules/better-sqlite3/prebuilds/linux-x64.node' : 'node_modules/better-sqlite3/build/Release/better_sqlite3.node');
   if (!broken.noHooks) put('hooks/session-start.sh');
   for (const mcp of MCPS) {
     if (mcp === broken.noMcp) continue;
@@ -147,8 +149,10 @@ describe('the Linux build it checks', () => {
     expect(artifactNames(PKG, VERSION)).toEqual({ appImage: `Tars-${VERSION}-x86_64.AppImage`, yml: 'latest-linux.yml' });
   });
 
-  it('builds the AppImage for x64 with electron-builder, never publishing by itself', () => {
-    expect(builderArgs('/c.json')).toEqual(['--config', '/c.json', '--linux', 'AppImage', '--x64', '--publish', 'never']);
+  // npmRebuild off, as for Windows: better-sqlite3 ships an N-API prebuild for linux-x64 and node-pty is N-API, built by
+  // npm ci; a rebuild fetches Electron's headers, which the VM's proxy refused (run 20261211T122830Z-772721).
+  it('builds the AppImage for x64 with electron-builder, never publishing by itself, nothing rebuilt', () => {
+    expect(builderArgs('/c.json')).toEqual(['--config', '/c.json', '--linux', 'AppImage', '--x64', '--publish', 'never', '-c.npmRebuild=false']);
   });
 
   it('accepts the build as the harness lays it out, so each refusal below is its own check', async () => {
@@ -165,11 +169,16 @@ describe('the Linux build it checks', () => {
     ['a feed of another repository', { feedOwner: 'someone' }, /resources\/app-update\.yml feeds github someone\//],
     ['no pty.node', { noPty: true }, 'node-pty in app.asar.unpacked has no pty.node: no terminal can start'],
     ["Windows' conpty.node", { conpty: true }, 'node-pty in app.asar.unpacked carries the Windows conpty.node: not a Linux build'],
-    ['no better-sqlite3 binary', { noSqlite: true }, 'better-sqlite3 in app.asar.unpacked has no better_sqlite3.node'],
+    ['no better-sqlite3 binary', { noSqlite: true }, 'better-sqlite3 in app.asar.unpacked has no Linux binary'],
     ['no hooks', { noHooks: true }, "hooks/ is not in app.asar.unpacked: the agents' hooks cannot run"],
   ])('L1. refuses %s', async (_, broken, refusal) => {
     linuxBuild(dir, VERSION, broken);
     await expect(verify()).rejects.toThrow(refusal);
+  });
+
+  it('accepts better-sqlite3\'s own N-API prebuild for linux-x64, which Electron loads as it is', async () => {
+    const names = linuxBuild(dir, VERSION, { sqlitePrebuild: true });
+    await expect(verify()).resolves.toEqual({ appImage: path.join(dir, names.appImage), yml: path.join(dir, names.yml) });
   });
 
   it('L1. refuses an MCP bundle missing', async () => {
