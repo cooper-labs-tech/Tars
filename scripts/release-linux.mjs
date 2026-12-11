@@ -13,8 +13,8 @@
  *      none of the Linux files yet (release-win.mjs's checks, for these files);
  *   2. the build: `npm run build:renderer`, the main process, the MCP bundles package.json ships, then electron-builder
  *      --linux AppImage --x64 with the Windows build's config (package.json build, leaving out what the app never
- *      loads), never publishing by itself (no CI, GH_TOKEN, GITHUB_TOKEN; --publish never). electron-builder rebuilds
- *      the native modules for Electron, as on macOS;
+ *      loads), never publishing by itself (no CI, GH_TOKEN, GITHUB_TOKEN; --publish never), and rebuilding nothing:
+ *      the native modules are N-API (builderArgs);
  *   3. the artifacts: latest-linux.yml names this version and the AppImage with its size, sha512 and the size of the
  *      block map electron-builder appends to it (what makes an update a difference), the app says this version, feeds
  *      from build.publish, and has node-pty's pty.node (never Windows' conpty.node), better-sqlite3's binary, the hooks
@@ -61,8 +61,13 @@ export function artifactNames(pkg, version) {
   return { appImage, yml: 'latest-linux.yml' };
 }
 
+/**
+ * electron-builder's arguments. npmRebuild off, as for Windows (release-win.mjs): better-sqlite3 ships an N-API prebuild
+ * for linux-x64 and node-pty is N-API, built by npm ci, so Electron loads both as they are; a rebuild fetches
+ * Electron's headers from the network, which the VM's proxy refused (run 20261211T122830Z-772721).
+ */
 export function builderArgs(configFile) {
-  return ['--config', configFile, '--linux', 'AppImage', '--x64', '--publish', 'never'];
+  return ['--config', configFile, '--linux', 'AppImage', '--x64', '--publish', 'never', '-c.npmRebuild=false'];
 }
 
 /** Where the Linux config is written, in the ignored build/. */
@@ -187,7 +192,9 @@ export async function verifyLinuxArtifacts(releaseDir, version, { repo, pkg }) {
   if (!pty.some(f => basename(f) === 'pty.node')) throw new Refusal('node-pty in app.asar.unpacked has no pty.node: no terminal can start');
   if (pty.some(f => basename(f) === 'conpty.node')) throw new Refusal('node-pty in app.asar.unpacked carries the Windows conpty.node: not a Linux build');
   const sqlite = filesUnder(join(unpacked, 'node_modules', 'better-sqlite3'));
-  if (!sqlite.some(f => basename(f) === 'better_sqlite3.node')) throw new Refusal('better-sqlite3 in app.asar.unpacked has no better_sqlite3.node');
+  if (!sqlite.some(f => [`linux-${ARCH}.node`, 'better_sqlite3.node'].includes(basename(f)))) {
+    throw new Refusal('better-sqlite3 in app.asar.unpacked has no Linux binary');
+  }
   if (!existsSync(join(unpacked, 'hooks'))) throw new Refusal('hooks/ is not in app.asar.unpacked: the agents\' hooks cannot run');
   for (const e of pkg.build.extraResources ?? []) {
     if (!(e.filter ?? []).includes('dist/bundle.js')) continue;
