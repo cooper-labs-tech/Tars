@@ -449,7 +449,7 @@ describe('update-checker', () => {
 
     // BAC-679, U1 and U7: the next launch resumes the working agents only after a quit to install an update.
     it('marks the quit as one to install the downloaded version, before handing over', () => {
-      initAutoUpdater();
+      initAutoUpdater(() => null);
       getEventHandler('update-downloaded')?.({ version: '2.0.9' });
       let marked: unknown;
       mockAutoUpdater.quitAndInstall.mockImplementationOnce(() => { marked = quittingForUpdate(); });
@@ -458,7 +458,7 @@ describe('update-checker', () => {
     });
 
     it('takes the mark back when the hand-over is refused, so a later plain quit resumes nobody', () => {
-      initAutoUpdater();
+      initAutoUpdater(() => null);
       getEventHandler('update-downloaded')?.({ version: '2.0.9' });
       mockAutoUpdater.quitAndInstall.mockImplementationOnce(() => { throw new Error('not signed'); });
       expect(quitAndInstall()).toEqual({ started: false, error: 'not signed' });
