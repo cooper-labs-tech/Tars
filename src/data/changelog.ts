@@ -7,6 +7,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'An Antigravity agent is offered only the models its Google account runs, read from agy itself. A model the account does not run is refused when it is set, and never passed at a start: agy starts on its own choice, and the agent\'s output says which model was refused.',
+      'A task delegated to an agent whose CLI exits as it starts now fails within seconds, saying what the CLI wrote, where it used to wait 15 minutes for a turn that would never begin.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

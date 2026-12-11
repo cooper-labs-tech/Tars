@@ -85,6 +85,7 @@ import { updateSharedJsonSync } from '../utils/shared-file';
 import { terminalSnapshot, leftFullscreenIn, rememberPanelSize, resizeTerminalMirror } from '../core/terminal-mirror';
 import { probeVersion } from '../core/version-probe';
 import { readCodexModels } from '../providers/codex-cli';
+import { agyAccountModels } from '../providers/agy-models';
 import { cliKeyStates, withCliKey } from '../services/cli-keys';
 import { keepSecrets, secretStates, setSecret, settingsForWindow, type SecretField } from '../services/settings-secrets';
 import { isSecretFile, mayBeProject, windowMayRead, windowMayWrite } from '../utils/window-file-access';
@@ -1914,6 +1915,13 @@ function registerAppSettingsHandlers(deps: IpcHandlerDependencies): void {
       if (listed.length > 0) {
         return { models: listed.map(m => ({ id: m.id, name: m.name, description: m.description, effortValues: m.efforts, contextWindow: m.contextWindow })) };
       }
+    }
+    // The models of the account agy is signed in with, from `agy models` (providers/agy-models.ts): a personal account
+    // runs Gemini 4 Hydrogen alone, and agy exits at its start on any other. Nothing when agy cannot say (an API key,
+    // no sign-in): the window then shows its own list (src/lib/providers.ts).
+    if (provider === 'antigravity') {
+      const listed = await agyAccountModels(getProvider('antigravity').resolveBinaryPath(getAppSettings()));
+      if (listed.length > 0) return { models: listed.map(m => ({ id: m.id, name: m.name, description: 'Google' })) };
     }
     await loadCatalog();
     return { models: modelsForProvider(provider) };

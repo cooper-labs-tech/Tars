@@ -13,7 +13,8 @@ import { markNoTerminal } from '../../core/no-terminal';
 import { launchPrompt, noteTurnCut, ptyProcesses, writeProgrammaticInput, type MessageSender } from '../../core/pty-manager';
 import { agentInbox } from '../agent-inbox';
 import { recordLaunched } from '../agent-inbox-recorder';
-import { spawnAgentPty, cliRunningIn } from '../../core/agent-pty';
+import { spawnAgentPty, cliRunningIn, cliStoppedIn } from '../../core/agent-pty';
+import { stripAnsi } from '../../utils/ansi';
 import { killPty } from '../../core/pty-kill';
 import { removeAgent } from '../../core/agent-remove';
 import { hasEndOfTurn } from '../../core/end-of-turn';
@@ -22,7 +23,7 @@ import { clearStop, noteRestartAfterStop, stopAgent, stopReasonOf } from '../../
 import { diskRefusal, freeSpace } from '../../core/disk-space';
 import { noteWaker, wakeFromSleep } from '../../core/agent-asleep';
 import type { AgentWakeVia } from '../../types';
-import { sessionStarted, SENDER_WAIT_MS, launchBegins, launchAbandoned, dialogShown, takeSlot } from '../../core/agent-launch';
+import { sessionStarted, sessionStarting, SENDER_WAIT_MS, launchBegins, launchAbandoned, dialogShown, takeSlot } from '../../core/agent-launch';
 import { getAllProviders, getProvider, isValidProvider } from '../../providers';
 import { planModeRefusal } from '../../providers/plan-mode';
 // An agent may name any CLI, since an agent in bypass can run any binary itself (SECURITY.md): what is
@@ -1190,6 +1191,27 @@ function accountFolderOf(accountId: string | null): string | undefined {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * A delegated task that never began its turn: the `running` Tars set as it typed the task is undone, or every task
+ * behind this one waited for a turn that would never end (the Audit's L2 on #478). Not when a turn did begin since.
+ */
+/**
+ * The last lines the agent's terminal printed, plain, from its kept output (agent.output, which outlives the terminal
+ * and its mirror): what a CLI said before it exited. Three lines at most, 400 characters, joined by " / ".
+ */
+function lastWordsOf(agent: AgentStatus): string {
+  const tail = stripAnsi((agent.output ?? []).slice(-40).join('')).split(/\r?\n|\r/).map((line) => line.trim()).filter(Boolean);
+  return tail.slice(-3).join(' / ').slice(0, 400);
+}
+
+function undoRunning(agent: AgentStatus, handedAt: number): void {
+  if (agent.status === 'running' && !(Date.parse(agent.lastTurnStartedAt ?? '') >= handedAt)) {
+    agent.status = 'idle';
+    agent.lastActivity = new Date().toISOString();
+    emitAgentStatus(agent.id);
+  }
+}
+
+/**
  * The task, typed into the agent's permanent terminal (or the session it
  * starts with it), followed to its end there: the turn it opens, the rest that
  * ends it (or an interrupt, for which Claude Code sends no hook), then its
@@ -1283,16 +1305,19 @@ async function runInTerminal(
       if (withdrawn) return never('it was cancelled', 409, { code: 'cancelled' });
       if (agents.get(agent.id) !== agent) return never('its agent was removed');
       if (agent.status === 'stopped') return never('its agent was stopped before its turn began');
+      // Its CLI exited as it started (agy on a model its account does not run, a CLI that cannot sign in): once the
+      // launch is over, a terminal whose CLI no longer runs begins no turn. Said now, with what the CLI last wrote,
+      // rather than after TURN_START_MAX_MS (BAC-701).
+      const terminalNow = agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
+      if (!sessionStarting(agent) && (!terminalNow || cliStoppedIn(terminalNow))) {
+        undoRunning(agent, handedAt);
+        const wrote = lastWordsOf(agent);
+        return never(`its CLI exited as it started${wrote ? `; it wrote: ${wrote}` : ''}`);
+      }
       if (Date.now() > latest) {
         // Its CLI never said a turn began (a gemini older than its hooks, or
-        // whose hooks were not installed): the `running` Tars set as it typed
-        // the task is undone, or every task behind this one waited for a turn
-        // that would never end (the Audit's L2 on #478).
-        if (agent.status === 'running' && !(Date.parse(agent.lastTurnStartedAt ?? '') >= handedAt)) {
-          agent.status = 'idle';
-          agent.lastActivity = new Date().toISOString();
-          emitAgentStatus(agent.id);
-        }
+        // whose hooks were not installed).
+        undoRunning(agent, handedAt);
         return never(`its turn did not begin within ${TURN_START_MAX_MS / 60_000} minutes`);
       }
       await sleep(TASK_WAIT_STEP_MS);
