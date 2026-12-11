@@ -2,7 +2,8 @@ import { agents, saveAgents, noteSessionRegistered, noteTurnStarted, appendAgent
 import { bindTurn } from '../../core/task-requests';
 import { liveTaskLedger, noteTurn, turnUsageOf } from '../task-ledger';
 import { findAgentByIdOrSession } from './utils';
-import { noteSubmitted, ptyProcesses } from '../../core/pty-manager';
+import { draftOf, noteSubmitted, ptyProcesses, writeHumanInput } from '../../core/pty-manager';
+import { putBackDraft } from '../update-drafts';
 import { RouteApp, RouteContext, RouteRequest } from './types';
 import { AgentStatus } from '../../types';
 import { broadcastToAllWindows } from '../../utils/broadcast';
@@ -415,6 +416,9 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
       // Registered is not started: this only puts the task this session was
       // spawned with on the clock.
       noteSessionRegistered(agent);
+      // An unsent line this agent's field held when Tars was quit to install an update, put back once its CLI can
+      // take keys (services/update-drafts.ts, U3). SessionStart comes before the CLI's prompt is drawn.
+      putBackAfterStart(agent.id);
       // A permission question an earlier session left with Tars goes back to it.
       dropPermissionAsks(agent.id);
       // Registered by the state mod: the shell hooks' four posts for this
@@ -928,4 +932,22 @@ export function registerHooksRoutes(app: RouteApp, ctx: RouteContext): void {
 
     sendJson({ success: true });
   });
+}
+
+/** How long after SessionStart a kept draft is typed back: the CLI's prompt is drawn after its hook runs. */
+export const DRAFT_PUT_BACK_MS = 1500;
+
+function putBackAfterStart(agentId: string): void {
+  const timer = setTimeout(() => {
+    const terminalOf = () => {
+      const ptyId = agents.get(agentId)?.ptyId;
+      return ptyId ? ptyProcesses.get(ptyId) : undefined;
+    };
+    putBackDraft(agentId, {
+      field: () => { const t = terminalOf(); return t ? draftOf(t) : undefined; },
+      type: (_id, data) => { const t = terminalOf(); if (t) writeHumanInput(t, data); },
+      note: (_id, text) => { const a = agents.get(agentId); if (a) appendAgentOutput(a, `\r\n${text}\r\n`); },
+    });
+  }, DRAFT_PUT_BACK_MS);
+  timer.unref?.();
 }

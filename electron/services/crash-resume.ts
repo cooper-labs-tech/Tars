@@ -73,6 +73,8 @@ export function resumeNote(input: {
   cut: TurnCut;
   tmpDir?: string;
   delegations: Array<{ name: string; resumed: boolean }>;
+  /** Tars was quit to install an update, not stopped abruptly (BAC-679). */
+  restartedFor?: { to: string | null };
 }): string {
   const cut = input.cut.kind === 'tool'
     ? `Your last turn was cut while ${envelopeValue(input.cut.tool)} was running: its outcome is unknown.`
@@ -82,7 +84,9 @@ export function resumeNote(input: {
         ? 'Your last reply was written, but Tars did not see your turn end.'
         : 'Tars could not read how your last turn ended.';
   const parts = [
-    `[Tars] Tars stopped abruptly at ${clock(input.stoppedAt)} (it was not quit) and has started again, resuming your conversation.`,
+    input.restartedFor
+      ? `[Tars] Tars was quit at ${clock(input.stoppedAt)} to install ${input.restartedFor.to ? `version ${input.restartedFor.to}` : 'an update'} and has started again, resuming your conversation.`
+      : `[Tars] Tars stopped abruptly at ${clock(input.stoppedAt)} (it was not quit) and has started again, resuming your conversation.`,
     cut,
     'Nothing of that turn is sent again.',
     'Background tasks you had running were stopped with Tars.',
@@ -160,6 +164,7 @@ export async function resumeInterrupted(previous: PreviousRun, deps: ResumeDeps)
       cut: turnCutOf(deps.transcriptOf(agent, record.sessionId)),
       tmpDir: deps.tmpDirOf(agent.id),
       delegations: handedTo.map((a) => ({ name: a.name || a.id, resumed: workingIds.has(a.id) })),
+      ...(previous.restartedFor ? { restartedFor: previous.restartedFor } : {}),
     });
 
     if (deps.cliRunning(agent)) {

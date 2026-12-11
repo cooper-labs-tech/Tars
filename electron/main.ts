@@ -152,7 +152,7 @@ import { replayQueuedItem } from './services/api-routes/agent-routes';
 import { startTaskWatch, turnInterrupted } from './services/task-watch';
 import { cliRunningIn } from './core/agent-pty';
 import { beginRun, type PreviousRun } from './services/run-state';
-import { endRestartRecovery, startRestartRecovery } from './services/restart-recovery';
+import { draftsAtQuit, endRestartRecovery, startRestartRecovery } from './services/restart-recovery';
 import { startStallWatch, stopStallWatch, readProcesses, cliProcess, processTreeOf } from './services/stall-watch';
 import { filesOpenBy, openFilesReadable } from './platform/open-files';
 import { startCodexSessionWatch, type HookPost } from './services/codex-sessions';
@@ -168,7 +168,7 @@ import { startStatusWatch, stopStatusWatch } from './services/status-truth';
 import { startBornWatch, stopBornWatch } from './services/born-watch';
 import { endUsageProbes } from './services/claude-accounts/usage-probe';
 import { initVaultDb, closeVaultDb } from './services/vault-db';
-import { initAutoUpdater, checkForUpdates, setMainWindowGetter } from './services/update-checker';
+import { initAutoUpdater, checkForUpdates, quittingForUpdate, setMainWindowGetter } from './services/update-checker';
 import { checksForUpdates } from './core/sandbox-build';
 import { startCliUpdates } from './services/cli-updater';
 import { migrateLocalTasks, setKanbanAgentDirectory } from './services/kanban-board';
@@ -619,7 +619,7 @@ app.whenReady().then(async () => {
   // A run that did not quit is reported once, at this launch, when error
   // reports are on (services/health/abrupt-end.ts): its samples are read here,
   // before this run's first, and sent once every handler is registered, below.
-  const lastRunSamples = previousRun ? readSamples(HEALTH_FILE) : [];
+  const lastRunSamples = previousRun && !previousRun.restartedFor ? readSamples(HEALTH_FILE) : [];
   // What leaves names only the channels this Tars registered and the app's
   // pages: the samples file is in ~/.tars, which agents may write.
   const healthWords: Vocabulary = { channels: ipcChannels.known(), pages: APP_PAGES };
@@ -805,7 +805,8 @@ app.whenReady().then(async () => {
   // (services/restart-recovery.ts). After the launcher and the API are up.
   // The abrupt end of the last run: its version, uptime, the OS's crash type,
   // its last health sample, now that every handler is registered.
-  if (previousRun) {
+  // A quit to install an update is not an abrupt end (BAC-679): its working agents are resumed below, nothing reported.
+  if (previousRun && !previousRun.restartedFor) {
     const samples = lastRunSamples.map((s) => onlyKnown(s, healthWords));
     const payload = abruptEndPayload(previousRun, samples, crashTypeSince(previousRun.startedAt));
     void errorReports.sendHealth('abrupt-end', payload as unknown as Record<string, unknown>).then((result) => {
@@ -1131,6 +1132,10 @@ app.on('before-quit', (event) => {
     if (endingTerminals) return;
     endingTerminals = true;
     console.log('App quitting, saving agents and ending every terminal...');
+    // A quit to install an update keeps the agents' unsent lines (U3): read now, while the terminals are still in
+    // their map, which endAllTerminals empties at once.
+    const forUpdate = quittingForUpdate();
+    const keptDrafts = forUpdate ? draftsAtQuit() : [];
     // First, before anything waits: the quit begins (nothing new is spawned
     // from here on, no exit is its agent's news), and every terminal has its
     // tree read and its hangup sent before endAllTerminals first yields. The
@@ -1178,7 +1183,8 @@ app.on('before-quit', (event) => {
       ['flushLessons', flushLessons],
       // Last: what is owed on disk, and the run marked as ended cleanly, so
       // the next launch resumes nobody.
-      ['endRestartRecovery', () => endRestartRecovery(recovery)],
+      // A quit to install an update (the window's Restart) marks it so, and the next launch resumes the agents working now.
+      ['endRestartRecovery', () => endRestartRecovery(recovery, forUpdate, keptDrafts)],
     ]);
     void terminals
       .catch(err => console.error('Failed to end the terminals on quit:', err))

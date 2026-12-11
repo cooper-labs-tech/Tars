@@ -9,6 +9,7 @@ autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = true;
 
 export function initAutoUpdater(getMainWindow: () => BrowserWindow | null) {
+  downloadedVersion = e2eDownloaded();
   autoUpdater.on('update-available', (info: UpdateInfo) => {
     getMainWindow()?.webContents.send('app:update-available', {
       currentVersion: autoUpdater.currentVersion.version,
@@ -34,7 +35,8 @@ export function initAutoUpdater(getMainWindow: () => BrowserWindow | null) {
     });
   });
 
-  autoUpdater.on('update-downloaded', () => {
+  autoUpdater.on('update-downloaded', (info?: { version?: string }) => {
+    downloadedVersion = typeof info?.version === 'string' ? info.version : null;
     getMainWindow()?.webContents.send('app:update-downloaded');
   });
 
@@ -147,6 +149,22 @@ export function downloadUpdate() {
   return autoUpdater.downloadUpdate();
 }
 
+/** The version the updater downloaded, from its update-downloaded event. */
+let downloadedVersion: string | null = null;
+/** Set by quitAndInstall: this quit installs an update. */
+let forUpdate: { to: string | null } | null = null;
+
+/** Under DOROTHY_E2E, never in a packaged build: the version an E2E says was downloaded (see quitAndInstall). */
+function e2eDownloaded(): string | null {
+  const v = process.env.DOROTHY_E2E_UPDATE_DOWNLOADED;
+  return process.env.DOROTHY_E2E === '1' && !app.isPackaged && v && /^\d{1,3}\.\d{1,3}\.\d{1,4}$/.test(v) ? v : null;
+}
+
+/** Whether the quit under way is one to install an update, and to which version; null for any other quit. */
+export function quittingForUpdate(): { to: string | null } | null {
+  return forUpdate;
+}
+
 /**
  * Hand over to the downloaded update.
  *
@@ -160,10 +178,22 @@ export function downloadUpdate() {
  * report a throw, which is the case that leaves the user staring at a spinner.
  */
 export function quitAndInstall(): { started: boolean; error?: string } {
+  // Before the hand-over, which quits: the quit's last step reads it, so that the next launch resumes the agents
+  // working now (services/run-state.ts, BAC-679). A plain quit, the user's own, never sets it.
+  // Only with a version downloaded: without one electron-updater neither quits nor throws, and a mark left set would
+  // make the user's own next quit resume the agents.
+  forUpdate = downloadedVersion ? { to: downloadedVersion } : null;
   try {
+    // The E2E's stand-in of an installed update (development builds only): the quit, without the install, which
+    // electron-updater cannot do outside a packaged app. DOROTHY_E2E_UPDATE_DOWNLOADED names the version.
+    if (e2eDownloaded()) {
+      app.quit();
+      return { started: true };
+    }
     autoUpdater.quitAndInstall();
     return { started: true };
   } catch (err) {
+    forUpdate = null;
     const message = err instanceof Error ? err.message : String(err);
     console.error('quitAndInstall refused:', message);
     return { started: false, error: message };

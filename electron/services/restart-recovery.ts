@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { agents } from '../core/agent-manager';
-import { ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
+import { draftOf, ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
+import { collectDrafts, holdDrafts, type KeptDraft } from './update-drafts';
 import { cliRunningIn } from '../core/agent-pty';
 import { launchAgent, sessionStarted } from '../core/agent-launch';
 import { transcriptPath, transcriptRoots } from '../utils/resume-session';
@@ -57,6 +58,8 @@ function typeNote(agentId: string, note: string): Promise<boolean> {
 
 export function startRestartRecovery(previous: PreviousRun | null): { flush: () => void; resumed: Promise<ResumeOutcome[]> } {
   // What the last run owed, taken back before anything new is owed.
+  // The unsent lines a quit for an update kept, put back as each agent's session registers (U3).
+  holdDrafts(previous?.drafts ?? []);
   const carried = readCarryOver();
   carryNews(carried.notes);
   carryKanban(carried.kanban);
@@ -81,7 +84,9 @@ export function startRestartRecovery(previous: PreviousRun | null): { flush: () 
   let resumed: Promise<ResumeOutcome[]> = Promise.resolve([]);
   if (previous) {
     const stoppedAt = new Date(previous.lastWriteAt).toISOString();
-    console.log(`[resume] the last run of Tars stopped abruptly (last heard of at ${stoppedAt}); ${previous.working.length} agent(s) were working`);
+    console.log(previous.restartedFor
+      ? `[resume] the last run of Tars was quit at ${stoppedAt} to install ${previous.restartedFor.to ?? 'an update'}; ${previous.working.length} agent(s) were working`
+      : `[resume] the last run of Tars stopped abruptly (last heard of at ${stoppedAt}); ${previous.working.length} agent(s) were working`);
     // Chats' runners beyond the RAM's limit stay asleep, their next send
     // resuming them with why (services/chat-runners.ts; the Audit's M5).
     const leftAsleep = leaveRunnersAsleep(previous.working);
@@ -112,8 +117,28 @@ export function startRestartRecovery(previous: PreviousRun | null): { flush: () 
   return { flush: () => { writer.flush(); record(); }, resumed };
 }
 
-/** At a quit: what is owed written now, and the run marked as ended cleanly. */
-export function endRestartRecovery(handle: { flush: () => void } | null): void {
+/**
+ * At a quit: what is owed written now, and the run marked as ended cleanly; for a quit to install an update, marked so
+ * that the next launch resumes the agents working now (BAC-679).
+ */
+export function endRestartRecovery(
+  handle: { flush: () => void } | null,
+  forUpdate: { to: string | null } | null = null,
+  drafts: KeptDraft[] = [],
+): void {
   handle?.flush();
-  endRun();
+  endRun({ forUpdate, drafts: forUpdate ? drafts : [] });
+}
+
+/**
+ * Each agent's unsent line as Tars's model of its field has it (U3). Read at the very start of a quit for an update,
+ * before endAllTerminals, which takes every terminal out of its map at once: read after it, there are none (the E2E
+ * found it, run 20261211T122852Z-3269a1).
+ */
+export function draftsAtQuit(): KeptDraft[] {
+  return collectDrafts([...agents.keys()], (id) => {
+    const ptyId = agents.get(id)?.ptyId;
+    const terminal = ptyId ? ptyProcesses.get(ptyId) : undefined;
+    return terminal ? draftOf(terminal) : undefined;
+  });
 }

@@ -4,6 +4,7 @@ import { privatePath } from '../constants';
 import { processExists } from '../platform/process-exists';
 import { processStartOf } from '../platform/process-start';
 import { writeSecretFileSync } from '../utils/secret-file';
+import type { KeptDraft } from './update-drafts';
 
 /**
  * Whether the last run of Tars ended abruptly, and who was working when it did
@@ -52,6 +53,13 @@ export interface PreviousRun {
   resumedAndCrashedAgain: boolean;
   /** The version of Tars that ran, `2.0.2`; null for a record written before 2.0.3. */
   version: string | null;
+  /**
+   * Set when the run did not end abruptly but was quit to install an update (the window's Restart, update-checker.ts
+   * quitAndInstall): its working agents are resumed all the same, told why (BAC-679). Absent after an abrupt end.
+   */
+  restartedFor?: { to: string | null };
+  /** With restartedFor only: the unsent lines kept at that quit, put back by services/update-drafts.ts (U3). */
+  drafts?: KeptDraft[];
 }
 
 interface RunRecord {
@@ -64,6 +72,10 @@ interface RunRecord {
   startedAt: number;
   lastWriteAt: number;
   cleanExit: boolean;
+  /** Quit to install an update, to this version: the next launch resumes its working agents (BAC-679). */
+  endedForUpdate?: { to: string | null };
+  /** The unsent drafts kept at a quit for an update. */
+  drafts?: KeptDraft[];
   resumed: string[];
   working: WorkingRecord[];
 }
@@ -117,6 +129,12 @@ function read(file: string): RunRecord | null {
       startedAt: parsed.startedAt,
       lastWriteAt: parsed.lastWriteAt,
       cleanExit: parsed.cleanExit === true,
+      ...(parsed.endedForUpdate && typeof parsed.endedForUpdate === 'object'
+        ? { endedForUpdate: { to: typeof parsed.endedForUpdate.to === 'string' && /^\d{1,3}\.\d{1,3}\.\d{1,4}(?:-[0-9A-Za-z.]{1,20})?$/.test(parsed.endedForUpdate.to) ? parsed.endedForUpdate.to : null } }
+        : {}),
+      ...(Array.isArray(parsed.drafts)
+        ? { drafts: parsed.drafts.filter((d): d is KeptDraft => !!d && typeof d.agentId === 'string' && typeof d.text === 'string' && d.text.length <= 800) }
+        : {}),
       resumed: Array.isArray(parsed.resumed) ? parsed.resumed.filter((id): id is string => typeof id === 'string') : [],
       working: Array.isArray(parsed.working)
         ? parsed.working.filter((w): w is WorkingRecord => !!w && typeof w.agentId === 'string' && (w.status === 'running' || w.status === 'waiting'))
@@ -165,13 +183,16 @@ export function beginRun(opts: Options = {}): PreviousRun | null {
   const ownStart = (opts.startOf ?? processStartOf)(current.pid);
   if (ownStart) current.processStart = ownStart;
   write(opts);
-  if (!previous || previous.cleanExit) return null;
+  if (!previous) return null;
+  // A clean quit resumes nobody, unless it was a quit to install an update: then its working agents, as after a crash.
+  if (previous.cleanExit && !previous.endedForUpdate) return null;
   return {
     startedAt: previous.startedAt,
     lastWriteAt: previous.lastWriteAt,
     working: previous.working,
-    resumedAndCrashedAgain: previous.resumed.length > 0 && previous.lastWriteAt - previous.startedAt < RESUME_LOOP_MS,
+    resumedAndCrashedAgain: !previous.cleanExit && previous.resumed.length > 0 && previous.lastWriteAt - previous.startedAt < RESUME_LOOP_MS,
     version: previous.appVersion ?? null,
+    ...(previous.cleanExit && previous.endedForUpdate ? { restartedFor: previous.endedForUpdate, drafts: previous.drafts ?? [] } : {}),
   };
 }
 
@@ -199,9 +220,16 @@ export function recordResumed(ids: string[], opts: Options = {}): void {
   write(opts);
 }
 
-/** A clean end: the next launch resumes nobody. */
-export function endRun(opts: Options = {}): void {
+/**
+ * A clean end: the next launch resumes nobody. Unless it is a quit to install an update (`forUpdate`, set only by the
+ * window's Restart through update-checker.ts): then the next launch resumes the agents working now, told why (BAC-679).
+ */
+export function endRun(opts: Options & { forUpdate?: { to?: string | null } | null; drafts?: KeptDraft[] } = {}): void {
   if (!current) return;
   current.cleanExit = true;
+  if (opts.forUpdate) {
+    current.endedForUpdate = { to: opts.forUpdate.to ?? null };
+    current.drafts = (opts.drafts ?? []).filter((d) => typeof d?.agentId === 'string' && typeof d.text === 'string');
+  }
   write(opts);
 }

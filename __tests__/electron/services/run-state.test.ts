@@ -40,6 +40,14 @@ import { hasPosixModes } from '../../setup/platform-limits';
  * 16. win32 reads a live pid as another Tars: the lock ends a second Tars before it reads the record, so there it is
  *     always a reused pid.
  * 17. The record does not keep when this run's process started, so the next launch cannot compare.
+ * And from a restart to install an update (BAC-679, option A part 2, U1 and U7 of e2e/update-restart-keeps-work.spec.ts):
+ * 18. A quit to install an update reads at the next launch as a clean quit, so the agents that were working are not
+ *     resumed on their conversation; or it reads as an abrupt end, and is reported as one.
+ * 19. The restart for an update sticks: the launch after it ends cleanly, and the one after resumes them again.
+ * 20. Over-correction: a plain quit, the user's own, now resumes agents; or a crash after an update restart no longer
+ *     reads as a crash.
+ * 21. (U3) The drafts kept at a quit for an update are not handed to the next launch, or are handed after another kind
+ *     of end, or a damaged entry in them reaches the field.
  */
 
 let file: string;
@@ -227,6 +235,52 @@ describe('the run record', () => {
       expect(beginRun({ ...second([]), isAlive: (p: number) => { asked.push(p); return true; } })).toMatchObject({ startedAt: T0 });
       expect(asked).toEqual([]);
     });
+  });
+
+  it('18. a quit to install an update: the working agents at the next launch, the version it installs, not a crash', () => {
+    beginRun(opts());
+    recordRun([agent('w', 'running'), agent('rest', 'idle')], opts());
+    clock += 5_000;
+    endRun({ ...opts(), forUpdate: { to: '2.0.9' } });
+
+    clock += 60_000;
+    const restarted = beginRun(opts());
+    expect(restarted).toMatchObject({ lastWriteAt: T0 + 5_000, resumedAndCrashedAgain: false, restartedFor: { to: '2.0.9' } });
+    expect(restarted!.working.map((w) => w.agentId)).toEqual(['w']);
+  });
+
+  it('19. the launch after the update ends cleanly, and the next one resumes nobody', () => {
+    beginRun(opts());
+    recordRun([agent('w', 'running')], opts());
+    endRun({ ...opts(), forUpdate: { to: '2.0.9' } });
+    expect(beginRun(opts())).not.toBeNull();
+    recordRun([agent('w', 'running')], opts());
+    endRun(opts());
+    expect(beginRun(opts())).toBeNull();
+  });
+
+  it('20. the user\'s own quit still resumes nobody, and a crash after an update restart is a crash', () => {
+    beginRun(opts());
+    recordRun([agent('w', 'running')], opts());
+    endRun(opts());
+    expect(beginRun(opts())).toBeNull();
+
+    recordRun([agent('w', 'running')], opts());
+    endRun({ ...opts(), forUpdate: { to: '2.0.9' } });
+    beginRun(opts());
+    recordRun([agent('w', 'running')], opts());
+    clock += 600_000;
+    const crashed = beginRun(opts());
+    expect(crashed).not.toBeNull();
+    expect(crashed!.restartedFor).toBeUndefined();
+  });
+
+  it('21. the drafts kept at a quit for an update come back at the next launch, and only then', () => {
+    beginRun(opts());
+    endRun({ ...opts(), forUpdate: { to: '2.0.9' }, drafts: [{ agentId: 'a', text: 'fix it' }, { agentId: 7, text: 'x' } as never] });
+    expect(beginRun(opts())!.drafts).toEqual([{ agentId: 'a', text: 'fix it' }]);
+    clock += 600_000;
+    expect(beginRun(opts())!.drafts ?? []).toEqual([]);
   });
 
   it("6. a task's text is cut to 200 characters", () => {
