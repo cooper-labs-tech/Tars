@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import { agents } from '../core/agent-manager';
 import { draftOf, ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
-import { collectDrafts, holdDrafts } from './update-drafts';
+import { collectDrafts, holdDrafts, type KeptDraft } from './update-drafts';
 import { cliRunningIn } from '../core/agent-pty';
 import { launchAgent, sessionStarted } from '../core/agent-launch';
 import { transcriptPath, transcriptRoots } from '../utils/resume-session';
@@ -121,13 +121,24 @@ export function startRestartRecovery(previous: PreviousRun | null): { flush: () 
  * At a quit: what is owed written now, and the run marked as ended cleanly; for a quit to install an update, marked so
  * that the next launch resumes the agents working now (BAC-679).
  */
-export function endRestartRecovery(handle: { flush: () => void } | null, forUpdate: { to: string | null } | null = null): void {
+export function endRestartRecovery(
+  handle: { flush: () => void } | null,
+  forUpdate: { to: string | null } | null = null,
+  drafts: KeptDraft[] = [],
+): void {
   handle?.flush();
-  // Read before the terminals' exits come in: each agent's field as Tars's model has it (U3).
-  const drafts = forUpdate ? collectDrafts([...agents.keys()], (id) => {
+  endRun({ forUpdate, drafts: forUpdate ? drafts : [] });
+}
+
+/**
+ * Each agent's unsent line as Tars's model of its field has it (U3). Read at the very start of a quit for an update,
+ * before endAllTerminals, which takes every terminal out of its map at once: read after it, there are none (the E2E
+ * found it, run 20261211T122852Z-3269a1).
+ */
+export function draftsAtQuit(): KeptDraft[] {
+  return collectDrafts([...agents.keys()], (id) => {
     const ptyId = agents.get(id)?.ptyId;
     const terminal = ptyId ? ptyProcesses.get(ptyId) : undefined;
     return terminal ? draftOf(terminal) : undefined;
-  }) : [];
-  endRun({ forUpdate, drafts });
+  });
 }

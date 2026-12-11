@@ -152,7 +152,7 @@ import { replayQueuedItem } from './services/api-routes/agent-routes';
 import { startTaskWatch, turnInterrupted } from './services/task-watch';
 import { cliRunningIn } from './core/agent-pty';
 import { beginRun, type PreviousRun } from './services/run-state';
-import { endRestartRecovery, startRestartRecovery } from './services/restart-recovery';
+import { draftsAtQuit, endRestartRecovery, startRestartRecovery } from './services/restart-recovery';
 import { startStallWatch, stopStallWatch, readProcesses, cliProcess, processTreeOf } from './services/stall-watch';
 import { filesOpenBy, openFilesReadable } from './platform/open-files';
 import { startCodexSessionWatch, type HookPost } from './services/codex-sessions';
@@ -1132,6 +1132,10 @@ app.on('before-quit', (event) => {
     if (endingTerminals) return;
     endingTerminals = true;
     console.log('App quitting, saving agents and ending every terminal...');
+    // A quit to install an update keeps the agents' unsent lines (U3): read now, while the terminals are still in
+    // their map, which endAllTerminals empties at once.
+    const forUpdate = quittingForUpdate();
+    const keptDrafts = forUpdate ? draftsAtQuit() : [];
     // First, before anything waits: the quit begins (nothing new is spawned
     // from here on, no exit is its agent's news), and every terminal has its
     // tree read and its hangup sent before endAllTerminals first yields. The
@@ -1180,7 +1184,7 @@ app.on('before-quit', (event) => {
       // Last: what is owed on disk, and the run marked as ended cleanly, so
       // the next launch resumes nobody.
       // A quit to install an update (the window's Restart) marks it so, and the next launch resumes the agents working now.
-      ['endRestartRecovery', () => endRestartRecovery(recovery, quittingForUpdate())],
+      ['endRestartRecovery', () => endRestartRecovery(recovery, forUpdate, keptDrafts)],
     ]);
     void terminals
       .catch(err => console.error('Failed to end the terminals on quit:', err))
