@@ -87,11 +87,6 @@ export class ClaudeProvider implements CLIProvider {
     // Effort level
     command += effortFlag(params.effort);
 
-    // Chrome browser sharing (uses the user's logged-in Chrome via claude-in-chrome extension)
-    if (params.chrome) {
-      command += ' --chrome';
-    }
-
     // Secondary project, never ~/.tars-private (utils/handed-folder.ts)
     const secondary = handedSecondaryFolder(params.secondaryProjectPath);
     if (secondary) {
