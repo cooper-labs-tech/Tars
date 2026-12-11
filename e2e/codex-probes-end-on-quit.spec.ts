@@ -16,7 +16,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * the same orphans ran on, holding nothing of Tars's.
  *
  * The stand-in codex answers neither question: it writes down its arguments and its pid, and waits. Its terminal
- * session waits too. The run starts the agent, waits until both questions are being asked, quits, and asserts:
+ * session waits too. The agent is in auto, the one mode whose line depends on the flags: its launch waits on a first
+ * `--help` (ended at its 10 s), then the line asks again for the next launch, and that second one runs on with the
+ * session. The run starts the agent, waits until a `login status` and a `--help` are both running beside the session,
+ * quits, and asserts:
  * - app.close() ends in under 30 s (on Linux, before the fix, it never ended: the cap below says so);
  * - every process the stand-in was started as, the questions and the agent's own codex, is gone 5 s after the quit.
  * The artefact: values.json (every start of the stand-in, the close's time, which pids were left), probes.jsonl.
@@ -68,7 +71,7 @@ test('what a codex agent\'s launch asks codex ends with the quit', async () => {
   const codex = writeStandIn(home, log);
   const agent = {
     id: 'c0de0001-0000-4000-8000-000000000001', name: 'Quitter', character: 'robot', provider: 'codex', status: 'idle', role: 'worker',
-    permissionMode: 'bypass', projectPath: project, skills: [], createdAt: '2026-12-11T08:00:00.000Z', lastActivity: '2026-12-11T08:00:00.000Z',
+    permissionMode: 'auto', projectPath: project, skills: [], createdAt: '2026-12-11T08:00:00.000Z', lastActivity: '2026-12-11T08:00:00.000Z',
   };
   fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([agent], null, 2));
   fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([project]));
@@ -89,11 +92,11 @@ test('what a codex agent\'s launch asks codex ends with the quit', async () => {
     await page.evaluate((id) => (window as unknown as { electronAPI: { agent: { start(p: { id: string; prompt: string }): Promise<unknown> } } })
       .electronAPI.agent.start({ id, prompt: '' }), agent.id);
 
-    // Both questions asked, and the agent's own codex started: none of them answers.
+    // Both questions running at once, and the agent's own codex started: none of them answers.
     await expect.poll(() => {
-      const s = starts();
+      const s = starts().filter((x) => alive(x.pid));
       return { login: s.some((x) => x.argv.join(' ') === 'login status'), help: s.some((x) => x.argv[0] === '--help'), session: s.some((x) => x.tty) };
-    }, { timeout: 30_000 }).toEqual({ login: true, help: true, session: true });
+    }, { timeout: 45_000 }).toEqual({ login: true, help: true, session: true });
     keep({ beforeQuit: starts().map((s) => ({ ...s, alive: alive(s.pid) })) });
 
     const began = Date.now();
