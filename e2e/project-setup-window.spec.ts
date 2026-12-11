@@ -28,6 +28,10 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 9. a folder Claude Code has seen, never added to Tars, shows main's refusal with no way on (the Audit's L1 on PR 587),
  *    where the panel offers to add it to Tars and then its offers.
  * Once with the new interface and once with the classic shell.
+ * Ways 1 to 4 and 8 were the first run's, tested here on this panel until 2.0.8's first run replaced it with its own
+ * list, applied at the deploy (#888). They are tested with that window, in first-run-window.spec.ts: its ways 2 and 3
+ * (offered, nothing written before the yes), 12 (see it is what is written), 13 (chore/ci, main untouched, never
+ * pushed, and the window says so) and 7 (the CI's delivery is the orchestrator's first task).
  * Red on 71a90a4c3 (the frames, PR 586's channels and the first run, no window change): no offer is shown.
  * The artefact: values.json (each line read, git's state, each agent's mode), screenshots.
  */
@@ -60,73 +64,6 @@ function seed(home: string, newInterface: boolean, agents: unknown[], projects: 
 
 for (const newInterface of [true, false]) {
   const tag = newInterface ? 'new-' : 'classic-';
-
-  test(`the first run offers a ready project its CI and CLAUDE.md, written on a yes${newInterface ? ' (new interface)' : ''}`, async () => {
-    test.setTimeout(240_000);
-    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dorothy-e2e-setup-window-')));
-    const project = path.join(home, 'projects', 'harbor');
-    nodeProject(project, 'git@github.com:someone/harbor.git');
-    seed(home, newInterface, [], [project]);
-    const seen: Record<string, unknown> = { newInterface };
-    const errors: string[] = [];
-    const app = await launchSandboxed(electron, home, {
-      env: { NODE_ENV: 'development', DOROTHY_DEV_URL: DEV_URL, DOROTHY_API_PORT: apiPort(newInterface ? 31585 : 31586), DOROTHY_E2E: '1' },
-    });
-    try {
-      const page = await app.firstWindow();
-      listenForErrors(page, errors);
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(newInterface ? `${DEV_URL}/chats` : `${DEV_URL}/`, { waitUntil: 'domcontentloaded' });
-      await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 90_000 });
-      const panel = page.getByRole('region', { name: 'First run' });
-      await expect(panel).toBeVisible({ timeout: 60_000 });
-
-      // 1. Offered under the folder step.
-      const ci = panel.locator('[data-setup="ci"]');
-      const md = panel.locator('[data-setup="claude-md"]');
-      await expect(ci).toContainText('A CI workflow for GitHub: npm ci, npm run lint, npm run test on each pull request into main.', { timeout: 30_000 });
-      await expect(md).toContainText('A short CLAUDE.md');
-      await expect(panel).toContainText('New team, Options, Permissions');
-      seen.offered = [await ci.innerText(), await md.innerText()];
-      await stepShot(page, `${tag}1-offered`);
-
-      // 2. see it.
-      await ci.getByRole('button', { name: 'see it' }).click();
-      const preview = panel.locator('[data-setup-preview="ci"]');
-      await expect(preview).toContainText('pull_request:');
-      await expect(preview).toContainText('branches: [main]');
-      await stepShot(page, `${tag}2-see-it`);
-
-      // 3. The CI's yes.
-      await ci.getByRole('button', { name: 'add the CI workflow' }).click();
-      await expect(ci).toContainText('Committed .github/workflows/ci.yml on chore/ci, in .worktrees/chore/ci, not pushed', { timeout: 30_000 });
-      // 8.
-      await expect(ci).toContainText('Ask your orchestrator to deliver it as a pull request.');
-      seen.ci = await ci.innerText();
-      seen.git = {
-        head: git(project, 'rev-parse', '--abbrev-ref', 'HEAD'),
-        status: git(project, 'status', '--porcelain', '--untracked-files=no'),
-        ciBranch: git(project, 'rev-parse', '--verify', '-q', 'refs/heads/chore/ci') !== '',
-        upstream: git(project, 'for-each-ref', '--format=%(upstream)', 'refs/heads/chore/ci'),
-      };
-      expect(seen.git).toEqual({ head: 'main', status: '', ciBranch: true, upstream: '' });
-
-      // 4. The CLAUDE.md's yes.
-      await md.getByRole('button', { name: 'write CLAUDE.md' }).click();
-      await expect(md).toContainText('Wrote CLAUDE.md.', { timeout: 30_000 });
-      expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(true);
-      seen.claudeMd = await md.innerText();
-      await stepShot(page, `${tag}3-after-yes`);
-
-      // 7.
-      seen.errors = errors;
-      expect(errors).toEqual([]);
-    } finally {
-      recordValues(seen);
-      await app.close().catch(() => {});
-      removeHome(home);
-    }
-  });
 
   test(`a project added or opened on the Projects page is offered its setup, and its team takes one permission level${newInterface ? ' (new interface)' : ''}`, async () => {
     test.setTimeout(240_000);
