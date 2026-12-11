@@ -18,6 +18,7 @@ import { cliLaunchExit, reportHandledError } from '../services/error-reports/han
 import { noteCodexLaunch } from '../services/codex-sessions';
 import { piSessionWatch } from '../services/pi-sessions';
 import { ensureCodexProjectTrusted } from '../providers/codex-cli';
+import { ensureAgyProjectTrusted } from '../providers/agy-trust';
 import { slotEnv } from '../services/heavy-slot-cli';
 
 export { setAccountEnvResolver } from './account-env';
@@ -218,6 +219,8 @@ export function spawnAgentPty(opts: {
   // codex reports no turn through a hook: its session log does, and the one
   // this terminal's codex begins is the agent's (services/codex-sessions.ts).
   if (agentId && opts.binaryName === 'codex') codexLaunching(agentId, opts.cwd);
+  // agy asks whether to trust a folder it does not know and waits there (providers/agy-trust.ts).
+  if (agentId && opts.binaryName === 'agy') ensureAgyProjectTrusted(opts.cwd);
   // pi's, from the session file it writes in the agent's own folder (services/pi-sessions.ts).
   if (agentId && opts.binaryName === 'pi') piSessionWatch.noteLaunch(agentId);
   // And what it held goes when it does: a message queued for a terminal whose
