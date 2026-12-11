@@ -24,6 +24,7 @@ import { dialogOpen, dialogShown } from './agent-launch';
 import type * as pty from 'node-pty';
 import { cliStoppedIn, spawnAgentPty, agentShell, codexLaunching } from './agent-pty';
 import { ensureAgyProjectTrusted } from '../providers/agy-trust';
+import { onAgyModelRefused } from '../providers/agy-models';
 import { killPty } from './pty-kill';
 import { withPath, type DirectLaunch, type Launch } from '../platform';
 import { buildFullPath } from '../utils/path-builder';
@@ -412,6 +413,13 @@ export function appendAgentOutput(agent: AgentStatus, chunk: string): void {
   }
   markAgentsDirty();
 }
+
+// A launch that dropped a model agy's account does not run says so in the agent's output, which its panel and Logs
+// show (providers/agy-models.ts, BAC-701).
+onAgyModelRefused((agentId, sentence) => {
+  const agent = agents.get(agentId);
+  if (agent) appendAgentOutput(agent, `\r\n[Tars] ${sentence}.\r\n`);
+});
 
 interface AgentsFile {
   version: number;

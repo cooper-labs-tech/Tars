@@ -8,6 +8,7 @@ import { orchestratorMoved } from './chat-identity';
 import { launchSettings, changedLaunchSettings, restartForSettings, type RestartOutcome } from './agent-restart';
 import { assignRole, requestedRole } from './agent-role';
 import { planModeRefusal } from '../providers/plan-mode';
+import { agyModelRefusal } from '../providers/agy-models';
 import { skillsProblem } from '../utils/skill-name';
 import { handedFolderProblem } from '../utils/handed-folder';
 import type { AgentStatus, WorktreeConfig, AgentCharacter, AgentProvider, AgentPermissionMode, AgentEffort, AgentRole } from '../types';
@@ -106,6 +107,12 @@ export async function updateAgent(params: AgentUpdate, opts: AgentUpdateOptions 
   if (params.provider !== undefined || params.permissionMode !== undefined) {
     const noPlan = planModeRefusal(params.provider ?? agent.provider, params.permissionMode ?? agent.permissionMode);
     if (noPlan) return { success: false, error: noPlan };
+  }
+  // A model agy's account does not run would make agy exit at its next start: refused here, nothing saved, rather than
+  // dropped at that launch with the orchestrator who asked none the wiser (BAC-701, providers/agy-models.ts).
+  if (params.model && (params.provider ?? agent.provider) === 'antigravity') {
+    const refused = agyModelRefusal(params.model);
+    if (refused) return { success: false, error: `Not saved: ${refused.replace(/, so agy starts on its own choice$/, '')}.` };
   }
   let role: AgentRole | undefined;
   try {

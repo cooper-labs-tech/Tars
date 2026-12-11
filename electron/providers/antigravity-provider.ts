@@ -15,6 +15,7 @@ import type {
   HookConfig,
 } from './cli-provider';
 import { servedPathMatches, shellQuote } from './cli-provider';
+import { agyAccountModels, agyModelRefusal, noteAgyModelRefused } from './agy-models';
 
 /**
  * Google's Antigravity CLI (2.0.7): the binary `agy`, to run Google's models
@@ -53,11 +54,19 @@ export class AntigravityProvider implements CLIProvider {
     return appSettings.cliPaths?.antigravity || 'agy';
   }
 
+  /** The account's models, read before the command is built, which drops one the account does not run (agy-models.ts). */
+  async prepareLaunch(binaryPath: string): Promise<void> {
+    await agyAccountModels(binaryPath);
+  }
+
   buildInteractiveCommand(params: InteractiveCommandParams): string {
     let command = shellQuote(params.binaryPath);
     if (params.model) {
       if (!AGY_MODEL_ID.test(params.model)) throw new Error('Invalid model name');
-      command += ` --model ${shellQuote(params.model)}`;
+      // A model the account does not run makes agy exit at its start (measured on 1.5.28): agy's own choice instead.
+      const refused = agyModelRefusal(params.model);
+      if (refused) noteAgyModelRefused(params.agentId, refused);
+      else command += ` --model ${shellQuote(params.model)}`;
     }
     // Its mode; never `--effort` (getModels).
     const mode = agyModeArgs(params.permissionMode);
