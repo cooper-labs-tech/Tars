@@ -1748,8 +1748,8 @@ install header, and a
 name or value holding CR or LF is refused; the proxy skips a refused name again when it sends.
 
 **The upload** (`services/trace-upload.ts`). Opted-in sessions go to the back-office address the user sets, empty by
-default. Nothing goes before the user has read, in the window, what leaves the machine, with one session shown as it
-would be sent.
+default. Nothing goes until the user turns the one Share traces switch on, in the window (Traces, Upload); since the
+owner's decision of 01/12 the view shows no notice and no previewed session before that.
 - Every string is scrubbed first (`services/trace-scrub.ts`, whose header says what it catches and what it cannot):
   secrets, home paths (anyone's, with the user name in them), e-mail addresses, IP addresses, phone numbers and the
   names Tars knows. Each becomes a typed placeholder numbered within its session (`<SECRET_n>`, `<HOME_n>`,
@@ -1823,8 +1823,9 @@ would be sent.
   upload call, so one deleted while its batches land, or after a pass that failed half way, is owed its delete too. A
   new install, a whole deletion that went through, or an install that is gone forgets the deletes owed to the old one.
 
-**Training consent** (trace feature A5). Uploading is consent to storage, not to training. A second switch, "May be
-used to train models", stands beside sharing. What leaves, and who decides:
+**Training consent** (trace feature A5). There is no switch of its own: consent to training follows the one share
+switch (the owner's decision of 01/12), on with it and off with it, and each session records it as it stood while the
+session ran. What leaves, and who decides:
 - Each session carries `consent: { training }`, as the switch stood while it ran: off at any moment, false for good.
   Turned off while a session runs, the session goes again with false. A session recorded before the switch existed
   reads false.
