@@ -43,6 +43,11 @@
  *     The window is told each source as it ends (`progress`), and when the reading ended (`readAt`).
  * 20. An unknown account's conversations cannot be grouped: each carries its organisation uuid.
  * 21. (the Audit's nit) The parents of homes (`/Users`, `/home`) and `/root` pass the folder's guards.
+ * And from the Audit's third read (E.2, E.3), before the code:
+ * 22. A Claude Code conversation with no `session-owner` line goes on whatever account Tars picks: with more than one
+ *     Claude account it is `unknown`, like a conversation of an organisation Tars does not have.
+ * 23. An account whose `projects/` is a folder of its own (not the link to ~/.claude/projects) is never read: it is
+ *     a source of its own, and its conversations are that account's.
  * Pi's sessions: to measure first (PLAN.md section 10), their cases come with that measure.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -361,6 +366,30 @@ describe('codex conversations of the last 30 days', () => {
     const [c] = (await listRecentConversations(opts)).conversations;
     expect(c).toMatchObject({ provider: 'codex', id: ID(1), unreadable: expect.stringMatching(/line 1/) });
     expect(JSON.stringify(c)).not.toContain(SECRET);
+  });
+});
+
+describe('accounts (the Audit\'s E.2, E.3)', () => {
+  it('22. no session-owner line: null with one Claude account, unknown with two', async () => {
+    claudeTranscript(folder('a'), ID(1));
+    expect((await listRecentConversations(opts)).conversations[0].account).toBeNull();
+    const two = { ...opts, accounts: [...opts.accounts, { id: 'acct-0a1b2c', label: 'Work', organization: ORG_TWO }] };
+    expect((await listRecentConversations(two)).conversations[0]).toMatchObject({ account: 'unknown', organization: null });
+  });
+
+  it('23. an account\'s own projects folder is a source of its own, its conversations that account\'s', async () => {
+    const own = path.join(home, '.claude-accounts', 'acct-0a1b2c', 'projects');
+    const app = folder('a');
+    fs.mkdirSync(path.join(own, encodeProjectDirName(app)), { recursive: true });
+    const file = claudeTranscript(app, ID(2));
+    fs.renameSync(file, path.join(own, encodeProjectDirName(app), `${ID(2)}.jsonl`));
+    const r = await listRecentConversations({
+      ...opts,
+      accounts: [...opts.accounts, { id: 'acct-0a1b2c', label: 'Work', organization: ORG_TWO }],
+      claudeRoots: [{ accountId: 'acct-0a1b2c', label: 'Work', dir: own }],
+    });
+    expect(r.conversations).toEqual([expect.objectContaining({ id: ID(2), account: { id: 'acct-0a1b2c', label: 'Work' } })]);
+    expect(r.sources.find(s => s.key === 'claude:acct-0a1b2c')).toMatchObject({ state: 'read', count: 1 });
   });
 });
 

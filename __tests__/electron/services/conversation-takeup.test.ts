@@ -28,9 +28,20 @@
  * 12. One creation that throws stops the others, or is lost: `failed` with its sentence, the others made.
  * 13. (B.6) The first start trusts the listing: at the first start the conversation is checked again (open elsewhere, the
  *     folder's guards), and refused with why (freeToResume).
+ * And from the Audit's third read (E.3 and its smaller points), before the code:
+ * 14. Only Claude Code's file is found for "open elsewhere": a codex conversation's rollout (under CODEX_HOME/sessions)
+ *     and a Claude Code transcript in an account's own projects folder are found too (conversationFileOf).
+ * 15. On Windows the first start never applies the 10-minute rule: freeToResume refuses a conversation active in the
+ *     last 10 minutes when nobody can tell whether it is open.
+ * 16. A model Tars could not check (the catalogue empty) is passed silently: it is passed, and the answer says it
+ *     could not be checked.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { takeUpConversations, freeToResume, type TakeUpDeps, type TakeUpConfig } from '../../../electron/services/conversation-takeup';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { takeUpConversations, freeToResume, conversationFileOf, type TakeUpDeps, type TakeUpConfig } from '../../../electron/services/conversation-takeup';
+import { encodeProjectDirName } from '../../../electron/utils/resume-session';
 import type { RecentConversation } from '../../../electron/services/recent-conversations';
 
 const NOW = Date.parse('2026-12-11T12:00:00Z');
@@ -66,7 +77,7 @@ beforeEach(() => {
       return { id: `agent-${made.length}` };
     },
     newAgentMode: () => 'auto',
-    offersModel: (_provider, model) => model !== 'claude-retired-1',
+    offersModel: (_provider, model) => (model === 'claude-unknown-catalogue' ? null : model !== 'claude-retired-1'),
     codexHome: '/home/u/.codex',
     platform: 'darwin',
     now: () => NOW,
@@ -182,6 +193,15 @@ describe('taking up a conversation', () => {
   });
 });
 
+describe('a model Tars cannot check', () => {
+  it('16. passed, and said', async () => {
+    listed = [conv(1, { model: 'claude-unknown-catalogue' })];
+    const r = await take([`claude:${ID(1)}`]);
+    expect(made[0].model).toBe('claude-unknown-catalogue');
+    expect(r.results[0]).toMatchObject({ success: true, note: expect.stringMatching(/could not be checked/) });
+  });
+});
+
 describe('at the first start', () => {
   it('13. checked again: open elsewhere, or a folder that fails the guards now, refuses with why', async () => {
     const agent = { provider: 'claude' as const, sessionId: ID(1), projectPath: '/work/my-app' };
@@ -190,5 +210,37 @@ describe('at the first start', () => {
       .toMatchObject({ ok: false, reason: expect.stringMatching(/open in another terminal/) });
     expect(await freeToResume(agent, { openElsewhere: async () => false, folderProblem: () => 'it is now a link to the home folder', platform: 'darwin' }))
       .toMatchObject({ ok: false, reason: expect.stringContaining('link to the home folder') });
+  });
+
+  it('14. a codex conversation open elsewhere is refused at its first start, its rollout found', async () => {
+    const codex = { provider: 'codex' as const, sessionId: '019b0000-1111-7aaa-8bbb-222233334444', projectPath: '/work/api' };
+    expect(await freeToResume(codex, { openElsewhere: async () => true, folderProblem: () => null, platform: 'linux' }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/open in another terminal/) });
+  });
+
+  it('14. its file is found: a codex rollout under CODEX_HOME/sessions, a transcript in an account\'s own folder', () => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tars-takeup-file-')));
+    const codexHome = path.join(home, '.codex');
+    const day = path.join(codexHome, 'sessions', '2026', '12', '10');
+    fs.mkdirSync(day, { recursive: true });
+    const rollout = path.join(day, 'rollout-2026-12-10T10-00-00-019b0000-1111-7aaa-8bbb-222233334444.jsonl');
+    fs.writeFileSync(rollout, '{}\n');
+    const own = path.join(home, '.claude-accounts', 'acct-0a1b2c', 'projects');
+    fs.mkdirSync(path.join(own, encodeProjectDirName('/work/my-app')), { recursive: true });
+    const transcript = path.join(own, encodeProjectDirName('/work/my-app'), `${ID(1)}.jsonl`);
+    fs.writeFileSync(transcript, '{}\n');
+    const roots = [path.join(home, '.claude', 'projects'), own];
+    expect(conversationFileOf({ provider: 'codex', sessionId: '019b0000-1111-7aaa-8bbb-222233334444', projectPath: '/work/api' }, { codexHome, claudeRoots: roots })).toBe(rollout);
+    expect(conversationFileOf({ provider: 'claude', sessionId: ID(1), projectPath: '/work/my-app' }, { codexHome, claudeRoots: roots })).toBe(transcript);
+    expect(conversationFileOf({ provider: 'claude', sessionId: ID(2), projectPath: '/work/my-app' }, { codexHome, claudeRoots: roots })).toBeNull();
+  });
+
+  it('15. on Windows, active in the last 10 minutes and nobody can tell: refused at the first start too', async () => {
+    const agent = { provider: 'claude' as const, sessionId: ID(1), projectPath: 'C:\\work\\app' };
+    const now = Date.parse('2026-12-11T12:00:00Z');
+    const base = { openElsewhere: async () => null, folderProblem: () => null, platform: 'win32' as const, now: () => now };
+    expect(await freeToResume(agent, { ...base, lastActiveAt: async () => now - 5 * 60_000 }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/last 10 minutes/) });
+    expect(await freeToResume(agent, { ...base, lastActiveAt: async () => now - 60 * 60_000 })).toEqual({ ok: true });
   });
 });
