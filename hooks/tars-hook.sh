@@ -88,11 +88,14 @@ fi
 # posts name it (tars_auth's X-Tars-Cli-Pid, the registration's cli_pid) and
 # one started inside another agent's terminal does not pass for that
 # terminal's (BAC-668). From the hook's parent ($1): past a shell the CLI ran
-# the hook through, then up to the topmost process of the CLI, whose program
-# is named $2, which is the one the terminal started. Gemini 0.73.0 relaunches
+# the hook through, then one step up at most, to the parent when it too runs
+# the CLI (its program named $2) and is not a shell. Gemini 0.73.0 relaunches
 # itself into a child that runs the hooks through `bash -c` (measured
-# 2026-12-11): the hook's parent is that child, a grandchild of the terminal.
-# Never past a shell above the CLI. Digits or nothing.
+# 2026-12-11): the hook's parent is that child, a grandchild of the terminal,
+# and the step names the gemini the terminal started. Never two steps: a gemini
+# that gemini's shell tool execs (bash 5 execs a command's last word) is that
+# child's own child, and would climb to the terminal's (the Audit on #894).
+# Digits or nothing.
 tars_proc_parent() {
   if [ -r "/proc/$1/stat" ]; then
     # After the name in parentheses, which may hold spaces: the state, then the parent.
@@ -132,12 +135,9 @@ tars_cli_pid_of() {
     up=$(tars_proc_parent "$pid")
     [[ "$up" =~ ^[0-9]+$ ]] && pid=$up
   fi
-  while tars_proc_runs "$pid" "$name"; do
+  if tars_proc_runs "$pid" "$name"; then
     up=$(tars_proc_parent "$pid")
-    [[ "$up" =~ ^[0-9]+$ ]] || break
-    tars_proc_is_shell "$up" && break
-    tars_proc_runs "$up" "$name" || break
-    pid=$up
-  done
+    if [[ "$up" =~ ^[0-9]+$ ]] && ! tars_proc_is_shell "$up" && tars_proc_runs "$up" "$name"; then pid=$up; fi
+  fi
   printf '%s' "$pid"
 }

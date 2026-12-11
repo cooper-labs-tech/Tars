@@ -172,9 +172,11 @@ const runs = (proc, name) => !!proc && proc.words.some((w) => [name, `${name}.js
 
 /**
  * tars-hook.sh's tars_cli_pid_of: the CLI a hook runs under, for a CLI that sets no CLAUDE_PID (BAC-668). From the
- * hook's parent, past a shell the CLI ran it through, up to the topmost process of the CLI named `name`, which is the
- * one its terminal started: gemini 0.73.0 relaunches itself into a child that runs the hooks (measured 2026-12-11).
- * Never past a shell above the CLI. On Windows, '': gemini runs its hooks through PowerShell, whose parent Node cannot
+ * hook's parent, past a shell the CLI ran it through, then one step up at most, to the parent when it too runs the CLI
+ * named `name` and is not a shell: gemini 0.73.0 relaunches itself into a child that runs the hooks (measured
+ * 2026-12-11), and the step names the one its terminal started. Never two steps: a gemini that gemini's shell tool
+ * execs (bash 5 execs a command's last word) is that child's own child, and would climb to the terminal's (the Audit
+ * on #894). On Windows, '': gemini runs its hooks through PowerShell, whose parent Node cannot
  * read without starting another PowerShell, and the route reads no parent there either (core/terminal-cli.ts).
  */
 export function cliPidOf(parentPid, name, platform = process.platform) {
@@ -185,11 +187,9 @@ export function cliPidOf(parentPid, name, platform = process.platform) {
     pid = proc.parent;
     proc = processOf(pid);
   }
-  while (runs(proc, name) && /^[0-9]+$/.test(proc.parent)) {
+  if (runs(proc, name) && /^[0-9]+$/.test(proc.parent)) {
     const up = processOf(proc.parent);
-    if (isShell(up) || !runs(up, name)) break;
-    pid = proc.parent;
-    proc = up;
+    if (!isShell(up) && runs(up, name)) pid = proc.parent;
   }
   return pid;
 }

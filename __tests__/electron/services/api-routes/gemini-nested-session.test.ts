@@ -34,6 +34,10 @@ import { spawn } from 'node:child_process';
  * G5. The same when gemini was told not to relaunch (GEMINI_CLI_NO_RELAUNCH set by the user): the CLI is the hook's
  *     parent, the terminal's child.
  * G6. The same when the hook runs through a shell that stays (a compound command): the shell is named.
+ * G7. (The Audit on #894, 3c31ee836a.) A gemini the terminal's gemini starts through its shell tool, which bash 5 (and
+ *     any bash on `exec`) execs, is a direct child of the terminal gemini's relaunched child, and inherits its
+ *     GEMINI_CLI_NO_RELAUNCH: a walk up through every gemini names the terminal's, and the nested SessionStart takes
+ *     the session. The walk climbs one step at most, the relaunch's: the nested gemini names the relaunched child.
  */
 
 vi.mock('electron', () => ({ app: { getPath: () => '/Users/test', getAppPath: () => process.cwd() }, BrowserWindow: vi.fn() }));
@@ -66,7 +70,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-nested-'));
 /**
  * The stand-in, a node script named `gemini` as npm installs it: without GEMINI_CLI_NO_RELAUNCH it relaunches itself
  * into a child with it set, as gemini 0.73.0 does; the child runs the hook command it is given as `bash -c`, with the
- * event on stdin, as gemini's HookRunner does on macOS and Linux. `STAY_SHELL=1` makes that command compound. It
+ * event on stdin, as gemini's HookRunner does on macOS and Linux. `STAY_SHELL=1` makes that command compound.
+ * `NESTED=1` makes the child start, instead, through `bash -c 'exec gemini ...'` as its shell tool would, a nested
+ * gemini that runs the hook itself (it inherits GEMINI_CLI_NO_RELAUNCH) and exits once it has. It
  * then says HOOK-DONE and stays alive until the test releases it: a real gemini is alive while its hooks post, and the
  * route reads the named process's parent then.
  */
@@ -79,9 +85,13 @@ if (!process.env.GEMINI_CLI_NO_RELAUNCH) {
   child.on('close', (code) => process.exit(code ?? 1));
 } else {
   const [command, payload] = args;
-  const hook = spawn('bash', ['-c', process.env.STAY_SHELL === '1' ? command + '; true' : command], { stdio: ['pipe', 'ignore', 'inherit'] });
-  hook.stdin.end(payload);
+  const nests = process.env.NESTED === '1';
+  const line = nests ? 'exec "$NESTED_GEMINI" "$NESTED_COMMAND" "$NESTED_PAYLOAD"' : process.env.STAY_SHELL === '1' ? command + '; true' : command;
+  const env = nests ? { ...process.env, NESTED: 'inner', NESTED_GEMINI: __filename, NESTED_COMMAND: command, NESTED_PAYLOAD: payload } : process.env;
+  const hook = spawn('bash', ['-c', line], { stdio: ['pipe', 'ignore', 'inherit'], env });
+  hook.stdin.end(nests ? '' : payload);
   hook.on('close', (code) => {
+    if (process.env.NESTED === 'inner') process.exit(code ?? 1);
     process.stdout.write('HOOK-DONE ' + code + '\\n');
     const fs = require('fs');
     const until = Date.now() + 60000;
@@ -251,5 +261,12 @@ describe.each(runners.map((r) => [r.name, r] as const))('a gemini in an agent\'s
     const a = agent(process.pid, { status: 'idle' });
     await hookThenRoute(routes(), runner, 'session-start', hookEnv({ STAY_SHELL: '1' }));
     expect(a.currentSessionId).toBe(SESSION);
+  }, 60_000);
+
+  it('G7. a gemini the terminal\'s own gemini execs (its shell tool, under bash 5) does not take the session', async () => {
+    const a = agent(process.pid, { currentSessionId: OWN, resumableSessionId: OWN });
+    const answer = await hookThenRoute(routes(), runner, 'session-start', hookEnv({ NESTED: '1' }));
+    expect(a.currentSessionId, JSON.stringify(answer)).toBe(OWN);
+    expect(answer).toMatchObject({ stale: true });
   }, 60_000);
 });
