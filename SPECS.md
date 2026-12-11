@@ -66,7 +66,7 @@ orchestrator agent's CLI
 - **Model list and prices come from models.dev, not from the source.** A model released today is selectable after the next 6-hour refresh, with no release.
 - **Memory is federated and provider-agnostic.** Six sources behind one hub, delivered two ways: a bundled MCP server every provider registers, and prompt injection for the CLIs with no session hook.
 - **Tars has no scheduler.** Cron jobs, the task board and long-running automation live in the user's Hermes gateway; Tars is a client and exposes an inbound webhook.
-- **Nothing is ever pushed upstream.** The repository lives at `cooper-labs-tech/Tars` (moved from `JeanBrasse/Tars` on 2026-10-07; the old URLs redirect); `GITHUB_REPO` in `electron/constants/index.ts` points there so an upstream build can never be offered as an update to a fork install.
+- **Nothing is ever pushed upstream.** The repository lives at `usetars/tars` (moved from `JeanBrasse/Tars` to `cooper-labs-tech/Tars` on 2026-10-07, then to `usetars/tars` on 2026-12-10; the old URLs redirect); `GITHUB_REPO` in `electron/constants/index.ts` points there so an upstream build can never be offered as an update to a fork install.
 
 ---
 
@@ -1202,7 +1202,7 @@ The token is kept in `~/.tars-private/sentry-token` (`0600`), not in `app-settin
 | MCP servers | each `mcp-*` bundled by its own esbuild from `src/index.ts`, `mcp-shared/` included (`tsc` only checks the types), shipped as `extraResources` filtered to `package.json` + `dist/bundle.js` |
 | asarUnpack | `out/`, `hooks/`, `electron/resources/`, `better-sqlite3`, `node-pty` |
 | Target | macOS dmg + zip, hardened runtime, `build/entitlements.mac.plist`, signed with a Developer ID Application identity, notarized and stapled, the app and the dmg, by `npm run release` (`scripts/mac-signing.mjs`), which publishes nothing a quarantined copy fails and refuses to build without the identity and the notary credentials. Windows x64: a per-user NSIS installer (`Tars-Setup-<version>.exe`, no elevation, `%LOCALAPPDATA%\Programs\tars`) and a zip, icon `build/icon.ico` drawn from `public/icon.svg` by `scripts/make-app-ico.mjs`, not signed, built on Windows by `npm run release:win` (`scripts/release-win.mjs`) |
-| Updates | `electron-updater` against `cooper-labs-tech/Tars` releases, on both platforms: one release carries `latest-mac.yml` and the macOS files, then `latest.yml` and the Windows files, added to it by `npm run release:win` |
+| Updates | `electron-updater` against `usetars/tars` releases, on both platforms: one release carries `latest-mac.yml` and the macOS files, then `latest.yml` and the Windows files, added to it by `npm run release:win` |
 | Electron | 44.10 (Node 24.22.1, ABI 149, Chromium 152; 2.0.6, for the 20/10 Node security release). Its `LSMinimumSystemVersion` is 13.0, so the app needs macOS 13 or later; on Windows, 10 or later |
 | Node | ≥22.12, Electron's own floor; `.nvmrc` pins 22 |
 

@@ -537,7 +537,7 @@ directories are uploaded with the run (`playwright-report-windows`, `e2e-runs-wi
 
 **It runs, and it is the only check made on Linux.** Measured on 2026-09-17, it had never run:
 Actions stay off on a fork until somebody enables them. They are on now, and
-`gh api repos/cooper-labs-tech/Tars/actions/runs` answered `total_count: 87` on 2026-09-24. Its result is
+`gh api repos/usetars/tars/actions/runs` answered `total_count: 87` on 2026-09-24. Its result is
 part of every gate, because the code stays Linux compatible (JeanBrasse, 2026-09-24): a test that
 passes on your Mac and fails there is a finding, not noise.
 
@@ -781,13 +781,13 @@ checked against the team's requirement, which the next signed build satisfies (t
 
 ### The two update paths
 
-Two independent code paths check for updates. **Both point at `cooper-labs-tech/Tars`**, and each
+Two independent code paths check for updates. **Both point at `usetars/tars`**, and each
 reads its own setting, so they agree only as long as both are kept in step:
 
 | path | target | source |
 |---|---|---|
-| `electron-updater` (`latest-mac.yml`) | `cooper-labs-tech/Tars` | `package.json` → `build.publish` |
-| GitHub-API fallback | `cooper-labs-tech/Tars` | `electron/constants/index.ts` → `GITHUB_REPO` |
+| `electron-updater` (`latest-mac.yml`) | `usetars/tars` | `package.json` → `build.publish` |
+| GitHub-API fallback | `usetars/tars` | `electron/constants/index.ts` → `GITHUB_REPO` |
 
 `electron/services/update-checker.ts` sets `autoDownload = false` and
 `autoInstallOnAppQuit = true`, calls `autoUpdater.checkForUpdates()`, and **only** on throw
@@ -799,6 +799,18 @@ A release published to a repository that one of the two does not name is invisib
 path, so a change to either setting changes the other with it. The comment on `GITHUB_REPO` explains why it is
 not the upstream: pointing it at `Charlie85270/Dorothy` offered upstream builds as updates to
 fork installs, which overwrote them. Nothing is ever pushed upstream.
+
+**Installs older than the last move follow GitHub's redirects.** The repository was
+`JeanBrasse/Tars` until 2026-10-07, then `cooper-labs-tech/Tars` until 2026-12-10, then `usetars/tars`. An
+installed app keeps the address it was built with, in `app-update.yml` and in `GITHUB_REPO`, and
+GitHub answers the old one with a redirect to the new: `releases.atom`, `latest-mac.yml`,
+`releases/latest`, the assets and `api.github.com/repos/<owner>/Tars/releases/latest` all
+followed it, measured on 2026-10-07 for the first move; after the second, on 2026-12-11,
+the same API route under `cooper-labs-tech` answered a 301 that ends on v2.0.6. So `JeanBrasse` and `cooper-labs-tech`
+are never renamed or deleted, and no repository named `Tars` is ever created under either:
+the redirects would stop, or lead to that repository, which an old install would then take for
+its updates. `__tests__/repository-spelling.test.ts` keeps the two settings, the landing, the
+app's links and the documents' links and commands on one spelling.
 
 **Windows reads the same two.** `electron-updater` reads `latest.yml` from the repository of
 `build.publish`, which electron-builder bakes into `resources\app-update.yml` (`build.win` has
