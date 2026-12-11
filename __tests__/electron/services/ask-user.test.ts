@@ -49,6 +49,9 @@ import { hasPosixModes } from '../../setup/platform-limits';
  *     dropped ("no session running") instead of waking that chat with it, within the chats' limit.
  * 18. (GATE-2.0.0-BULLETS 2, the Low L2 of #394's gate, shown to bite by its mutant H6) A project with only Main
  *     heads the orchestrator's question with "[tars #1 Main]", which 1.9.7 never did.
+ * 19. (the Audit's L1 on #881, before the code, 2026-12-11) An answer held for an agy orchestrator's turn (agy's
+ *     dialogs are not seen, so nothing goes into its turn) is receipted "Passed to X.", as if it went in: the receipt
+ *     must say it goes in when the turn ends; and it must go in then.
  */
 
 /** What runs in the terminals spawned next: claude's version, or `bash` at its prompt. */
@@ -342,6 +345,24 @@ describe('an answer that waited, and never went in', () => {
     expect(q.openQuestionOf('a1')).toBeDefined();
     expect(notices().at(-1)).toMatch(/not delivered/i);
   }, 20_000);
+});
+
+describe('an answer held for an agy orchestrator\'s turn', () => {
+  it('19. is receipted as waiting for the turn\'s end, and goes in then', async () => {
+    const asker = agent('a1', 'Asker');
+    // agy, at work: nothing goes into its turn (core/end-of-turn.ts typedOnlyAtRest).
+    asker.provider = 'antigravity';
+    await q.askUser({ agentId: 'a1', question: 'Which database?' }, T0);
+
+    await answer('Use the staging database.', T0 + 1000);
+    await settle();
+    expect(notices().at(-1)).toBe('Passed to Asker: it goes in when its turn ends.');
+    expect(all('a1')).not.toContain('staging database');
+
+    asker.status = 'idle';
+    await settle();
+    expect(all('a1')).toContain('staging database');
+  });
 });
 
 describe('a question left unanswered', () => {

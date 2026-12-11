@@ -457,8 +457,10 @@ export async function sendToSuperAgentFromSlack(
             const superAgentInstructionsPath = getSuperAgentInstructionsPath();
             return fs.existsSync(superAgentInstructionsPath) ? superAgentInstructionsPath : undefined;
           },
-          reply: outcome => {
+          reply: (outcome, detail) => {
             if (outcome === 'no-terminal') return say(':x: Failed to connect to Super Agent terminal.');
+            // Held for an agy turn (pty-manager.ts setRestOnlyProbe): said, rather than "processing" while it waits.
+            if (outcome === 'typed' && detail?.heldBy === 'turn') return say(':crown: Super Agent got it: it goes in when its turn ends.');
             if (outcome === 'typed') return say(':crown: Super Agent is processing...');
             return say(':crown: Super Agent is processing your request...');
           },

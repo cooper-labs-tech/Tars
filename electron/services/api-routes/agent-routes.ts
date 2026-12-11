@@ -16,7 +16,7 @@ import { recordLaunched } from '../agent-inbox-recorder';
 import { spawnAgentPty, cliRunningIn } from '../../core/agent-pty';
 import { killPty } from '../../core/pty-kill';
 import { removeAgent } from '../../core/agent-remove';
-import { hasEndOfTurn } from '../../core/end-of-turn';
+import { hasEndOfTurn, typedOnlyAtRest } from '../../core/end-of-turn';
 import { agentStatusOnExit, isQuitting } from '../../core/quit-state';
 import { clearStop, noteRestartAfterStop, stopAgent, stopReasonOf } from '../../core/agent-stop';
 import { diskRefusal, freeSpace } from '../../core/disk-space';
@@ -1521,17 +1521,6 @@ export interface DispatchOpts {
    * queued behind a task that waits for it (the Audit's H-A on 9d9a7ad9).
    */
   task?: boolean;
-}
-
-/**
- * A CLI whose dialogs Tars cannot see yet is typed into only at rest (the Audit's M1 on #871): agy's permission and
- * trust dialogs are drawn for a signed-in account only, so they are not measured, and dialogOnScreen
- * (core/terminal-mirror.ts) does not know them. A message typed into a turn while one is drawn could answer it for
- * the user. So whatever is sent to an agy agent at work waits for its turn's end, `auto` taken as `queue`, until those
- * dialogs are measured in a signed-in session and recognised.
- */
-function typedOnlyAtRest(agent: Pick<AgentStatus, 'provider'>): boolean {
-  return agent.provider === 'antigravity';
 }
 
 export async function performDispatch(

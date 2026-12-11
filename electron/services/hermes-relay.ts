@@ -354,8 +354,9 @@ async function handle(reply: PluginReply, now: number): Promise<void> {
  * 2026-10-05): one short line, never a reaction; when the message waits,
  * what for.
  */
-export function receiptFor(name: string, heldBy?: 'dialog' | 'draft'): string {
+export function receiptFor(name: string, heldBy?: 'dialog' | 'turn' | 'draft'): string {
   if (heldBy === 'dialog') return `Passed to ${name}: it waits for the permission or question its CLI shows to be answered.`;
+  if (heldBy === 'turn') return `Passed to ${name}: it goes in when its turn ends.`;
   if (heldBy === 'draft') return `Passed to ${name}: it waits for what is typed in its terminal to be sent or cleared.`;
   return `Passed to ${name}.`;
 }
