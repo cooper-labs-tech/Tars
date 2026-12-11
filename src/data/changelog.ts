@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'The window that opens with Tars\'s .dmg on macOS now has Tars\'s dark background, with an arrow from Tars to Applications, instead of a grey window with a dashed arrow.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
