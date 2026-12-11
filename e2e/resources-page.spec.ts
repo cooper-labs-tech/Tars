@@ -107,7 +107,8 @@ for (const newInterface of [false, true]) {
         const value = (await card(caption).locator('[data-value]').innerText()).trim();
         seen.cards = { ...(seen.cards as Record<string, string> | undefined), [caption]: value };
         if (!hasSlot) expect(value).toBe('not read');
-        else expect(value).toMatch(/^(not read|\d+(\.\d)? (MB|GB)|\d+\.\d)$/);
+        // A machine without swap reads 0 B (pc-run's Linux VM, 10/12): a reading, not a failure to read.
+        else expect(value).toMatch(/^(not read|0 B|\d+(\.\d)? (MB|GB)|\d+\.\d)$/);
       }
       // 6. The slot, as its backend gives it, or said unreadable.
       const slot = where.getByRole('region', { name: 'The slot' });

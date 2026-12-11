@@ -621,12 +621,38 @@ const RENDERING_ARGS = ['--lang=fr-FR', ...(onWindows ? ['--disable-lcd-text'] :
  * given: Tars is one instance per profile (core/desktop-lifecycle.ts), so a
  * spec that runs two Tars on one home gives the second a profile of its own.
  */
+/**
+ * Where a program that follows XDG keeps its cache, configuration and data: the sandbox's, whatever the runner's
+ * environment says. On Linux, Electron puts its `cache` folder at XDG_CACHE_HOME. A runner that sets it (pc-run's
+ * test VM points it at its shared cache) had every launch refused below, that folder being outside the sandbox: 327
+ * specs of 327 on 10/12. macOS reads none of these, and Windows is left as it was.
+ */
+const sandboxXdg = (home) => (onWindows ? {} : {
+  XDG_CACHE_HOME: path.join(home, '.cache'),
+  XDG_CONFIG_HOME: path.join(home, '.config'),
+  XDG_DATA_HOME: path.join(home, '.local', 'share'),
+});
+
+/**
+ * The git identity of what the app itself commits in a sandbox, a worktree's uncommitted work saved before the
+ * worktree goes. macOS derives one from the machine's name; a Linux machine whose name has no domain gives none, and
+ * that commit fails ("Author identity unknown", pc-run's test VM on 10/12). The app runs git through safe-git, which
+ * hands git HOME and XDG_CONFIG_HOME and no GIT_AUTHOR_* or GIT_COMMITTER_* (electron/utils/safe-git.ts, PASSED): an
+ * identity in the environment never reached that commit (pc-run, 11/12). So it is where git looks under HOME, the
+ * sandbox's ~/.gitconfig, unless the spec wrote one. A repository's own user.name and user.email still win.
+ */
+function writeSandboxGitIdentity(home) {
+  const file = path.join(home, '.gitconfig');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, '[user]\n\tname = Tars E2E\n\temail = e2e@tars.invalid\n');
+}
+
 export async function launchSandboxed(electron, sandboxHome, { env = {}, profile = 'electron-profile', ...options } = {}) {
+  writeSandboxGitIdentity(sandboxHome);
   const app = await electron.launch({
     ...options,
     // A packed app (executablePath, e2e/sandbox-build.packed.spec.ts) runs its own code: no '.' to name it.
     args: [...(options.executablePath ? [] : ['.']), `--user-data-dir=${path.join(sandboxHome, profile)}`, ...RENDERING_ARGS],
-    env: withSandboxPath({ ...inheritable(process.env), PATH: sandboxPath(sandboxHome), DOROTHY_TAILSCALE_BIN: writeFakeTailscale(sandboxHome), ...env, ...windowsHome(sandboxHome), HOME: sandboxHome, CFFIXED_USER_HOME: sandboxHome }, env),
+    env: withSandboxPath({ ...inheritable(process.env), ...sandboxXdg(sandboxHome), PATH: sandboxPath(sandboxHome), DOROTHY_TAILSCALE_BIN: writeFakeTailscale(sandboxHome), ...env, ...windowsHome(sandboxHome), HOME: sandboxHome, CFFIXED_USER_HOME: sandboxHome }, env),
   });
   // What the app inherited, checked the way its folders are below: a run
   // started by an agent inside Tars carries that agent's CLAUDE_MGR_API_URL
