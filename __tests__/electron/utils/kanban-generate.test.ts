@@ -4,6 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { CMD_SHIM_NODE, SH_SHIM, pinPlatform } from '../providers/win-fake-disk';
+// The commands go through held-exec (BAC-670): read here as the exec and execFile calls this file mocks.
+vi.mock('../../../electron/core/held-exec', async () => (await import('../../setup/held-exec-through-child-process')).heldThroughChildProcess());
 
 /**
  * Kanban "generate task": a one-shot `claude -p` that turns a request into a

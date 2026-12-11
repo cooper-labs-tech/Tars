@@ -4,6 +4,8 @@ import * as path from 'path';
 import * as os from 'os';
 
 import { CMD_SHIM_NODE, GCLOUD_CMD, SH_SHIM, pinPlatform } from '../providers/win-fake-disk';
+// The commands go through held-exec (BAC-670): read here as the exec and execFile calls this file mocks.
+vi.mock('../../../electron/core/held-exec', async () => (await import('../../setup/held-exec-through-child-process')).heldThroughChildProcess());
 
 /**
  * Settings > Google Workspace: finding gws and gcloud, `gws auth status`, and
