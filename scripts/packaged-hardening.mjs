@@ -4,7 +4,9 @@
  * manifest of the unpacked files (scripts/unpacked-manifest.cjs); then it starts the app as itself, as a user does, on a
  * throwaway HOME, and waits for its API: the app's own start check (core/packaged-guard.ts) then runs on the signed
  * files, which a start as Node never does (the Audit's M1 on #864). A release whose fuses or
- * integrity differ from what Tars ships is refused (scripts/release.mjs, step 3c). A check that cannot run is a
+ * integrity differ from what Tars ships is refused (scripts/release.mjs, step 3c). And the native code the app carries:
+ * better-sqlite3 and node-pty alone (scripts/native-binaries.mjs), since under library validation the release signs every
+ * binary of the bundle with Tars's Team ID, and any other would load in a Tars run as Node unnoticed. A check that cannot run is a
  * failure, never a pass. Its failures: __tests__/scripts/packaged-hardening.test.ts.
  *
  * usage: node scripts/packaged-hardening.mjs verify <Tars.app>
@@ -18,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALLOWED_NATIVE, nativeBinaries } from './native-binaries.mjs';
 
 /** What Tars ships (package.json build.electronFuses), by FuseV1Options name. */
 export const EXPECTED_FUSES = {
@@ -67,6 +70,17 @@ export function anchorProblems(plistText, manifestBytes) {
   if (manifestBytes == null) return ['the app has no manifest of the unpacked files'];
   if (createHash('sha256').update(manifestBytes).digest('hex') !== anchor) return ['the manifest of the unpacked files is not the one Info.plist names'];
   return [];
+}
+
+/** The packages that carry native code in the app (nativeBinaries), against the two Tars loads. */
+export function nativeProblems(packages) {
+  const problems = [];
+  const foreign = packages.filter((p) => !ALLOWED_NATIVE.includes(p));
+  if (foreign.length) problems.push(`native code Tars does not load ships: ${foreign.join(', ')}`);
+  for (const name of ALLOWED_NATIVE) {
+    if (!packages.includes(name)) problems.push(`${name} carries no native code in the app: Tars cannot run without it`);
+  }
+  return problems;
 }
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -129,6 +143,7 @@ export async function verifyHardening({
   readPlist = (file) => readFileSync(file, 'utf8'),
   readManifest = (file) => readFileSync(file),
   startApp = (path) => startAsItself(path),
+  readNative = (path) => nativeBinaries(path),
   log = () => {},
 }) {
   const failures = [];
@@ -152,6 +167,13 @@ export async function verifyHardening({
     else passed.push('Info.plist names the manifest of the unpacked files');
   } catch (err) {
     failures.push(`could not read Info.plist: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const problems = nativeProblems(readNative(app));
+    if (problems.length) failures.push(...problems);
+    else passed.push(`native code from ${ALLOWED_NATIVE.join(' and ')} alone`);
+  } catch (err) {
+    failures.push(`could not read the app's native code: ${err instanceof Error ? err.message : String(err)}`);
   }
   try {
     const started = await startApp(app);

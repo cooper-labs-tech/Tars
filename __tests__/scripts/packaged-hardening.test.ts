@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { createHash } from 'crypto';
-import { EXPECTED_FUSES, anchorProblems, fusesProblems, integrityProblems, verifyHardening } from '../../scripts/packaged-hardening.mjs';
+import { EXPECTED_FUSES, anchorProblems, fusesProblems, integrityProblems, nativeProblems, verifyHardening } from '../../scripts/packaged-hardening.mjs';
+import { minimatch } from 'minimatch';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const manifestTools = require('../../scripts/unpacked-manifest.cjs') as {
   packedFiles: (resources: string, build: Record<string, unknown>, platform?: string) => Map<string, string>;
@@ -35,10 +36,21 @@ const manifestTools = require('../../scripts/unpacked-manifest.cjs') as {
  *     (sealed by the app's, checked at load by library validation). On Windows and Linux they stay in the manifest.
  * G9. The release gate never starts the signed app as itself (only as Node, where the guard does not run), so an app
  *     that would quit at start is published; or a start that cannot be tried passes.
+ * And from the Audit's review of #729 (11/12), its two pieces not on main, written before the code:
+ * G10. A package other than better-sqlite3 and node-pty carries native code in the built app (a new dependency's
+ *     prebuilt binary, sharp's libvips, next's swc) and the gate passes: under library validation the release signs
+ *     every binary with Tars's Team ID, so it would load in a Tars run as Node unnoticed. Or one of the two is missing
+ *     and it passes, or the app's files cannot be read and it passes.
+ * G11. The build packs the native code only Tars's build scripts use: sharp (scripts/sandbox-icon.mjs) and its
+ *     @img/sharp-* binaries, and next's swc compiler. "!node_modules/@next/swc*" names the folder, not its files, so
+ *     2.0.6 shipped next-swc.darwin-arm64.node, and sharp's .node and libvips beside it (read in /Applications/Tars.app
+ *     on 11/12). G10 would refuse every release until they are out. The negations below, one matching the files inside
+ *     each package, are #729's, measured there on a packed build (QA's pack-2: better-sqlite3 and node-pty alone).
  * (A first version hashed the project's files before packing; the first pack refused it: smart unpack had taken out
  * @img/sharp-*, which no rule of the project names. G4 to G6 replace its cases.)
  */
 
+const TWO = ['better-sqlite3', 'node-pty'];
 const ENABLE = 49;
 const DISABLE = 48;
 const wire = (overrides: Record<number, number> = {}) => {
@@ -97,11 +109,11 @@ describe('G3. a tool that cannot run fails the gate', () => {
   it('all as shipped: passes', async () => {
     const manifest = Buffer.from('{"version":1,"files":{}}\n');
     const anchor = `<key>TarsUnpackedManifestSHA256</key><string>${createHash('sha256').update(manifest).digest('hex')}</string>`;
-    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest, startApp: async () => ({ reachedApi: true, ms: 1 }) });
+    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest, startApp: async () => ({ reachedApi: true, ms: 1 }), readNative: () => TWO });
     expect(r).toMatchObject({ ok: true, failures: [] });
   });
   it('a manifest Info.plist does not name fails the gate (sharpened after the mutation bench: h7 survived)', async () => {
-    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64))), readManifest: () => Buffer.from('{}'), startApp: async () => ({ reachedApi: true, ms: 1 }) });
+    const r = await verifyHardening({ app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64))), readManifest: () => Buffer.from('{}'), startApp: async () => ({ reachedApi: true, ms: 1 }), readNative: () => TWO });
     expect(r.ok).toBe(false);
     expect(r.failures).toEqual(['Info.plist names no manifest of the unpacked files']);
   });
@@ -186,7 +198,7 @@ describe('G8. Mach-O files on macOS', () => {
 describe('G9. the gate starts the app as itself', () => {
   const manifest = Buffer.from('{"version":1,"files":{}}\n');
   const anchor = `<key>TarsUnpackedManifestSHA256</key><string>${createHash('sha256').update(manifest).digest('hex')}</string>`;
-  const shipped = { app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest };
+  const shipped = { app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor), readManifest: () => manifest, readNative: () => TWO };
   it('an app that quits at start fails the gate, saying why', async () => {
     const r = await verifyHardening({ ...shipped, startApp: async () => ({ reachedApi: false, why: 'it quit: changed: app.asar.unpacked/hooks/a.sh' }) });
     expect(r.ok).toBe(false);
@@ -201,5 +213,72 @@ describe('G9. the gate starts the app as itself', () => {
     const r = await verifyHardening({ ...shipped, startApp: async () => ({ reachedApi: true, ms: 4200 }) });
     expect(r).toMatchObject({ ok: true, failures: [] });
     expect(r.passed.join(' ')).toMatch(/reached its API/);
+  });
+});
+
+describe('G10. the native code the built app carries', () => {
+  it('only better-sqlite3 and node-pty: nothing to say', () => {
+    expect(nativeProblems(TWO)).toEqual([]);
+  });
+  it('a third package is named, and fails the gate', async () => {
+    expect(nativeProblems(['@img/sharp-darwin-arm64', 'better-sqlite3', 'node-pty'])).toEqual(['native code Tars does not load ships: @img/sharp-darwin-arm64']);
+    const manifest = Buffer.from('{"version":1,"files":{}}\n');
+    const anchor = `<key>TarsUnpackedManifestSHA256</key><string>${createHash('sha256').update(manifest).digest('hex')}</string>`;
+    const r = await verifyHardening({
+      app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => plist(integrity('SHA256', 'b'.repeat(64)) + anchor),
+      readManifest: () => manifest, startApp: async () => ({ reachedApi: true, ms: 1 }), readNative: () => [...TWO, 'some-tool'],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.failures).toEqual(['native code Tars does not load ships: some-tool']);
+  });
+  it('one of the two missing fails', () => {
+    expect(nativeProblems(['node-pty'])).toEqual(['better-sqlite3 carries no native code in the app: Tars cannot run without it']);
+    expect(nativeProblems([])).toHaveLength(2);
+  });
+  it('an app whose files cannot be read fails the gate', async () => {
+    const r = await verifyHardening({
+      app: '/x/Tars.app', readFuses: async () => wire(), readPlist: () => { throw new Error('ENOENT'); },
+      startApp: async () => ({ reachedApi: true, ms: 1 }), readNative: () => { throw new Error('ENOENT: app.asar'); },
+    });
+    expect(r.failures.join(' ')).toMatch(/could not read the app's native code: ENOENT: app\.asar/);
+  });
+  it('the real reading is the default: a folder that is no app fails, not passes', async () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'no-app-'));
+    try {
+      const r = await verifyHardening({ app: path.join(empty, 'Tars.app'), readFuses: async () => wire(), readPlist: () => '', startApp: async () => ({ reachedApi: true, ms: 1 }) });
+      expect(r.failures.some(f => /native|better-sqlite3/.test(f))).toBe(true);
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('G11. what the build packs of node_modules', () => {
+  const files = (JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as { build: { files: string[] } }).build.files;
+  /** electron-builder's rule: the last pattern that matches a path decides, a negated one leaving it out. */
+  const packed = (file: string) => {
+    let inside = false;
+    for (const pattern of files) {
+      const negated = pattern.startsWith('!');
+      if (minimatch(file, negated ? pattern.slice(1) : pattern, { dot: true })) inside = !negated;
+    }
+    return inside;
+  };
+  it('leaves out sharp, its @img binaries and next\'s swc, files and folders alike', () => {
+    for (const file of [
+      'node_modules/@next/swc-darwin-arm64/next-swc.darwin-arm64.node',
+      'node_modules/@img/sharp-darwin-arm64/lib/sharp-darwin-arm64-0.35.5.node',
+      'node_modules/@img/sharp-libvips-darwin-arm64/lib/libvips-cpp.8.18.7.dylib',
+      'node_modules/sharp/lib/index.js',
+    ]) expect([file, packed(file)]).toEqual([file, false]);
+  });
+  it('keeps the two Tars loads, and the rest of node_modules', () => {
+    for (const file of [
+      'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+      'node_modules/node-pty/build/Release/pty.node',
+      'node_modules/node-pty/build/Release/spawn-helper',
+      'node_modules/@slack/socket-mode/package.json',
+      'electron/dist/main.js',
+    ]) expect([file, packed(file)]).toEqual([file, true]);
   });
 });
