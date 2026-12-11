@@ -81,7 +81,9 @@ export function startRestartRecovery(previous: PreviousRun | null): { flush: () 
   let resumed: Promise<ResumeOutcome[]> = Promise.resolve([]);
   if (previous) {
     const stoppedAt = new Date(previous.lastWriteAt).toISOString();
-    console.log(`[resume] the last run of Tars stopped abruptly (last heard of at ${stoppedAt}); ${previous.working.length} agent(s) were working`);
+    console.log(previous.restartedFor
+      ? `[resume] the last run of Tars was quit at ${stoppedAt} to install ${previous.restartedFor.to ?? 'an update'}; ${previous.working.length} agent(s) were working`
+      : `[resume] the last run of Tars stopped abruptly (last heard of at ${stoppedAt}); ${previous.working.length} agent(s) were working`);
     // Chats' runners beyond the RAM's limit stay asleep, their next send
     // resuming them with why (services/chat-runners.ts; the Audit's M5).
     const leftAsleep = leaveRunnersAsleep(previous.working);
@@ -112,8 +114,11 @@ export function startRestartRecovery(previous: PreviousRun | null): { flush: () 
   return { flush: () => { writer.flush(); record(); }, resumed };
 }
 
-/** At a quit: what is owed written now, and the run marked as ended cleanly. */
-export function endRestartRecovery(handle: { flush: () => void } | null): void {
+/**
+ * At a quit: what is owed written now, and the run marked as ended cleanly; for a quit to install an update, marked so
+ * that the next launch resumes the agents working now (BAC-679).
+ */
+export function endRestartRecovery(handle: { flush: () => void } | null, forUpdate: { to: string | null } | null = null): void {
   handle?.flush();
-  endRun();
+  endRun({ forUpdate });
 }

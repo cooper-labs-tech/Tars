@@ -34,7 +34,8 @@ export function initAutoUpdater(getMainWindow: () => BrowserWindow | null) {
     });
   });
 
-  autoUpdater.on('update-downloaded', () => {
+  autoUpdater.on('update-downloaded', (info?: { version?: string }) => {
+    downloadedVersion = typeof info?.version === 'string' ? info.version : null;
     getMainWindow()?.webContents.send('app:update-downloaded');
   });
 
@@ -147,6 +148,16 @@ export function downloadUpdate() {
   return autoUpdater.downloadUpdate();
 }
 
+/** The version the updater downloaded, from its update-downloaded event. */
+let downloadedVersion: string | null = null;
+/** Set by quitAndInstall: this quit installs an update. */
+let forUpdate: { to: string | null } | null = null;
+
+/** Whether the quit under way is one to install an update, and to which version; null for any other quit. */
+export function quittingForUpdate(): { to: string | null } | null {
+  return forUpdate;
+}
+
 /**
  * Hand over to the downloaded update.
  *
@@ -160,10 +171,14 @@ export function downloadUpdate() {
  * report a throw, which is the case that leaves the user staring at a spinner.
  */
 export function quitAndInstall(): { started: boolean; error?: string } {
+  // Before the hand-over, which quits: the quit's last step reads it, so that the next launch resumes the agents
+  // working now (services/run-state.ts, BAC-679). A plain quit, the user's own, never sets it.
+  forUpdate = { to: downloadedVersion };
   try {
     autoUpdater.quitAndInstall();
     return { started: true };
   } catch (err) {
+    forUpdate = null;
     const message = err instanceof Error ? err.message : String(err);
     console.error('quitAndInstall refused:', message);
     return { started: false, error: message };
