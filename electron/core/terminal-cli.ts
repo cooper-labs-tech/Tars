@@ -19,7 +19,7 @@ import * as fs from 'fs';
  * the terminal, not by Tars.
  *
  * Accepted as before, since there is nothing to compare: a post that names no
- * CLI (Gemini, a claude that does not set CLAUDE_PID), an agent with no
+ * CLI (a claude that does not set CLAUDE_PID, Gemini on Windows), an agent with no
  * terminal Tars knows of, and on Windows any CLI but the terminal's own
  * process, whose parent there is no `ps` to read. Refused: a pid that is not
  * one, and a parent that cannot be read.

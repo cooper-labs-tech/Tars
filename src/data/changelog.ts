@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'A Gemini CLI started from inside another agent\'s terminal no longer takes that agent\'s session: its hooks now name the gemini that runs them, and that agent goes on being heard.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

@@ -1,5 +1,7 @@
 #!/bin/bash
 source "$(dirname "${BASH_SOURCE[0]}")/../tars-hook.sh"
+# Which CLI posts: gemini itself, never a CLAUDE_PID inherited (tars_cli_pid_of, BAC-668).
+TARS_CLI_PID=$(tars_cli_pid_of "$PPID" gemini)
 # Session start hook for tars (Gemini CLI)
 
 INPUT=$(cat)
@@ -19,7 +21,7 @@ AGENT_ID="${DOROTHY_AGENT_ID:-$SESSION_ID}"
 # session had registered.
 curl -s --max-time 3 -X POST "$API_URL/api/hooks/status" -H @<(tars_auth) \
   -H "Content-Type: application/json" \
-  -d "{\"agent_id\": \"$AGENT_ID\", \"session_id\": \"$SESSION_ID\", \"status\": \"running\", \"source\": \"startup\"}" \
+  -d "{\"agent_id\": \"$AGENT_ID\", \"session_id\": \"$SESSION_ID\", \"status\": \"running\", \"source\": \"startup\", \"cli_pid\": \"$TARS_CLI_PID\"}" \
   > /dev/null 2>&1 &
 
 echo '{"continue":true,"suppressOutput":true}'
