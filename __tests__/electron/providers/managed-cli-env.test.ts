@@ -189,8 +189,10 @@ describe('which CLIs the variable is for', () => {
         claudeFamily.push(provider.id);
       } else {
         // Setting it on a binary that never reads it would only look like
-        // coverage. codex/gemini/grok/opencode/pi update themselves.
-        expect(vars, `${provider.id} does not run claude and must not have it`).toEqual({});
+        // coverage. Each of these gets its own updater's switch instead,
+        // which cli-updates-off.test.ts holds; never Claude's variables.
+        expect(vars.DISABLE_AUTOUPDATER, `${provider.id} does not run claude and must not have it`).toBeUndefined();
+        expect(vars.CLAUDE_CODE_DISABLE_MOUSE_CLICKS, `${provider.id} does not run claude and must not have it`).toBeUndefined();
         foreign.push(provider.binaryName);
       }
     }

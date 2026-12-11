@@ -435,8 +435,39 @@ export async function run() {
     if (process.env.ANTHROPIC_BASE_URL && !process.env.ANTHROPIC_AUTH_TOKEN && !approved) loggedIn = false;
   }
 
+  // ---- An update screen at start (cli-update-screen.spec.ts, t-aa6cf2e9). Only when <home>/fake-update.json names a
+  // newer version, so no other spec changes. Each kind turns it off by the switch its real CLI reads
+  // (reports/cli-autoupdate/SOURCES.md); a CLI that has it on draws the screen with "Update now" selected, as codex
+  // and Mistral Vibe do, and the next Enter, a task typed by Tars included, runs the update and exits.
+  const newer = readJson(path.join(HOME, 'fake-update.json'))?.latest;
+  if (newer && !opts.oneShot && !question) {
+    const env = process.env;
+    const truthy = (v) => ['1', 'true'].includes(String(v ?? '').toLowerCase());
+    const systemGemini = env.GEMINI_CLI_SYSTEM_SETTINGS_PATH ? readJson(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH) : undefined;
+    const ampSettings = readJson(env.AMP_SETTINGS_FILE || opts.settingsFile || files.amp) ?? {};
+    const updatesOff = {
+      // Claude Code: DISABLE_AUTOUPDATER=1 (code.claude.com/docs/en/env-vars).
+      claude: () => env.DISABLE_AUTOUPDATER === '1',
+      // Qwen Code: general.enableAutoUpdate false in its merged settings (startup-prefetch.ts:157-160).
+      'qwen-code': () => settings.general?.enableAutoUpdate === false || env.QWEN_CODE_SKIP_UPDATE_CHECK_ONCE === 'true',
+      // Gemini: the check runs unless general.enableAutoUpdateNotification is false, system settings over the user's
+      // (updateCheck.ts:60, settings.ts:291-306); no variable.
+      gemini: () => (systemGemini?.general?.enableAutoUpdateNotification ?? settings.general?.enableAutoUpdateNotification) === false,
+      // OpenCode: OPENCODE_DISABLE_AUTOUPDATE "1" or "true", or autoupdate false (flag.ts:3-6, upgrade.ts:23).
+      opencode: () => truthy(env.OPENCODE_DISABLE_AUTOUPDATE) || readJson(path.join(HOME, '.config', 'opencode', 'opencode.json'))?.autoupdate === false,
+      // Pi: PI_SKIP_VERSION_CHECK, any value; PI_OFFLINE or --offline (version-check.ts:98, main.ts:623-626).
+      pi: () => !!env.PI_SKIP_VERSION_CHECK || truthy(env.PI_OFFLINE) || argv.includes('--offline'),
+      // Amp: AMP_SKIP_UPDATE_CHECK=1, or amp.updates.mode "disabled" in the settings it reads (ampcode.com/docs/cli/settings).
+      amp: () => env.AMP_SKIP_UPDATE_CHECK === '1' || ampSettings['amp.updates.mode'] === 'disabled',
+      // Grok Build: GROK_DISABLE_AUTOUPDATER but "", 0, false, off, no; or --no-auto-update (main.rs:545-548, 2626-2629).
+      grok: () => (env.GROK_DISABLE_AUTOUPDATER !== undefined && !['', '0', 'false', 'off', 'no'].includes(env.GROK_DISABLE_AUTOUPDATER.trim().toLowerCase())) || argv.includes('--no-auto-update'),
+    }[kind];
+    if (updatesOff && !updatesOff()) question = 'update';
+  }
+
   const permissionMode = opts.bypass ? 'bypassPermissions' : 'default';
   log({ launch: true, argv, cwd, token: !!process.env.CLAUDE_MGR_API_TOKEN, instance: !!process.env.TARS_INSTANCE_ID, sid, prompt: opts.prompt, oneShot: opts.oneShot, question, loggedIn, servers: Object.keys(mcpServers()) });
+  if (question === 'update') log({ updateScreen: newer });
 
   let dialog = null;
   function ask(tag) {
@@ -492,6 +523,7 @@ export async function run() {
   }
   if (question === 'trust') out('\nDo you trust the files in this folder?\n> 1. Yes, proceed\n  2. No, exit\n');
   else if (question === 'api-key') out('\nDetected a custom API key in your environment\nDo you want to use this API key?\n  1. Yes\n> 2. No (recommended)\n');
+  else if (question === 'update') out(`\nUpdate available · ${spec.version} → ${newer}\n› 1. Update now\n  2. Skip\n\n  enter continue · esc skip\n`);
   else out(`${kind} stand-in ready\n> `);
   if (opts.prompt && !question) queue(opts.prompt);
   else if (opts.prompt) log({ lost: 'the first prompt went to the question', question });
@@ -507,6 +539,13 @@ export async function run() {
     if (!text) return;
     log({ typed: text.slice(-1500), head: text.slice(0, 300) });
     if (question === 'trust') { question = null; log({ answered: 'trust', with: text }); return; }
+    if (question === 'update') {
+      // "Update now" was selected: the Enter that ended a typed task ran the update, then the CLI exited.
+      log({ updateRun: newer, lost: text.slice(-200) });
+      out(`\nUpdating to ${newer}...\n`);
+      setTimeout(() => process.exit(0), 200);
+      return;
+    }
     if (question === 'api-key') {
       // A prompt typed into the question answers it, No being preselected: the key refused for good (#458).
       const cfg = readJson(claudeJson) ?? {};
