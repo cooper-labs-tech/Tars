@@ -83,7 +83,10 @@ The renderer hot-reloads normally.
 
 In dev the window loads `process.env.DOROTHY_DEV_URL || 'http://localhost:3000'` and opens
 DevTools automatically (suppressed when `DOROTHY_E2E=1`). In production it loads
-`app://-/index.html` off the custom protocol, served from `<appPath>/out`.
+`app://-/index.html` off the custom protocol, served from `<appPath>/out`, and Developer Tools
+are off in every window (`webPreferences.devTools`, `core/devtools-policy.ts`): on macOS and
+Linux its menu is Electron's default without Toggle Developer Tools or its shortcut. A test
+build takes that rule with `DOROTHY_E2E_PACKAGED=1` (`e2e/devtools-packaged.spec.ts`).
 
 From the second launch on, the main process no longer compiles its JavaScript from source, and
 from the third the renderer does not either. The app:// scheme has Chromium's `codeCache`
@@ -330,6 +333,7 @@ The spec launches the **real Electron app** (`electron.launch({ args: ['.'] })`)
 | `DOROTHY_DEV_URL` | `http://localhost:3100` | |
 | `DOROTHY_API_PORT` | `31498` | never collides with prod (31415) or sandbox (31499) |
 | `DOROTHY_E2E` | `1` | suppresses `openDevTools()` |
+| `DOROTHY_E2E_PACKAGED` | `1`, one spec only | a packaged build's rule: no Developer Tools, no menu item for them; read only with `DOROTHY_E2E`, can only turn them off |
 | `CFFIXED_USER_HOME` | the sandbox HOME | macOS ignores `HOME` for application support, caches and logs |
 | `--user-data-dir` (argument) | `<sandbox>/electron-profile` | the Chromium profile, which `HOME` does not move |
 | `DOROTHY_TAILSCALE_BIN` | `<sandbox>/bin/fake-tailscale`, a script the fixture writes: a running tailnet with `tailscale serve` on, named `tars-sandbox.example.ts.net` | the one `tailscale` the Hermes page asks, or none when empty; unset, it asks the one on `PATH`, `/usr/local/bin` and `/Applications/Tailscale.app`, absolute paths no sandbox HOME hides, and the Mac's MagicDNS name reached `settings-hermes.png`. A development run only: a packaged Tars ignores it |
@@ -535,7 +539,7 @@ directories are uploaded with the run (`playwright-report-windows`, `e2e-runs-wi
 
 **It runs, and it is the only check made on Linux.** Measured on 2026-09-17, it had never run:
 Actions stay off on a fork until somebody enables them. They are on now, and
-`gh api repos/cooper-labs-tech/Tars/actions/runs` answered `total_count: 87` on 2026-09-24. Its result is
+`gh api repos/usetars/tars/actions/runs` answered `total_count: 87` on 2026-09-24. Its result is
 part of every gate, because the code stays Linux compatible (JeanBrasse, 2026-09-24): a test that
 passes on your Mac and fails there is a finding, not noise.
 
@@ -579,7 +583,7 @@ npm run build:renderer
 This is the tricky one. It runs `scripts/build-renderer.mjs`, which does, in this order:
 
 ```bash
-rm -rf .next out
+rm -rf out .next/dev
 mv src/app/api src/app/_api_backup
 mv src/app/icon.tsx src/app/_icon_backup.tsx      # when there is one
 ELECTRON_BUILD=1 next build
@@ -591,6 +595,17 @@ mv src/app/_icon_backup.tsx src/app/icon.tsx
 cannot contain route handlers or a dynamic `icon.tsx`: hence the move-and-restore dance. The
 script puts them back even on failure or on Ctrl+C, and exits with next build's code. A
 restore that fails is reported and fails the build.
+
+It clears the last export (`out`) and `next dev`'s own folder (`.next/dev`, whose types
+`tsconfig.json` includes and whose validators name the routes moved aside), and leaves the rest of
+`.next` to `next build`, which cleans it and keeps `.next/cache`. It used to wipe all of `.next`,
+cache included: since Next 16.4, a `next build` or `next dev` run by a coding agent stops once on a
+known security advisory (`SecurityFatalError`, `experimental.agentUpgrade`, `'security'` by
+default) and goes through when the same command runs again within 5 minutes, on a receipt kept in
+`.next/cache/next-agentic-upgrade-retries`; the wipe threw the receipt away, and every retry
+stopped again. The fix for such a stop is to upgrade Next to the stable version the advisory
+names, as was done for GHSA-mfr8-8qww-v76h and GHSA-vc7v-qv4w-wrv8 (16.4.2 to 16.4.6), not to turn
+the check off.
 
 **If a build is killed with `SIGKILL` nothing can put them back.** Symptom: `src/app/api` is
 gone and the dev server 404s every renderer API route. The next `build:renderer` refuses to
@@ -610,7 +625,8 @@ npm run electron:build
 ```
 
 `build:renderer` + `tsc` + all six MCP bundles + `electron-builder --mac`
-(targets `dmg` and `zip`), then `scripts/prune-releases.mjs`. Output: `release/` of the checkout
+(targets `dmg` and `zip`), then `scripts/prune-releases.mjs`. It needs a Developer ID
+Application identity in the keychain (*Signing and notarization*): without one it fails. Output: `release/` of the checkout
 it runs in. To publish, do not stop here: `npm run release` runs this build itself, see
 *Cut a release*.
 
@@ -632,54 +648,148 @@ app would boot with no hooks and a blank window.
 
 ### Signing and notarization
 
-`build.mac` sets `hardenedRuntime: true`, `gatekeeperAssess: false`, and points both
-`entitlements` and `entitlementsInherit` at `build/entitlements.mac.plist`:
+A macOS release is signed with a **Developer ID Application** identity, notarized by Apple and
+stapled, the app and the dmg, so that a copy downloaded through Safari (quarantined) opens
+without Gatekeeper's "damaged" or "could not verify". It is that or nothing: there is no ad hoc
+release (until 2.0.6 every release was ad hoc, and a quarantined download was refused).
+
+What it needs, on the Mac that cuts the release, and only the owner sets it up (nothing in the
+repository creates or changes a credential or a keychain item):
+
+1. a **Developer ID Application** certificate of the team's Apple Developer account, with its
+   private key, in the login keychain: `security find-identity -v -p codesigning` lists it.
+   With several, `CSC_NAME` names the one that signs (its hash, or a part of its name);
+2. the notarytool keychain profile named `Tars`, stored once, which asks for the app-specific
+   password at a prompt (never `--password`: it would stay in the shell's history and show in `ps`
+   while it runs):
+
+   ```bash
+   xcrun notarytool store-credentials Tars --apple-id <apple-id> --team-id <team-id>
+   ```
+
+   The profile is the only way. `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` and
+   `APPLE_APP_SPECIFIC_PASSWORD` are refused by the preflight: `@electron/notarize` 3.1.1 would put
+   the password on `notarytool`'s command line (`--password`), readable through `ps` by every
+   process of the user, every agent included, for the minutes of each notarization.
+
+`node scripts/mac-signing.mjs check` says whether both are there, without building anything.
+
+`build.mac` in `package.json` sets `hardenedRuntime: true`, `forceCodeSigning: true` (no
+identity, no build: electron-builder fails instead of signing ad hoc), `notarize: true`,
+`gatekeeperAssess: false`, and points both `entitlements` and `entitlementsInherit` at
+`build/entitlements.mac.plist`:
 
 ```xml
-com.apple.security.cs.allow-jit                      true
-com.apple.security.cs.allow-unsigned-executable-memory true
-com.apple.security.cs.disable-library-validation      true
-com.apple.security.cs.allow-dyld-environment-variables true
+com.apple.security.cs.allow-jit                        true
 ```
 
-All four are load-bearing: V8 needs JIT and unsigned executable memory, `better-sqlite3` and
-`node-pty` are unsigned native `.node` files (library validation), and `node-pty` spawns login
-shells that inherit `DYLD_*` from the environment.
+That one key and no other, measured on the first signed build (18/11, below): without it V8 cannot
+reserve its code range and the binary aborts before any JavaScript runs; with it alone, the signed
+app starts, node-pty and better-sqlite3 load in the main process and in the binary run as Node (the
+shared MCP servers, tars-slot), and the window renders. `allow-unsigned-executable-memory` and
+`disable-library-validation` were removed then: every native module is signed with the same
+Developer ID, so library validation lets them load, and refuses one re-signed ad hoc ("different
+Team IDs"). `allow-dyld-environment-variables` was removed earlier (the plist says why). A native
+module that fails to load is fixed in its signature, never by restoring a key.
 
-`scripts/notarize.js` exports an `afterSign` hook that calls `@electron/notarize`: using the
-keychain profile named `Tars` when `APPLE_ID` is unset, otherwise
-`APPLE_ID`/`APPLE_APP_PASSWORD`/`APPLE_TEAM_ID`.
+How a release is signed (`scripts/mac-signing.mjs`, called by `npm run release`):
 
-> **It is not wired up, and there is nothing to sign with.** There is no `afterSign` key in the
-> `build` block of `package.json`, so `electron-builder` never calls it, and this machine has no
-> Developer ID identity (`security find-identity -v -p codesigning` reports 0). So
-> `npm run electron:build` produces an app signed **ad hoc** (`codesign -dv` gives
-> `Signature=adhoc`, `TeamIdentifier=not set`), not a signed one: on another Mac Gatekeeper
-> warns on first open, which is what the footer of every release note says. With an identity,
-> either add `"afterSign": "scripts/notarize.js"` to `build`, or notarize by hand:
+- **before anything is built**, the preflight: an identity and notary credentials that answer
+  (`notarytool history --keychain-profile Tars`), or the release stops there. It hands the build
+  `CSC_NAME` and `APPLE_KEYCHAIN_PROFILE`, and none of what would sign or notarize otherwise: no
+  `APPLE_ID` or password, no `APPLE_API_KEY` (it would win over the profile), no `CSC_LINK` or
+  `CSC_KEY_PASSWORD` (a certificate file instead of the identity chosen);
+- **the build**: electron-builder signs every Mach-O of the app (Electron's frameworks and
+  helpers, node-pty's `pty.node` and `spawn-helper`, better-sqlite3's `.node` files, in
+  `app.asar.unpacked`; 26 Mach-O files on the first signed build) with the hardened runtime and a secure timestamp, then notarizes and
+  staples the app before it makes the dmg and the zip;
+- **after the build**, the dmg: signed with a secure timestamp (electron-builder's own `dmg.sign`
+  gives none, so it is off), notarized and stapled, then its `.blockmap` and its entry in
+  `latest-mac.yml` recomputed by electron-builder's own block map (the staple changes its bytes);
+- **before anything is published**, a quarantined copy of the dmg and of its app, judged as a
+  download is: `codesign --verify --deep --strict` on the app, `spctl --assess --type exec`
+  accepted as `source=Notarized Developer ID`, `spctl -t open --context
+  context:primary-signature` on the dmg likewise, `xcrun stapler validate` on both, and every
+  Mach-O signed with a Developer ID Application identity, a secure timestamp and the hardened
+  runtime. Then the app is started once: its binary run as Node (`ELECTRON_RUN_AS_NODE=1`, in a
+  clean environment) loads better-sqlite3 and spawns a shell through node-pty from its own
+  `app.asar`, the one check that starts it (a plist without `allow-jit` passes all the others and
+  aborts at launch, exit 133; `__tests__/scripts/entitlements.test.ts` also pins the plist to
+  `allow-jit` alone). Every signature is pinned to the Team ID of the identity that signed, read at run time
+  from it (never written in the repository): another team's Developer ID fails. One failure stops
+  the release before `gh release create`. The same checks run on any dmg with `node
+  scripts/mac-signing.mjs verify <dmg> [--team <Team ID>]`, the team defaulting to the keychain's
+  identity's (2.0.6's: 31 failures; a dmg holding a notarized Electron app: the app passes, the
+  unsigned dmg does not).
 
-```bash
-xcrun notarytool submit release/Tars-1.5.0-arm64.dmg --keychain-profile Tars --wait
-xcrun stapler staple release/Tars-1.5.0-arm64.dmg
-spctl -a -vvv -t install release/mac-arm64/Tars.app
-```
+`npm run electron:build` alone (outside `npm run release`) also fails without an identity; with
+one and no notary variables, electron-builder signs and skips notarization with a warning, and
+leaves the dmg unsigned: only `npm run release` makes a distributable build. `npm run
+electron:pack` (the sandbox) stays unsigned on purpose (`-c.mac.identity=null`).
 
-To create the keychain profile once:
+#### The first signed build
 
-```bash
-xcrun notarytool store-credentials Tars \
-  --apple-id <apple-id> --team-id <team-id> --password <app-specific-password>
-```
+Once `node scripts/mac-signing.mjs check` passes, before the first signed version is published,
+and nothing published on the way (no `npm run release`, no `gh release`):
+
+1. `npm run electron:build` with the variables `check` names (`CSC_NAME`, `APPLE_KEYCHAIN_PROFILE`);
+   then sign, notarize and staple the dmg as step 2b does, and `node scripts/mac-signing.mjs
+   verify release/Tars-<version>-arm64.dmg`: ALL PASS, or the release is not cut;
+2. **the entitlements, measured** (done on 18/11: `allow-jit` alone, the plist says what each
+   variant did). To measure again after an Electron or native-module upgrade: build signed with
+   `--dir` and `-c.mac.notarize=false`, with a variant passed as `-c.mac.entitlements` and
+   `-c.mac.entitlementsInherit`, start it on a throwaway HOME (the e2e fixture's `launchSandboxed`
+   with `executablePath`), and in the main process spawn a shell through node-pty and open a
+   better-sqlite3 database; then run the binary with `ELECTRON_RUN_AS_NODE=1`, as the MCP servers
+   run, and load both modules there too. Since the hardening (SECURITY.md, "A packaged Tars runs
+   only its own code") a packaged build refuses Playwright's attach, which passes `--inspect` and
+   `--remote-debugging-port`: the in-app half of this probe no longer runs on a release build, and
+   the `ELECTRON_RUN_AS_NODE` half is the one that does (`e2e/packaged-hardening.spec.ts` starts
+   a packaged build the same way, from outside). Witness that the check bites: the same app with
+   `pty.node` re-signed ad hoc must fail. A key that is still needed stays, with what failed written
+   next to it in the plist; a nested binary that fails is fixed in its signature, not by restoring a
+   key;
+3. **the update path, measured**, below: install the previous version, update it in the app from the
+   signed build served locally (a generic feed with `latest-mac.yml` and the zip), and write what it
+   shows.
+
+#### Updating a 2.0.x Mac to the first signed version
+
+`electron-updater` hands the downloaded zip to Squirrel.Mac, which swaps it in only if it satisfies
+the running app's designated requirement (`SecStaticCodeCheckValidityWithErrors`, nested code and
+strict). An ad hoc build's requirement is its own cdhash, `cdhash H"..."`, which no other build can
+satisfy. Measured on 18/11 with those same calls (`apple-signing-runs/squirrel-check.swift` in the
+reports, on 2.0.5 from GitHub, the installed 2.0.6 and a notarized app):
+
+| running app | update | Squirrel's check |
+|---|---|---|
+| 2.0.5 (ad hoc) | 2.0.6 (ad hoc) | refused, -67050 (requirement not satisfied) |
+| 2.0.6 (ad hoc) | the same 2.0.6 | refused, -67056 (no sealed resources) |
+| 2.0.6 (ad hoc) | a notarized Developer ID app | refused, -67050 |
+| a notarized app | the same app | accepted (its requirement is its identifier and team) |
+| 2.0.6 (ad hoc, installed) | the first signed build, from its quarantined dmg | refused, -67050 (measured on that build, 18/11) |
+| the first signed build | the same build, from its quarantined dmg | accepted: `identifier "xyz.cooperlabs.tars"` and the team's Developer ID |
+
+So no in-app update has ever installed on macOS for an ad hoc build, and 2.0.6 or older will not
+install the first signed version either. What the window of 2.0.6 does: the download finishes,
+`update-downloaded` is sent before Squirrel has checked anything, the panel says "Restart to Apply";
+Squirrel's refusal (`Code signature at URL ... did not pass validation`) only reaches the main
+process's log; on Restart, nothing happens, and after 8 s the panel says the update could not be
+installed and offers **Download it instead**, which opens the release (since 1.6.10). That sequence
+is read in the code (`update-checker.ts`, `electron-updater`'s `MacUpdater`, `ClientLayout.tsx`),
+not run live: step 3 above runs it. No loop, no silent failure: one wasted click, then the dmg. The release notes say it (`NOTES_FOOTER`: download
+the `.dmg` once and replace Tars in Applications). From the first signed version on, an update is
+checked against the team's requirement, which the next signed build satisfies (the last row).
 
 ### The two update paths
 
-Two independent code paths check for updates. **Both point at `cooper-labs-tech/Tars`**, and each
+Two independent code paths check for updates. **Both point at `usetars/tars`**, and each
 reads its own setting, so they agree only as long as both are kept in step:
 
 | path | target | source |
 |---|---|---|
-| `electron-updater` (`latest-mac.yml`) | `cooper-labs-tech/Tars` | `package.json` → `build.publish` |
-| GitHub-API fallback | `cooper-labs-tech/Tars` | `electron/constants/index.ts` → `GITHUB_REPO` |
+| `electron-updater` (`latest-mac.yml`) | `usetars/tars` | `package.json` → `build.publish` |
+| GitHub-API fallback | `usetars/tars` | `electron/constants/index.ts` → `GITHUB_REPO` |
 
 `electron/services/update-checker.ts` sets `autoDownload = false` and
 `autoInstallOnAppQuit = true`, calls `autoUpdater.checkForUpdates()`, and **only** on throw
@@ -691,6 +801,18 @@ A release published to a repository that one of the two does not name is invisib
 path, so a change to either setting changes the other with it. The comment on `GITHUB_REPO` explains why it is
 not the upstream: pointing it at `Charlie85270/Dorothy` offered upstream builds as updates to
 fork installs, which overwrote them. Nothing is ever pushed upstream.
+
+**Installs older than the last move follow GitHub's redirects.** The repository was
+`JeanBrasse/Tars` until 2026-10-07, then `cooper-labs-tech/Tars` until 2026-12-10, then `usetars/tars`. An
+installed app keeps the address it was built with, in `app-update.yml` and in `GITHUB_REPO`, and
+GitHub answers the old one with a redirect to the new: `releases.atom`, `latest-mac.yml`,
+`releases/latest`, the assets and `api.github.com/repos/<owner>/Tars/releases/latest` all
+followed it, measured on 2026-10-07 for the first move; after the second, on 2026-12-11,
+the same API route under `cooper-labs-tech` answered a 301 that ends on v2.0.6. So `JeanBrasse` and `cooper-labs-tech`
+are never renamed or deleted, and no repository named `Tars` is ever created under either:
+the redirects would stop, or lead to that repository, which an old install would then take for
+its updates. `__tests__/repository-spelling.test.ts` keeps the two settings, the landing, the
+app's links and the documents' links and commands on one spelling.
 
 **Windows reads the same two.** `electron-updater` reads `latest.yml` from the repository of
 `build.publish`, which electron-builder bakes into `resources\app-update.yml` (`build.win` has
@@ -737,9 +859,12 @@ a build of the version being released.
    installed under a `^44.4.4`; the fix is `npm ci` then `npx install-electron`),
    `v<version>` exists on GitHub neither as a release nor as a tag, the top entry of the
    changelog is that version, and no newer version is published. A GitHub it cannot ask is a
-   refusal, not a pass;
+   refusal, not a pass. Then the signing preflight (*Signing and notarization*): a Developer ID
+   Application identity and notary credentials that answer, or it stops before building;
 2. runs `npm run electron:build` in this checkout (a worktree is fine), without `CI`, `GH_TOKEN`
-   or `GITHUB_TOKEN`, so `electron-builder` never publishes anything by itself. **Not before**
+   or `GITHUB_TOKEN`, so `electron-builder` never publishes anything by itself, and with the
+   preflight's signing variables; then signs, notarizes and staples the dmg and rewrites its entry
+   in `latest-mac.yml`. **Not before**
    checking what the build writes over: `latest-mac.yml`, `builder-debug.yml` and `mac-arm64` in
    `release/` belong to the last build put there. They may go only if that build is an earlier
    attempt at this same version, or an older version GitHub proves published with that very
@@ -747,9 +872,13 @@ a build of the version being released.
    7: no file of this version in it, and the same proof for the build it holds, or the release
    would be public before the move is refused. The dry run makes the same checks;
 3. checks the artifacts: `version` of `latest-mac.yml`, the size and sha512 (base64 of the whole
-   file) it gives the dmg and the zip, and `CFBundleShortVersionString` of the built app;
-4. writes the notes from that changelog entry, with the footer on the ad hoc signature, in the
-   form of `v1.7.1`. A long dash stops it;
+   file) it gives the dmg and the zip, and `CFBundleShortVersionString` of the built app; then a
+   quarantined copy of the dmg and of its app, as Gatekeeper judges a download; then (3c) the
+   built app's Electron fuses and `ElectronAsarIntegrity` in its `Info.plist`, read back and
+   compared with what Tars ships (`node scripts/packaged-hardening.mjs verify <Tars.app>` alone;
+   SECURITY.md, "A packaged Tars runs only its own code"): a difference stops the release;
+4. writes the notes from that changelog entry, with the footer saying the dmg and the zip are
+   signed and notarized, in the form of `v1.7.1`. A long dash stops it;
 5. `gh release create v<version>` with the dmg, the zip and `latest-mac.yml`, on the exact commit
    built (`--target`), as the latest release;
 6. reads back what GitHub serves: the tag on that commit, the `sha256` digest of every asset
@@ -1136,9 +1265,15 @@ Three layers, in order:
    hook paths cannot exhaust main-process memory without a credential. `__proto__` and
    `constructor` are stripped from every parsed body.
 
-If the port is taken the server logs `Port 31415 is in use, API server not started` and the
-app carries on **without an API**: every agent-to-agent call then fails. There is no retry
-and no UI warning.
+If the port is taken the server retries for about 90 seconds (1 s growing to 30 s), then gives
+it up. Until it listens **no agent starts or resumes** (`core/api-listening.ts`): an agent's
+token would go to the process holding the port. That process is looked up on every failed bind
+(`services/port-holder.ts`: `netstat -anv` then `lsof` on macOS, `/proc/net/tcp` on Linux,
+`netstat -ano` and `tasklist` on Windows), and a refused start marks the agent `error` with a
+sentence naming it, by name and pid, or only its user when its pid is not visible. The give-up
+notification names it too. The window reads the state with `electronAPI.localApi.state()`, hears
+its changes with `onStateChanged`, and `electronAPI.localApi.retry()` binds again once Tars gave
+the port up.
 
 ### Talk to it
 
@@ -1246,7 +1381,7 @@ stat -f '%Sp %N' ~/.tars-private/api-token      # expect -rw-------
 
 ## Inference endpoints and traces
 
-What it is: SPECS.md § 2, "Inference endpoints and native traces". What it guards: SECURITY.md § 9.
+What it is: SPECS.md § 2, "Inference endpoints and native traces". What it guards: SECURITY.md § 12.
 
 **Ports and files.**
 
@@ -1399,7 +1534,9 @@ agent died.
   path: it runs `$TARS_NODE $TARS_SLOT_SCRIPT`, which every agent terminal is given, with `TARS_SLOT` naming the shim
   and `~/.tars/bin` **last** on its PATH (`services/heavy-slot-cli.ts`): first, a file any agent put there would run
   instead of the command it is named after. The script is `electron/resources/tars-slot.cjs`.
-- **The queue.** `gate` (a release gate: orchestrators only; anyone else asking gets `normal`, and is told), then
+- **The queue.** `gate` (a release gate: an orchestrator, or the agent its project's orchestrator handed its current
+  work to, its live `requestedBy` link, since 2.0.7, when the orchestrator no longer runs the gate itself; anyone else
+  asking gets `normal`, and is told), then
   `normal`, then `background`, then arrival. An ask from under a holder's process (a pre-push hook inside its own
   run) is granted at once, inside that lease: a lease of the same agent only.
 - **A lease is a live process.** A pass every second while anything is held or waited for drops the leases and asks
@@ -1562,6 +1699,77 @@ Since 2.0.4 (`electron/core/one-task.ts`, after the cross-project guard):
 | a worker's message arrives as `[Note for information from ...]` after the recipient's turn | the rule, not a fault: a worker's message to another worker is a note |
 | a queued task is gone after a restart of Tars | the queue is in memory: what had not started was dropped. The asker's `delegate_task` says so (Tars restarted, never started, ask again), and `task_status` on its id answers with the time this Tars started. Delegate it again |
 
+## Orchestration: the gate loop and a worktree per task
+
+Since 2.0.7, every project gets the owner's delivery workflow without any setup (W1, W2 and W6 of the fresh-install
+report):
+
+- **The loop**, in the orchestrator's role file (`electron/resources/super-agent-instructions.md`), first in its
+  identity section on every CLI (`services/agent-guide.ts`), in the guide's `workflow` topic and in every agent's
+  instructions (`agent-instructions.md`, `~/.tars/CLAUDE.md`): each piece on its own branch; the worker delivers a
+  pull request and never merges; QA gates it, then the Audit, each a verdict first (MERGE or FIX FIRST) in the
+  project folder's `reports/`, never overwriting an earlier one, never patching; CI green (`gh pr checks`); only
+  then the merge, by the orchestrator or by the user when they said so.
+- **The built-in Full Project Team** tells each member its part: the developers their area, a PR and never a merge;
+  QA and the Audit that they are the gates. No member has a branch of its own any more. The models are the user's
+  defaults: the orchestrator at high effort, the others at their CLI's own (opus at max for every new user's
+  orchestrator, the Audit's L3 on #585, spent the team's quota where it buys least).
+- **Parallel delegation**: `delegate_task` with `timeoutSeconds: 1` to each agent, then `wait_for_agent` and
+  `task_status`. Claude Code runs the tool calls of one message one after another: measured with claude 2.1.321,
+  two waiting `delegate_task` calls in one message ran their 20 s of work in series (40 s), handed with a short
+  timeout they overlapped (`reports/workflow-runs/parallel`).
+- **A release gate**: `delegate_task` with `gate: true`, from the project's orchestrator only (`run-task` refuses it
+  from anyone else, `gate_is_the_orchestrators`). The worker's link carries it (`requestedBy.gate`), and its heavy
+  runs for that task may take `gate` in the slot; any other task's are given `normal`.
+- **Worktrees** (`services/project-worktrees.ts`, `/api/worktrees`, the tools `worktree_new`, `worktree_list`,
+  `worktree_remove`, `worktree_prune`), always in the calling agent's own project:
+  - in `<project>/.worktrees/<branch>`, kept out of git by `.git/info/exclude`, never the project's `.gitignore`;
+  - from `origin/<default>` after a fetch, as last fetched when the fetch fails (said in the answer), or the local
+    default branch with no remote. The fetch runs through `safeGit`: https, http and ssh only, no credential helper;
+  - refused under 10 GB free, past 20 per project, outside a git repository;
+  - the branch as it is (the Audit's M1 on #585): held by another worktree, the worker's, a detached checkout of its
+    head (origin's when pushed), in `.worktrees/gate/<branch>-<commit>`, which is what QA gates; a local branch,
+    itself; one only on origin, from origin; else a new branch. The answer names which (`kind`) and the commit;
+  - removed only when clean and nothing works in it: no agent (its own worktree, its terminal's folder) and no process
+    whose working directory is in it (QA's shell cd'd into its gate checkout: `/proc` on Linux, `lsof` on macOS, as
+    `scripts/worktree.mjs` reads them; on Windows, where no process's folder can be read, a rename of the folder and back,
+    which Windows refuses while a process works in it: git's own removal deletes the files first and fails only on the
+    folder, the Audit's M3 on #585; the move back is tried ten times, further apart each time, since an antivirus or an
+    indexer may hold the folder that moment, and a folder still not moved back is named where it is, kept as in use,
+    the Audit's L8; a dry run moves nothing), never forced, its branch kept;
+  - `existing: true` (QA gating a PR): a branch neither local nor on origin as last fetched is refused, never made from
+    the default branch under the PR's name (the Audit's L6 on #585). Without it, a name nowhere to be found is a new
+    branch, and a failed fetch is said;
+  - pruned before each new one, one new worktree at a time per project: clean, no agent in it, HEAD unmoved for an
+    hour, and done: a branch with a commit of its own merged into the default branch, or whose pull request GitHub
+    says is merged (`gh pr list --state merged`, on the full PATH, for a squash or a rebase), or a detached gate checkout. A branch
+    never moved since it was made (one reflog entry) is kept, however idle.
+
+### What a project is offered (W3, W5, W7)
+
+The window's channels `electronAPI.projectSetup` (`handlers/project-setup-handlers.ts`, `services/project-setup.ts`),
+IPC only: no agent's token reaches them, so a write is always the owner's yes. Each takes a project Tars knows (one
+added on the Projects page, or an agent's), never the home folder nor a root (`acceptedProject`).
+
+- `offer(projectPath)`: the CI workflow and the CLAUDE.md the project would get, or why not.
+  - CI: only for a git repository whose `origin` is on GitHub, with no `.github/workflows/*.yml` yet and a stack Tars
+    knows (`package.json` with its lock file's package manager and its `.nvmrc`, else Node 22; `pyproject.toml` or
+    `requirements.txt`; `go.mod`; `Cargo.toml`). Its steps are the project's own: the install, then typecheck (the
+    script, else `tsc --noEmit` with a `tsconfig.json`), lint, test and build, each only if the project has it. It runs on
+    pull requests to the default branch and pushes to it, nothing else. Made to pass its first run: setup-node caches
+    only with a lock file, pnpm's setup gets `version: 9` unless `packageManager` names pnpm, and pytest is installed
+    with the project.
+  - CLAUDE.md: the checks, each agent of the project's area (its role's first sentences), the gate loop.
+- `writeCi(projectPath)`: the workflow committed on `chore/ci` in a worktree of its own (`newWorktree`), the user's
+  checkout untouched; never pushed: the project's agents deliver it through the gate loop. Refused when the project has
+  a workflow or a `chore/ci` branch already. The worktrees agents work in (their own, their terminals' folders) are
+  never pruned to make it, and what was pruned is said. Commits with the user's git identity, Tars's for that commit
+  only when git lacks its name or its email. A failure once the worktree is made takes the file, the worktree and the
+  branch back, and says what it could not, so the next yes tries again.
+- `writeClaudeMd(projectPath)`: at the project's root, never over one (`wx`).
+- `setTeamPermissionMode(projectPath, mode)`: every agent of the project, never another project's nor a chat's runner
+  (whose settings are its orchestrator's), through `updateAgent`, the window's `agent:update` path.
+
 ## The disk janitor
 
 A scan that proposes, by rule, what may go to give the disk back space, and deletes nothing (2.0.5, lot 3 item H;
@@ -1652,7 +1860,12 @@ Six servers ship inside the app, built from `mcp-*/` into `dist/bundle.js` and c
 | `mcp-x` | `dorothy-x` | `getMcpXPath()` |
 
 Plus `tasmania` when `appSettings.tasmaniaEnabled` and the configured
-`tasmaniaServerPath` exists on disk. `mcp-telegram` (`claude-mgr-telegram`) is no longer built or shipped since
+`tasmaniaServerPath` exists on disk. The six run on `~/.tars/bin/tars-mcp-node`, the app's own binary
+as Node; `tasmania`, a server outside the app with its own `node_modules`, runs on
+`~/.tars/bin/tars-user-mcp-node`, the machine's `node` first when it is 22 or newer (the project's floor),
+and otherwise the app's binary, with one line on stderr, in the CLI's MCP log, saying which and why
+(`electron/utils/mcp-node.ts`): signed (#591), the app's binary refuses any native module but its own, and
+on the first signed build an N-API module of such a server failed there and loaded on `node`. `mcp-telegram` (`claude-mgr-telegram`) is no longer built or shipped since
 2.0.5: it sent with Tars's own bot's token, and every start takes it out of each CLI a 2.0.4 registered it in
 (`retireTelegramMcp`, `electron/services/hermes-relay-switch.ts`), relay on or off.
 
@@ -1852,21 +2065,35 @@ Separate scripts from `hooks/gemini/`: `session-start.sh`, `user-prompt-submit.s
 ### A permission asked of Tars (the state mod, step 2)
 
 A claude agent that runs the state mod asks Tars, not its terminal, before a call Claude Code
-would put to its permission dialog (SPECS.md, "Permissions decided by Tars"). The agent reads
+would put to its permission dialog (SPECS.md, "Permissions decided by Tars"): since 2.0.7 from the
+dialog's own event, so a call the auto mode classifier allows (Claude in Chrome's, under the server's
+flag) never reaches the window. The agent reads
 `waiting` on a `permission` with `permissionAsk` set, its terminal shows no dialog, and the main
 process log says `[permission] <agent> asks Tars: Bash <command>`, then the answer:
 `allow (the user allowed it in Tars)`, `deny (the user refused it in Tars: <reason>)`, or
 `ask, back to its dialog`; `<agent>'s mod asks again after a failed request: <error>` when one of
 its requests (re-sent every 20 s while the question is held) failed. A typed message waits
 meanwhile, held by the terminal's writer, and goes in once the question is decided. The window
-answers with `agent:answerPermission`; nothing else can. Since 2.0.5 (fix-permission-dialogs-2810.md):
-- **Tars allows nothing by itself.** Every question waits for the owner. A shell command is shown whole, and the
-  window may allow or refuse it. A file tool (Write, Edit, MultiEdit, NotebookEdit) is asked by its path alone,
-  `withheld` (the route marks it so whatever the request says): for an agent in bypass it is held, the window may
-  refuse it but never allow it, and the delay refuses it; for an agent in any other mode it goes straight to Claude
-  Code's own dialog, as before 2.0.5. Any call the window cannot show whole (a field it does not show, past 2,000
-  characters, not text) is asked the same way, `withheld`, with `withheldWhy` naming each field left out and why.
-  Bash's timeout, background and sandbox fields are shown as words after the command, and stay allowable. The
+answers with `agent:answerPermission`; nothing else can. Ask in terminal on a chat's page (the new interface)
+then opens that orchestrator's window on its terminal, where Claude Code's dialog waits (2.0.7): the page shows no
+terminal, and the question seemed to vanish. The Dashboard's panel and an agent window already show it. Since 2.0.5 (fix-permission-dialogs-2810.md):
+- **Tars allows nothing by itself.** Every question waits for the owner, and since 2.0.7 the window can allow every
+  one of them (approve-everywhere): a shell command of any length, a file tool (Write, Edit, MultiEdit,
+  NotebookEdit) with its new content, any number of fields, one that is not text as its JSON (Claude in Chrome's
+  `tabId`, `coordinate`, `createIfEmpty` made each of its questions withheld before). The mod sends a question whole
+  up to 3 MiB a request; past it, its largest fields are withheld, and the question is asked `withheld`, with
+  `withheldWhy` naming each field left out and its size. So is a file tool that comes without its content (the route
+  marks it so whatever the request says). A withheld question is held for an agent in bypass, the window may refuse
+  it but never allow it, and the delay refuses it; for an agent in any other mode it goes straight to Claude Code's
+  own dialog. What each tick carries is a view (each field at most 2,000 characters, 32 fields, `cut` naming the
+  rest); the window asks for the question whole (`agent:permissionQuestion`) and its allow names the fingerprint it
+  read. A refused answer says why: `{ success: false, code, error }`, `code` `another-question` (the agent asked about
+  another call meanwhile), `read-first` (an allow naming no fingerprint: every allow names one since #588's audit),
+  `withheld`, `no-question` (gone) or `not-a-decision`. Proven with real claude by
+  `E2E_LIVE=1 npx playwright test e2e/approve-everywhere.live.spec.ts` (a Write of 8,692 characters, shown whole and
+  allowed, the file written byte for byte, no dialog); its negative witness runs #582's mod
+  (`E2E_STATE_MOD_DIR=<folder holding its tars-state>`), which withholds the content: the question never reaches Tars.
+  Bash's timeout, background and sandbox fields are shown as words after the command. The
   window's line names every field an allow covers (a Grep reads `BEGIN OPENSSH in /Users/x/.ssh`). A bypass
   worker's AskUserQuestion is refused at once, telling it to ask its orchestrator with `send_message`; an
   orchestrator's, or an agent's not in bypass, stays with the person.
@@ -1881,6 +2108,15 @@ answers with `agent:answerPermission`; nothing else can. Since 2.0.5 (fix-permis
 - **An orchestrator sees it**: `list_agents` gives a teammate's `waitingReason` and `permissionAsk`
   (the tool, what it runs, why Claude Code asked, since and until when); `get_agent` gives it all. Both
   mask a token or a URL's password in the command; the window, where the owner decides, shows it whole.
+- **Claude in Chrome without asking** (2.0.7, the owner's switch `chromeActsWithoutAsking` in
+  `~/.tars-private/owner-switches.json`, off by default, set only by the window's own channel; SECURITY.md
+  says what it opens). On: every claude agent starts with `CLAUDE_CHROME_CLASSIFIER_FLOOR=0` (Chrome's calls under
+  bypass, no classifier), and Tars allows any Chrome question that still reaches it, logged
+  `allow by Tars (the owner's setting chromeActsWithoutAsking)`. Until Settings has a switch: quit Tars, write
+  `{ "chromeActsWithoutAsking": true }` into `~/.tars-private/owner-switches.json`, start Tars (a key in
+  `~/.tars/app-settings.json` turns nothing on, since every agent can write that file); an agent started before keeps the
+  classifier until its next start. Proven with the owner's own extension by
+  `E2E_LIVE_CHROME=1 npx playwright test e2e/chrome-without-asking.live.spec.ts`.
 When the turn, the session or the agent ends, or the window answers `ask`, it goes back to Claude
 Code, which then shows its own dialog, and the `PermissionRequest` hook reports it as before. An agent
 waiting with no `permissionAsk` is at its terminal's dialog: the mod did not load, or the question
@@ -2251,9 +2487,16 @@ result afterwards.
 
 ### The agents' kanban
 
+Without a Hermes gateway Tars can use (`usableHermesConnection`, `services/hermes-config.ts`), there is no
+board: since 2.0.7 every agent's guide says so, and that it uses no kanban tool, the orchestrator keeping the
+split in its delegations and its report (`services/agent-guide.ts`; until then it was sent to file on a Hermes
+board that was not there, QA's fresh-install report, H3). With one, as below.
+
 The agents' kanban tools (`mcp-kanban`: `create_task`, `list_tasks`, `get_task`, `assign_task`,
 `update_task_progress`, `mark_task_done`, `move_task`, `delete_task`) work on the Hermes board,
-the one the Kanban page shows. They go through Tars (`/api/kanban/*`, with the agent's own token)
+the one the Kanban page shows: Hermes's `default` board, which every call names (2.0.7). Before, no call named one, so
+Hermes answered from its current board, and `hermes kanban boards switch` moved the agents to another board without a
+word. They go through Tars (`/api/kanban/*`, with the agent's own token)
 and never write a file. When Hermes is not configured, refuses, or does not answer, each tool's error
 says what happened, what was written, and what to do: the user connects or signs in to Hermes in
 Tars (Settings, Hermes); the agent says so once, keeps the task in its project folder's `reports/`, and

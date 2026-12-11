@@ -4,7 +4,7 @@ import { transportOf } from '../../electron/services/inference-endpoints';
 
 /**
  * Who serves a traced session's model, comparable across installs (the outside project's need, 01/12; the back-office's
- * contract: backoffice/API.md § 5, `endpointProvider` and `endpointHost`, migration 012_endpoint_class). Classified
+ * contract: the upload API v1, `endpointProvider` and `endpointHost`). Classified
  * from the address the owner approved, the one the session was traced at. Written before the code. How it can fail:
  *
  * C1. A public API host on Tars's list is not named by its provider (api.openai.com openai, api.anthropic.com

@@ -50,6 +50,16 @@ import {
  * 15. an orchestrator is never told it can change an agent after creating it, or
  *     is told it can change the role, or that a change of CLI applies to a CLI
  *     at work: update_agent waits for the agent to be stopped (cli_running).
+ *
+ * Added with the workflow by default (2.0.7, W1 of the fresh-install report), before it:
+ * 16. an orchestrator, on any CLI, is not told the gate loop (a branch per piece, the worker's PR, QA's verdict, the
+ *     Audit's, CI green, then the merge), or a worker is not told it delivers a PR and never merges; or the loop's
+ *     details are in no topic tars_guide has.
+ * Added with the maintainer's rule of 2026-12-08, before it:
+ * 17. the section, with a folder or without one, and the project-folder topic
+ *     keep what a person reads in the project folder and never name the Tars
+ *     Vault, where it belongs (the Audit's N1 on #853); the topic files run
+ *     output as documents, or never says that each task sorts its own files.
  */
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -128,6 +138,15 @@ describe('the identity section, by role', () => {
     const none = identitySection('worker', null).join('\n');
     expect(none).not.toContain('project-files');
     expect(none).not.toMatch(/\{folder\}|null|undefined/);
+  });
+
+  it('tells an orchestrator the gate loop, and a worker that it delivers a PR and never merges (16)', () => {
+    const lead = identitySection('orchestrator', folder).join('\n');
+    const worker = identitySection('worker', folder).join('\n');
+    for (const word of ['gate loop', 'pull request', 'QA', 'Audit', 'CI', 'merge', 'tars_guide workflow']) expect(lead).toContain(word);
+    for (const word of ['pull request', 'never merge', 'worktree_new']) expect(worker).toContain(word);
+    const topic = guideTopic('workflow', '1.0.0', folder) ?? '';
+    for (const word of ['gh pr checks', 'MERGE', 'FIX FIRST', 'worktree_new', 'worktree_remove', 'never overwrite']) expect(topic).toContain(word);
   });
 
   it('points only at topics tars_guide has (8)', () => {
@@ -213,5 +232,19 @@ describe('what the guide says is what the code does (the Audit of #448)', () => 
     expect(delegation).toMatch(/update_agent`[^\n]*role[^\n]*Agents page/);
     expect(delegation).toMatch(/update_agent`[^\n]*stop_agent/);
     expect(delegation).toMatch(/update_agent`[^\n]*new conversation/);
+  });
+
+  it('sends what a person reads to the Tars Vault, and keeps working files in the project folder (17)', () => {
+    const sections = [
+      identitySection('worker', '/f'), identitySection('orchestrator', '/f'), identitySection('worker', null),
+    ].map(lines => lines.join('\n'));
+    for (const text of [topic('project-folder'), ...sections]) {
+      // On one line, so the section stays within its 15 lines (6) and the sentence cannot be split from its place.
+      expect(text).toMatch(/What a person reads[^\n]*Tars Vault[^\n]*vault tools/);
+    }
+    const folder = topic('project-folder');
+    expect(folder).toMatch(/one folder named after the project/);
+    expect(folder).toMatch(/never run artefacts, logs or test snapshots/);
+    expect(folder).toMatch(/Each task sorts its own files when it ends/);
   });
 });

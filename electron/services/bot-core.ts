@@ -17,6 +17,8 @@ import { hasOrchestratorPowers } from '../core/agent-role';
 import { getProvider } from '../providers';
 import type { CLIProvider } from '../providers/cli-provider';
 import { launchPrompt, writeProgrammaticInput, type MessageSender } from '../core/pty-manager';
+import { agentInbox } from './agent-inbox';
+import { recordLaunched } from './agent-inbox-recorder';
 import { cliRunningIn, shellReady, agentPtyEnv } from '../core/agent-pty';
 import { stopAcpRuns } from './acp/delegate';
 import { killStalePty, armTaskStartWatch, launchIntoTerminal, cliStartRefusal } from '../core/agent-manager';
@@ -403,6 +405,8 @@ export async function startWithTask(
     const start = launchIn(agent, ptyProcess, workingDir, command);
     const before = markRunning(agent, task);
     const cli = await typeLaunch(fleet, agent, ptyProcess, start, task, before, from, task);
+    // The message this session starts on is in the agent's inbox, typed into its terminal (the Audit's M1 on #713).
+    recordLaunched(agentInbox(), agent.id, agent.ptyId, { sender: { kind: 'channel', channel: from }, text: task });
     typeLaunchTask(provider, cli, { prompt: withGuide(agent, provider, launchPrompt({ kind: 'channel', channel: from }, task)), skills: [...new Set(agent.skills || [])], isSuperAgent: hasOrchestratorPowers(agent) });
     await opts.reply('started');
   } catch (err) {
@@ -523,6 +527,8 @@ export async function forwardToOrchestrator(
     const start = launchIn(orchestrator, ptyProcess, workingDir, command);
     const before = markRunning(orchestrator, opts.message);
     const cli = await typeLaunch(fleet, orchestrator, ptyProcess, start, prompt, before, from, opts.message);
+    // The message this session starts on is in the orchestrator's inbox, typed into its terminal (the Audit's M1 on #713).
+    recordLaunched(agentInbox(), orchestrator.id, orchestrator.ptyId, { sender: opts.sender ?? { kind: 'channel', channel: from }, text: prompt });
     typeLaunchTask(provider, cli, { prompt: withGuide(orchestrator, provider, launchPrompt(opts.sender ?? { kind: 'channel', channel: from }, prompt)), skills: [...new Set(orchestrator.skills || [])], isSuperAgent: true });
     await opts.reply('started');
   } catch (err) {

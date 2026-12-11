@@ -1,5 +1,5 @@
 import { validateEndpointChoice } from '../inference-endpoints';
-import { apiListening, NOT_LISTENING } from '../../core/api-listening';
+import { apiListening, notListening } from '../../core/api-listening';
 import { agentResources } from '../fleet-resources-runtime';
 import type { AgentProcess } from '../fleet-resources';
 import { hasClaudeHooks } from '../../core/end-of-turn';
@@ -12,6 +12,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { agents, saveAgents, killStalePty, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch } from '../../core/agent-manager';
 import { markNoTerminal } from '../../core/no-terminal';
 import { launchPrompt, noteTurnCut, ptyProcesses, writeProgrammaticInput, type MessageSender } from '../../core/pty-manager';
+import { agentInbox } from '../agent-inbox';
+import { recordLaunched } from '../agent-inbox-recorder';
 import { spawnAgentPty, cliRunningIn } from '../../core/agent-pty';
 import { killPty } from '../../core/pty-kill';
 import { removeAgent } from '../../core/agent-remove';
@@ -44,6 +46,7 @@ import { ensureProjectFiles } from '../../utils/project-files';
 import { app } from 'electron';
 import { usableHermesConnection } from '../hermes-config';
 import { consumeResumeSessionId, newConversationOnNextStart, nextStartResumes } from '../../utils/resume-session';
+import { spendFirstTask, withFirstTask } from '../../core/first-task';
 import { getTasmaniaStatus } from '../tasmania-client';
 import { emitAgentStatus } from '../agent-events';
 import { handOffFrom, liveTaskLedger, noteHandOff, watchTurns, type TaskWithResult } from '../task-ledger';
@@ -159,20 +162,28 @@ function announceAgent(agent: AgentStatus): void {
 }
 
 /**
- * A mode asked for an agent's session that it may not have: none of Tars's (400), or wider than the agent's own
- * (403). A session runs at its agent's mode or narrower: whoever starts it, a /start, a /dispatch or a Hermes
- * gateway's message, may lower it for that session, never raise it (core/permission-ceiling.ts, the Audit's NOW-3
- * and R4.1, 2.0.4: the webhook started any agent of any project in bypass). Undefined when none was asked, or the
- * one asked is fine.
+ * A mode asked over the API that the agent may not have: none of Tars's (400), or wider than the agent's own (403).
+ * One rule for a `session` and for the agent's `setting`. A session runs at its agent's mode or narrower: whoever
+ * starts it, a /start, a /dispatch or a Hermes gateway's message, may lower it for that session, never raise it
+ * (core/permission-ceiling.ts, the Audit's NOW-3 and R4.1, 2.0.4: the webhook started any agent of any project in
+ * bypass). The setting those sessions read, which update_agent changes, may be kept or narrowed the same way,
+ * whoever calls (the project's orchestrator, Tars's own pass), never widened (2.0.7: an orchestrator could put a
+ * worker the user set to normal in bypass). Widening is the user's, in the window (agent:update), which does not come
+ * here. Undefined when none was asked, or the one asked is fine.
  */
-export function modeRefusal(agent: AgentStatus, asked: unknown): { status: number; error: string } | undefined {
+export function modeRefusal(
+  agent: AgentStatus, asked: unknown, of: 'session' | 'setting' = 'session',
+): { status: number; error: string } | undefined {
   if (asked === undefined || asked === null) return undefined;
   if (!isPermissionLevel(asked)) return { status: 400, error: 'permissionMode is one of plan, normal, auto, bypass.' };
   const own = levelOf(agent);
   if (!raises(asked, own)) return undefined;
+  const what = of === 'session'
+    ? 'a session started for it may run narrower, never wider'
+    : 'its mode may be kept or narrowed over the API, never widened';
   return {
     status: 403,
-    error: `${agent.name || agent.id} runs in ${own} mode: a session started for it may run narrower, never wider, and ${asked} is wider. Change its mode in Tars to widen it.`,
+    error: `${agent.name || agent.id} runs in ${own} mode: ${what}, and ${asked} is wider. Change its mode in Tars to widen it.`,
   };
 }
 
@@ -184,7 +195,7 @@ async function spawnAgentSession(
   sendJson: SendJson
 ): Promise<boolean> {
   // Not before this Tars listens on its port: the CLI's MCP calls carry its token unproven (core/api-listening.ts).
-  if (!(await apiListening())) throw new Error(NOT_LISTENING);
+  if (!(await apiListening())) throw notListening();
   // Never wider than the agent's own mode, whoever asked (modeRefusal): the one
   // place a session starts says it last, before anything is ended or spawned.
   const wider = modeRefusal(agent, opts.permissionMode);
@@ -266,7 +277,7 @@ async function spawnAgentSessionInSlot(
 
   // Provider env vars: CLAUDE_* tracking vars + ANTHROPIC_BASE_URL /
   // ANTHROPIC_API_KEY for alt providers (OpenRouter, DeepSeek, Moonshot...).
-  const providerEnvVars = cliProvider.getPtyEnvVars(agent.id, agent.projectPath, agent.skills || [], appSettings, { model: opts.model ?? agent.model, effort: agent.effort });
+  const providerEnvVars = cliProvider.getPtyEnvVars(agent.id, agent.projectPath, agent.skills || [], appSettings, { model: opts.model ?? agent.model, effort: agent.effort, orchestratorMode: isSuperAgentApi });
 
   const keyRefusal = missingKeyRefusal(agent.provider, providerEnvVars);
   if (keyRefusal) {
@@ -354,8 +365,6 @@ async function spawnAgentSessionInSlot(
   // Its own header says who the agent is: the guide without the line.
   const guide = guideForPrompt(agent, cliProvider.configDir, { identity: false });
   const guideBlock = guide ? `\n\n${guide}` : '';
-  // The message under its sender's line, its mark for a relay (the Audit's M3 on #569).
-  const taskPrompt = `${identityHeader}${guideBlock}${memoryBlock}\n\n${launchPrompt(opts.sender, prompt)}`;
 
   // The conversation to continue: the last session, once per run or after a
   // sleep. The agent's own session is a tombstone once this launch ends its
@@ -364,6 +373,14 @@ async function spawnAgentSessionInSlot(
   // (agent-restart.ts), and the ended CLI's late posts stay refused.
   const resumeSessionId = consumeResumeSessionId(agent) ?? undefined;
   const forkSession = !!resumeSessionId && resumeSessionId === agent.currentSessionId;
+
+  // The agent's first task, at whichever start comes first (core/first-task.ts, the Audit's L3 on #584): a session
+  // this start opens types it, in Tars's words before the message; one it continues types nothing of it. Spent below,
+  // once the terminal is there.
+  const first = withFirstTask(agent, '', { resumes: !!resumeSessionId });
+  const firstBlock = first.took ? `${launchPrompt(undefined, first.prompt)}\n\n` : '';
+  // The message under its sender's line, its mark for a relay (the Audit's M3 on #569).
+  const taskPrompt = `${identityHeader}${guideBlock}${memoryBlock}\n\n${firstBlock}${launchPrompt(opts.sender, prompt)}`;
 
   // Build the CLI command through the provider so non-claude CLIs (codex,
   // gemini, grok, opencode, pi) get their own syntax instead of claude flags,
@@ -516,6 +533,8 @@ async function spawnAgentSessionInSlot(
   if (prompt.trim()) typeLaunchTask(cliProvider, ptyProcess, { prompt: taskPrompt, skills: agent.skills, isSuperAgent: isSuperAgentApi });
 
   agent.ptyId = ptyId;
+  // The message this session starts on is in the agent's inbox, typed into this terminal (the Audit's M1 on #713).
+  if (opts.sender && prompt.trim()) recordLaunched(agentInbox(), agent.id, ptyId, { sender: opts.sender, text: prompt, taskRef: opts.taskRef });
   // The request this prompt runs is delivered with it, and its first turn is
   // its turn (core/task-requests.ts). A link left from before (an older Tars)
   // is carried onto the new terminal, as it was.
@@ -558,6 +577,7 @@ async function spawnAgentSessionInSlot(
   // session that would otherwise flip this new task's status.
   agent.currentSessionId = undefined;
   agent.lastActivity = new Date().toISOString();
+  if (first.spent) spendFirstTask(agent, first.took);
   saveAgents();
 
   armTaskStartWatch(agent, ptyId, taskPrompt, opts.sender);
@@ -633,10 +653,17 @@ async function spawnAgentSessionInSlot(
 
 /** Serializable agent projection for API responses: excludes the raw ANSI
  *  `output` buffer (up to 10 000 chunks), which destroys LLM context windows
- *  when returned to MCP callers. Use /output or ?full=true when needed. */
-function projectAgent(agent: AgentStatus) {
+ *  when returned to MCP callers. Use /output or ?full=true when needed. A
+ *  permission question it waits on is masked for the agent that reads it, as
+ *  get_agent always did (the Audit's L1 on #588: the update route answered a
+ *  pending write's content unmasked). Exported for its tests. */
+export function projectAgent(agent: AgentStatus) {
   const { output, ...rest } = agent;
-  return { ...withoutCommandLines(rest), outputChunks: output.length };
+  return {
+    ...withoutCommandLines(rest), outputChunks: output.length,
+    ...(rest.permissionAsk ? { permissionAsk: maskedAsk(rest.permissionAsk) } : {}),
+    ...(rest.waitingOn ? { waitingOn: { ...rest.waitingOn, text: redactSecrets(rest.waitingOn.text) } } : {}),
+  };
 }
 
 /**
@@ -789,7 +816,7 @@ function senderName(agent: AgentStatus, req: RouteRequest): string {
  * while the first was still the agent's work. Returns its id, for the sender
  * line Tars types before the message.
  */
-function requestFor(agent: AgentStatus, req: RouteRequest, title?: string, ref?: string): string | undefined {
+function requestFor(agent: AgentStatus, req: RouteRequest, title?: string, ref?: string, gate?: boolean): string | undefined {
   const callerId = resolveCallerId(req);
   const agentId = callerId && callerId !== agent.id ? callerId : undefined;
   // A worker writing to the agent that leads it (the orchestrator that handed
@@ -802,7 +829,7 @@ function requestFor(agent: AgentStatus, req: RouteRequest, title?: string, ref?:
   if (caller && (caller.requestedBy?.agentId === agent.id
       || (hasOrchestratorPowers(agent) && agent.projectPath === caller.projectPath))) return undefined;
   if (!agentId) return undefined;
-  const queued = enqueueRequest(agent, agentId, { title, ...(ref ? { ref } : {}) });
+  const queued = enqueueRequest(agent, agentId, { title, ...(ref ? { ref } : {}), ...(gate ? { gate: true } : {}) });
   saveAgents();
   return queued;
 }
@@ -1197,7 +1224,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * final answer from the transcript. The answer the route gives at the end.
  */
 async function runInTerminal(
-  agent: AgentStatus, req: RouteRequest, ctx: RouteContext, job: { task: string; ref: string; model?: string; asSent?: { from?: string; sender?: MessageSender; mark?: string } },
+  agent: AgentStatus, req: RouteRequest, ctx: RouteContext, job: { task: string; ref: string; model?: string; gate?: true; asSent?: { from?: string; sender?: MessageSender; mark?: string } },
   onHanded: (start: Record<string, unknown>) => void,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const ledger = liveTaskLedger();
@@ -1240,7 +1267,7 @@ async function runInTerminal(
       // Its sender line as it was queued, for a task kept across a restart (the Audit's Info 1 on #536).
       message: job.task, model: job.model, from: job.asSent?.from ?? senderName(agent, req), sender: job.asSent?.sender ?? senderOf(agent, req), mark: job.asSent?.mark ?? markFor(agent, req),
       turnTaken: true,
-      onAccepted: () => requestFor(agent, req, job.task, job.ref),
+      onAccepted: () => requestFor(agent, req, job.task, job.ref, job.gate),
       // An agent's task carries its id on its line, a request queued for it
       // or not; Tars's line carries none (taskOfPrompt reads an agent's). The
       // writer notes the hand-off the turn takes (pty-manager.ts, takeField):
@@ -1824,24 +1851,51 @@ function awaitTurnAndDispatch(agent: AgentStatus, opts: DispatchOpts, ctx: Route
   });
 }
 
+/** An orchestrator's "requester" or "orchestrator" when no agent is behind its current task (core/reply-target.ts, `self`). */
+const NO_REQUESTER = 'There is no agent to send it to: your current task came from the user or from Tars, not from an agent, '
+  + 'and you are your project\'s orchestrator. Answer in your turn: the user reads it in Tars. To reach them away from the window, use ask_user.';
+
 /**
- * The agent a message names (the Audit's R5): an id reaches that agent; the
- * words "requester" and "orchestrator", or the orchestrator's name, reach
- * whoever asked the caller for its current task when that is a chat's runner,
- * else the project's orchestrator (core/reply-target.ts). Answers 404 itself
- * when it names nobody. A message sent by those words is answered with where
- * it went, `deliveredTo`.
+ * The agent a message names (the Audit's R5): an id reaches that agent;
+ * "requester" reaches the agent the caller's current task came from, in any
+ * project; "orchestrator", or the orchestrator's name, reaches whoever asked
+ * the caller when that is a chat's runner of its project, else the project's
+ * orchestrator (core/reply-target.ts). Answers 404 itself when it names
+ * nobody, and 409 `no_requester` when the word would name the caller itself.
+ * A message sent by those words is answered with where it went, `deliveredTo`;
+ * `toRequester` says Tars itself chose the agent that asked, which the
+ * cross-project guard then lets through.
  */
-function messageTarget(req: RouteRequest, sendJson: SendJson): { agent: AgentStatus; reply: SendJson } | undefined {
+function messageTarget(req: RouteRequest, sendJson: SendJson): { agent: AgentStatus; reply: SendJson; toRequester: boolean } | undefined {
   const found = replyTargetOf(req.params.id, req.callerAgentId, agents);
   const agent = found ? agents.get(found.agentId) : undefined;
   if (!found || !agent) {
     sendJson({ error: 'Agent not found' }, 404);
     return undefined;
   }
-  if (found.how === 'id') return { agent, reply: sendJson };
+  if (found.how === 'self') {
+    sendJson({ error: NO_REQUESTER, code: 'no_requester' }, 409);
+    return undefined;
+  }
+  if (found.how === 'id') return { agent, reply: sendJson, toRequester: false };
   const deliveredTo = { id: agent.id, name: agent.name || agent.id, how: found.how };
-  return { agent, reply: (data, status) => sendJson(status && status >= 400 ? data : { ...(data as object), deliveredTo }, status) };
+  return {
+    agent,
+    reply: (data, status) => sendJson(status && status >= 400 ? data : { ...(data as object), deliveredTo }, status),
+    toRequester: found.how === 'requester',
+  };
+}
+
+/**
+ * The cross-project guard for a message: an answer to the agent the caller's
+ * current task came from passes, wherever that agent works. That agent opened
+ * the exchange, with its own token, and Tars chose it from the record, not the
+ * model from a listing, which is the mistake the guard is for (2.0.7: the
+ * answer of a task handed across projects needed allowCrossProject). Anything
+ * else is asked of `assertMayDriveAgent`, as before.
+ */
+function mayMessage(req: RouteRequest, target: { agent: AgentStatus; toRequester: boolean }, sendJson: SendJson): boolean {
+  return target.toRequester || assertMayDriveAgent(req, target.agent, sendJson);
 }
 
 /**
@@ -1968,6 +2022,9 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
   }
   if (permissionMode !== undefined) {
     if (!PERMISSION_MODES.includes(permissionMode as AgentPermissionMode)) return { status: 400, error: 'Invalid permission mode: plan, normal, auto or bypass' };
+    // Kept or narrowed, never widened, by whoever calls: the rule a session's start follows (modeRefusal).
+    const wider = modeRefusal(agent, permissionMode, 'setting');
+    if (wider) return wider;
     update.permissionMode = permissionMode as AgentPermissionMode;
   }
   if (cliPath !== undefined) {
@@ -2019,7 +2076,7 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
   }
   // Refused as its next launch would be: an API-key provider without its key.
   if (update.provider !== undefined) {
-    const keyRefusal = missingKeyRefusal(update.provider, getProvider(update.provider).getPtyEnvVars(agent.id, agent.projectPath, agent.skills, ctx.getAppSettings()));
+    const keyRefusal = missingKeyRefusal(update.provider, getProvider(update.provider).getPtyEnvVars(agent.id, agent.projectPath, agent.skills, ctx.getAppSettings(), { orchestratorMode: hasOrchestratorPowers(agent) }));
     if (keyRefusal) return { status: 400, error: keyRefusal };
   }
   return { update };
@@ -2357,7 +2414,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       lines.push(
         ``,
         `## Orchestration rules`,
-        `- Delegate ONLY to the agents listed above: they are your project's team. Other projects' agents are off-limits and the API rejects cross-project actions.`,
+        `- Delegate ONLY to your project's team: the agents listed above, and those you create in it with create_agent. Other projects' agents are off-limits and the API rejects cross-project actions.`,
         `- Use delegate_task with the agent id for one-shot delegation; list_agents already returns only your project's agents.`,
         `- No greeting ritual is needed: this roster is current as of session start, and each agent receives its own identity automatically when you delegate.`
       );
@@ -2543,7 +2600,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
 
     const id = uuidv4();
     // Refused as its first launch would be: an API-key provider without its key.
-    const keyRefusal = missingKeyRefusal(provider as AgentStatus['provider'], getProvider(provider as AgentStatus['provider']).getPtyEnvVars(id, projectPath, skills, ctx.getAppSettings()));
+    const keyRefusal = missingKeyRefusal(provider as AgentStatus['provider'], getProvider(provider as AgentStatus['provider']).getPtyEnvVars(id, projectPath, skills, ctx.getAppSettings(), { orchestratorMode: false }));
     if (keyRefusal) {
       sendJson({ error: keyRefusal }, 400);
       return;
@@ -2706,7 +2763,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     const target = messageTarget(req, sendJsonToCaller);
     if (!target) return;
     const { agent, reply: sendJson } = target;
-    if (!assertMayDriveAgent(req, agent, sendJson)) return;
+    if (!mayMessage(req, target, sendJson)) return;
 
     const { message: asSent, model, permissionMode, mode: asked, reason, intent } = req.body as {
       message: string; model?: string; permissionMode?: PermissionLevel; mode?: unknown; reason?: unknown; intent?: unknown;
@@ -2822,11 +2879,25 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     if (!assertMayDriveAgent(req, agent, sendJson)) return;
     if (!mayHandWork(req, agent, sendJson)) return;
 
-    const { task, model, answer } = req.body as { task?: string; model?: unknown; answer?: unknown };
+    const { task, model, answer, gate } = req.body as { task?: string; model?: unknown; answer?: unknown; gate?: unknown };
     if (!task?.trim()) {
       sendJson({ error: 'task is required' }, 400);
       return;
     }
+    // A release gate (2.0.7, the Audit's L4 on #579): its worker's heavy runs go first in the slot, so only the
+    // agent's project's orchestrator, or a chat's runner of it, hands one.
+    if (gate !== undefined && typeof gate !== 'boolean') {
+      sendJson({ error: 'gate is true or false.', code: 'invalid_gate' }, 400);
+      return;
+    }
+    if (gate === true) {
+      const by = req.callerAgentId ? agents.get(req.callerAgentId) : undefined;
+      if (!by || !hasOrchestratorPowers(by) || by.projectPath !== agent.projectPath) {
+        sendJson({ error: 'A release gate is handed by the agent\'s project\'s orchestrator only.', code: 'gate_is_the_orchestrators' }, 403);
+        return;
+      }
+    }
+    const asGate = gate === true ? { gate: true as const } : {};
     // A model for this task only: the agent's saved one is not changed.
     if (model !== undefined && (typeof model !== 'string' || !RUN_MODEL.test(model))) {
       sendJson({ error: 'model is 1 to 100 letters, digits, dots, colons, dashes, slashes, underscores or brackets.', code: 'invalid_model' }, 400);
@@ -2837,7 +2908,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     // request outlived undici's 300 s on any long task.
     const answerAtStart = answer === 'started';
 
-    await withReceipt(req, sendJson, { route: 'run-task', agentId: agent.id, payload: { task, ...(model ? { model } : {}) } }, async (sendJson, receipt) => {
+    await withReceipt(req, sendJson, { route: 'run-task', agentId: agent.id, payload: { task, ...(model ? { model } : {}), ...asGate } }, async (sendJson, receipt) => {
       const callerId = resolveCallerId(req);
       const requester = callerId && callerId !== agent.id ? callerId : undefined;
       // One task at a time: the agent works (a task in hand, a turn in its
@@ -2849,7 +2920,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
         ...(requester ? { requesterId: requester } : {}), title: firstLineOf(task), how: 'task', from: senderName(agent, req),
         replay: {
           kind: 'run-task', task, ...(typeof model === 'string' ? { model } : {}), ...(requester ? { requesterId: requester } : {}),
-          from: senderName(agent, req), sender: senderOf(agent, req), ...(markFor(agent, req) ? { mark: markFor(agent, req) } : {}),
+          from: senderName(agent, req), sender: senderOf(agent, req), ...(markFor(agent, req) ? { mark: markFor(agent, req) } : {}), ...asGate,
         } satisfies RunTaskReplay,
       });
       const startBody = {
@@ -2876,7 +2947,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       }
       announceTask(agent.id);
       try {
-        const end = await runInTerminal(agent, req, ctx, { task, ref: queued.ref, ...(typeof model === 'string' ? { model } : {}) }, answerNow);
+        const end = await runInTerminal(agent, req, ctx, { task, ref: queued.ref, ...(typeof model === 'string' ? { model } : {}), ...asGate }, answerNow);
         receipt.update({ outcome: end.body.outcome, ok: end.body.ok, ...(end.body.taskId ? { taskId: end.body.taskId } : {}) });
         if (!answered) sendJson(end.body, end.status);
       } finally {
@@ -3024,7 +3095,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
     const target = messageTarget(req, sendJsonToCaller);
     if (!target) return;
     const { agent, reply: sendJson } = target;
-    if (!assertMayDriveAgent(req, agent, sendJson)) return;
+    if (!mayMessage(req, target, sendJson)) return;
 
     const { message: asSent, mode } = req.body as { message: string; mode?: unknown };
     if (!asSent) {

@@ -93,6 +93,11 @@ export function createOwnerWords(deps: { now?: () => number } = {}) {
       if (held.length > OWNER_WORDS_MAX) held.splice(0, held.length - OWNER_WORDS_MAX);
       return copy(words);
     },
+    /** The words of that id, as a copy, or undefined: what a lesson's provenance is checked against (services/lessons.ts). */
+    get(id: string): OwnerWords | undefined {
+      const words = held.find((w) => w.id === id);
+      return words ? copy(words) : undefined;
+    },
     /** The words `party` could have received, newest first, as copies. */
     listFor(party: OwnerWordsParty): OwnerWords[] {
       return held.filter((w) => mayHold(party, w)).reverse().map(copy);

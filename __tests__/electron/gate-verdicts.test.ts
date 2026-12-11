@@ -59,7 +59,7 @@ import { windowsHomeSpellings } from '../../electron/platform/home-spellings';
  *     is refused.
  * 21. The check of the recorder's own work, bounded by the same deadline, records the verdict when it could not
  *     finish (it must refuse, and the route say why, 503).
- * Added before their code, the Audit's C5 on the back office's read contract (01/12; backoffice/API.md, Outcome,
+ * Added before their code, the Audit's C5 on the back office's read contract (01/12; the upload API v1, Outcome,
  * `gates[].testCmdHash`):
  * 22. The upload sends a gate's test command as the recorder gave it (paths, arguments, an inline variable), or does
  *     not send `testCmdHash`, the SHA-256 of that command in 64 lowercase hex, exactly (scrubbing must not touch it);
@@ -68,7 +68,7 @@ import { windowsHomeSpellings } from '../../electron/platform/home-spellings';
  * 23. The local record (the window, the export the local reader reads) loses the command.
  * 24. Commands shorter than their hash make the uploaded outcome outgrow the back office's 16 KiB while the stored one
  *     fits its budget.
- * Added before their code, the Audit's C1 on #723 (02/12; backoffice/API.md, Outcome, `gates[].report`: "a path in the
+ * Added before their code, the Audit's C1 on #723 (02/12; the upload API v1, Outcome, `gates[].report`: "a path in the
  * project's reports, relative"); a recorder gives any string up to 1,000 characters, and this project's reports are
  * absolute paths under the owner's home:
  * 25. A report under the recorder's folder or its project is recorded with that folder's absolute path (the account's
