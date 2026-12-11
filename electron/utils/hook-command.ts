@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { shellQuote, shellWord } from './shell-quote';
 
 /**
  * How Tars's hooks are started by the CLIs that run them, and how their
@@ -10,8 +11,10 @@ import * as path from 'path';
  * status line), because the .sh scripts cannot run there: bash eats the
  * backslashes of their unquoted path, jq is not installed, and Git Bash's
  * curl cannot read the `-H @<(...)` process substitution that carries the
- * token. On darwin and linux nothing here is used: the providers keep writing
- * the .sh paths they always wrote.
+ * token. On darwin and linux the CLIs run the .sh scripts, each command the
+ * script's path as one shell word (shHookCommand): Claude Code and Gemini CLI
+ * hand it to /bin/sh -c, which cut the bare path Tars wrote until 2.0.8 at
+ * its first space (".../Tars Sandbox.app/...": every hook failed).
  *
  * The one place that decides.
  */
@@ -76,6 +79,14 @@ export function nodeHookCommand(script: string, ...args: string[]): string {
  *  - or in a hooks folder that holds Tars's own `tars-hook.sh` or
  *    `tars-hook.mjs` beside it (an older Tars, installed or checked out;
  *    every Tars since 1.8 ships tars-hook.sh),
+ *  - or in a hooks folder that is gone, inside a packaged Tars by the shape
+ *    of its path (PACKAGED_TARS): the folder moves at each launch without the
+ *    user doing anything (an AppImage's new /tmp/.mount_Tars<random>, macOS's
+ *    App Translocation of a Tars run from Downloads, the app moved to
+ *    Applications), and an entry known only while its folder existed stayed
+ *    dead beside a new one at every launch (the Audit's NO-MERGE on #902).
+ *    The shape, never the file name: a vanished Dorothy, a user's own
+ *    `scripts/hooks/on-stop.sh` or a removed dev checkout is not Tars's,
  * and never under the CLI's config folder (`cliConfigDir`, or any `.claude`
  * or `.gemini` folder), whatever it holds: that is where users keep theirs.
  */
@@ -92,12 +103,41 @@ export function isTarsHooksFile(file: string, rel: string, cliConfigDir: string,
   const lower = normalized.toLowerCase();
   const configRoot = norm(path.resolve(cliConfigDir)).toLowerCase();
   if (lower.startsWith(`${configRoot}/`) || /\/\.(claude|gemini)\//.test(lower)) return false;
-  return ['tars-hook.sh', 'tars-hook.mjs'].some(name => fs.existsSync(path.join(hooksRoot, name)));
+  if (fs.existsSync(hooksRoot)) return ['tars-hook.sh', 'tars-hook.mjs'].some(name => fs.existsSync(path.join(hooksRoot, name)));
+  return PACKAGED_TARS.some(shape => shape.test(lower.slice(0, hooksRoot.length)));
 }
 
-/** A matcher for the .sh command a previous Tars wrote: the bare absolute path of a Tars hooks file (isTarsHooksFile). */
+/**
+ * The hooks folder of a packaged Tars, lowercased with forward slashes, for a
+ * folder that no longer exists (isTarsHooksFile): the app's resources folder
+ * whatever is above it (a translocated or moved app, the sandbox build, an
+ * AppImage's mount, /opt/Tars, Windows' Programs\Tars), and nothing named for
+ * another app.
+ */
+const PACKAGED_TARS = [
+  /\/tars[^/]*\.app\/contents\/resources\/app\.asar\.unpacked\/hooks$/,
+  /\/\.mount_tars[^/]*\/resources\/app\.asar\.unpacked\/hooks$/,
+  /\/tars\/resources\/app\.asar\.unpacked\/hooks$/,
+];
+
+/**
+ * A matcher for a .sh command Tars wrote for a Tars hooks file
+ * (isTarsHooksFile): the bare absolute path every Tars wrote until 2.0.8, a
+ * space in it included, or that path as one shell word, as Tars writes it
+ * since (shHookCommand) or as a user quoted it themselves. A command that is
+ * more than that word (`bash <path>`, `<path>; other`) is not Tars's.
+ */
 export function legacyShCommand(rel: string, cliConfigDir: string, hooksDir: string): (command: string) => boolean {
-  return command => isTarsHooksFile(command, rel, cliConfigDir, hooksDir);
+  return command => {
+    if (isTarsHooksFile(command, rel, cliConfigDir, hooksDir)) return true;
+    const word = shellWord(command);
+    return word !== undefined && isTarsHooksFile(word, rel, cliConfigDir, hooksDir);
+  };
+}
+
+/** The command a CLI runs for a .sh hook on darwin and linux: its path as one shell word. */
+export function shHookCommand(script: string): string {
+  return shellQuote(script);
 }
 
 /** A Node hook command Tars wrote, from any checkout: which script it runs and with what event. */
@@ -112,6 +152,19 @@ type Hook = { type?: string; command?: string; timeout?: number; [key: string]: 
 type Entry = { matcher?: string; hooks?: Hook[]; [key: string]: unknown };
 export type HookTable = Record<string, Entry[] | undefined>;
 
+/** One of Tars's hooks as it goes into a CLI's `hooks` table, whatever runs it. */
+type HookSpec = {
+  /** The CLI's event name, the key in `hooks`. */
+  type: string;
+  matcher?: string;
+  /** The command this Tars writes. */
+  command: string;
+  /** Is this command one Tars wrote for this hook, in any form, from any Tars? */
+  isOurs: (command: string) => boolean;
+  /** Other keys where Tars once wired this script, to be cleared (Gemini's UserPromptSubmit). */
+  formerTypes?: string[];
+};
+
 export type NodeHookSpec = {
   /** The CLI's event name, the key in `hooks`. */
   type: string;
@@ -125,32 +178,70 @@ export type NodeHookSpec = {
 };
 
 /**
- * Put one Node-runner entry per event into a CLI's `hooks` table.
- *
+ * Put one Node-runner entry per event into a CLI's `hooks` table (mergeHooks).
  * A hook is Tars's when its command runs tars-hook.mjs with this event (from
- * this checkout or another) or is the .sh a previous Tars wrote for it. The
- * first such hook keeps its place, its matcher and its timeout, and gets the
- * command of this checkout; every other one is removed (the .sh copies
- * Gemini's .sh wiring appended at each start on Windows, where it looked for
- * `gemini/<file>` in a backslash path), with its entry when it held nothing
- * else. Hooks that are not Tars's are never touched. Returns
- * whether anything changed, so a second run writes nothing.
+ * this checkout or another) or is the .sh a previous Tars wrote for it.
+ * Nothing is written when this checkout has no runner.
  */
 export function mergeNodeHooks(hooks: HookTable, specs: NodeHookSpec[], hooksDir: string, timeout: number): boolean {
   const runner = path.join(hooksDir, 'tars-hook.mjs');
   if (!fs.existsSync(runner)) return false;
+  return mergeHooks(hooks, specs.map(spec => ({
+    type: spec.type,
+    matcher: spec.matcher,
+    formerTypes: spec.formerTypes,
+    command: nodeHookCommand(runner, spec.event),
+    isOurs: (command: string) => {
+      const parsed = parseNodeHookCommand(command);
+      if (parsed && /(^|\/)tars-hook\.mjs$/.test(parsed.script.replace(/\\/g, '/')) && parsed.event === spec.event) return true;
+      return spec.isLegacy(command);
+    },
+  })), timeout);
+}
+
+/** A .sh hook for mergeShHooks: `rel` is the script's path under hooks/ (`on-stop.sh`, `gemini/on-stop.sh`). */
+export type ShHookSpec = { type: string; rel: string; matcher?: string; formerTypes?: string[] };
+
+/**
+ * Put one .sh entry per event into a CLI's `hooks` table, on darwin and linux
+ * (mergeHooks): the script's path as one shell word (shHookCommand). A hook is
+ * Tars's when its command names a Tars hooks file for this script, bare as
+ * every Tars wrote it until 2.0.8 or quoted (legacyShCommand); a user's own
+ * script of the same name, another tool's or another app's is not, and is
+ * never touched. It was taken by its name (`command.includes(file)`), and
+ * repointed. A script this checkout does not have is skipped.
+ */
+export function mergeShHooks(hooks: HookTable, specs: ShHookSpec[], hooksDir: string, cliConfigDir: string, timeout: number): boolean {
+  return mergeHooks(hooks, specs
+    .filter(spec => fs.existsSync(path.join(hooksDir, spec.rel)))
+    .map(spec => ({
+      type: spec.type,
+      matcher: spec.matcher,
+      formerTypes: spec.formerTypes,
+      command: shHookCommand(path.join(hooksDir, spec.rel)),
+      isOurs: legacyShCommand(spec.rel, cliConfigDir, hooksDir),
+    })), timeout);
+}
+
+/**
+ * Put one entry per spec into a CLI's `hooks` table.
+ *
+ * A hook is Tars's when spec.isOurs says so. The first such hook keeps its
+ * place, its matcher and its timeout, and gets this Tars's command; every
+ * other one is removed (the .sh copies Gemini's .sh wiring appended at each
+ * start on Windows, where it looked for `gemini/<file>` in a backslash path,
+ * or a bare and a quoted entry from two versions), with its entry when it held
+ * nothing else. Hooks that are not Tars's are never touched. Returns whether
+ * anything changed, so a second run writes nothing.
+ */
+function mergeHooks(hooks: HookTable, specs: HookSpec[], timeout: number): boolean {
   let changed = false;
 
-  const isOurs = (spec: NodeHookSpec, hook: Hook | undefined): boolean => {
-    const command = hook?.command;
-    if (typeof command !== 'string') return false;
-    const parsed = parseNodeHookCommand(command);
-    if (parsed && /(^|\/)tars-hook\.mjs$/.test(parsed.script.replace(/\\/g, '/')) && parsed.event === spec.event) return true;
-    return spec.isLegacy(command);
-  };
+  const isOurs = (spec: HookSpec, hook: Hook | undefined): boolean =>
+    typeof hook?.command === 'string' && spec.isOurs(hook.command);
 
   /** Remove Tars's hooks for this spec from one key, keeping the first when asked. Returns the kept one. */
-  const sweep = (type: string, spec: NodeHookSpec, keepFirst: boolean): Hook | undefined => {
+  const sweep = (type: string, spec: HookSpec, keepFirst: boolean): Hook | undefined => {
     const entries = hooks[type];
     if (!Array.isArray(entries)) return undefined;
     let kept: Hook | undefined;
@@ -174,7 +265,7 @@ export function mergeNodeHooks(hooks: HookTable, specs: NodeHookSpec[], hooksDir
   };
 
   for (const spec of specs) {
-    const command = nodeHookCommand(runner, spec.event);
+    const { command } = spec;
     const kept = sweep(spec.type, spec, true);
     if (kept) {
       if (kept.command !== command) {

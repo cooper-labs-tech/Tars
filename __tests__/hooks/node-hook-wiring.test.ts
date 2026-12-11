@@ -17,7 +17,9 @@ import { moveTestHome } from '../setup/test-home';
  *  1. win32 keeps writing the bare `.sh` path: bash eats its backslashes, and
  *     no hook ever runs.
  *  2. darwin or linux entries change in any byte (command, timeout, matcher,
- *     order, Gemini's file layout).
+ *     order, Gemini's file layout), but one: since 2.0.8 the command is the
+ *     .sh path as one shell word, which /bin/sh does not cut at a space
+ *     (hook-path-quoting.test.ts).
  *  3. A second run adds a second entry per event, or the old `.sh` entries a
  *     previous Tars wrote on Windows stay beside the new ones, so each event
  *     runs twice (or runs a dead `.sh` once more).
@@ -142,26 +144,26 @@ const claudeSettingsFile = () => path.join(home, '.claude', 'settings.json');
 const geminiSettingsFile = () => path.join(home, '.gemini', 'settings.json');
 const read = (f: string) => JSON.parse(fs.readFileSync(f, 'utf-8'));
 
-describe('on darwin and linux the .sh wiring stays, Gemini on the event it fires', () => {
+describe('on darwin and linux the .sh wiring stays, quoted, Gemini on the event it fires', () => {
   for (const platform of ['darwin', 'linux'] as const) {
-    it(`Claude writes the bare .sh path, timeout 30, the same matchers (${platform})`, async () => {
+    it(`Claude writes the .sh path as one shell word, timeout 30, the same matchers (${platform})`, async () => {
       const p = await claude();
       await (p.configureHooks as (d: string, pl?: NodeJS.Platform) => Promise<void>)(HOOKS_DIR, platform);
       const expected: Record<string, unknown> = {};
       for (const [type, name, matcher] of CLAUDE_EVENTS) {
-        expected[type] = [{ hooks: [{ type: 'command', command: path.join(HOOKS_DIR, `${name}.sh`), timeout: 30 }], ...(matcher ? { matcher } : {}) }];
+        expected[type] = [{ hooks: [{ type: 'command', command: `'${path.join(HOOKS_DIR, `${name}.sh`)}'`, timeout: 30 }], ...(matcher ? { matcher } : {}) }];
       }
       expect(read(claudeSettingsFile())).toEqual({ hooks: expected });
       // Key order inside each entry, as JSON.stringify writes it.
       expect(JSON.stringify(read(claudeSettingsFile()).hooks.PostToolUse[0])).toBe(
-        JSON.stringify({ hooks: [{ type: 'command', command: path.join(HOOKS_DIR, 'post-tool-use.sh'), timeout: 30 }], matcher: '*' }),
+        JSON.stringify({ hooks: [{ type: 'command', command: `'${path.join(HOOKS_DIR, 'post-tool-use.sh')}'`, timeout: 30 }], matcher: '*' }),
       );
     });
 
-    it(`Gemini writes the .sh paths, BeforeAgent, timeout 10000, the same file text (${platform})`, async () => {
+    it(`Gemini writes the .sh paths as shell words, BeforeAgent, timeout 10000, the same file text (${platform})`, async () => {
       const p = await gemini();
       await (p.configureHooks as (d: string, pl?: NodeJS.Platform) => Promise<void>)(HOOKS_DIR, platform);
-      const g = (f: string) => path.join(HOOKS_DIR, 'gemini', f);
+      const g = (f: string) => `'${path.join(HOOKS_DIR, 'gemini', f)}'`;
       const expected = {
         hooks: {
           AfterTool: [{ hooks: [{ type: 'command', command: g('post-tool-use.sh'), timeout: 10000 }], matcher: '*' }],
@@ -202,7 +204,7 @@ describe('on darwin and linux the .sh wiring stays, Gemini on the event it fires
       await (p.configureHooks as (d: string, pl?: NodeJS.Platform) => Promise<void>)(HOOKS_DIR, platform);
       const hooks = read(geminiSettingsFile()).hooks;
       expect(hooks.UserPromptSubmit).toEqual([mine]);
-      expect(hooks.BeforeAgent).toEqual([{ hooks: [{ type: 'command', command: g('user-prompt-submit.sh'), timeout: 10000 }] }]);
+      expect(hooks.BeforeAgent).toEqual([{ hooks: [{ type: 'command', command: `'${g('user-prompt-submit.sh')}'`, timeout: 10000 }] }]);
     });
 
     it(`14. Gemini leaves a user's own and Dorothy's user-prompt-submit.sh on UserPromptSubmit, and removes an older Tars's (${platform})`, async () => {
@@ -605,11 +607,11 @@ describe('the statusline on win32', () => {
     expect(fs.existsSync(script)).toBe(true);
   });
 
-  it('on darwin still installs statusline.sh and points at it', async () => {
+  it('on darwin still installs statusline.sh and points at it, as one shell word', async () => {
     const s = await statusline();
     s.enableStatusLine({ platform: 'darwin' });
     const script = path.join(home, '.tars', 'statusline.sh');
-    expect(read(claudeSettingsFile()).statusLine).toEqual({ type: 'command', command: script, padding: 1 });
+    expect(read(claudeSettingsFile()).statusLine).toEqual({ type: 'command', command: `'${script}'`, padding: 1 });
     expect(fs.readFileSync(script, 'utf-8').startsWith('#!/usr/bin/env bash')).toBe(true);
   });
 });

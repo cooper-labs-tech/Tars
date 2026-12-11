@@ -6,7 +6,7 @@ import type { AppSettings } from '../types';
 import { keyEnvFor } from '../services/cli-keys';
 import { DATA_DIR } from '../constants';
 import { handedSecondaryFolder } from '../utils/handed-folder';
-import { legacyShCommand, usesNodeHooks } from '../utils/hook-command';
+import { usesNodeHooks, mergeShHooks, type HookTable } from '../utils/hook-command';
 import { allowAgentToken, configureGeminiNodeHooks } from '../utils/gemini-node-hooks';
 import type {
   CLIProvider,
@@ -190,51 +190,15 @@ export class GeminiProvider implements CLIProvider {
       { type: 'BeforeAgent', file: 'user-prompt-submit.sh', matcher: undefined },
     ];
 
-    let updated = false;
-
-    type HookEntry = { matcher?: string; hooks: Array<{ type: string; command: string; timeout?: number }> };
-
-    // The entry an older Tars wrote on UserPromptSubmit goes; the user's own
-    // entries in that event stay, and so do another app's of the same name
-    // (isTarsHooksFile decides, as on win32).
-    const former = settings.hooks.UserPromptSubmit;
-    if (Array.isArray(former)) {
-      const isOlderTars = legacyShCommand('gemini/user-prompt-submit.sh', this.configDir, hooksDir);
-      const kept = former
-        .map((entry: HookEntry) => ({ ...entry, hooks: (entry.hooks ?? []).filter((hh) => !(typeof hh.command === 'string' && isOlderTars(hh.command))) }))
-        .filter((entry: HookEntry) => entry.hooks.length > 0);
-      if (kept.length !== former.length || kept.some((entry: HookEntry, i: number) => entry.hooks.length !== former[i].hooks?.length)) {
-        if (kept.length) settings.hooks.UserPromptSubmit = kept;
-        else delete settings.hooks.UserPromptSubmit;
-        updated = true;
-      }
-    }
-
-    for (const { type, file, matcher } of hookFiles) {
-      const commandPath = path.join(geminiHooksDir, file);
-      if (!fs.existsSync(commandPath)) continue;
-
-      const existing: HookEntry[] = settings.hooks![type] || [];
-      const entryIndex = existing.findIndex((h: HookEntry) =>
-        h.hooks?.some((hh: { command?: string }) => hh.command?.includes(`gemini/${file}`))
-      );
-
-      if (entryIndex >= 0) {
-        const entry: HookEntry = existing[entryIndex];
-        const hookIndex = entry.hooks.findIndex((hh: { command?: string }) => hh.command?.includes(`gemini/${file}`));
-        if (hookIndex >= 0 && entry.hooks[hookIndex].command !== commandPath) {
-          entry.hooks[hookIndex].command = commandPath;
-          updated = true;
-        }
-      } else {
-        const hookConfig: { matcher?: string; hooks: Array<{ type: string; command: string; timeout: number }> } = {
-          hooks: [{ type: 'command', command: commandPath, timeout: 10000 }]
-        };
-        if (matcher) hookConfig.matcher = matcher;
-        settings.hooks![type] = [...existing, hookConfig];
-        updated = true;
-      }
-    }
+    // Each .sh as one shell word, which /bin/sh does not cut at a space
+    // (".../Tars Sandbox.app/..."). An older Tars's entry, bare or quoted, is
+    // recognised and replaced in its place, and the one it wrote on
+    // UserPromptSubmit goes; the user's own entries stay, and so do another
+    // app's of the same name (isTarsHooksFile decides, as on win32).
+    const specs = hookFiles.map(({ type, file, matcher }) => ({
+      type, rel: `gemini/${file}`, matcher, ...(type === 'BeforeAgent' ? { formerTypes: ['UserPromptSubmit'] } : {}),
+    }));
+    let updated = mergeShHooks(settings.hooks as HookTable, specs, hooksDir, this.configDir, 10000);
 
     // The agent token through Gemini's environment redaction, as on win32.
     if (allowAgentToken(settings)) updated = true;

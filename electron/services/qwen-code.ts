@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DATA_DIR } from '../constants';
-import { nodeHookCommand, usesNodeHooks } from '../utils/hook-command';
+import { nodeHookCommand, shHookCommand, usesNodeHooks } from '../utils/hook-command';
 import { safeEffort } from '../providers/cli-provider';
 import type { AgentPermissionMode } from '../types';
 import { writeSharedJsonSync } from '../utils/shared-file';
@@ -125,7 +125,7 @@ export function qwenHookTable(hooksDir: string, platform: NodeJS.Platform = proc
   for (const { event, file, matcher } of HOOKS) {
     const command = usesNodeHooks(platform)
       ? nodeHookCommand(path.join(hooksDir, 'tars-hook.mjs'), file.replace(/\.sh$/, ''))
-      : `'${path.join(hooksDir, file).replace(/'/g, "'\\''")}'`;
+      : shHookCommand(path.join(hooksDir, file));
     table[event] = [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command }] }];
   }
   return table;
