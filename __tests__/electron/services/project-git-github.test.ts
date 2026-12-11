@@ -23,6 +23,10 @@
  *    exists now.
  * 9. Success says nothing the window can show: the repository (owner/name) and its URL, read back from the remote
  *    gh added.
+ * And from the Audit's gate of #889 (at e07e56efa3), confirmed by the orchestrator, before the code:
+ * 10. Created but not pushed leaves the user with no way to finish: the sentence gives the command that does,
+ *     `git push -u <remote> <branch>`, with the project's real branch. And the next try, refused because the remote
+ *     is there now, says the same while that branch was never pushed to it; once it was, it does not.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -184,5 +188,31 @@ describe.skipIf(process.platform === 'win32')('a private GitHub repository for a
     expect(r).toMatchObject({ success: false, code: 'push-failed' });
     expect(!r.success && r.error).toMatch(/^The private repository octocat\/half was created on GitHub, but the push failed: failed to push some refs/);
     expect(!r.success && r.error.split('\n')).toHaveLength(1);
+  });
+
+  it('10. a push that failed: the command that finishes it, now and at the next try, with the real branch', async () => {
+    const p = repository('half2');
+    git(p, 'branch', '-m', 'main', 'trunk');
+    const r = await createGithubRepository(p, { ...opts, gh: standInGh('in', 'push-fails') });
+    expect(r).toMatchObject({ success: false, code: 'push-failed', finish: 'git push -u origin trunk' });
+    expect(!r.success && r.error).toMatch(/Finish it with git push -u origin trunk\.$/);
+    const again = await createGithubRepository(p, { ...opts, gh: standInGh('in') });
+    expect(again).toMatchObject({ success: false, code: 'has-remote', finish: 'git push -u origin trunk' });
+    expect(!again.success && again.error).toContain('origin (https://github.com/octocat/half2.git)');
+    expect(!again.success && again.error).toMatch(/never pushed to it: finish it with git push -u origin trunk\.$/);
+    expect(!again.success && again.error.split('\n')).toHaveLength(1);
+  });
+
+  it('10. a remote its branch was pushed to, or one off GitHub: no push command', async () => {
+    const p = repository('whole');
+    expect(await createGithubRepository(p, { ...opts, gh: standInGh('in') })).toMatchObject({ success: true });
+    const again = await createGithubRepository(p, { ...opts, gh: standInGh('in') });
+    expect(again).toMatchObject({ success: false, code: 'has-remote' });
+    expect(!again.success && again.error).not.toMatch(/git push/);
+    expect(again).not.toHaveProperty('finish');
+    const off = repository('elsewhere');
+    git(off, 'remote', 'add', 'origin', 'https://gitlab.example.com/a/b.git');
+    const r = await createGithubRepository(off, { ...opts, gh: standInGh('in') });
+    expect(!r.success && r.error).not.toMatch(/git push/);
   });
 });
