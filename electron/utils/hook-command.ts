@@ -79,6 +79,14 @@ export function nodeHookCommand(script: string, ...args: string[]): string {
  *  - or in a hooks folder that holds Tars's own `tars-hook.sh` or
  *    `tars-hook.mjs` beside it (an older Tars, installed or checked out;
  *    every Tars since 1.8 ships tars-hook.sh),
+ *  - or in a hooks folder that is gone, inside a packaged Tars by the shape
+ *    of its path (PACKAGED_TARS): the folder moves at each launch without the
+ *    user doing anything (an AppImage's new /tmp/.mount_Tars<random>, macOS's
+ *    App Translocation of a Tars run from Downloads, the app moved to
+ *    Applications), and an entry known only while its folder existed stayed
+ *    dead beside a new one at every launch (the Audit's NO-MERGE on #902).
+ *    The shape, never the file name: a vanished Dorothy, a user's own
+ *    `scripts/hooks/on-stop.sh` or a removed dev checkout is not Tars's,
  * and never under the CLI's config folder (`cliConfigDir`, or any `.claude`
  * or `.gemini` folder), whatever it holds: that is where users keep theirs.
  */
@@ -95,8 +103,22 @@ export function isTarsHooksFile(file: string, rel: string, cliConfigDir: string,
   const lower = normalized.toLowerCase();
   const configRoot = norm(path.resolve(cliConfigDir)).toLowerCase();
   if (lower.startsWith(`${configRoot}/`) || /\/\.(claude|gemini)\//.test(lower)) return false;
-  return ['tars-hook.sh', 'tars-hook.mjs'].some(name => fs.existsSync(path.join(hooksRoot, name)));
+  if (fs.existsSync(hooksRoot)) return ['tars-hook.sh', 'tars-hook.mjs'].some(name => fs.existsSync(path.join(hooksRoot, name)));
+  return PACKAGED_TARS.some(shape => shape.test(lower.slice(0, hooksRoot.length)));
 }
+
+/**
+ * The hooks folder of a packaged Tars, lowercased with forward slashes, for a
+ * folder that no longer exists (isTarsHooksFile): the app's resources folder
+ * whatever is above it (a translocated or moved app, the sandbox build, an
+ * AppImage's mount, /opt/Tars, Windows' Programs\Tars), and nothing named for
+ * another app.
+ */
+const PACKAGED_TARS = [
+  /\/tars[^/]*\.app\/contents\/resources\/app\.asar\.unpacked\/hooks$/,
+  /\/\.mount_tars[^/]*\/resources\/app\.asar\.unpacked\/hooks$/,
+  /\/tars\/resources\/app\.asar\.unpacked\/hooks$/,
+];
 
 /**
  * A matcher for a .sh command Tars wrote for a Tars hooks file
