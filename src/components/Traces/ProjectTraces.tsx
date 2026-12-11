@@ -75,7 +75,7 @@ export function ProjectTraces({ projectPath, agents }: { projectPath: string; ag
             {on && uploads
               ? `Its sessions are recorded on this computer and uploaded, scrubbed, to ${host}, for the agents that say so.`
               : on && upload.url
-                ? 'Its sessions are recorded on this computer. Uploading waits for you to read what leaves it.'
+                ? 'Its sessions are recorded on this computer. They are uploaded once Share traces is on, in Traces, Upload.'
                 : on
               ? 'Its agents on an approved endpoint may record their sessions, each agent saying so in its own settings, for the pairs you allow.'
               : `No agent of ${name} records traces. Turning it on records nothing by itself: each agent on an approved endpoint then says so in its own settings.`}
@@ -88,7 +88,7 @@ export function ProjectTraces({ projectPath, agents }: { projectPath: string; ag
       {on && (
         <div className="mt-2.5 flex items-center gap-2">
           {upload.url && !upload.consent
-            ? <StateLine word="not uploaded: read what leaves this computer first" tone="waiting" />
+            ? <StateLine word="not uploaded: turn Share traces on" tone="waiting" />
             : <StateLine word={`${recording} agent${recording === 1 ? '' : 's'} record${recording === 1 ? 's' : ''} traces${uploads ? ` · uploaded to ${host}` : ''}`} tone={recording > 0 ? 'running' : 'idle'} />}
           <span className="flex-1" />
           <Button size="sm" variant="ghost" className="font-mono" onClick={() => router.push(upload.url && !upload.consent ? '/traces?view=upload' : '/traces')}>open Traces</Button>
