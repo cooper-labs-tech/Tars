@@ -32,7 +32,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { inflateRawSync } from 'node:zlib';
 import { npmCommand } from './npm-command.mjs';
 import { publishRepo, run } from './prune-releases.mjs';
 import { parseLatestMac, Refusal } from './release.mjs';
@@ -130,8 +130,9 @@ function sha512Base64(file) {
 }
 
 /**
- * The block map electron-builder appends to an AppImage: the gzipped map, then its length on 4 bytes, big-endian.
- * AppImageUpdater reads it from the end of the file, by the blockMapSize latest-linux.yml gives.
+ * The block map electron-builder appends to an AppImage: the map in raw deflate (differentialUpdateInfoBuilder.js
+ * appendBlockmap), then its length on 4 bytes, big-endian. AppImageUpdater reads it from the end of the file, by the
+ * blockMapSize latest-linux.yml gives, with inflateRawSync.
  */
 function appendedBlockMap(file, size) {
   const fd = openSync(file, 'r');
@@ -143,7 +144,7 @@ function appendedBlockMap(file, size) {
     const body = Buffer.alloc(length);
     readSync(fd, body, 0, length, size - 4 - length);
     try {
-      return { length, map: JSON.parse(gunzipSync(body).toString('utf8')) };
+      return { length, map: JSON.parse(inflateRawSync(body).toString('utf8')) };
     } catch {
       return undefined;
     }
