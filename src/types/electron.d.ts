@@ -161,6 +161,40 @@ export type DiagnosticAnswer =
   | { sent: true; samples: number; from: string; to: string }
   | { sent: false; reason: string };
 
+/** A conversation of the last 30 days (electron/services/recent-conversations.ts): metadata only, its title masked. */
+export interface RecentConversation {
+  key: string;
+  provider: 'claude' | 'codex' | 'pi';
+  id: string;
+  folder: string;
+  folderExists: boolean;
+  /** Why its folder fails a project's guards; null when it passes. */
+  folderIssue: string | null;
+  /** The CLI's own title, masked; null: show "<folder> <date>". */
+  title: string | null;
+  lastActiveAt: string;
+  model: string | null;
+  account: { id: string; label: string } | 'ambiguous' | 'unknown' | null;
+  /** The organisation uuid its session-owner line names, to group an unknown account's. */
+  organization: string | null;
+  held: { agentId: string; name: string } | null;
+  /** null: cannot tell (Windows). */
+  openElsewhere: boolean | null;
+  cliInstalled: boolean;
+  /** The line's number and kind, never its text. */
+  unreadable?: string;
+}
+
+export interface ConversationSource {
+  key: string;
+  label: string;
+  path: string;
+  state: 'read' | 'unreadable' | 'absent';
+  count: number;
+  code?: string;
+  error?: string;
+}
+
 export interface RepoSummary {
   branch: string;
   status: { status: string; file: string }[];
@@ -2994,6 +3028,29 @@ export interface ElectronAPI {
     >;
   };
 
+
+  /**
+   * The last 30 days of conversations (3.0.0's first run, "Celles des 30 jours"; electron/handlers/conversations-handlers.ts).
+   * listRecent: Claude Code's (every account), codex's and pi's sources, newest first, metadata only; Tars's own and
+   * subagents counted, not listed; `onProgress` gets each source as it ends. takeUp: one asleep worker per
+   * conversation, named "<folder> <date>", in the window's mode for a new agent, pinned to its conversation's
+   * account; 50 per call; `accounts` maps a key to the account the user picked for an unknown or ambiguous one.
+   */
+  conversations?: {
+    listRecent: (params?: { days?: number }) => Promise<{
+      conversations: RecentConversation[];
+      skipped: { begunByTars: number; subagents: number; oneShot: number; olderThan: number };
+      sources: ConversationSource[];
+      readAt: string;
+    }>;
+    takeUp: (params: { keys: string[]; accounts?: Record<string, string> }) => Promise<{
+      results: Array<
+        | { key: string; success: true; agentId: string; name: string; note?: string }
+        | { key: string; success: false; code: 'not-found' | 'held' | 'folder-gone' | 'folder-unsafe' | 'cli-missing' | 'open-elsewhere' | 'account-unknown' | 'over-cap' | 'failed'; error: string }
+      >;
+    }>;
+    onProgress: (callback: (event: { key: string; state: 'reading' | 'read' | 'unreadable' | 'absent'; count: number }) => void) => () => void;
+  };
 
   // Which providers enforce orchestrator mode rather than only asking for it
   provider?: {

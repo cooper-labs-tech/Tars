@@ -90,6 +90,7 @@ import { keepSecrets, secretStates, setSecret, settingsForWindow, type SecretFie
 import { isSecretFile, mayBeProject, windowMayRead, windowMayWrite } from '../utils/window-file-access';
 import { mcpConfigPathFor } from '../services/mcp-roles';
 import { registerFirstRunHandlers } from './first-run-handlers';
+import { registerConversationsHandlers } from './conversations-handlers';
 import { bindOnWindowName } from '../services/default-correctors';
 import { setFirstTask, spendFirstTask, withFirstTask } from '../core/first-task';
 import { agentInbox } from '../services/agent-inbox';
@@ -552,6 +553,10 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
   ipcMain.handle('agent:create', async (_event, config: AgentCreateConfig) => createAgentFromConfig(config));
   // The first run's channels (2.0.7): a project's git, what it lacks for PR delivery, a team deployed whole or not at all.
   registerFirstRunHandlers({ createAgent: createAgentFromConfig, projectPaths: () => [...readCustomProjects(), ...[...agents.values()].map(a => a.projectPath)], getAppSettings });
+  // The last 30 days of conversations, listed and taken up as agents (3.0.0's first run): the window's alone.
+  const conversations = registerConversationsHandlers({
+    agents, saveAgents, getAppSettings, createAgent: createAgentFromConfig, readProjects: readCustomProjects, writeProjects: writeCustomProjects,
+  });
 
   // Start an agent with a prompt (sends command to PTY). The one launch of an
   // agent's CLI into its terminal: the handler below and the restart that
@@ -584,6 +589,11 @@ function registerAgentHandlers(deps: IpcHandlerDependencies): void {
       );
     }
     agent.pathMissing = false;
+
+    // A conversation of the user's taken up as this agent: at its first start, checked again (the Audit's B.6 on the
+    // 30-day take-up): open in another terminal, or a folder that no longer passes a project's guards, refuses.
+    const refusal = await conversations.firstStartRefusal(agent);
+    if (refusal) throw new Error(`${agent.name || id} cannot start: ${refusal}`);
 
     // Validate model name from options to prevent shell injection
     if (options?.model && !/^[a-zA-Z0-9._\-\/:@]+$/.test(options.model)) {
