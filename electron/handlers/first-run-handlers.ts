@@ -91,7 +91,8 @@ async function setupStep(step: SetupStepName, projectPath: string, planned: Plan
   if (step === 'github') {
     const created = await createGithubRepository(project, { isProject, ...ghRun(getAppSettings()) });
     if (created.success) return { step, done: true, repository: created.repository, text: `Created the private repository ${created.repository} on GitHub, and pushed to it.` };
-    return { step, done: created.code === 'has-remote', text: sentence(created.error) };
+    // A remote there already is the step's end, unless its branch never reached it (`finish`, the command to run).
+    return { step, done: created.code === 'has-remote' && !created.finish, text: sentence(created.error) };
   }
   if (step === 'ci') {
     const offer = (await setupOffer(project, [])).ci;

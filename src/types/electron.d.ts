@@ -3047,6 +3047,8 @@ export interface ElectronAPI {
           success: false;
           error: string;
           code: 'not-a-project' | 'not-a-repository' | 'has-remote' | 'gh-missing' | 'gh-signed-out' | 'invalid-name' | 'push-failed' | 'failed';
+          /** push-failed, or has-remote on a GitHub remote the branch never reached: `git push -u <remote> <branch>`, also in `error`. */
+          finish?: string;
         }
     >;
   };

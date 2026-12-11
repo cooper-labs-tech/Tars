@@ -258,7 +258,23 @@ export type CreateGithubRepositoryResult =
       success: false;
       error: string;
       code: 'not-a-project' | 'not-a-repository' | 'has-remote' | 'gh-missing' | 'gh-signed-out' | 'invalid-name' | 'push-failed' | 'failed';
+      /** push-failed, or has-remote on a GitHub remote the branch never reached: the command that finishes the work. */
+      finish?: string;
     };
+
+/** The branch checked out, or null when HEAD is detached. */
+async function currentBranch(p: string, opts: ProjectGitOptions): Promise<string | null> {
+  const named = await runGit(['symbolic-ref', '--short', '-q', 'HEAD'], p, opts);
+  return named.code === 0 ? named.stdout.trim() || null : null;
+}
+
+/** `git push -u <remote> <branch>` when the branch checked out was never pushed to that remote, else null. */
+async function unpushed(p: string, remote: string, opts: ProjectGitOptions): Promise<string | null> {
+  const branch = await currentBranch(p, opts);
+  if (!branch) return null;
+  const tracked = await runGit(['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`], p, opts);
+  return tracked.code === 0 ? null : `git push -u ${remote} ${branch}`;
+}
 
 /** How to install gh, on this system, in one clause. */
 function installGh(platform: NodeJS.Platform = process.platform): string {
@@ -282,7 +298,8 @@ function ghSentence(out: Ran): string {
  * empty repository on GitHub, then fail. What went wrong is one sentence, in gh's own words.
  */
 export async function createGithubRepository(projectPath: string, opts: ProjectGitOptions): Promise<CreateGithubRepositoryResult> {
-  const refuse = (code: Exclude<CreateGithubRepositoryResult, { success: true }>['code'], error: string): CreateGithubRepositoryResult => ({ success: false, code, error });
+  const refuse = (code: Exclude<CreateGithubRepositoryResult, { success: true }>['code'], error: string, finish?: string | null): CreateGithubRepositoryResult =>
+    ({ success: false, code, error, ...(finish ? { finish } : {}) });
   const p = projectFolder(projectPath, opts);
   if (!p) return refuse('not-a-project', `${projectPath} is not one of Tars's projects.`);
   const inside = await runGit(['rev-parse', '--is-inside-work-tree'], p, opts);
@@ -293,8 +310,11 @@ export async function createGithubRepository(projectPath: string, opts: ProjectG
   }
   const remotes = (await runGit(['remote'], p, opts)).stdout.split('\n').map(r => r.trim()).filter(Boolean);
   if (remotes.length) {
-    const url = (await runGit(['remote', 'get-url', remotes.includes('origin') ? 'origin' : remotes[0]], p, opts)).stdout.trim();
-    return refuse('has-remote', `The project has a remote already, ${remotes.includes('origin') ? 'origin' : remotes[0]} (${url}): Tars creates no second repository.`);
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+    const url = (await runGit(['remote', 'get-url', remote], p, opts)).stdout.trim();
+    // A GitHub remote the branch never reached: a first push that failed (the Audit's gate of #889), said with its end.
+    const finish = githubRepoOf(url) ? await unpushed(p, remote, opts) : null;
+    return refuse('has-remote', `The project has a remote already, ${remote} (${url}): Tars creates no second repository${finish ? `, and its branch was never pushed to it: finish it with ${finish}` : ''}.`, finish);
   }
   const name = githubRepoName(path.basename(p));
   if (!name) return refuse('invalid-name', `GitHub takes no repository name from the folder's name, ${path.basename(p)}: rename the folder, or create the repository with gh yourself.`);
@@ -311,6 +331,10 @@ export async function createGithubRepository(projectPath: string, opts: ProjectG
     return { success: true, repository, url: `https://github.com/${repository}` };
   }
   const why = ghSentence(created) || (created.code === null ? 'gh did not finish in 3 minutes' : `gh exited with ${created.code}`);
-  if (repository) return refuse('push-failed', `The private repository ${repository} was created on GitHub, but the push failed: ${why}.`);
+  if (repository) {
+    const branch = await currentBranch(p, opts);
+    const finish = branch ? `git push -u origin ${branch}` : null;
+    return refuse('push-failed', `The private repository ${repository} was created on GitHub, but the push failed: ${why}.${finish ? ` Finish it with ${finish}.` : ''}`, finish);
+  }
   return refuse('failed', `GitHub did not create the repository: ${why}.`);
 }
