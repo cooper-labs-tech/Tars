@@ -13,9 +13,11 @@ import { DEV_URL, apiPort } from './ports.mjs';
  *
  * Hermes keeps a task's tenant (the project's path) exactly as it was filed, and cannot change it. After a project's
  * folder moved, its agents listed none of the tasks filed before the move, and every old id answered "No task ... in
- * this project". Tars now reads the project's former paths from its record in ~/.tars/project-registry.json.
+ * this project". Tars now reads the project's former paths from its record in ~/.tars-private/project-registry.json,
+ * which no agent is handed (the Audit's M1 on #873: in ~/.tars, any agent could name another project's path as a
+ * former path of its own), and refuses a former path where another project of the fleet still lives.
  *
- * The chain, end to end: the real app on a sandbox HOME, whose ~/.tars holds the registry; the real kanban MCP server
+ * The chain, end to end: the real app on a sandbox HOME, whose ~/.tars-private holds the registry; the real kanban MCP server
  * (mcp-kanban/dist/bundle.js), run with the agent's own terminal token as Tars mints it, spoken to over stdio as a CLI
  * speaks to it; the API's kanban routes; and a stand-in of Hermes's kanban plugin, on the loopback, which the
  * sandbox's connection file names. The stand-in matches a tenant loosely, by its start, as a gateway that filtered
@@ -28,13 +30,19 @@ import { DEV_URL, apiPort } from './ports.mjs';
  * 2. the task of `<home>/tars-hermes` stays out: not listed, "No task" to get_task and assign_task, and the stand-in
  *    records no write to it;
  * 3. a task Mover files now goes under the current path, not the former one;
- * 4. Tars asked the board for both paths.
+ * 4. Tars asked the board for both paths, and for no other;
+ * 5. the registry's record also names `<home>/dune`, the project of Neighbour, a live agent of the fleet: refused, its
+ *    task is not listed, "No task" to get_task and assign_task, nothing written to it;
+ * 6. a registry in the sandbox's ~/.tars, where an agent could write one, names `<home>/elsewhere` for the same
+ *    project: not read, its task is not listed and its board never asked for.
  *
- * Red on main (8ef578b5ec's parent): the former path's task is not listed. The artefact: values.json (every tool's
- * answer, every request the stand-in took, the board at the end) in the run directory.
+ * Red on main (8ef578b5ec's parent): the former path's task is not listed. Red on 2cbed5f06e: the registry in ~/.tars
+ * is read, the one in ~/.tars-private is not. The artefact: values.json (every tool's answer, every request the
+ * stand-in took, the board at the end) in the run directory.
  */
 
 const MOVER = 'eeee5555-0000-4000-8000-0000000000e5';
+const NEIGHBOUR = 'dddd4444-0000-4000-8000-0000000000d4';
 const VERSION = '0.21.5';
 
 type Reply = { result?: { content?: Array<{ text?: string }>; isError?: boolean }; error?: unknown };
@@ -57,9 +65,12 @@ test('a moved project\'s agent lists, claims and finishes the kanban task filed 
   const former = path.join(home, 'tars');
   const current = path.join(home, 'usetars', 'tars');
   const lookalike = path.join(home, 'tars-hermes');
+  const neighbour = path.join(home, 'dune');
+  const elsewhere = path.join(home, 'elsewhere');
   const dir = path.join(home, '.tars');
+  const privateDir = path.join(home, '.tars-private');
   // The former folder is gone: the project moved.
-  for (const d of [current, lookalike, dir]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [current, lookalike, neighbour, elsewhere, dir, privateDir]) fs.mkdirSync(d, { recursive: true });
 
   // The stand-in of Hermes's kanban plugin, and everything asked of it.
   const board = new Map<string, Task>();
@@ -68,6 +79,8 @@ test('a moved project\'s agent lists, claims and finishes the kanban task filed 
   const seed = (t: Partial<Task> & Pick<Task, 'id' | 'title' | 'tenant'>) => board.set(t.id, { body: '', status: 'scheduled', assignee: 'tars:unclaimed', priority: 0, ...t });
   seed({ id: 't_0ld0f1ed', title: 'Filed before the move', tenant: former, body: 'Filed under the former path.' });
   seed({ id: 't_100ka11e', title: 'Not this project', tenant: lookalike, body: 'Filed by the lookalike project.' });
+  seed({ id: 't_d0e00001', title: 'Neighbour\'s', tenant: neighbour, body: 'Filed by a live project.' });
+  seed({ id: 't_e15e0001', title: 'Elsewhere', tenant: elsewhere, body: 'Named only by the registry an agent can write.' });
   let nextId = 1;
   const columns = (tasks: Task[]) => ['triage', 'todo', 'scheduled', 'ready', 'running', 'blocked', 'review', 'done']
     .map(name => ({ name, tasks: tasks.filter(t => t.status === name) }));
@@ -113,17 +126,24 @@ test('a moved project\'s agent lists, claims and finishes the kanban task filed 
   fs.writeFileSync(path.join(dir, 'agents.json'), JSON.stringify([{
     id: MOVER, name: 'Mover', character: 'robot', provider: 'claude', status: 'idle', role: 'worker', permissionMode: 'normal',
     projectPath: current, skills: [], createdAt: '2026-12-10T08:00:00.000Z', lastActivity: '2026-12-10T08:00:00.000Z',
+  }, {
+    id: NEIGHBOUR, name: 'Neighbour', character: 'robot', provider: 'claude', status: 'idle', role: 'worker', permissionMode: 'normal',
+    projectPath: neighbour, skills: [], createdAt: '2026-12-10T08:00:00.000Z', lastActivity: '2026-12-10T08:00:00.000Z',
   }], null, 2));
-  fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([current, lookalike]));
+  fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([current, lookalike, neighbour]));
   fs.writeFileSync(path.join(dir, 'app-settings.json'), JSON.stringify({ autoStartAgentsOnLaunch: false, ollamaBaseUrl: 'http://127.0.0.1:9' }));
   fs.writeFileSync(path.join(dir, 'hermes-connection.json'), JSON.stringify({ mode: 'local', localPort: hermesPort, authMode: 'token' }));
-  // The move's record, in the project-move plan's shape.
-  const registry = { version: 1, projects: [{ path: current, formerPaths: [{ path: former }] }] };
-  fs.writeFileSync(path.join(dir, 'project-registry.json'), JSON.stringify(registry, null, 2));
+  // The move's record, in the project-move plan's shape, where the owner or Tars writes it. It also names a live
+  // project's path, as an agent that wrote it would have.
+  const registry = { version: 1, projects: [{ path: current, formerPaths: [{ path: former }, { path: neighbour }] }] };
+  fs.writeFileSync(path.join(privateDir, 'project-registry.json'), JSON.stringify(registry, null, 2));
+  // Where it was until the Audit's M1, and where any agent can write: never read.
+  const writable = { version: 1, projects: [{ path: current, formerPaths: [{ path: elsewhere }] }] };
+  fs.writeFileSync(path.join(dir, 'project-registry.json'), JSON.stringify(writable, null, 2));
 
   const port = apiPort(31523);
   const dist = path.resolve('electron', 'dist');
-  const values: Record<string, unknown> = { home, former, current, lookalike, registry, hermesPort };
+  const values: Record<string, unknown> = { home, former, current, lookalike, neighbour, elsewhere, registry, writable, hermesPort };
   const keep = (more: Record<string, unknown>) => { Object.assign(values, more); recordValues(values); };
   const calls: Answer[] = [];
   let mcp: ChildProcessWithoutNullStreams | undefined;
@@ -187,6 +207,8 @@ test('a moved project\'s agent lists, claims and finishes the kanban task filed 
     const listed = await ok(mover('list_tasks', {}));
     expect(listed.text, 'the task filed under the former path is listed').toContain('t_0ld0f1ed');
     expect(listed.text, 'the lookalike project\'s task is not').not.toContain('t_100ka11e');
+    expect(listed.text, 'a live project recorded as a former path is refused').not.toContain('t_d0e00001');
+    expect(listed.text, 'the registry an agent can write is not read').not.toContain('t_e15e0001');
     expect((await ok(mover('assign_task', { task_id: 't_0ld0f1ed' }))).text).toContain('is yours now');
     expect(board.get('t_0ld0f1ed')).toMatchObject({ assignee: `tars:${MOVER}`, status: 'ready', tenant: former });
     await ok(mover('update_task_progress', { task_id: 't_0ld0f1ed', progress: 50 }));
@@ -194,14 +216,17 @@ test('a moved project\'s agent lists, claims and finishes the kanban task filed 
     expect(board.get('t_0ld0f1ed')).toMatchObject({ status: 'done', result: 'Done after the move.', tenant: former });
     expect((await ok(mover('list_tasks', { column: 'done' }))).text).toContain('t_0ld0f1ed');
 
-    // 2. The lookalike project's task stays out, read or written, by its id or by the start of it.
-    for (const [tool, args] of [['get_task', { task_id: 't_100ka11e' }], ['assign_task', { task_id: 't_100ka11e' }], ['get_task', { task_id: 't_100' }]] as const) {
-      const a = await mover(tool, args);
-      expect(a.isError, `${tool} ${JSON.stringify(args)}: ${a.text}`).toBe(true);
-      expect(a.text).toContain('No task');
+    // 2, 5 and 6. The lookalike project's task, the live neighbour's and the one only ~/.tars names stay out, read
+    // or written, by their id or by the start of it.
+    for (const id of ['t_100ka11e', 't_d0e00001', 't_e15e0001']) {
+      for (const [tool, args] of [['get_task', { task_id: id }], ['assign_task', { task_id: id }], ['get_task', { task_id: id.slice(0, 5) }]] as const) {
+        const a = await mover(tool, args);
+        expect(a.isError, `${tool} ${JSON.stringify(args)}: ${a.text}`).toBe(true);
+        expect(a.text).toContain('No task');
+      }
+      expect(writesTo(id), `nothing was written to ${id}`).toEqual([]);
+      expect(board.get(id)).toMatchObject({ status: 'scheduled', assignee: 'tars:unclaimed' });
     }
-    expect(writesTo('t_100ka11e'), 'nothing was written to the lookalike project\'s task').toEqual([]);
-    expect(board.get('t_100ka11e')).toMatchObject({ status: 'scheduled', assignee: 'tars:unclaimed' });
 
     // 3. Filed now: under the current path.
     const filed = await ok(mover('create_task', { title: 'Filed after the move', description: 'New.' }));
@@ -209,7 +234,7 @@ test('a moved project\'s agent lists, claims and finishes the kanban task filed 
     expect(newId, filed.text).toBeTruthy();
     expect(board.get(newId!)?.tenant, 'a new task goes under the current path').toBe(current);
 
-    // 4. The board was asked for the current path and the former one.
+    // 4. The board was asked for the current path and the former one, never for the neighbour's or elsewhere.
     const asked = [...new Set(seen.filter(s => s.path === '/api/plugins/kanban/board').map(s => s.tenant))];
     expect(asked.sort()).toEqual([current, former].sort());
     keep({ calls, seen, asked, finalBoard: [...board.values()], comments: Object.fromEntries(comments) });

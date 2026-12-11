@@ -8,6 +8,7 @@ import {
   migrateLocalTasks, handOffNote, landingNote, whenToType, fileParkedTask, type KanbanCaller,
 } from '../../../electron/services/kanban-board';
 import { FakeHermes } from '../../fixtures/fake-hermes';
+import { formerPathsOf } from '../../../electron/core/project-former-paths';
 
 /**
  * The agents' kanban, on the Hermes board.
@@ -83,6 +84,10 @@ import { FakeHermes } from '../../fixtures/fake-hermes';
  *     tenant filter; or a task comes twice when two tenants' boards both hold it; or a new task is
  *     filed under a former path; or a Sentry error seen again after the move, which Hermes hands back
  *     under the former path through its idempotency key, stays out of the agents' sight.
+ *     (11/12, the Audit's M1 on #873) Or a former path recorded for the project while another
+ *     project of the fleet still lives there gives that project's tasks to these agents: listed,
+ *     claimed, finished, deleted. The former paths here come from the registry through
+ *     formerPathsOf, with the fleet, as callerOf reads them.
  */
 
 // ── The board: Hermes as measured (__tests__/fixtures/fake-hermes.ts) ──────
@@ -670,7 +675,12 @@ describe('17 to 19. what a failure says was written', () => {
 describe('20. a moved project keeps the tasks filed under its former paths', () => {
   const MOVED = '/Users/you/usetars/tars';
   const SIBLING = '/Users/you/tars-hermes';
-  const moved: KanbanCaller = { ...dune, projectPath: MOVED, formerPaths: [TARS] };
+  // The caller as callerOf makes it: its former paths read from the registry's record, against the fleet's projects.
+  const registry = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kanban-registry-')), 'project-registry.json');
+  fs.writeFileSync(registry, JSON.stringify({ version: 1, projects: [{ path: MOVED, formerPaths: [{ path: TARS }] }] }));
+  const movedWith = (fleet: string[]): KanbanCaller => ({ ...dune, projectPath: MOVED, formerPaths: formerPathsOf(MOVED, registry, fleet) });
+  // Dune moved with its project: nobody works at TARS any more, and Dune's tasks filed there before are the project's.
+  const moved = movedWith([MOVED]);
   const ids = (r: Awaited<ReturnType<typeof listTasks>>) => (r.ok ? r.value.map(t => t.id).sort() : r.error);
 
   it('lists, claims and completes a task filed under the former path', async () => {
@@ -716,5 +726,19 @@ describe('20. a moved project keeps the tasks filed under its former paths', () 
     expect(ids(await listTasks(h, moved, {}))).toEqual([id]);
     const claimed = await claimTask(h, moved, id);
     expect(claimed.ok ? claimed.value.heldByCaller : claimed.error).toBe(true);
+  });
+
+  it('a former path that is another live project\'s path is refused, even when recorded', async () => {
+    // 20.1's record, while Dune still works at TARS: an agent of MOVED that recorded TARS as its own former path.
+    const intruder = movedWith([MOVED, TARS]);
+    const id = await parked(dune, 'Dune\'s, and Dune still works here');
+    expect(ids(await listTasks(h, intruder, {}))).toEqual([]);
+    for (const act of [() => getTask(h, intruder, id), () => claimTask(h, intruder, id.slice(0, 8)), () => reportProgress(h, intruder, id, 50),
+      () => completeTask(h, intruder, id, 'x'), () => moveTask(h, intruder, id, 'backlog'), () => deleteTask(h, intruder, id)]) {
+      const r = await act();
+      expect(r.ok ? 'reached' : r.status).toBe(404);
+    }
+    expect(h.tasks.get(id)).toMatchObject({ status: PARKED, assignee: TARS_LANE, tenant: TARS });
+    expect(intruder.formerPaths).toEqual([]);
   });
 });
