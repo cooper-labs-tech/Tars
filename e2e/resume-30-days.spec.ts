@@ -151,7 +151,9 @@ test('the last 30 days of conversations are listed, taken up as agents, and each
     expect(c.args.join(' ')).toContain('--permission-mode auto');
     expect(c.args).not.toContain('--dangerously-skip-permissions');
     const x = runs.find(r => r.cli === 'codex')!;
-    expect(x.args.slice(0, 2)).toEqual(['resume', CODEX_ID]);
+    // `codex resume [OPTIONS] <SESSION_ID>`: Tars puts its options after the subcommand and the session before the prompt (codex-provider.ts).
+    expect(x.args[0]).toBe('resume');
+    expect(x.args).toContain(CODEX_ID);
     expect(x.args.join(' ')).toMatch(/--approve-for-me|--ask-for-approval never --sandbox workspace-write/);
     expect(x.args).not.toContain('--dangerously-bypass-approvals-and-sandbox');
 

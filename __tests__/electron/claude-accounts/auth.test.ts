@@ -85,13 +85,13 @@ describe.skipIf(claudeAccountsNotPorted())('claude auth status', () => {
   it('reads signed in, with the e-mail and the plan', async () => {
     signIn(dirA, 'two@example.com');
     expect(await claudeAuthStatus(fake.bin, dirA)).toEqual({
-      signedIn: true, email: 'two@example.com', subscriptionType: 'max', orgName: 'Someone Org',
+      signedIn: true, email: 'two@example.com', subscriptionType: 'max', orgName: 'Someone Org', orgId: 'org-1',
     });
     expect(fake.calls()).toEqual([`${dirA}|<unset>|auth status`]);
   });
 
   it('reads a signed-out directory (exit 1) as signed out, not as a failure', async () => {
-    expect(await claudeAuthStatus(fake.bin, dirA)).toEqual({ signedIn: false, email: null, subscriptionType: null, orgName: null });
+    expect(await claudeAuthStatus(fake.bin, dirA)).toEqual({ signedIn: false, email: null, subscriptionType: null, orgName: null, orgId: null });
   });
 
   it('asks about account 1 without CLAUDE_CONFIG_DIR, whatever Tars itself has', async () => {
