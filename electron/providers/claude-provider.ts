@@ -87,11 +87,6 @@ export class ClaudeProvider implements CLIProvider {
     // Effort level
     command += effortFlag(params.effort);
 
-    // Claude in Chrome (the user's signed-in Chrome, through the extension), both ways: Claude Code turns it on by
-    // default once a user has used it (`claudeInChromeDefaultEnabled` in ~/.claude.json), so leaving the flag out
-    // when Tars's setting is off still gave every agent Chrome (G10 of the computer-use security plan).
-    command += params.chrome ? ' --chrome' : ' --no-chrome';
-
     // Secondary project, never ~/.tars-private (utils/handed-folder.ts)
     const secondary = handedSecondaryFolder(params.secondaryProjectPath);
     if (secondary) {

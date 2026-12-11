@@ -251,9 +251,18 @@ export function workerPeerFlags(orchestratorMode: boolean | undefined): string {
   return ` --settings '${JSON.stringify({ crossSessionInbound: 'refuse' })}' --disallowed-tools "SendMessage" "ListAgents"`;
 }
 
-/** The flags of an agent's role on the claude binary: an orchestrator's restriction, or a worker's. */
+/**
+ * The flags every agent of the claude binary starts with: its role's (an orchestrator's restriction, or a worker's),
+ * and Claude in Chrome off.
+ *
+ * No agent uses Claude in Chrome, whatever the Chrome setting says (the owner's decision of 2026-12-11: agents of
+ * every CLI browse through Tars's integrated browser, never an external one). Claude in Chrome drives the user's real,
+ * signed-in Chrome and sends its screenshots to the model, and Claude Code turns it on by default once a user has used
+ * it (`claudeInChromeDefaultEnabled` in ~/.claude.json), so leaving the flag out is not enough: `--no-chrome` is on
+ * every line, for the fourteen providers alike.
+ */
 export function roleToolFlags(orchestratorMode: boolean | undefined): string {
-  return orchestratorToolFlags(orchestratorMode) + workerPeerFlags(orchestratorMode);
+  return orchestratorToolFlags(orchestratorMode) + workerPeerFlags(orchestratorMode) + ' --no-chrome';
 }
 
 /**
