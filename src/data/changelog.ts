@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'A build an agent runs no longer signs itself with your Developer ID because it found it in your keychain: Tars tells every agent\'s tools not to look for one. Only the release build signs. It prevents the accident, it is not a lock: the key on a hardware token will be.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

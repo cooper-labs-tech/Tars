@@ -207,6 +207,11 @@ export function spawnAgentPty(opts: {
       // ~/.tars-private): Claude in Chrome back under bypass, out of the auto mode classifier the server's flag
       // hands it to. After the caller's env, which cannot take it back.
       ...chromeLaunchEnv(opts.binaryName),
+      // No electron-builder an agent runs picks a signing identity from the keychain by itself (BAC-684): on 02/12 a
+      // bench build found the owner's Developer ID and signed itself, unasked. The release's own build turns it back
+      // on (scripts/mac-signing.mjs signingEnv). A guard against the accident, not a boundary: the agent's own
+      // command can set it back, and codesign answers it anyway. After the caller's env, which cannot take it back.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false',
     }) as { [key: string]: string },
   });
   spawnedAs.set(spawned, { shell: opts.shell, runsCommand: opts.runsCommand, env: opts.env });

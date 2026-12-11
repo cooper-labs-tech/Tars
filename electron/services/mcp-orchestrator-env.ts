@@ -7,4 +7,6 @@
 export const TARS_MCP_ENV: readonly string[] = [
   'CLAUDE_AGENT_ID', 'CLAUDE_AGENT_NAME', 'CLAUDE_PROJECT_PATH', 'CLAUDE_MGR_API_URL', 'CLAUDE_MGR_API_TOKEN',
   'TARS_INSTANCE_ID', 'TARS_CHATS_READ',
+  // Not read by the servers: handed on so that nothing they start looks for a signing identity (BAC-684, agent-pty.ts).
+  'CSC_IDENTITY_AUTO_DISCOVERY',
 ];
