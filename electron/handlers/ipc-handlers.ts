@@ -5,7 +5,7 @@ import { ipcMain, dialog, app } from 'electron';
 import { stopTask, taskBannerOf } from '../services/task-banner';
 import { typeLaunchTask } from '../core/typed-task';
 import { stopAgent } from '../core/agent-stop';
-import { removeAgent } from '../core/agent-remove';
+import { removeAgent, worktreeBeingRemoved } from '../core/agent-remove';
 import { gitRefusal } from '../core/chat-slots';
 import { restartRunnersOf } from '../services/chat-runners';
 import { diskSpace, listOrphanFolders, removeOrphanFolders } from '../services/orphan-folders';
@@ -183,6 +183,8 @@ async function makeAgentWorktree(projectPath: string, branchName: string): Promi
   // folder there was then reused as the agent's cwd.
   const worktreePath = resolveWorktreePath(projectPath, branchName);
   if (!worktreePath) return { error: 'Invalid branch name' };
+  // A folder git is deleting for an agent just removed would be reused below, and its files go with the removal (BAC-647).
+  if (worktreeBeingRemoved(worktreePath)) return { error: `The worktree at ${worktreePath} is still being deleted: create the agent again once it is gone.` };
   try {
     fs.mkdirSync(path.join(projectPath, '.worktrees'), { recursive: true });
     if (!fs.existsSync(worktreePath)) {

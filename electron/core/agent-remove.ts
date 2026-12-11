@@ -1,4 +1,7 @@
-import { safeGitSync } from '../utils/safe-git';
+import { Notification } from 'electron';
+import { safeGitDetached } from '../utils/safe-git';
+import { pathKey } from '../platform/path-compare';
+import { broadcastToAllWindows } from '../utils/broadcast';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentStatus } from '../types';
@@ -18,6 +21,11 @@ export interface RemovedAgent {
   savedTo?: string;
   /** Why its worktree was kept, when it was. */
   worktreeKept?: string;
+  /**
+   * Where its worktree is still being deleted, when git had not finished after REMOVAL_WAIT_MS: Delete answers then,
+   * and a removal that fails later is told on agent:worktree-kept (BAC-647).
+   */
+  worktreeRemoving?: string;
   /** What it started outside its terminal, ended and kept, as a stop says it (agent-stop.ts, endBornOf). */
   processes?: AgentStatus['stopProcesses'];
 }
@@ -36,6 +44,7 @@ export interface RemovedAgent {
  * submodule holding work no remote has (#312, #335), and so does a removal git
  * refuses (a locked worktree, the Audit's L1 on #398). What it was asked and
  * will never finish is told to each requester (the Audit's R3).
+ * The worktree itself is deleted by a git of its own, which Delete waits for REMOVAL_WAIT_MS and no longer (BAC-647).
  *
  * Out of the fleet first, before anything is awaited (the Audit's L1 on #533): while its terminal's tree ends, a
  * start would have given it a new terminal, left with no agent. And a worktree another agent of the fleet works in
@@ -98,22 +107,18 @@ export async function removeAgent(id: string): Promise<RemovedAgent> {
     }
   }
 
-  // Clean up worktree if it exists
+  // Its worktree, by a git of its own (BAC-647): Delete waits for it a moment, and past that answers while it goes on.
+  let worktreeRemoving: string | undefined;
   if (agent?.worktreePath && agent?.branchName && !worktreeKept) {
-    try {
-      // argv, not a shell string: an apostrophe in the project path used to
-      // make this fail silently and leak a stale worktree behind the deleted
-      // agent. See the same fix in agent:create.
-      console.log(`Removing worktree at ${agent.worktreePath}`);
-      // In the C locale: gitRefusal reads git's "fatal:", which a translated git would not write.
-      safeGitSync(agent.projectPath, ['worktree', 'remove', agent.worktreePath, '--force'], { env: { LC_ALL: 'C' } });
-      console.log(`Worktree removed successfully`);
-    } catch (err) {
-      // The agent goes all the same; its folder, when there is one, stays, and the window says why. A worktree
-      // already gone (removed outside Tars, or moved then pruned: "is not a working tree") keeps nothing.
-      const reason = gitRefusal(String((err as { stderr?: unknown }).stderr ?? ''));
-      if (fs.existsSync(agent.worktreePath)) worktreeKept = `git could not remove it (${reason}), so its worktree was kept at ${agent.worktreePath}`;
-      console.warn(`[agent:remove] git worktree remove ${agent.worktreePath}: ${reason}`);
+    const removal = removeWorktree(agent.projectPath, agent.worktreePath);
+    let timer: NodeJS.Timeout | undefined;
+    const ended = await Promise.race([removal, new Promise<'later'>(r => { timer = setTimeout(() => r('later'), REMOVAL_WAIT_MS); })]);
+    clearTimeout(timer);
+    if (ended !== 'later') worktreeKept = ended.kept;
+    else {
+      worktreeRemoving = agent.worktreePath;
+      const who = { agentId: agent.id, name: agent.name || agent.id };
+      void removal.then(({ kept }) => { if (kept) tellKept({ ...who, worktreeKept: kept }); });
     }
   }
 
@@ -124,7 +129,7 @@ export async function removeAgent(id: string): Promise<RemovedAgent> {
   // Save agents to disk
   saveAgents();
 
-  return { success: true, ...(savedTo ? { savedTo } : {}), ...(worktreeKept ? { worktreeKept } : {}), ...(processes ? { processes } : {}) };
+  return { success: true, ...(savedTo ? { savedTo } : {}), ...(worktreeKept ? { worktreeKept } : {}), ...(worktreeRemoving ? { worktreeRemoving } : {}), ...(processes ? { processes } : {}) };
 }
 
 /** An agent of the fleet whose worktree is this folder, compared by real path (the removed one is out of it already). */
@@ -135,4 +140,58 @@ function agentWorkingIn(folder: string): AgentStatus | undefined {
     if (other.worktreePath && real(other.worktreePath) === target) return other;
   }
   return undefined;
+}
+
+/**
+ * How long Delete waits for git before it answers (BAC-647). A small worktree, or a refusal git gives at once (a
+ * locked worktree), is in the answer as it always was; a large one is deleted after it, while the window and the
+ * local API go on answering: git ran in Tars's main process (execFileSync), which nothing else could use until it
+ * had deleted every file of a node_modules.
+ */
+export const REMOVAL_WAIT_MS = 2_000;
+
+/** The worktrees git is deleting now, by pathKey: a new agent is never handed one (ipc-handlers.ts, makeAgentWorktree). */
+const removing = new Set<string>();
+
+export function worktreeBeingRemoved(folder: string): boolean {
+  return removing.has(pathKey(path.resolve(folder)));
+}
+
+/**
+ * `git worktree remove --force`, in a process group of its own (safeGitDetached): a quit of Tars, or a signal to its
+ * group, does not stop it halfway, so a worktree is never left half deleted by Tars going. Never rejects: why the
+ * folder was kept, or nothing. On Windows a file another program holds open cannot be deleted: git says so, and its
+ * reason is the one said, the folder kept with what could not go.
+ */
+async function removeWorktree(projectPath: string, folder: string): Promise<{ kept?: string }> {
+  const key = pathKey(path.resolve(folder));
+  removing.add(key);
+  try {
+    console.log(`Removing worktree at ${folder}`);
+    // argv, not a shell string (an apostrophe in the project path once made this fail silently), in the C locale:
+    // gitRefusal reads git's "fatal:", which a translated git would not write.
+    const { code, stderr } = await safeGitDetached(projectPath, ['worktree', 'remove', folder, '--force'], { env: { LC_ALL: 'C' } });
+    if (code === 0) {
+      console.log('Worktree removed successfully');
+      return {};
+    }
+    // The agent is gone all the same; its folder, when there is one, stays, and the window says why. A worktree
+    // already gone (removed outside Tars, or moved then pruned: "is not a working tree") keeps nothing.
+    const reason = gitRefusal(stderr);
+    console.warn(`[agent:remove] git worktree remove ${folder}: ${reason}`);
+    return fs.existsSync(folder) ? { kept: `git could not remove it (${reason}), so its worktree was kept at ${folder}` } : {};
+  } finally {
+    removing.delete(key);
+  }
+}
+
+/** A removal that failed after Delete answered, said once: to the window, and as a notification, in one sentence. */
+function tellKept(notice: { agentId: string; name: string; worktreeKept: string }): void {
+  console.warn(`[agent:remove] ${notice.name}: ${notice.worktreeKept}`);
+  broadcastToAllWindows('agent:worktree-kept', notice);
+  try {
+    if (Notification.isSupported()) new Notification({ title: 'Tars: a worktree was kept', body: `${notice.name} is deleted, but ${notice.worktreeKept}.` }).show();
+  } catch (err) {
+    console.warn(`[agent:remove] the notification could not be shown: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
