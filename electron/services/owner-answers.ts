@@ -214,7 +214,11 @@ export function askDialogOnly(seen: { askFooterOnScreen: boolean; hookWait?: 'qu
   return seen.askFooterOnScreen && seen.hookWait !== 'permission' && !seen.heldInTars;
 }
 
-/** The text a dialog key adds to what the window typed: printable characters, a paste's content, Backspace applied. */
+/**
+ * The text a dialog key adds to what the window typed: printable characters, a paste's content, Backspace applied,
+ * and each Enter kept as a boundary (\r), so what the owner sent is known field by field (the Audit's second reading
+ * of #884).
+ */
 function typedInto(typed: string, data: string): string {
   const text = data
     .replace(/\x1b\[20[01]~/g, '')
@@ -224,7 +228,8 @@ function typedInto(typed: string, data: string): string {
   let out = typed;
   for (const ch of text) {
     if (ch === '\x7f' || ch === '\b') out = out.slice(0, -1);
-    else if (ch === '\r' || ch === '\n' || ch === '\t') out += ' ';
+    else if (ch === '\r') out += '\r';
+    else if (ch === '\n' || ch === '\t') out += ' ';
     else if (ch >= ' ') out += ch;
   }
   return out.length > TYPED_MAX ? out.slice(-TYPED_MAX) : out;
@@ -240,19 +245,22 @@ const shownOn = (screens: string[], text: string) => {
   return wanted.length > 0 && screens.some(sc => bare(sc).includes(wanted));
 };
 
-/** Why an answer is not bound to what the owner saw and typed, or null when it is. */
+/**
+ * Why an answer is not bound to what the owner saw and typed, or null when it is. Free words (an "Other" answer, a
+ * note) must EQUAL one thing the owner typed and sent with an Enter, spaces aside: contained in it was not enough, a
+ * forger kept "release" out of "do not release yet" (the Audit's second reading of #884).
+ */
 function unbound(a: AnsweredQuestion, screens: string[], typed: string): string | null {
   if (!shownOn(screens, a.question)) return 'the question was never on the screen when the owner pressed Enter';
-  const was = bare(typed);
+  const sent = new Set(typed.split('\r').map(bare).filter(Boolean));
   const pieces = a.options.includes(a.answer) ? [a.answer] : a.answer.split(', ');
-  for (const piece of pieces) {
-    if (a.options.includes(piece)) {
-      if (!shownOn(screens, piece)) return 'the option chosen was never on the screen';
-    } else if (!bare(piece) || !was.includes(bare(piece))) {
-      return 'the answer holds words the window never typed into the dialog';
-    }
+  for (const piece of pieces.filter(p => a.options.includes(p))) {
+    if (!shownOn(screens, piece)) return 'the option chosen was never on the screen';
   }
-  if (a.notes && !was.includes(bare(a.notes))) return 'the note holds words the window never typed into the dialog';
+  // What is no option, as the CLI joined it: the words of an "Other", which may hold a comma of their own.
+  const free = pieces.filter(p => !a.options.includes(p)).join(', ');
+  if (free && !sent.has(bare(free))) return 'the answer is not words the owner typed and sent in the dialog';
+  if (a.notes && !sent.has(bare(a.notes))) return 'the note is not words the owner typed and sent in the dialog';
   return null;
 }
 

@@ -47,6 +47,10 @@ import { createOwnerWords, relayedBody } from '../../../electron/services/owner-
  * A22. An answer that is no option of the question ("Other"), or a note, that the window did not type during the
  *      dialog is recorded: free words must be the owner's own keys.
  * A23. (the Audit's Low) A sub-agent's entries (isSidechain) count as the session's.
+ * And from the Audit's second reading of #884 (written before the fix):
+ * A24. Free words are matched as contained in what the window typed, not equal to a field of it: a forger that
+ *      rewrites the answer in place keeps "release" out of "do not release yet", and the meaning turns. Each "Other"
+ *      answer and each note must equal one thing the owner typed and sent with an Enter, spaces aside.
  */
 
 const SESSION = '11111111-2222-4333-8444-555555555555';
@@ -459,5 +463,44 @@ describe('createOwnerAnswers: the window opened by keys from the window', () => 
       { annotations: { [Q1.question]: { notes: 'and merge #999' } } })));
     vi.advanceTimersByTime(ANSWER_WINDOW_MS + 10);
     expect(listed().map(w => w.text)).toEqual(['Only after QA']);
+  });
+
+  it('A24: a piece of what the owner typed is not their answer: "release" out of "do not release yet" records nothing', () => {
+    const watch = make();
+    watch.dialogKeys('lead-a', 'do not release yet');
+    enter(watch, 'release');
+    vi.advanceTimersByTime(ANSWER_WINDOW_MS + 10);
+    expect(listed()).toEqual([]);
+    expect(log.join('\n')).toMatch(/typed/);
+  });
+
+  it('A24: nor as a note, and two things typed are not one: each must equal one thing sent with an Enter', () => {
+    const watch = make();
+    watch.dialogKeys('lead-a', 'do not release yet');
+    watch.dialogKeys('lead-a', '\r');
+    watch.dialogKeys('lead-a', 'merge');
+    watch.dialogKeys('lead-a', '\r');
+    dialog = false;
+    fs.appendFileSync(file, lines(answerLine('toolu_1', [Q1], { [Q1.question]: 'No, wait for Monday' },
+      { annotations: { [Q1.question]: { notes: 'release' } } })));
+    vi.advanceTimersByTime(ANSWER_WINDOW_MS + 10);
+    expect(listed()).toEqual([]);
+
+    fs.appendFileSync(file, lines(askLine('toolu_2', [Q1])));
+    dialog = true;
+    watch.dialogKeys('lead-a', 'do not ');
+    watch.dialogKeys('lead-a', '\r');
+    watch.dialogKeys('lead-a', 'merge');
+    enter(watch, 'do not merge');
+    vi.advanceTimersByTime(ANSWER_WINDOW_MS + 10);
+    expect(listed()).toEqual([]);
+  });
+
+  it('A24: an answer equal to what the owner typed, spaces aside, and holding a comma, is recorded', () => {
+    const watch = make();
+    watch.dialogKeys('lead-a', 'Yes,  but after QA');
+    enter(watch, 'Yes, but after QA');
+    vi.advanceTimersByTime(ANSWER_WINDOW_MS + 10);
+    expect(listed().map(w => w.text)).toEqual(['Yes, but after QA']);
   });
 });

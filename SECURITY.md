@@ -1272,7 +1272,10 @@ to the next part of a question leaves it showing). Two bindings more, from the
 same gate: each question answered was on the screen at one of the owner's
 Enters (its first 200 characters, spaces aside, since claude wraps long
 lines), and so was each option chosen; and any other words, an "Other" answer
-or a note, are words the window typed into that dialog. Entries of a
+or a note, each equal, spaces aside, one thing the window typed into that
+dialog and sent with an Enter. Contained in what was typed was not enough (the
+Audit's second reading of #884): a forger rewriting the answer in place kept
+"release" out of "do not release yet". Entries of a
 sub-agent (`isSidechain`) are not the session's. Anything else records
 nothing, and Tars's log says why. The question's time in the record is the
 one claude wrote in the transcript, which its writer chooses. A forgery written before the owner's Enter
