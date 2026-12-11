@@ -348,8 +348,8 @@ async function tagTarget(repo, tag) {
   return target;
 }
 
-/** Step 1, the checkout. */
-async function checkCheckout(root) {
+/** Step 1, the checkout. Shared with release-linux.mjs. */
+export async function checkCheckout(root) {
   const fetched = await run('git', ['fetch', 'origin'], { cwd: root });
   if (fetched.code !== 0) throw new Refusal(`git fetch origin failed: ${firstLine(fetched.stderr)}`);
   const head = (await git(root, ['rev-parse', 'HEAD'])).trim();
@@ -366,13 +366,13 @@ async function checkCheckout(root) {
  * Step 1, GitHub: the release `npm run release` made of this version, on this
  * commit, still the latest, and without the Windows files.
  */
-async function checkRelease({ repo, version, head, names }) {
+export async function checkRelease({ repo, version, head, names, platformName = 'Windows' }) {
   const tag = `v${version}`;
   const viewed = await run('gh', ['release', 'view', tag, '--repo', repo, '--json', 'assets']);
   if (viewed.missing) throw new Refusal('gh is not installed');
   if (viewed.code !== 0) {
     if (/release not found/i.test(viewed.stderr)) {
-      throw new Refusal(`${tag} is not released on ${repo}: npm run release publishes it first, from a Mac, and the Windows files are added to it`);
+      throw new Refusal(`${tag} is not released on ${repo}: npm run release publishes it first, from a Mac, and the ${platformName} files are added to it`);
     }
     throw new Refusal(`could not read ${tag} on ${repo}: ${firstLine(viewed.stderr)}`);
   }
@@ -385,21 +385,21 @@ async function checkRelease({ repo, version, head, names }) {
   if (!Array.isArray(assets)) throw new Refusal(`gh listed no assets for ${tag}`);
 
   const target = await tagTarget(repo, tag);
-  if (target !== head) throw new Refusal(`${tag} points at ${target}, not at HEAD ${head}: the Windows build must be the commit macOS was built from`);
+  if (target !== head) throw new Refusal(`${tag} points at ${target}, not at HEAD ${head}: the ${platformName} build must be the commit macOS was built from`);
 
   const latest = await ghJson(['api', `repos/${repo}/releases/latest`]);
   if (latest.tag_name !== tag) {
-    throw new Refusal(`the latest release on ${repo} is ${latest.tag_name}, not ${tag}: Windows reads the latest release, so build that one`);
+    throw new Refusal(`the latest release on ${repo} is ${latest.tag_name}, not ${tag}: ${platformName} reads the latest release, so build that one`);
   }
 
   const there = Object.values(names).filter(name => assets.some(a => a?.name === name));
   if (there.length) {
-    throw new Refusal(`${tag} on ${repo} already carries ${there.join(', ')}: its Windows build is released, or an earlier attempt stopped half way (gh release delete-asset removes what it left)`);
+    throw new Refusal(`${tag} on ${repo} already carries ${there.join(', ')}: its ${platformName} build is released, or an earlier attempt stopped half way (gh release delete-asset removes what it left)`);
   }
 }
 
-/** Step 5. What GitHub serves, against what was built. */
-async function readBack({ repo, version, head, files, yml }) {
+/** Step 5. What GitHub serves, against what was built. Shared with release-linux.mjs, whose feed is latest-linux.yml. */
+export async function readBack({ repo, version, head, files, yml }) {
   const tag = `v${version}`;
   const target = await tagTarget(repo, tag);
   if (target !== head) throw new Refusal(`${tag} points at ${target}, not at the commit built ${head}`);
@@ -415,9 +415,10 @@ async function readBack({ repo, version, head, files, yml }) {
   }
   const dir = mkdtempSync(join(tmpdir(), 'tars-release-win-served-'));
   try {
-    const got = await run('gh', ['release', 'download', tag, '--repo', repo, '--pattern', 'latest.yml', '--dir', dir]);
-    if (got.code !== 0 || !readFileSync(join(dir, 'latest.yml')).equals(readFileSync(yml))) {
-      throw new Refusal('the latest.yml GitHub serves is not the one checked');
+    const feed = basename(yml);
+    const got = await run('gh', ['release', 'download', tag, '--repo', repo, '--pattern', feed, '--dir', dir]);
+    if (got.code !== 0 || !readFileSync(join(dir, feed)).equals(readFileSync(yml))) {
+      throw new Refusal(`the ${feed} GitHub serves is not the one checked`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
