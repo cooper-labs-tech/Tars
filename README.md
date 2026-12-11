@@ -91,7 +91,8 @@ installs them as before. Deleting an agent that works in a worktree keeps what i
 had not committed, on a branch named wip/ and the agent's name, then removes the
 worktree. A worktree holding what no branch can carry, such as a .env, a repository
 the agent cloned into it or a submodule with commits or changes its remote does not
-have, is left where it is, and Tars says why.
+have, is left where it is, and Tars says why. So is one another agent, a chat or a
+project of your list still works in, or in a folder inside it, even through a link.
 
 **Your disk, in view.** Settings, System says how much your disk has free, in the
 waiting ink below 30 GB, and lists the folders under your projects' .worktrees that
