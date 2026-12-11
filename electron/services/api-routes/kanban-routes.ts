@@ -76,8 +76,10 @@ function callerOf(req: RouteRequest, sendJson: SendJson): (KanbanCaller & { agen
     sendJson({ error: 'The kanban tools act for an agent, and this call names none: it needs the agent\'s own token (CLAUDE_MGR_API_TOKEN).' }, 403);
     return null;
   }
-  // A moved project's tasks filed under its former paths are still its own (Hermes keeps a task's tenant as filed).
-  return { agentId: agent.id, name: agent.name, projectPath: agent.projectPath, formerPaths: formerPathsOf(agent.projectPath, PROJECT_REGISTRY_FILE), agent };
+  // A moved project's tasks filed under its former paths are still its own (Hermes keeps a task's tenant as filed),
+  // unless another project of the fleet lives there now.
+  const fleet = [...agents.values()].map(a => a.projectPath);
+  return { agentId: agent.id, name: agent.name, projectPath: agent.projectPath, formerPaths: formerPathsOf(agent.projectPath, PROJECT_REGISTRY_FILE, fleet), agent };
 }
 
 function answer<T>(sendJson: SendJson, r: KanbanResult<T>, key: string): void {

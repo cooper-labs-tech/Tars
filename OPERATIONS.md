@@ -987,6 +987,7 @@ to a CLI, and Tars makes it `0700` whichever write creates it:
 | `~/.tars-private/task-texts.jsonl` | `electron/services/task-ledger.ts` | what each task of the task ledger said, `{ id, text }`, its first line, 200 characters at most, mode `0600`: JeanBrasse's typed prompts and the chat messages handed to orchestrators, which no agent is handed. Moved out of `~/.tars/task-ledger.jsonl` at the first start that finds texts there |
 | `~/.tars-private/task-results.jsonl` | `electron/services/task-ledger.ts` | what each delegated task answered (read from its terminal session since 2.0.4, a run over ACP before), `{ id, result }`, a terminal task's answer in full (1,000,000 characters at most), a run over ACP's 8,000, mode `0600`, kept for the tasks the ledger keeps. `task_status` and `GET /api/tasks/:id` read it |
 | `~/.tars-private/request-receipts.jsonl` | `electron/services/request-receipts.ts` | one receipt per send made with a `clientRequestId`: caller, id, SHA-256 of the payload, the outcome's ids and states, time; never the text. Mode `0600`, rewritten whole at each write, entries older than 24 h dropped. Deleting it only forgets which retries were already answered |
+| `~/.tars-private/project-registry.json` | nobody yet: JeanBrasse, or Tars once the project-move plan writes it | a moved project's former paths, read at each kanban call by `electron/core/project-former-paths.ts` (see *The agents' kanban*). Private: a former path takes another tenant's tasks into a project, so no agent writes it |
 | `~/.tars-private/carry-over.json` | `electron/services/carry-over.ts` | what Tars owes agents (delegation and kanban notes), mode `0600`, given at their first rest after a restart. A carried kanban note is typed as from Tars, its first sender named inside it, quoted |
 
 Outside `~/.tars`, Tars writes into provider config it does not own: see *MCP servers* and
@@ -2129,6 +2130,29 @@ when it is known: Hermes refused, or the connection was never taken (`ECONNREFUS
 reset) says Hermes may have done it and to read the task on the board first, and a task created
 whose parking failed is named, with "Do not create it again": it is `ready` on the Tars lane, where
 Hermes does not start it, until the user parks it on the Kanban page.
+
+**A project that moved** keeps the tasks Hermes holds under its former paths: Hermes keeps a task's
+tenant (the project's path) as it was filed and cannot change it, so after moving a project's
+folder, record the old path in `~/.tars-private/project-registry.json` (JeanBrasse, or Tars; never
+an agent, which is why the file is private):
+
+```json
+{ "version": 1, "projects": [{ "path": "/Users/you/usetars/tars", "formerPaths": [{ "path": "/Users/you/tars" }] }] }
+```
+
+- `path` is the project as `agents.json` spells it now; each former path is the tenant exactly as
+  the tasks were filed, which is how `agents.json` spelled the project before the move. Hermes
+  matches a tenant as the exact string, so another spelling reads nothing. On Windows, copy it from
+  the old `agents.json` (or a task's tenant on the board): `C:\Users\you\tars` and
+  `c:/users/you/tars` are two tenants.
+- The agents then list, claim, finish, move and delete those tasks as their project's. A new task is
+  filed under the current path. Nothing is rewritten in Hermes.
+- A former path where another project of the fleet still lives (that path, a folder in it, or a
+  folder holding it) is ignored, and so is one two projects' records name: no project takes
+  another's tasks by recording its path. A project's own agents and worktrees do not count.
+- Read at each kanban call, so no restart is needed. A file that does not parse, is not a regular
+  file, or is past 1 MiB reads as no former path.
+
 `electron/services/kanban-board.ts` decides where a task sits:
 
 | State | On the Hermes board | Who takes it |
