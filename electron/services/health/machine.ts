@@ -165,17 +165,34 @@ function run(file: string, args: string[]): Promise<string | null> {
   });
 }
 
-function diskFreeGb(home: string): number | null {
-  try {
-    const s = fs.statfsSync(home);
-    return tenth((Number(s.bavail) * Number(s.bsize)) / (1024 * MB));
-  } catch {
-    return null;
-  }
+type Statfs = (path: string) => Promise<{ bavail: number | bigint; bsize: number | bigint }>;
+
+/** A read of the disk still on its way: the next one does not start another (machine-alerts.test.ts A14). */
+let diskReading = false;
+const DISK_WAIT_MS = 5_000;
+
+/**
+ * Free GB on the home folder's disk, read off the event loop: a home on a network disk whose server is gone blocked
+ * statfsSync, so the main process and the window with it (3.0.0, BAC-643). At most one read at a time, so a disk that
+ * never answers holds one of libuv's threads, not one more at every pass; given up after `waitMs`, unknown then.
+ */
+function diskFreeGb(home: string, statfs: Statfs = fs.promises.statfs, waitMs = DISK_WAIT_MS): Promise<number | null> {
+  if (diskReading) return Promise.resolve(null);
+  diskReading = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = Promise.resolve().then(() => statfs(home))
+    .then(s => tenth((Number(s.bavail) * Number(s.bsize)) / (1024 * MB)), () => null)
+    .finally(() => { diskReading = false; if (timer) clearTimeout(timer); });
+  const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), waitMs); timer.unref?.(); });
+  return Promise.race([read, late]);
 }
 
 /** One read of the machine's memory, swap, disk and load. Never throws: a field it could not read is null. */
-export async function readMachine(opts: { platform?: NodeJS.Platform; home?: string; previous?: SwapPoint; now?: number }): Promise<MachineSample> {
+export async function readMachine(opts: {
+  platform?: NodeJS.Platform; home?: string; previous?: SwapPoint; now?: number;
+  /** Test seams: the disk's read, and how long it is waited for. */
+  statfs?: Statfs; diskWaitMs?: number;
+}): Promise<MachineSample> {
   const started = performance.now();
   const platform = opts.platform ?? process.platform;
   const now = opts.now ?? Date.now();
@@ -184,6 +201,7 @@ export async function readMachine(opts: { platform?: NodeJS.Platform; home?: str
   let compressedMb: number | null = null;
   let swapUsedMb: number | null = null;
   let swapOutBytes: number | null = null;
+  const disk = diskFreeGb(opts.home ?? os.homedir(), opts.statfs, opts.diskWaitMs);
   if (platform === 'darwin') {
     const [vm, swap, pressure] = await Promise.all([run('vm_stat', []), run('sysctl', ['-n', 'vm.swapusage']), run('memory_pressure', ['-Q'])]);
     const pages = vm === null ? null : parseVmStat(vm);
@@ -213,7 +231,7 @@ export async function readMachine(opts: { platform?: NodeJS.Platform; home?: str
     compressedMb,
     swapUsedMb,
     swapGrowthMbPerMin: swapGrowthPerMin(opts.previous, { at: now, swapUsedMb }),
-    diskFreeGb: diskFreeGb(opts.home ?? os.homedir()),
+    diskFreeGb: await disk,
     load1: platform === 'win32' ? null : tenth(os.loadavg()[0]),
     readMs: Math.max(1, Math.round(performance.now() - started)),
     swapOutBytes,
