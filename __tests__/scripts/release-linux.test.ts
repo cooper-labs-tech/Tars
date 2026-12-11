@@ -70,10 +70,14 @@ function writeAsar(file: string, files: Record<string, string>) {
   fs.writeFileSync(file, Buffer.concat([size, pickle, ...bodies]));
 }
 
-/** electron-builder's own blockmap, appended to the file as it does for an AppImage: { size, sha512, blockMapSize }. */
+/**
+ * electron-builder's own blockmap, appended to the file as it does for an AppImage (differentialUpdateInfoBuilder.js
+ * appendBlockmap: raw deflate, which AppImageUpdater reads back with inflateRawSync): { size, sha512, blockMapSize }.
+ * It was gzip here until the first real build on the VM (run 20261211T125839Z-3962ac) showed otherwise.
+ */
 function appendBlockMap(file: string): { size: number; sha512: string; blockMapSize: number } {
   const out = execFileSync(process.execPath, ['-e',
-    'require(process.argv[1]).buildBlockMap(process.argv[2], "gzip").then(i => process.stdout.write(JSON.stringify(i)))',
+    'require(process.argv[1]).buildBlockMap(process.argv[2], "deflate").then(i => process.stdout.write(JSON.stringify(i)))',
     BLOCKMAP_MODULE, file], { encoding: 'utf8' });
   return JSON.parse(out);
 }
