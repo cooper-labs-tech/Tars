@@ -1512,3 +1512,31 @@ text in it: an attempt, a reason, a quote, a lesson or what a correction was
 about that the window shows masked, or that a name added to the list since would
 mask, is left out and said to be in the window; the digest fits in one Telegram
 message. Off macOS the summary says the check only catches a careless edit.
+
+## 12. A CLI's own computer use
+
+Claude Code has a built-in `computer-use` server that sees the whole screen and
+clicks and types on it. Turned on once "in all your projects", it is recorded in
+`~/.claude.json`, and it was on for the maintainer's first account when measured
+(claude 2.1.345, 11/12). Since 2.0.8 every claude agent Tars starts, worker or
+orchestrator, on any of the providers that run the claude binary, has
+`mcp__computer-use` in its `--disallowed-tools` (`cli-provider.ts`, the role's
+own list). That rule denies the server itself, every tool of it included, and
+no setting of Claude Code's lifts a deny on the command line: not
+`permissions.allow` in a settings file, not the choice in `~/.claude.json`.
+
+What it does not close, on one account (the Audit's gate of #900):
+- a new CLI path: `update_agent` and `create_agent` take any absolute
+  executable as `cliPath`, and a script there can drop Tars's flags, this deny
+  included, as section 2 says of the permission mode;
+- a claude the agent starts itself, from its own shell: it reads
+  `~/.claude.json` and has no deny;
+- `~/.claude.json` itself, which any agent can write: Tars denies at launch and
+  never edits that file.
+
+The lock for all three is a deny in Claude Code's managed settings
+(`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS,
+`permissions.deny: ["mcp__computer-use"]`): owned by root, it applies to every
+claude of the machine, nested ones included. It needs an administrator once.
+Whether to set it is the owner's decision, taken with the steps of the
+computer-use security plan (its guards G1 and G10); Tars does not set it.
