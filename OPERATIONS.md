@@ -870,15 +870,17 @@ a build of the version being released.
    7: no file of this version in it, and the same proof for the build it holds, or the release
    would be public before the move is refused. The dry run makes the same checks;
 3. checks the artifacts: `version` of `latest-mac.yml`, the size and sha512 (base64 of the whole
-   file) it gives the dmg and the zip, and `CFBundleShortVersionString` of the built app; then a
+   file) it gives the dmg and the zip, the zip's `.blockmap` made again from the zip by
+   electron-builder's own code and compared block by block (a missing or foreign one stops it), and
+   `CFBundleShortVersionString` of the built app; then a
    quarantined copy of the dmg and of its app, as Gatekeeper judges a download; then (3c) the
    built app's Electron fuses and `ElectronAsarIntegrity` in its `Info.plist`, read back and
    compared with what Tars ships (`node scripts/packaged-hardening.mjs verify <Tars.app>` alone;
    SECURITY.md, "A packaged Tars runs only its own code"): a difference stops the release;
 4. writes the notes from that changelog entry, with the footer saying the dmg and the zip are
    signed and notarized, in the form of `v1.7.1`. A long dash stops it;
-5. `gh release create v<version>` with the dmg, the zip and `latest-mac.yml`, on the exact commit
-   built (`--target`), as the latest release;
+5. `gh release create v<version>` with the dmg, the zip, the zip's `.blockmap` and `latest-mac.yml`,
+   on the exact commit built (`--target`), as the latest release;
 6. reads back what GitHub serves: the tag on that commit, the `sha256` digest of every asset
    against the local file, `latest-mac.yml` byte for byte, and `/releases/latest`;
 7. from a worktree, **moves** (never copies) the dmg, the zip, their blockmaps, `latest-mac.yml`,
@@ -891,6 +893,19 @@ a build of the version being released.
 
 `latest-mac.yml` must be in the release assets or `electron-updater` throws and every client
 silently drops to the GitHub-API fallback.
+
+The zip's `.blockmap` is what makes a mac update a difference rather than the whole zip (249 MB
+for 2.0.6). `electron-updater`'s MacUpdater downloads one only when it has the zip of the installed
+version cached as `update.zip`, which only an update made in the app leaves (an install from the dmg
+has none, so its first update is whole), and when the installed version's release carries its own
+`.blockmap` too: it fetches it from that release, the version in the zip's URL replaced. So the
+first update that can be a difference is from the first version published with its block map to
+the next one. With a block map that is not its zip's, it assembles a file that fails the sha512 and
+downloads the whole zip without a word, which is why step 3 checks it. To measure what an update
+from one build to another downloads, without publishing anything:
+`node scripts/mac-update-delta.mjs --from <release dir of the installed version> --to <release dir
+of the update> --out <run dir>` serves both builds on 127.0.0.1, single ranges only as GitHub does,
+runs electron-updater's own differential downloader on them and writes `delta.json`.
 
 #### Windows: `npm run release:win`
 
