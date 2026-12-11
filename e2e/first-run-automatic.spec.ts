@@ -108,8 +108,10 @@ function seed() {
   git(other, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'one');
   // The user's own Claude Code settings, which the onboarding's write must keep.
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ numStartups: 0, theme: 'dark', projects: {} }, null, 2), { mode: 0o600 });
-  // A git identity in the sandbox: safeGit hands git HOME, never GIT_AUTHOR_* (the VM has none of its own).
-  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Sandbox User\n\temail = sandbox@example.com\n');
+  // A git identity in the sandbox: safeGit hands git HOME, never GIT_AUTHOR_* (the VM has none of its own). And no
+  // https for git: the CI's worktree fetches origin first (project-worktrees.ts), whose URL is github.com's; refused
+  // at once, nothing leaves the machine (the stand-in's push goes to its bare repository by its pushurl).
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Sandbox User\n\temail = sandbox@example.com\n[protocol "https"]\n\tallow = never\n');
   const claude = standInClaude(bin);
   const gh = standInGh(bin, github);
   fs.writeFileSync(path.join(home, '.tars', 'agents.json'), '[]');
