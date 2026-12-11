@@ -1512,3 +1512,52 @@ text in it: an attempt, a reason, a quote, a lesson or what a correction was
 about that the window shows masked, or that a name added to the list since would
 mask, is left out and said to be in the window; the digest fits in one Telegram
 message. Off macOS the summary says the check only catches a careless edit.
+
+---
+
+## 13. The owner's signing key: one YubiKey, a risk the owner accepted
+
+Written with the first code of option B (BAC-682, 3.0.0; section 12 is the traces section of #896). The owner signs
+what Tars installs outside a full release, and what it trusts beyond the app, on his YubiKey:
+- a FIDO2 credential, `ssh:tars-signing`, pinned in the app as `principale` (`electron/constants/signing-keys.ts`):
+  interface packs (`tars-renderer-pack`), the declarations of Linux and Windows updates (`tars-release`, BAC-685,
+  engine releases too), and the relay list (`tars-relays`, T0). Each signature needs his PIN and a touch, and Tars
+  refuses one without both (`services/signing/sshsig.ts`);
+- in PIV slot 9a, the Developer ID Application key that signs every macOS release
+  (`reports/release-signing/DEVID-AGENTS.md`, its way B).
+
+**One key and no spare: the owner's decision, a risk he accepted.** Asked twice whether to keep a second YubiKey as a
+spare, he answered on 11/12 "Une seule, ça suffit", then "Une seule, je prends le risque". Nothing in Tars covers the
+loss of that key, by design. If it is lost or broken:
+
+- **Interface packs stop.** No new pack can be signed for any installed version, which pins the lost key. They
+  start again with the first full release that pins a new one.
+- **Linux and Windows updates stop updating themselves.** An installed version takes an update only with a
+  declaration signed by the key it pins. Each Linux and Windows user downloads the next version from the site once,
+  by hand; updates are automatic again after that.
+- **The relay list freezes.** The app, the engine and the VMs image pin the key: until each has a version that pins a
+  new one, no relay is added or removed, no admission or node key is rotated, and nothing is revoked through the list.
+  Once the list reaches its `expires`, it still reaches the relays but serves no first contact: no new device, no new
+  node. Connections and pairings already made go on.
+- **Deployed engines get no signed update, security fixes included.** Each is reinstalled from a new image that pins
+  the new key.
+- **No macOS release can be signed** until the Account Holder makes a new Developer ID Application certificate on a
+  new key (a team holds five at once). Apps already shipped stay valid: a Developer ID signature outlives its
+  certificate unless the certificate is revoked, and a lost key is never a reason to revoke it (every Tars it signed
+  would stop launching). Mac users then update by themselves: the designated requirement of a Developer ID app names
+  the team, not the certificate (to be measured on the published 2.0.7).
+- **Installed apps keep working** as they are; nothing above stops a running Tars.
+
+**The way back, and how long it takes.** A new YubiKey 5 (the time to receive one, days), the owner's gestures on it
+(`reports/release-signing/YUBIKEY-GESTURES.md`, minutes), a new Developer ID certificate (minutes), the Audit's check of
+the two attestations, then one full release that pins the new FIDO2 key, through QA's and the Audit's gates (a day or
+more), and a new VMs image. Mac users follow on their own; Linux and Windows users download once; each engine is
+reinstalled. Until then: no pack, no signed Linux or Windows update, a frozen relay list, no macOS release.
+
+**Stolen with its PIN** is worse than lost: the thief can sign. To use a pack or an update signature, he also needs to
+publish it (write access to `usetars/tars`, or a relay for a list). The answer is the same full release, a notice on
+the site and in the release notes, and, for macOS, revoking the Developer ID certificate, knowing every Tars it signed
+then stops launching until updated.
+
+The owner's gestures are made after 2.0.7 ships, not before (`YUBIKEY-GESTURES.md`).
+
