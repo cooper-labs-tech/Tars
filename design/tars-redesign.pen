@@ -917487,14 +917487,14 @@
                   "children": [
                     {
                       "type": "frame",
-                      "id": "o70b4w",
+                      "id": "TuQHa",
                       "name": "cols",
                       "width": "fill_container",
                       "gap": 10,
                       "children": [
                         {
                           "type": "frame",
-                          "id": "FNJca",
+                          "id": "k8KwM",
                           "name": "left",
                           "width": "fill_container",
                           "layout": "vertical",
@@ -917502,7 +917502,126 @@
                           "children": [
                             {
                               "type": "frame",
-                              "id": "paGA7",
+                              "id": "hXNLw",
+                              "name": "share traces",
+                              "width": "fill_container",
+                              "fill": "$surface",
+                              "stroke": "$border",
+                              "strokeWidth": 1,
+                              "layout": "vertical",
+                              "gap": 10,
+                              "padding": [
+                                14,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "o15A3L",
+                                  "fill": "$text-muted",
+                                  "content": "SHARE TRACES",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 10,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "CyDD0",
+                                  "name": "row Share traces",
+                                  "width": "fill_container",
+                                  "gap": 16,
+                                  "padding": [
+                                    6,
+                                    0
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "cZvOY",
+                                      "name": "l",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 3,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "OuoFy",
+                                          "fill": "$text-primary",
+                                          "content": "Share traces",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 12.5,
+                                          "fontWeight": "normal"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "xloD9",
+                                          "fill": "$text-secondary",
+                                          "textGrowth": "fixed-width",
+                                          "width": 440,
+                                          "content": "On. Sessions of the agents and projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 11.5,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Ut2Mm",
+                                      "name": "Toggle on",
+                                      "width": 30,
+                                      "height": 16,
+                                      "fill": "$accent",
+                                      "stroke": "$accent",
+                                      "strokeWidth": 1,
+                                      "layout": "none",
+                                      "children": [
+                                        {
+                                          "type": "rectangle",
+                                          "id": "s1laJ",
+                                          "x": 16,
+                                          "y": 1,
+                                          "name": "knob",
+                                          "fill": "$bg",
+                                          "width": 12,
+                                          "height": 12
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "f0Iumn",
+                                  "name": "state",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "rectangle",
+                                      "id": "N5tLb",
+                                      "name": "square",
+                                      "fill": "$status-waiting",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "MA3Cb",
+                                      "fill": "$status-waiting",
+                                      "content": "sending · 3 sessions queued · 41 sent · last 15:02",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10.5,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hu9Hj",
                               "name": "back-office",
                               "width": "fill_container",
                               "fill": "$surface",
@@ -917517,405 +917636,129 @@
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "MPalO",
+                                  "id": "vVtn9",
                                   "fill": "$text-muted",
                                   "content": "BACK-OFFICE",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 10,
                                   "fontWeight": "normal"
                                 },
                                 {
-                                  "type": "text",
-                                  "id": "aMatt",
-                                  "fill": "$text-secondary",
-                                  "textGrowth": "fixed-width",
-                                  "width": 540,
-                                  "content": "Tars can upload the sessions of the projects you opt in to a back-office: a server of your own, or a hosted one. Nothing is uploaded until you set its address and read what leaves this computer.",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-ui",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
+                                  "type": "frame",
+                                  "id": "o3pYK",
+                                  "name": "row Back-office address",
+                                  "width": "fill_container",
+                                  "gap": 16,
+                                  "padding": [
+                                    6,
+                                    0
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "CtmX8",
+                                      "name": "label",
+                                      "fill": "$text-primary",
+                                      "content": "Back-office address",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "tX37i",
+                                      "name": "input",
+                                      "width": "fill_container",
+                                      "height": 26,
+                                      "fill": "$surface-raised",
+                                      "stroke": "$border",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        8
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "znaC6",
+                                          "fill": "$text-primary",
+                                          "content": "https://traces.example.com",
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
                                 },
                                 {
                                   "type": "frame",
-                                  "id": "W1oKrn",
-                                  "name": "row Address",
+                                  "id": "GbSh8",
+                                  "name": "row Allow plain http to the back-office",
                                   "width": "fill_container",
-                                  "stroke": "$border",
-                                  "strokeWidth": {
-                                    "bottom": 1
-                                  },
                                   "gap": 16,
                                   "padding": [
-                                    11,
+                                    6,
                                     0
                                   ],
-                                  "justifyContent": "space_between",
                                   "alignItems": "center",
                                   "children": [
                                     {
                                       "type": "frame",
-                                      "id": "y5mFk",
+                                      "id": "mhsWD",
                                       "name": "l",
-                                      "width": 230,
+                                      "width": "fill_container",
                                       "layout": "vertical",
-                                      "gap": 2,
+                                      "gap": 3,
                                       "children": [
                                         {
                                           "type": "text",
-                                          "id": "VOXEG",
+                                          "id": "J1x6Uo",
                                           "fill": "$text-primary",
-                                          "content": "Address",
-                                          "lineHeight": 1.4,
+                                          "content": "Allow plain http to the back-office",
                                           "fontFamily": "$font-ui",
                                           "fontSize": 12.5,
                                           "fontWeight": "normal"
                                         },
                                         {
                                           "type": "text",
-                                          "id": "JnIgx",
+                                          "id": "n385fh",
                                           "fill": "$text-secondary",
                                           "textGrowth": "fixed-width",
-                                          "width": 230,
-                                          "content": "The back-office's API, yours or a hosted one. Empty: nothing leaves this computer. A new address asks for your consent again.",
-                                          "lineHeight": 1.4,
+                                          "width": 400,
+                                          "content": "Unencrypted: only on a network you trust. A private address needs no leave.",
                                           "fontFamily": "$font-ui",
-                                          "fontSize": 11,
+                                          "fontSize": 11.5,
                                           "fontWeight": "normal"
                                         }
                                       ]
                                     },
                                     {
                                       "type": "frame",
-                                      "id": "U1te8M",
-                                      "name": "input",
-                                      "width": 270,
-                                      "height": 26,
+                                      "id": "Jybyv",
+                                      "name": "Toggle off",
+                                      "width": 30,
+                                      "height": 16,
                                       "fill": "$surface-raised",
                                       "stroke": "$border",
                                       "strokeWidth": 1,
-                                      "gap": 8,
-                                      "padding": [
-                                        0,
-                                        8
-                                      ],
-                                      "justifyContent": "space_between",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "HpaRb",
-                                          "fill": "$text-primary",
-                                          "content": "https://traces.example.com",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "ZOdJf",
-                                  "name": "consent",
-                                  "width": "fill_container",
-                                  "layout": "vertical",
-                                  "gap": 8,
-                                  "padding": [
-                                    4,
-                                    0,
-                                    0,
-                                    0
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "PtGrX",
-                                      "name": "state",
-                                      "gap": 6,
-                                      "alignItems": "center",
+                                      "layout": "none",
                                       "children": [
                                         {
                                           "type": "rectangle",
-                                          "id": "fKaGB",
-                                          "name": "d",
-                                          "fill": "$status-running",
-                                          "width": 6,
-                                          "height": 6
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "Fe2vT",
-                                          "fill": "$status-running",
-                                          "content": "consent given 19/11 14:20 · this install is registered",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "KIhXC",
-                                      "name": "g",
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "frame",
-                                          "id": "h5X6J",
-                                          "name": "b What leaves this computer",
-                                          "height": 26,
-                                          "fill": "$surface",
-                                          "stroke": "$border",
-                                          "strokeWidth": 1,
-                                          "padding": [
-                                            0,
-                                            11
-                                          ],
-                                          "justifyContent": "center",
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "Zvcin",
-                                              "fill": "$text-primary",
-                                              "content": "What leaves this computer",
-                                              "lineHeight": 1.4,
-                                              "fontFamily": "$font-mono",
-                                              "fontSize": 11,
-                                              "fontWeight": "normal"
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "A1mVp",
-                                          "name": "b Preview a session",
-                                          "height": 26,
-                                          "fill": "$surface",
-                                          "stroke": "$border",
-                                          "strokeWidth": 1,
-                                          "padding": [
-                                            0,
-                                            11
-                                          ],
-                                          "justifyContent": "center",
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "fAITw",
-                                              "fill": "$text-primary",
-                                              "content": "Preview a session",
-                                              "lineHeight": 1.4,
-                                              "fontFamily": "$font-mono",
-                                              "fontSize": 11,
-                                              "fontWeight": "normal"
-                                            }
-                                          ]
+                                          "id": "AHuIk",
+                                          "x": 2,
+                                          "y": 1,
+                                          "name": "knob",
+                                          "fill": "$text-secondary",
+                                          "width": 12,
+                                          "height": 12
                                         }
                                       ]
                                     }
                                   ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "H5GBk7",
-                              "name": "upload",
-                              "width": "fill_container",
-                              "fill": "$surface",
-                              "stroke": "$border",
-                              "strokeWidth": 1,
-                              "layout": "vertical",
-                              "gap": 10,
-                              "padding": [
-                                14,
-                                16
-                              ],
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "E9qWyi",
-                                  "fill": "$text-muted",
-                                  "content": "UPLOAD",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10,
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "V1iZN",
-                                  "name": "state",
-                                  "gap": 6,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "rectangle",
-                                      "id": "o2Y2ur",
-                                      "name": "d",
-                                      "fill": "$status-waiting",
-                                      "width": 6,
-                                      "height": 6
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "T06OG5",
-                                      "fill": "$status-waiting",
-                                      "content": "sending · 3 sessions queued",
-                                      "lineHeight": 1.4,
-                                      "fontFamily": "$font-mono",
-                                      "fontSize": 10.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "I0IQu",
-                                  "name": "figs",
-                                  "width": "fill_container",
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "tAPyP",
-                                      "name": "fig QUEUED",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 3,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "Otlh9",
-                                          "fill": "$text-muted",
-                                          "content": "QUEUED",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "HcgaO",
-                                          "fill": "$text-primary",
-                                          "content": "3",
-                                          "lineHeight": 1.15,
-                                          "fontFamily": "$font-display",
-                                          "fontSize": 20,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "g1iZtU",
-                                          "fill": "$text-muted",
-                                          "content": "sessions to send",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "MAZzT",
-                                      "name": "fig SENT",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 3,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "S1KbBQ",
-                                          "fill": "$text-muted",
-                                          "content": "SENT",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "iw19X",
-                                          "fill": "$text-primary",
-                                          "content": "41",
-                                          "lineHeight": 1.15,
-                                          "fontFamily": "$font-display",
-                                          "fontSize": 20,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "v4KEFD",
-                                          "fill": "$text-muted",
-                                          "content": "sessions",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "ygWSZ",
-                                      "name": "fig LAST UPLOAD",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 3,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "v3x5p",
-                                          "fill": "$text-muted",
-                                          "content": "LAST UPLOAD",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "aWAxV",
-                                          "fill": "$text-primary",
-                                          "content": "15:02",
-                                          "lineHeight": 1.15,
-                                          "fontFamily": "$font-display",
-                                          "fontSize": 20,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "lCAMj",
-                                          "fill": "$text-muted",
-                                          "content": "19/11",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "e836q",
-                                  "fill": "$text-muted",
-                                  "textGrowth": "fixed-width",
-                                  "width": 540,
-                                  "content": "Opted in: harbor (2 agents), atlas (1 agent). A project's switch is its consent; an agent says so itself.",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10.5,
-                                  "fontWeight": "normal"
                                 }
                               ]
                             }
@@ -917923,7 +917766,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "mDwxT",
+                          "id": "wSHwW",
                           "name": "right",
                           "width": "fill_container",
                           "layout": "vertical",
@@ -917931,182 +917774,7 @@
                           "children": [
                             {
                               "type": "frame",
-                              "id": "GmWtl",
-                              "name": "scrubbing",
-                              "width": "fill_container",
-                              "fill": "$surface",
-                              "stroke": "$border",
-                              "strokeWidth": 1,
-                              "layout": "vertical",
-                              "gap": 10,
-                              "padding": [
-                                14,
-                                16
-                              ],
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "ADphp",
-                                  "fill": "$text-muted",
-                                  "content": "SCRUBBING · v1",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10,
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "IZ4Nw",
-                                  "name": "list",
-                                  "width": 520,
-                                  "layout": "vertical",
-                                  "gap": 4,
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "uDj3L",
-                                      "name": "item",
-                                      "width": 520,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "t3q8in",
-                                          "fill": "$text-muted",
-                                          "content": "·",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "f9l67X",
-                                          "fill": "$text-secondary",
-                                          "textGrowth": "fixed-width",
-                                          "width": 504,
-                                          "content": "every secret Tars holds (settings keys, endpoint keys, its own tokens)",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 11.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "pDF8g",
-                                      "name": "item",
-                                      "width": 520,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "JFFRM",
-                                          "fill": "$text-muted",
-                                          "content": "·",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "gsW1s",
-                                          "fill": "$text-secondary",
-                                          "textGrowth": "fixed-width",
-                                          "width": 504,
-                                          "content": "the values of the project's .env files",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 11.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "Y0Rwlu",
-                                      "name": "item",
-                                      "width": 520,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "D3FH3",
-                                          "fill": "$text-muted",
-                                          "content": "·",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "B03au",
-                                          "fill": "$text-secondary",
-                                          "textGrowth": "fixed-width",
-                                          "width": 504,
-                                          "content": "keys by shape (OpenAI, Anthropic, GitHub, Slack, AWS, Google, Stripe, npm, Hugging Face, JWT, private keys)",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 11.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "LAgA5",
-                                  "fill": "$text-muted",
-                                  "content": "and 3 more; 4 things it cannot catch",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10.5,
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "en5SP",
-                                  "name": "g",
-                                  "gap": 8,
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "e2TUpN",
-                                      "name": "b What leaves this computer",
-                                      "height": 26,
-                                      "fill": "$surface",
-                                      "stroke": "$border",
-                                      "strokeWidth": 1,
-                                      "padding": [
-                                        0,
-                                        11
-                                      ],
-                                      "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "DE35d",
-                                          "fill": "$text-primary",
-                                          "content": "What leaves this computer",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "q9VFNv",
+                              "id": "wNog1",
                               "name": "delete everywhere",
                               "width": "fill_container",
                               "fill": "$surface",
@@ -918121,7 +917789,7 @@
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "f2c1tx",
+                                  "id": "BeN7r",
                                   "fill": "$text-muted",
                                   "content": "DELETE EVERYTHING THIS TARS SENT",
                                   "lineHeight": 1.4,
@@ -918131,7 +917799,7 @@
                                 },
                                 {
                                   "type": "text",
-                                  "id": "GToXc",
+                                  "id": "pRYkr",
                                   "fill": "$text-secondary",
                                   "textGrowth": "fixed-width",
                                   "width": 540,
@@ -918143,13 +917811,13 @@
                                 },
                                 {
                                   "type": "frame",
-                                  "id": "J9ywVf",
+                                  "id": "x4kFN8",
                                   "name": "g",
                                   "gap": 8,
                                   "children": [
                                     {
                                       "type": "frame",
-                                      "id": "pVXvY",
+                                      "id": "EAgPF",
                                       "name": "b Delete everything this Tars sent",
                                       "height": 26,
                                       "fill": "$surface",
@@ -918164,7 +917832,7 @@
                                       "children": [
                                         {
                                           "type": "text",
-                                          "id": "S0Yuvx",
+                                          "id": "RMuDp",
                                           "fill": "$status-error",
                                           "content": "Delete everything this Tars sent",
                                           "lineHeight": 1.4,
@@ -919047,14 +918715,14 @@
                   "children": [
                     {
                       "type": "frame",
-                      "id": "kPVb2",
+                      "id": "KCRUw",
                       "name": "cols",
                       "width": "fill_container",
                       "gap": 10,
                       "children": [
                         {
                           "type": "frame",
-                          "id": "hOU8M",
+                          "id": "An4Jl",
                           "name": "left",
                           "width": "fill_container",
                           "layout": "vertical",
@@ -919062,7 +918730,126 @@
                           "children": [
                             {
                               "type": "frame",
-                              "id": "LkV7r",
+                              "id": "Nw8O9",
+                              "name": "share traces",
+                              "width": "fill_container",
+                              "fill": "$surface",
+                              "stroke": "$border",
+                              "strokeWidth": 1,
+                              "layout": "vertical",
+                              "gap": 10,
+                              "padding": [
+                                14,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "HdeXe",
+                                  "fill": "$text-muted",
+                                  "content": "SHARE TRACES",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 10,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "zwUY8",
+                                  "name": "row Share traces",
+                                  "width": "fill_container",
+                                  "gap": 16,
+                                  "padding": [
+                                    6,
+                                    0
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "RMQZx",
+                                      "name": "l",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 3,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "e7sN7R",
+                                          "fill": "$text-primary",
+                                          "content": "Share traces",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 12.5,
+                                          "fontWeight": "normal"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "bAoNY",
+                                          "fill": "$text-secondary",
+                                          "textGrowth": "fixed-width",
+                                          "width": 440,
+                                          "content": "On. Sessions of the agents and projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 11.5,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "XUtGS",
+                                      "name": "Toggle on",
+                                      "width": 30,
+                                      "height": 16,
+                                      "fill": "$accent",
+                                      "stroke": "$accent",
+                                      "strokeWidth": 1,
+                                      "layout": "none",
+                                      "children": [
+                                        {
+                                          "type": "rectangle",
+                                          "id": "XqTNQ",
+                                          "x": 16,
+                                          "y": 1,
+                                          "name": "knob",
+                                          "fill": "$bg",
+                                          "width": 12,
+                                          "height": 12
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "IwQ0r",
+                                  "name": "state",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "rectangle",
+                                      "id": "y0Vyn",
+                                      "name": "square",
+                                      "fill": "$status-waiting",
+                                      "width": 6,
+                                      "height": 6
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "gwGQv",
+                                      "fill": "$status-waiting",
+                                      "content": "sending · 3 sessions queued · 41 sent · last 15:02",
+                                      "fontFamily": "$font-mono",
+                                      "fontSize": 10.5,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "xj4q0",
                               "name": "back-office",
                               "width": "fill_container",
                               "fill": "$surface",
@@ -919077,405 +918864,129 @@
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "FMCak",
+                                  "id": "bHs4H",
                                   "fill": "$text-muted",
                                   "content": "BACK-OFFICE",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 10,
                                   "fontWeight": "normal"
                                 },
                                 {
-                                  "type": "text",
-                                  "id": "afPMK",
-                                  "fill": "$text-secondary",
-                                  "textGrowth": "fixed-width",
-                                  "width": 540,
-                                  "content": "Tars can upload the sessions of the projects you opt in to a back-office: a server of your own, or a hosted one. Nothing is uploaded until you set its address and read what leaves this computer.",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-ui",
-                                  "fontSize": 11.5,
-                                  "fontWeight": "normal"
+                                  "type": "frame",
+                                  "id": "gz25x",
+                                  "name": "row Back-office address",
+                                  "width": "fill_container",
+                                  "gap": 16,
+                                  "padding": [
+                                    6,
+                                    0
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "LIn8W",
+                                      "name": "label",
+                                      "fill": "$text-primary",
+                                      "content": "Back-office address",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 12.5,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "M9VUEA",
+                                      "name": "input",
+                                      "width": "fill_container",
+                                      "height": 26,
+                                      "fill": "$surface-raised",
+                                      "stroke": "$border",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        8
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "PcjGE",
+                                          "fill": "$text-primary",
+                                          "content": "https://traces.example.com",
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
                                 },
                                 {
                                   "type": "frame",
-                                  "id": "UgNtA",
-                                  "name": "row Address",
+                                  "id": "qa5XF",
+                                  "name": "row Allow plain http to the back-office",
                                   "width": "fill_container",
-                                  "stroke": "$border",
-                                  "strokeWidth": {
-                                    "bottom": 1
-                                  },
                                   "gap": 16,
                                   "padding": [
-                                    11,
+                                    6,
                                     0
                                   ],
-                                  "justifyContent": "space_between",
                                   "alignItems": "center",
                                   "children": [
                                     {
                                       "type": "frame",
-                                      "id": "DJNqC",
+                                      "id": "fUHzN",
                                       "name": "l",
-                                      "width": 230,
+                                      "width": "fill_container",
                                       "layout": "vertical",
-                                      "gap": 2,
+                                      "gap": 3,
                                       "children": [
                                         {
                                           "type": "text",
-                                          "id": "gIEZd",
+                                          "id": "oVCma",
                                           "fill": "$text-primary",
-                                          "content": "Address",
-                                          "lineHeight": 1.4,
+                                          "content": "Allow plain http to the back-office",
                                           "fontFamily": "$font-ui",
                                           "fontSize": 12.5,
                                           "fontWeight": "normal"
                                         },
                                         {
                                           "type": "text",
-                                          "id": "mPr9Q",
+                                          "id": "M3n3H",
                                           "fill": "$text-secondary",
                                           "textGrowth": "fixed-width",
-                                          "width": 230,
-                                          "content": "The back-office's API, yours or a hosted one. Empty: nothing leaves this computer. A new address asks for your consent again.",
-                                          "lineHeight": 1.4,
+                                          "width": 400,
+                                          "content": "Unencrypted: only on a network you trust. A private address needs no leave.",
                                           "fontFamily": "$font-ui",
-                                          "fontSize": 11,
+                                          "fontSize": 11.5,
                                           "fontWeight": "normal"
                                         }
                                       ]
                                     },
                                     {
                                       "type": "frame",
-                                      "id": "tIjXl",
-                                      "name": "input",
-                                      "width": 270,
-                                      "height": 26,
+                                      "id": "oJt3P",
+                                      "name": "Toggle off",
+                                      "width": 30,
+                                      "height": 16,
                                       "fill": "$surface-raised",
                                       "stroke": "$border",
                                       "strokeWidth": 1,
-                                      "gap": 8,
-                                      "padding": [
-                                        0,
-                                        8
-                                      ],
-                                      "justifyContent": "space_between",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "S56G17",
-                                          "fill": "$text-primary",
-                                          "content": "https://traces.example.com",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "Ke1sx",
-                                  "name": "consent",
-                                  "width": "fill_container",
-                                  "layout": "vertical",
-                                  "gap": 8,
-                                  "padding": [
-                                    4,
-                                    0,
-                                    0,
-                                    0
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "mCxxS",
-                                      "name": "state",
-                                      "gap": 6,
-                                      "alignItems": "center",
+                                      "layout": "none",
                                       "children": [
                                         {
                                           "type": "rectangle",
-                                          "id": "BdC1P",
-                                          "name": "d",
-                                          "fill": "$status-running",
-                                          "width": 6,
-                                          "height": 6
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "rYl5k",
-                                          "fill": "$status-running",
-                                          "content": "consent given 19/11 14:20 · this install is registered",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "Ztc2H",
-                                      "name": "g",
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "frame",
-                                          "id": "A8f4h",
-                                          "name": "b What leaves this computer",
-                                          "height": 26,
-                                          "fill": "$surface",
-                                          "stroke": "$border",
-                                          "strokeWidth": 1,
-                                          "padding": [
-                                            0,
-                                            11
-                                          ],
-                                          "justifyContent": "center",
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "ePLsU",
-                                              "fill": "$text-primary",
-                                              "content": "What leaves this computer",
-                                              "lineHeight": 1.4,
-                                              "fontFamily": "$font-mono",
-                                              "fontSize": 11,
-                                              "fontWeight": "normal"
-                                            }
-                                          ]
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "UOBta",
-                                          "name": "b Preview a session",
-                                          "height": 26,
-                                          "fill": "$surface",
-                                          "stroke": "$border",
-                                          "strokeWidth": 1,
-                                          "padding": [
-                                            0,
-                                            11
-                                          ],
-                                          "justifyContent": "center",
-                                          "alignItems": "center",
-                                          "children": [
-                                            {
-                                              "type": "text",
-                                              "id": "c1RhO",
-                                              "fill": "$text-primary",
-                                              "content": "Preview a session",
-                                              "lineHeight": 1.4,
-                                              "fontFamily": "$font-mono",
-                                              "fontSize": 11,
-                                              "fontWeight": "normal"
-                                            }
-                                          ]
+                                          "id": "Qx39O",
+                                          "x": 2,
+                                          "y": 1,
+                                          "name": "knob",
+                                          "fill": "$text-secondary",
+                                          "width": 12,
+                                          "height": 12
                                         }
                                       ]
                                     }
                                   ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "acYdz",
-                              "name": "upload",
-                              "width": "fill_container",
-                              "fill": "$surface",
-                              "stroke": "$border",
-                              "strokeWidth": 1,
-                              "layout": "vertical",
-                              "gap": 10,
-                              "padding": [
-                                14,
-                                16
-                              ],
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "e0Odjw",
-                                  "fill": "$text-muted",
-                                  "content": "UPLOAD",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10,
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "KaBjJ",
-                                  "name": "state",
-                                  "gap": 6,
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "rectangle",
-                                      "id": "omIPr",
-                                      "name": "d",
-                                      "fill": "$status-waiting",
-                                      "width": 6,
-                                      "height": 6
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "C59po0",
-                                      "fill": "$status-waiting",
-                                      "content": "sending · 3 sessions queued",
-                                      "lineHeight": 1.4,
-                                      "fontFamily": "$font-mono",
-                                      "fontSize": 10.5,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "k5N2b",
-                                  "name": "figs",
-                                  "width": "fill_container",
-                                  "gap": 16,
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "B1QXsY",
-                                      "name": "fig QUEUED",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 3,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "O8ID4A",
-                                          "fill": "$text-muted",
-                                          "content": "QUEUED",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "D1JRt",
-                                          "fill": "$text-primary",
-                                          "content": "3",
-                                          "lineHeight": 1.15,
-                                          "fontFamily": "$font-display",
-                                          "fontSize": 20,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "lsU5y",
-                                          "fill": "$text-muted",
-                                          "content": "sessions to send",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "Usc2e",
-                                      "name": "fig SENT",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 3,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "W4wRuO",
-                                          "fill": "$text-muted",
-                                          "content": "SENT",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "ejWTR",
-                                          "fill": "$text-primary",
-                                          "content": "41",
-                                          "lineHeight": 1.15,
-                                          "fontFamily": "$font-display",
-                                          "fontSize": 20,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "uftQ4",
-                                          "fill": "$text-muted",
-                                          "content": "sessions",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "ubi5x",
-                                      "name": "fig LAST UPLOAD",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": 3,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "a7jvAH",
-                                          "fill": "$text-muted",
-                                          "content": "LAST UPLOAD",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "zarXV",
-                                          "fill": "$text-primary",
-                                          "content": "15:02",
-                                          "lineHeight": 1.15,
-                                          "fontFamily": "$font-display",
-                                          "fontSize": 20,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "pBxWw",
-                                          "fill": "$text-muted",
-                                          "content": "19/11",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 10.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "tJB6a",
-                                  "fill": "$text-muted",
-                                  "textGrowth": "fixed-width",
-                                  "width": 540,
-                                  "content": "Opted in: harbor (2 agents), atlas (1 agent). A project's switch is its consent; an agent says so itself.",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10.5,
-                                  "fontWeight": "normal"
                                 }
                               ]
                             }
@@ -919483,7 +918994,7 @@
                         },
                         {
                           "type": "frame",
-                          "id": "jRoDI",
+                          "id": "cyR5e",
                           "name": "right",
                           "width": "fill_container",
                           "layout": "vertical",
@@ -919491,182 +919002,7 @@
                           "children": [
                             {
                               "type": "frame",
-                              "id": "Ui4Jl",
-                              "name": "scrubbing",
-                              "width": "fill_container",
-                              "fill": "$surface",
-                              "stroke": "$border",
-                              "strokeWidth": 1,
-                              "layout": "vertical",
-                              "gap": 10,
-                              "padding": [
-                                14,
-                                16
-                              ],
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "O7iIVY",
-                                  "fill": "$text-muted",
-                                  "content": "SCRUBBING · v1",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10,
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "qi8AC",
-                                  "name": "list",
-                                  "width": 520,
-                                  "layout": "vertical",
-                                  "gap": 4,
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "dWoJs",
-                                      "name": "item",
-                                      "width": 520,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "JSJD7",
-                                          "fill": "$text-muted",
-                                          "content": "·",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "z8PHIp",
-                                          "fill": "$text-secondary",
-                                          "textGrowth": "fixed-width",
-                                          "width": 504,
-                                          "content": "every secret Tars holds (settings keys, endpoint keys, its own tokens)",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 11.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "IuAbL",
-                                      "name": "item",
-                                      "width": 520,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "CZYQu",
-                                          "fill": "$text-muted",
-                                          "content": "·",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "gtmpA",
-                                          "fill": "$text-secondary",
-                                          "textGrowth": "fixed-width",
-                                          "width": 504,
-                                          "content": "the values of the project's .env files",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 11.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "Z9yho",
-                                      "name": "item",
-                                      "width": 520,
-                                      "gap": 8,
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "p1qufR",
-                                          "fill": "$text-muted",
-                                          "content": "·",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "UZRQJ",
-                                          "fill": "$text-secondary",
-                                          "textGrowth": "fixed-width",
-                                          "width": 504,
-                                          "content": "keys by shape (OpenAI, Anthropic, GitHub, Slack, AWS, Google, Stripe, npm, Hugging Face, JWT, private keys)",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 11.5,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "text",
-                                  "id": "JrMNX",
-                                  "fill": "$text-muted",
-                                  "content": "and 3 more; 4 things it cannot catch",
-                                  "lineHeight": 1.4,
-                                  "fontFamily": "$font-mono",
-                                  "fontSize": 10.5,
-                                  "fontWeight": "normal"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "ljIKC",
-                                  "name": "g",
-                                  "gap": 8,
-                                  "children": [
-                                    {
-                                      "type": "frame",
-                                      "id": "xzUz0",
-                                      "name": "b What leaves this computer",
-                                      "height": 26,
-                                      "fill": "$surface",
-                                      "stroke": "$border",
-                                      "strokeWidth": 1,
-                                      "padding": [
-                                        0,
-                                        11
-                                      ],
-                                      "justifyContent": "center",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "U5Ufg",
-                                          "fill": "$text-primary",
-                                          "content": "What leaves this computer",
-                                          "lineHeight": 1.4,
-                                          "fontFamily": "$font-mono",
-                                          "fontSize": 11,
-                                          "fontWeight": "normal"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "pWnBA",
+                              "id": "QYzoP",
                               "name": "delete everywhere",
                               "width": "fill_container",
                               "fill": "$surface",
@@ -919681,7 +919017,7 @@
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "UU1K4",
+                                  "id": "HyuGG",
                                   "fill": "$text-muted",
                                   "content": "DELETE EVERYTHING THIS TARS SENT",
                                   "lineHeight": 1.4,
@@ -919691,7 +919027,7 @@
                                 },
                                 {
                                   "type": "text",
-                                  "id": "ow8Ti",
+                                  "id": "O0NGsQ",
                                   "fill": "$text-secondary",
                                   "textGrowth": "fixed-width",
                                   "width": 540,
@@ -919703,13 +919039,13 @@
                                 },
                                 {
                                   "type": "frame",
-                                  "id": "CrOPf",
+                                  "id": "c3CXto",
                                   "name": "g",
                                   "gap": 8,
                                   "children": [
                                     {
                                       "type": "frame",
-                                      "id": "v4s1qZ",
+                                      "id": "U1dGL6",
                                       "name": "b Delete everything this Tars sent",
                                       "height": 26,
                                       "fill": "$surface",
@@ -919724,7 +919060,7 @@
                                       "children": [
                                         {
                                           "type": "text",
-                                          "id": "M3lzQ",
+                                          "id": "s69Ri5",
                                           "fill": "$status-error",
                                           "content": "Delete everything this Tars sent",
                                           "lineHeight": 1.4,
@@ -962479,6 +961815,244 @@
           "fontFamily": "$font-ui",
           "fontSize": 11,
           "fontWeight": "normal"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "ba1cX",
+      "x": 12320,
+      "y": 174100,
+      "name": "Traces · upload · share traces off",
+      "theme": {
+        "mode": "dark"
+      },
+      "width": 640,
+      "fill": "$bg",
+      "layout": "vertical",
+      "gap": 12,
+      "padding": 24,
+      "children": [
+        {
+          "type": "text",
+          "id": "cR3BE",
+          "fill": "$text-primary",
+          "content": "Traces · upload · share traces off: what does not leave",
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "normal"
+        },
+        {
+          "type": "frame",
+          "id": "dMiSY",
+          "name": "share traces",
+          "width": "fill_container",
+          "fill": "$surface",
+          "stroke": "$border",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 10,
+          "padding": [
+            14,
+            16
+          ],
+          "children": [
+            {
+              "type": "text",
+              "id": "PwIwS",
+              "fill": "$text-muted",
+              "content": "SHARE TRACES",
+              "fontFamily": "$font-ui",
+              "fontSize": 10,
+              "fontWeight": "normal"
+            },
+            {
+              "type": "frame",
+              "id": "gVVZm",
+              "name": "row Share traces",
+              "width": "fill_container",
+              "gap": 16,
+              "padding": [
+                6,
+                0
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "F35m9h",
+                  "name": "l",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 3,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "MvVzE",
+                      "fill": "$text-primary",
+                      "content": "Share traces",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "UvxfI",
+                      "fill": "$text-secondary",
+                      "textGrowth": "fixed-width",
+                      "width": 440,
+                      "content": "Off. No session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 11.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "L2xink",
+                  "name": "Toggle off",
+                  "width": 30,
+                  "height": 16,
+                  "fill": "$surface-raised",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "WLr8A",
+                      "x": 2,
+                      "y": 1,
+                      "name": "knob",
+                      "fill": "$text-secondary",
+                      "width": 12,
+                      "height": 12
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "whKjk",
+      "x": 13060,
+      "y": 174100,
+      "name": "Traces · upload · share traces off · light",
+      "theme": {
+        "mode": "light"
+      },
+      "width": 640,
+      "fill": "$bg",
+      "layout": "vertical",
+      "gap": 12,
+      "padding": 24,
+      "children": [
+        {
+          "type": "text",
+          "id": "r9BGa",
+          "fill": "$text-primary",
+          "content": "Traces · upload · share traces off: what does not leave",
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "normal"
+        },
+        {
+          "type": "frame",
+          "id": "Woo94",
+          "name": "share traces",
+          "width": "fill_container",
+          "fill": "$surface",
+          "stroke": "$border",
+          "strokeWidth": 1,
+          "layout": "vertical",
+          "gap": 10,
+          "padding": [
+            14,
+            16
+          ],
+          "children": [
+            {
+              "type": "text",
+              "id": "KBjCS",
+              "fill": "$text-muted",
+              "content": "SHARE TRACES",
+              "fontFamily": "$font-ui",
+              "fontSize": 10,
+              "fontWeight": "normal"
+            },
+            {
+              "type": "frame",
+              "id": "m8sar",
+              "name": "row Share traces",
+              "width": "fill_container",
+              "gap": 16,
+              "padding": [
+                6,
+                0
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Ruowp",
+                  "name": "l",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 3,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "kL1n9",
+                      "fill": "$text-primary",
+                      "content": "Share traces",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 12.5,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "text",
+                      "id": "R52EW",
+                      "fill": "$text-secondary",
+                      "textGrowth": "fixed-width",
+                      "width": 440,
+                      "content": "Off. No session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 11.5,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Yx1Gm",
+                  "name": "Toggle off",
+                  "width": 30,
+                  "height": 16,
+                  "fill": "$surface-raised",
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "BSI7X",
+                      "x": 2,
+                      "y": 1,
+                      "name": "knob",
+                      "fill": "$text-secondary",
+                      "width": 12,
+                      "height": 12
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     }

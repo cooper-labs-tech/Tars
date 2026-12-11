@@ -230,10 +230,12 @@ export function UploadView() {
   const trainingNote = state?.trainingNote ?? answerTrainingNote;
   /** The switch can be turned on only where main would take it: an address, and no deletion owed. */
   const canTurnOn = !!address && !owed;
-  const line = on ? 'On. The sessions of the projects you opt in go to your back-office.'
+  // The switch names all it turns on (the Audit's M1 on #896; the owner's answer of 11/12: training follows sharing),
+  // and, off, what it turns off (the agents' own requests to their endpoints, and a deletion, still go: the Audit's L1).
+  const line = on ? 'On. Sessions of the agents and projects you opt in go to your back-office, may be used to train models, and each endpoint is told the agent, session and install of every request.'
     : !address ? 'Off. Set the back-office address first.'
       : owed ? 'Off until the back-office confirms the deletion, or you give it up.'
-        : 'Off. Nothing leaves this computer.';
+        : 'Off. No session goes to a back-office or trains a model, and no endpoint is told the agent, session or install of a request.';
   const status = state && address && (on || state.sentSessions > 0 || state.deletionOwed) ? stateWord(state, settings?.uploadDeletedAt) : null;
   /** Nothing uploaded since the last deletion. */
   const sentSince = state ? nothingSentSince(state, settings?.uploadDeletedAt) : false;
