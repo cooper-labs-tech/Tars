@@ -86812,7 +86812,7 @@
                               "id": "HDF8t",
                               "name": "v",
                               "fill": "$text-muted",
-                              "content": "another provider (6 ready of 13)",
+                              "content": "another provider (6 ready of 14)",
                               "lineHeight": 1.4,
                               "fontFamily": "$font-ui",
                               "fontSize": 11.5,
@@ -442477,7 +442477,7 @@
                                       "id": "DafeH",
                                       "name": "caption",
                                       "fill": "$text-muted",
-                                      "content": "COMMAND-LINE AGENTS · 8",
+                                      "content": "COMMAND-LINE AGENTS · 9",
                                       "lineHeight": 1.6,
                                       "fontFamily": "$font-ui",
                                       "fontSize": 10,
@@ -442768,6 +442768,78 @@
                                           "name": "v",
                                           "fill": "$text-muted",
                                           "content": "gemini",
+                                          "lineHeight": 1.4,
+                                          "fontFamily": "$font-mono",
+                                          "fontSize": 10.5,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "W3A80t",
+                                      "name": "cli Antigravity CLI",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "padding": [
+                                        7,
+                                        10
+                                      ],
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "skwLa",
+                                          "name": "l1",
+                                          "width": "fill_container",
+                                          "gap": 8,
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "rectangle",
+                                              "id": "LeGHQ",
+                                              "name": "square",
+                                              "fill": "$text-muted",
+                                              "width": 6,
+                                              "height": 6
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "cLlCS",
+                                              "name": "n",
+                                              "fill": "$text-secondary",
+                                              "content": "Antigravity CLI",
+                                              "lineHeight": 1.4,
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": 12.5,
+                                              "fontWeight": "normal"
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "H8MeD0",
+                                              "name": "spacer",
+                                              "width": "fill_container",
+                                              "height": 1
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "qZWKY",
+                                              "name": "s",
+                                              "fill": "$text-muted",
+                                              "content": "not installed",
+                                              "lineHeight": 1.4,
+                                              "fontFamily": "$font-mono",
+                                              "fontSize": 10,
+                                              "fontWeight": "normal"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Tvvjj",
+                                          "name": "v",
+                                          "fill": "$text-muted",
+                                          "content": "agy",
                                           "lineHeight": 1.4,
                                           "fontFamily": "$font-mono",
                                           "fontSize": 10.5,
@@ -661398,6 +661470,94 @@
                                 {
                                   "type": "text",
                                   "id": "v6XeV",
+                                  "name": "v",
+                                  "fill": "$text-muted",
+                                  "content": "set path…",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "qDfM1",
+                      "name": "row Antigravity CLI",
+                      "width": "fill_container",
+                      "stroke": "$border",
+                      "gap": 16,
+                      "padding": [
+                        11,
+                        0
+                      ],
+                      "justifyContent": "space_between",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "onQpJ",
+                          "name": "l",
+                          "width": 300,
+                          "layout": "vertical",
+                          "gap": 2,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "x8kwlJ",
+                              "name": "n",
+                              "fill": "$text-primary",
+                              "content": "Antigravity CLI",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 12.5,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "text",
+                              "id": "bDIMY",
+                              "name": "h",
+                              "fill": "$text-muted",
+                              "textGrowth": "fixed-width",
+                              "width": 300,
+                              "content": "not found",
+                              "lineHeight": 1.45,
+                              "fontFamily": "$font-ui",
+                              "fontSize": 11,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "TM4o0",
+                          "name": "r",
+                          "gap": 10,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "t544H",
+                              "name": "field",
+                              "width": 300,
+                              "height": 32,
+                              "fill": "$surface-raised",
+                              "stroke": "$border",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Htydx",
                                   "name": "v",
                                   "fill": "$text-muted",
                                   "content": "set path…",
