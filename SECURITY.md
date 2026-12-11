@@ -1518,15 +1518,15 @@ message. Off macOS the summary says the check only catches a careless edit.
 ## 13. The owner's signing key: one YubiKey, a risk the owner accepted
 
 Written with the first code of option B (BAC-682, 3.0.0; section 12 is the traces section of #896). The owner signs
-what Tars installs outside a full release, and what it trusts beyond the app, on his YubiKey:
+what Tars installs outside a full release on the owner's YubiKey:
 - a FIDO2 credential, `ssh:tars-signing`, pinned in the app as `principale` (`electron/constants/signing-keys.ts`):
   interface packs (`tars-renderer-pack`) and the declarations of Linux and Windows updates (`tars-release`, BAC-685).
-  Each signature needs his PIN and a touch, and Tars refuses one without both (`services/signing/sshsig.ts`);
+  Each signature needs the owner's PIN and a touch, and Tars refuses one without both (`services/signing/sshsig.ts`);
 - in PIV slot 9a, the Developer ID Application key that signs every macOS release
   (`reports/release-signing/DEVID-AGENTS.md`, its way B).
 
-**One key and no spare: the owner's decision, a risk he accepted.** Asked twice whether to keep a second YubiKey as a
-spare, he answered on 11/12 "Une seule, ça suffit", then "Une seule, je prends le risque". Nothing in Tars covers the
+**One key and no spare: the owner's decision, a risk the owner accepted.** Asked twice whether to keep a second
+YubiKey as a spare, the owner answered on 11/12 "Une seule, ça suffit", then "Une seule, je prends le risque". Nothing in Tars covers the
 loss of that key, by design. If it is lost or broken:
 
 - **Interface packs stop.** No new pack can be signed for any installed version, which pins the lost key. They
@@ -1549,7 +1549,7 @@ the two attestations, then one full release that pins the new FIDO2 key, through
 more). Mac users follow on their own; Linux and Windows users download once. Until then: no pack, no signed Linux or
 Windows update, no macOS release.
 
-**Stolen with its PIN** is worse than lost: the thief can sign. To use a pack or an update signature, he also needs to
+**Stolen with its PIN** is worse than lost: the thief can sign. To use a pack or an update signature, the thief also needs to
 publish it (write access to `usetars/tars`). The answer is the same full release, a notice on
 the site and in the release notes, and, for macOS, revoking the Developer ID certificate, knowing every Tars it signed
 then stops launching until updated.

@@ -5,7 +5,7 @@ import { makeSkKey, skSign, sshString } from '../../fixtures/sk-signer';
 
 /**
  * The owner's signature on what Tars installs (BAC-682, DESIGN-B §1 and §2, annex A): an OpenSSH `sshsig` made by a
- * FIDO2 credential on his YubiKey, checked by Tars with node:crypto alone. OpenSSH's own `-Y verify` takes a signature
+ * FIDO2 credential on the owner's YubiKey, checked by Tars with node:crypto alone. OpenSSH's own `-Y verify` takes a signature
  * made with no PIN (measured), so this check is Tars's, never OpenSSH's.
  *
  * How it can fail, written before the code:
@@ -14,7 +14,7 @@ import { makeSkKey, skSign, sshString } from '../../fixtures/sk-signer';
  * V2. A key that is not pinned is taken, or a pinned key under another name, or a key whose blob differs by a byte.
  * V3. A key of another application than `ssh:tars-signing` (a GitHub login key of the same YubiKey) is taken, or the
  *     authenticator's data names another application than the key's.
- * V4. A signature of another namespace is taken: a release declaration's for a pack, or a relay list's.
+ * V4. A signature of another namespace is taken: a release declaration's for a pack, or another use's.
  * V5. The authenticator signed the file itself rather than the sshsig blob around it, and it is taken.
  * V6. A message changed by one byte, or a signature changed by one byte, is taken.
  * V7. The armor, the magic, the version, a hash other than sha512, a trailing byte, a short field: anything not exactly
@@ -68,7 +68,7 @@ describe('verifySshsig: the owner\'s signature, checked by Tars', () => {
 
   it('V4: refuses another namespace', () => {
     const { key, pins } = pinned();
-    for (const ns of ['tars-release', 'tars-relays', 'tars-renderer-pack@1', 'file']) {
+    for (const ns of ['tars-release', 'tars-renderer-pack@1', 'file']) {
       expect(verifySshsig(message, skSign(key, message, { namespace: ns }), { namespace: NS, pinned: pins })).toMatchObject({ ok: false, why: expect.stringMatching(/namespace/) });
     }
   });
@@ -123,7 +123,7 @@ describe('verifySshsig: the owner\'s signature, checked by Tars', () => {
     expect(PINNED_SIGNING_KEYS.every(k => k.name === 'principale')).toBe(true);
     expect(PINNED_SIGNING_KEYS.length).toBeLessThanOrEqual(1);
     expect(SIGNING_APPLICATION).toBe('ssh:tars-signing');
-    expect(SIGNING_NAMESPACES).toEqual({ rendererPack: 'tars-renderer-pack', release: 'tars-release', relays: 'tars-relays' });
+    expect(SIGNING_NAMESPACES).toEqual({ rendererPack: 'tars-renderer-pack', release: 'tars-release' });
     const { key } = pinned();
     if (PINNED_SIGNING_KEYS.length === 0) {
       expect(verifySshsig(message, skSign(key, message, { namespace: NS }), { namespace: NS, pinned: PINNED_SIGNING_KEYS }).ok).toBe(false);
