@@ -117,6 +117,8 @@ export interface KanbanCaller {
   agentId: string;
   name?: string;
   projectPath: string;
+  /** The project's paths before it moved (core/project-former-paths.ts): its tasks filed under them are still its own. */
+  formerPaths?: string[];
 }
 
 export interface AgentTask {
@@ -267,22 +269,35 @@ async function readyIsSafe(h: KanbanHermes): Promise<boolean> {
   return measuredHermes(await h.version?.());
 }
 
-/** Every task of one project, as the board has it now. */
-async function projectTasks(h: KanbanHermes, projectPath: string): Promise<KanbanResult<HermesTask[]>> {
-  const r = await h.board(projectPath);
-  if (!r.success) return refused(r);
-  const columns = (r.board as { columns?: Array<{ tasks?: HermesTask[] }> } | null)?.columns;
-  const tasks = Array.isArray(columns) ? columns.flatMap(c => (Array.isArray(c.tasks) ? c.tasks : [])) : [];
-  // The gateway filters on the tenant; this is the same rule, kept here so a
-  // gateway that ignored the filter could not hand an agent another project.
-  return { ok: true, value: tasks.filter(t => t && t.tenant === projectPath) };
+/**
+ * Every task of the caller's project, as the board has it now: those filed under its path, and under each path it had
+ * before it moved (Hermes keeps a task's tenant as filed). New tasks are filed under the current path only.
+ */
+async function projectTasks(h: KanbanHermes, caller: KanbanCaller): Promise<KanbanResult<HermesTask[]>> {
+  const tenants = [caller.projectPath, ...(caller.formerPaths ?? []).filter(p => p && p !== caller.projectPath)];
+  const seen = new Set<string>();
+  const out: HermesTask[] = [];
+  for (const tenant of tenants) {
+    const r = await h.board(tenant);
+    if (!r.success) return refused(r);
+    const columns = (r.board as { columns?: Array<{ tasks?: HermesTask[] }> } | null)?.columns;
+    const tasks = Array.isArray(columns) ? columns.flatMap(c => (Array.isArray(c.tasks) ? c.tasks : [])) : [];
+    // The gateway filters on the tenant; this is the same rule, an exact match, kept here so a gateway that ignored
+    // the filter could not hand an agent another project (one whose path only starts the same way included).
+    for (const t of tasks) {
+      if (!t || typeof t.tenant !== 'string' || !tenants.includes(t.tenant) || seen.has(t.id)) continue;
+      seen.add(t.id);
+      out.push(t);
+    }
+  }
+  return { ok: true, value: out };
 }
 
 /** One task of the caller's project, from its id or the start of it. */
 async function resolve(h: KanbanHermes, caller: KanbanCaller, idOrPrefix: string): Promise<KanbanResult<HermesTask>> {
   const want = (idOrPrefix ?? '').trim();
   if (!want) return fail(400, 'task_id is required');
-  const all = await projectTasks(h, caller.projectPath);
+  const all = await projectTasks(h, caller);
   if (!all.ok) return all;
   const exact = all.value.find(t => t.id === want);
   if (exact) return { ok: true, value: exact };
@@ -367,7 +382,7 @@ function whyNotDeletable(t: HermesTask, caller: KanbanCaller): string | null {
 
 export async function listTasks(h: Conn, caller: KanbanCaller, opts: { column?: AgentColumn; mine?: boolean }): Promise<KanbanResult<AgentTask[]>> {
   return withHermes(h, async h => {
-    const all = await projectTasks(h, caller.projectPath);
+    const all = await projectTasks(h, caller);
     if (!all.ok) return all;
     let tasks = all.value.map(t => toAgentTask(t, caller));
     if (opts.column) tasks = tasks.filter(t => t.column === opts.column);
