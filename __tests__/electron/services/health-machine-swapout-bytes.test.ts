@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+// The commands go through held-exec (BAC-670): read here as the exec and execFile calls this file mocks.
+vi.mock('../../../electron/core/held-exec', async () => (await import('../../setup/held-exec-through-child-process')).heldThroughChildProcess());
 
 /**
  * The swapouts readMachine gives the heavy-run slot are bytes, at the page size each system says (2.0.6; the Audit's

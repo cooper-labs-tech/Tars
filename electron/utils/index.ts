@@ -1,7 +1,7 @@
 import { app, Notification, BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import { AgentStatus } from '../types';
 import { SLACK_CHARACTER_FACES, DATA_DIR, OLD_DATA_DIR } from '../constants';
 import { windowsSoundCommand } from '../platform/sound';
@@ -196,7 +196,7 @@ export function sendNotification(
 
 function playSound(filePath: string): void {
   if (process.platform === 'darwin') {
-    execFile('afplay', [filePath], (err) => {
+    execFileHeld('afplay', [filePath], {}, (err) => {
       if (err) console.error('Failed to play notification sound:', err.message);
     });
   } else if (process.platform === 'win32') {
@@ -207,14 +207,14 @@ function playSound(filePath: string): void {
       console.error('Refused to play notification sound:', sound.error);
       return;
     }
-    execFile(sound.file, sound.args, { env: sound.env, windowsHide: true }, (err) => {
+    execFileHeld(sound.file, sound.args, { env: sound.env, windowsHide: true }, (err) => {
       if (err) console.error('Failed to play notification sound:', err.message);
     });
   } else {
     // Linux: try common players
-    execFile('paplay', [filePath], (err) => {
+    execFileHeld('paplay', [filePath], {}, (err) => {
       if (err) {
-        execFile('aplay', [filePath], (err2) => {
+        execFileHeld('aplay', [filePath], {}, (err2) => {
           if (err2) console.error('Failed to play notification sound:', err2.message);
         });
       }

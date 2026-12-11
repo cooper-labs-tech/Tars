@@ -1,5 +1,5 @@
 import { safeGit } from '../utils/safe-git';
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -69,7 +69,7 @@ function gitIn(cwd: string, args: string[]): Promise<{ code: number; stdout: str
 
 function run(file: string, args: string[], cwd?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise(resolve => {
-    execFile(file, args, { cwd, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFileHeld(file, args, { cwd, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({
         code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0,
         stdout: String(stdout),

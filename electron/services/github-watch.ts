@@ -1,6 +1,6 @@
 import { safeGit } from '../utils/safe-git';
 import * as fs from 'fs';
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import { privatePath } from '../constants';
 import { writeSecretFileSync } from '../utils/secret-file';
 import { reportEvent, type ReportEvent } from './event-reports';
@@ -90,7 +90,7 @@ export function githubRepoOf(url: string | undefined): string | undefined {
  * of #234).
  */
 const run = (file: string, args: string[], cwd?: string) => new Promise<string>((resolve, reject) => {
-  execFile(file, args, { cwd, timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PATH: buildFullPath() } },
+  execFileHeld(file, args, { cwd, timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PATH: buildFullPath() } },
     (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
 });
 

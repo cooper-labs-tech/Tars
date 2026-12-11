@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The commands go through held-exec (BAC-670): read here as the exec and execFile calls this file mocks.
+vi.mock('../../../electron/core/held-exec', async () => (await import('../../setup/held-exec-through-child-process')).heldThroughChildProcess());
 
 /**
  * The fleet's resources in the app (fleet-resources-runtime.ts): every list_agents and get_agent reads the process

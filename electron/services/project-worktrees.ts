@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import { safeGit } from '../utils/safe-git';
 import { buildFullPath } from '../utils/path-builder';
 import { resolveWorktreePath } from '../utils/worktree-path';
@@ -85,7 +85,7 @@ const real = (p: string): string => {
  */
 export function ghPrMerged(projectPath: string): PrMerged {
   return (branch) => new Promise((resolve) => {
-    execFile('gh', ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'number', '--limit', '1'], { cwd: projectPath, timeout: 15_000, windowsHide: true, env: { ...process.env, PATH: buildFullPath() } }, (err, stdout) => {
+    execFileHeld('gh', ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'number', '--limit', '1'], { cwd: projectPath, timeout: 15_000, windowsHide: true, env: { ...process.env, PATH: buildFullPath() } }, (err, stdout) => {
       if (err) { resolve(false); return; }
       try { resolve((JSON.parse(String(stdout)) as unknown[]).length > 0); } catch { resolve(false); }
     });
@@ -221,7 +221,7 @@ async function processCwds(): Promise<ProcessCwd[] | null> {
   }
   const lsof = fs.existsSync('/usr/sbin/lsof') ? '/usr/sbin/lsof' : 'lsof';
   const stdout = await new Promise<string | null>((resolve) => {
-    execFile(lsof, ['-w', '-a', '-d', 'cwd', '-F', 'pcRn'], { timeout: 20_000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, PATH: buildFullPath() } }, (err, out) => {
+    execFileHeld(lsof, ['-w', '-a', '-d', 'cwd', '-F', 'pcRn'], { timeout: 20_000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, PATH: buildFullPath() } }, (err, out) => {
       resolve(err && !out ? null : String(out ?? ''));
     });
   });

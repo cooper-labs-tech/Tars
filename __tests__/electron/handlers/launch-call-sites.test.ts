@@ -276,6 +276,8 @@ import type { RouteApp, RouteContext, RouteRequest } from '../../../electron/ser
 import { DATA_DIR } from '../../../electron/constants';
 import { quoteWindowsArg } from '../../../electron/platform/windows-command-line';
 import type { AgentStatus, AppSettings } from '../../../electron/types';
+// The commands go through held-exec (BAC-670): read here as the exec and execFile calls this file mocks.
+vi.mock('../../../electron/core/held-exec', async () => (await import('../../setup/held-exec-through-child-process')).heldThroughChildProcess());
 
 const project = path.join(tmpHome, "o'neil project");
 const platformBefore = Object.getOwnPropertyDescriptor(process, 'platform')!;

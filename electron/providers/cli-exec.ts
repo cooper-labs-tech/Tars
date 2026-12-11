@@ -1,7 +1,7 @@
 import {
-  execFile, execFileSync, type ExecFileOptionsWithStringEncoding, type ExecFileSyncOptionsWithStringEncoding,
+  execFileSync, type ExecFileOptionsWithStringEncoding, type ExecFileSyncOptionsWithStringEncoding,
 } from 'child_process';
-import { promisify } from 'util';
+import { execFileHeldAsync } from '../core/held-exec';
 import {
   cliEnv, realFs, resolveCliBinary,
   type CliBinaryFailure, type Env, type FsProbe,
@@ -66,14 +66,16 @@ export function execCliSync(name: string, args: readonly string[], options: Exec
   return execFileSync(run.file, run.args, run.options);
 }
 
-/** execFile (promisified) for a CLI. Rejects with CliNotRunnableError before any spawn. */
+/**
+ * execFile (promisified) for a CLI, held for the quit (core/held-exec.ts): in a group of its own, ended whole at its
+ * timeout and by the quit, refused once the quit has begun (BAC-670). Rejects with CliNotRunnableError before any
+ * spawn.
+ */
 export async function execCli(
   name: string, args: readonly string[], options: ExecFileOptionsWithStringEncoding,
 ): Promise<{ stdout: string; stderr: string }> {
   const run = prepare(name, args, options);
-  // Promisified here, not at load: a module that only needs the sync path
-  // (the providers) does not need execFile to exist.
-  return promisify(execFile)(run.file, run.args, run.options);
+  return execFileHeldAsync(run.file, run.args, run.options);
 }
 
 /** One line for a log: the resolver's reason, or the first line of the spawn error. */

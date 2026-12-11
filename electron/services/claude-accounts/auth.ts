@@ -69,10 +69,11 @@ function withPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  */
 const running = new Set<ChildProcess>();
 
-/** Ends every `claude auth` command still running and what it started. For the quit. */
-export function endAuthCommands(): void {
-  for (const child of running) endProbe(child);
+/** Ends every `claude auth` command still running and what it started. For the quit, which waits on it. */
+export function endAuthCommands(): Promise<void> {
+  const ending = [...running].map(child => endProbe(child));
   running.clear();
+  return Promise.all(ending).then(() => undefined);
 }
 
 function run(binary: string, args: string[], configDir: string | null): Promise<{ code: number; stdout: string; stderr: string; spawnError?: Error }> {
@@ -93,7 +94,7 @@ function run(binary: string, args: string[], configDir: string | null): Promise<
     child.stdout?.on('data', d => { stdout += String(d); });
     child.stderr?.on('data', d => { stderr += String(d); });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; endProbe(child); }, TIMEOUT_MS);
+    const timer = setTimeout(() => { timedOut = true; void endProbe(child); }, TIMEOUT_MS);
     let settled = false;
     // An exit code is an answer; anything else (ENOENT, the timeout, the quit) means it did not run to the end.
     const settle = (code: number | null, spawnError?: Error) => {
@@ -101,7 +102,7 @@ function run(binary: string, args: string[], configDir: string | null): Promise<
       settled = true;
       clearTimeout(timer);
       const endedByQuit = !running.delete(child);
-      endProbe(child);
+      void endProbe(child);
       if (spawnError) resolve({ code: -1, stdout, stderr, spawnError });
       else if (timedOut) resolve({ code: -1, stdout, stderr, spawnError: new Error(`claude ${args.join(' ')} did not answer in ${TIMEOUT_MS} ms`) });
       else if (endedByQuit || code === null) resolve({ code: -1, stdout, stderr, spawnError: new Error(`claude ${args.join(' ')} was ended${endedByQuit ? ' by the quit' : ''}`) });

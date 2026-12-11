@@ -1,4 +1,6 @@
 import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
+import { refuseWhileQuitting } from '../core/quit-state';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -47,7 +49,7 @@ function fileSystemOf(p: string, mounts: string): string | undefined {
  */
 function noCloneOnMac(source: string, targetDir: string): Promise<string | null> {
   return new Promise(resolve => {
-    execFile('/sbin/mount', [], { maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    execFileHeld('/sbin/mount', [], { maxBuffer: 1024 * 1024 }, (err, stdout) => {
       if (err) { resolve(`mount could not be read: ${err.message}`); return; }
       try {
         const from = fs.realpathSync(source);
@@ -64,6 +66,9 @@ function noCloneOnMac(source: string, targetDir: string): Promise<string | null>
 }
 
 const cpClone: Copy = async (source, target) => {
+  // Not held for the quit (core/held-exec.ts): a clone ended half way looks whole and is not, so one running
+  // finishes. None starts once the quit has begun (BAC-670).
+  refuseWhileQuitting('node_modules clone');
   const args = cloneArgs(process.platform, source, target);
   if (!args) throw new Error('this system has no clone that shares blocks');
   if (process.platform === 'darwin') {

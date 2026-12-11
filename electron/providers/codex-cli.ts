@@ -3,7 +3,9 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { parse as parseToml } from 'smol-toml';
-import { cliEnv, execCli } from './cli-exec';
+import { cliEnv } from './cli-exec';
+import { holdForQuit, probeCli } from '../core/version-probe';
+import { refuseWhileQuitting } from '../core/quit-state';
 import { defaultShell } from '../utils/default-shell';
 import { trustsTooMuch } from '../utils/trust-too-much';
 import { updateSharedTextSync } from '../utils/shared-file';
@@ -25,18 +27,18 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env, homeDir: string 
  * default, else codex's own `codex login status` run on that home, which reads its keyring too (measured on 0.163:
  * exit 0 "Logged in using ChatGPT", exit 1 "Not logged in"). undefined when codex could not say: not there, hung past
  * its time, or ended otherwise, a config it cannot read among them. Signed in, its answer names the account: it is
- * looked at for "Not logged in" only, never kept or logged.
+ * looked at for "Not logged in" only, never kept or logged. Run so that the quit ends it (probeCli, BAC-670), and
+ * not started during the quit.
  */
 export async function codexSignedIn(binaryPath: string, home: string, timeoutMs = 10_000): Promise<boolean | undefined> {
   if (fs.existsSync(path.join(home, 'auth.json'))) return true;
   try {
-    await execCli(binaryPath, ['login', 'status'], {
-      encoding: 'utf-8', timeout: timeoutMs, env: { ...((cliEnv() as NodeJS.ProcessEnv | undefined) ?? process.env), CODEX_HOME: home },
-    });
-    return true;
-  } catch (err) {
-    const { code, stdout, stderr } = err as { code?: unknown; stdout?: unknown; stderr?: unknown };
-    return code === 1 && /not logged in/i.test(`${String(stdout ?? '')}${String(stderr ?? '')}`) ? false : undefined;
+    const env = { ...((cliEnv() as NodeJS.ProcessEnv | undefined) ?? process.env), CODEX_HOME: home };
+    const { code, stdout, stderr } = await probeCli(binaryPath, ['login', 'status'], env, timeoutMs, 'codex login status');
+    if (code === 0) return true;
+    return code === 1 && /not logged in/i.test(`${stdout}${stderr}`) ? false : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -60,18 +62,25 @@ const shellHomes = new Map<string, Promise<string | undefined>>();
  * started from the Dock or Finder never reads: once per run once it has answered, off the main thread, and a shell
  * that failed or hung past `timeoutMs` is asked again next time. Waited for to 20 s: a login zsh with its rc files
  * answered in 7.6 s under a load average of 150 (measured on 19/10). undefined when it sets none, and on Windows,
- * which runs no rc file.
+ * which runs no rc file. Ended by the quit with what it started, answered or not (holdForQuit, BAC-670), and not
+ * started during the quit.
  */
 export function loginShellCodexHome(shell: string = defaultShell(), platform: NodeJS.Platform = process.platform, timeoutMs = 20_000): Promise<string | undefined> {
   if (platform === 'win32') return Promise.resolve(undefined);
   let asked = shellHomes.get(shell);
   if (!asked) {
+    try {
+      refuseWhileQuitting('login shell');
+    } catch {
+      return Promise.resolve(undefined);
+    }
     asked = new Promise<string | undefined>((resolve, reject) => {
       // The shell leads a process group of its own, ended whole at its time, and is given up on then: interactive,
       // it ignores SIGTERM (macOS's zsh, measured), and what its rc files start can hold its output open after it.
       // Its answer is its marked line, whatever comes after. An rc file that asks something (compinit's insecure
       // folders) reads no answer from its input, and no terminal: it is not a wait.
       const child = spawn(shell, ['-ilc', `printf '\\n%s%s\\n' '${SHELL_MARK}' "$CODEX_HOME"`], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const release = holdForQuit(child);
       let out = '';
       let settled = false;
       const settle = (done: () => void) => { if (!settled) { settled = true; clearTimeout(timer); done(); } };
@@ -85,8 +94,11 @@ export function loginShellCodexHome(shell: string = defaultShell(), platform: No
         const at = out.lastIndexOf(SHELL_MARK);
         if (at >= 0 && out.includes('\n', at)) settle(() => resolve(codexHomeFromShell(out)));
       });
-      child.on('error', (err) => settle(() => reject(err)));
-      child.on('close', (code) => settle(() => (code === 0 ? resolve(codexHomeFromShell(out)) : reject(new Error(`${shell} exited with ${code}`)))));
+      child.on('error', (err) => { release(); settle(() => reject(err)); });
+      child.on('close', (code) => {
+        const held = release();
+        settle(() => (!held ? reject(new Error(`${shell} was ended by the quit`)) : code === 0 ? resolve(codexHomeFromShell(out)) : reject(new Error(`${shell} exited with ${code}`))));
+      });
     });
     const kept = asked;
     shellHomes.set(shell, kept);
@@ -202,8 +214,8 @@ function binaryKey(binaryPath: string): string {
  * read with execFileSync, it froze the window for as long as codex took). Kept per binary and version, and the asks
  * made while codex answers share that one codex. Waited for as long as it takes, to `timeoutMs`: under a heavy load (a
  * load average of 170, measured at #465's gate) a slow answer given up on at 2 s handed every launch of the run the
- * stable flags. undefined when codex could not answer (not there, failed, hung past its time): that is not kept, and
- * the next launch asks again.
+ * stable flags. undefined when codex could not answer (not there, failed, hung past its time, ended by the quit,
+ * which ends it as it ends the version probes, BAC-670): that is not kept, and the next launch asks again.
  */
 export function readCodexFlags(binaryPath: string, timeoutMs = 10_000): Promise<Set<string> | undefined> {
   const key = binaryKey(binaryPath);
@@ -211,8 +223,9 @@ export function readCodexFlags(binaryPath: string, timeoutMs = 10_000): Promise<
   if (known) return Promise.resolve(known);
   let ask = asking.get(key);
   if (!ask) {
-    ask = execCli(binaryPath, ['--help'], { encoding: 'utf-8', timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 })
-      .then(({ stdout }) => {
+    ask = probeCli(binaryPath, ['--help'], (cliEnv() as NodeJS.ProcessEnv | undefined) ?? process.env, timeoutMs, 'codex --help')
+      .then(({ code, stdout }) => {
+        if (code !== 0) return undefined;
         const flags = codexFlagsFromHelp(stdout);
         flagsByBinary.set(key, flags);
         return flags;

@@ -1,6 +1,5 @@
 import { app, ipcMain } from 'electron';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { execFileHeldAsync } from '../core/held-exec';
 import * as fs from 'fs';
 import * as path from 'path';
 import { hermesDesktopConfigPath, tailscaleCandidates } from '../platform';
@@ -66,7 +65,8 @@ import {
   HERMES_DEFAULT_PORT,
 } from '../types/hermes';
 
-const execFileAsync = promisify(execFile);
+// Held for the quit (BAC-670): `tailscale status` asked as the quit began ran on after it.
+const execFileAsync = execFileHeldAsync;
 
 /** Where Hermes Desktop keeps its own connection config (per platform: see electron/platform). */
 const HERMES_DESKTOP_CONFIG = hermesDesktopConfigPath(

@@ -3,15 +3,15 @@ import { defaultShell } from '../utils/default-shell';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { exec, execFile } from 'child_process';
-import { promisify } from 'util';
+import { execFileHeldAsync, execHeldAsync } from '../core/held-exec';
 import type { AppSettings, CLIPaths } from '../types';
 import { dataPath } from '../constants';
 import { getPath, joinPathEntries, pathEntries, realFs, type Env, type FsProbe } from '../platform';
 import { findWindowsCli, windowsCliDirs, windowsCliFile, windowsGcloudDirs, type CliLookup } from '../providers/cli-exec';
 
-const execAsync = promisify(exec);
-const execFileAsync = promisify(execFile);
+// Held for the quit (BAC-670): a login shell or a `which` asked as the quit began ran on after it.
+const execAsync = execHeldAsync;
+const execFileAsync = execFileHeldAsync;
 
 // Shared config file path that MCP can read
 const CLI_PATHS_CONFIG_FILE = dataPath('cli-paths.json');

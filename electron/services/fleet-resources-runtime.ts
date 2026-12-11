@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import * as fs from 'fs';
 import * as path from 'path';
 import { agents } from '../core/agent-manager';
@@ -27,7 +27,7 @@ let measuring: FleetResources['measuring'] = null;
 function readTable(): Promise<ProcessRow[] | null> {
   if (process.platform === 'win32') return Promise.resolve(null);
   return new Promise(done => {
-    execFile('ps', ['-A', '-o', 'pid=,ppid=,rss=,%cpu=,command='], { maxBuffer: 32 * 1024 * 1024, timeout: 10_000 }, (err, stdout) => {
+    execFileHeld('ps', ['-A', '-o', 'pid=,ppid=,rss=,%cpu=,command='], { maxBuffer: 32 * 1024 * 1024, timeout: 10_000 }, (err, stdout) => {
       if (err) return done(null);
       const rows: ProcessRow[] = [];
       for (const line of String(stdout).split('\n')) {

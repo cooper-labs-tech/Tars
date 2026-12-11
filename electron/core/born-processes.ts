@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from './held-exec';
 import * as fs from 'fs';
 import * as path from 'path';
 import { API_PORT } from '../constants';
@@ -184,7 +184,7 @@ export function describeBorn(p: { pid: number; command: string }, why?: string):
 
 function run(file: string, args: string[], opts: { env?: NodeJS.ProcessEnv } = {}): Promise<{ ok: boolean; out: string; missing?: boolean }> {
   return new Promise(resolve => {
-    execFile(file, args, { maxBuffer: 64 * 1024 * 1024, timeout: 10_000, ...opts }, (err, stdout) => {
+    execFileHeld(file, args, { maxBuffer: 64 * 1024 * 1024, timeout: 10_000, ...opts }, (err, stdout) => {
       const code = (err as NodeJS.ErrnoException | null)?.code;
       resolve({ ok: !err, out: String(stdout ?? ''), ...(code === 'ENOENT' ? { missing: true } : {}) });
     });

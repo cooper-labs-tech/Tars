@@ -88,6 +88,8 @@ import { nodeHookCommand } from '../../electron/utils/hook-command';
 import { KANBAN_FILE, dataPath } from '../../electron/constants';
 import type { AppSettings } from '../../electron/types';
 import { cannotSymlink } from '../setup/symlink-privilege';
+// The commands go through held-exec (BAC-670): read here as the exec and execFile calls this file mocks.
+vi.mock('../../electron/core/held-exec', async () => (await import('../setup/held-exec-through-child-process')).heldThroughChildProcess());
 
 const nodeFs = createRequire(import.meta.url)('node:fs') as typeof fs;
 const home = () => os.homedir();

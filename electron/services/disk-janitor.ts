@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFileHeld } from '../core/held-exec';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -28,7 +28,7 @@ export const JANITOR_LOG = path.join(DATA_DIR, 'logs', 'janitor.log');
 
 function run(file: string, args: string[], timeout = 60_000): Promise<{ ok: boolean; stdout: string }> {
   return new Promise(resolve => {
-    execFile(file, args, { maxBuffer: 32 * 1024 * 1024, timeout, windowsHide: true }, (err, stdout) => resolve({ ok: !err, stdout: String(stdout ?? '') }));
+    execFileHeld(file, args, { maxBuffer: 32 * 1024 * 1024, timeout, windowsHide: true }, (err, stdout) => resolve({ ok: !err, stdout: String(stdout ?? '') }));
   });
 }
 
