@@ -8,8 +8,8 @@ import { redactSecrets } from '../utils/redact-secrets';
  * each further run is admitted by the machine's room, up to a ceiling (below).
  *
  * Measured before: a `next dev` takes 6 to 7 GB of swap, the load reached 300, and each project's orchestrator built
- * its own lock (kotsna's mkdir, parallel's heavy-run.lock, 1212's rule 198), which coordinated nothing between
- * projects and stayed taken when its agent died. 1212 read the free space at the start only, while the swap grew
+ * its own lock (kotsna's mkdir, birch-hollow's heavy-run.lock, aspen-meadow's rule 198), which coordinated nothing between
+ * projects and stayed taken when its agent died. aspen-meadow read the free space at the start only, while the swap grew
  * during the run.
  *
  * - A lease is held by a live process, the asking agent's (under its terminal, where the process table can be read):
