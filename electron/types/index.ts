@@ -248,6 +248,12 @@ export interface AgentStatus {
    */
   resumableSessionId?: string;
   /**
+   * A conversation of the user's own, taken up as this agent (3.0.0's first run, "Celles des 30 jours";
+   * handlers/conversations-handlers.ts): which CLI and session, its masked title (the card's description, never the
+   * name), and when its first start was checked again (`started`). Absent: an agent Tars began.
+   */
+  takenUpFrom?: { provider: 'claude' | 'codex' | 'pi'; sessionId: string; title: string | null; at: string; started?: string };
+  /**
    * The session a forked session continues, until the fork has a transcript of
    * its own.
    *

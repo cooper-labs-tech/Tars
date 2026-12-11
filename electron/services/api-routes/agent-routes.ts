@@ -22,7 +22,7 @@ import { clearStop, noteRestartAfterStop, stopAgent, stopReasonOf } from '../../
 import { diskRefusal, freeSpace } from '../../core/disk-space';
 import { noteWaker, wakeFromSleep } from '../../core/agent-asleep';
 import type { AgentWakeVia } from '../../types';
-import { sessionStarted, SENDER_WAIT_MS, launchBegins, launchAbandoned, dialogShown, takeSlot } from '../../core/agent-launch';
+import { sessionStarted, SENDER_WAIT_MS, launchBegins, launchAbandoned, dialogShown, takeSlot, startRefusal } from '../../core/agent-launch';
 import { getAllProviders, getProvider, isValidProvider } from '../../providers';
 import { planModeRefusal } from '../../providers/plan-mode';
 // An agent may name any CLI, since an agent in bypass can run any binary itself (SECURITY.md): what is
@@ -197,6 +197,13 @@ async function spawnAgentSession(
   const wider = modeRefusal(agent, opts.permissionMode);
   if (wider) {
     sendJson({ error: wider.error }, wider.status);
+    return false;
+  }
+  // A conversation of the user's taken up as this agent: checked again at its first start, whoever starts it
+  // (core/agent-launch.ts startRefusal; the Audit's E.1 on #903).
+  const takenUp = await startRefusal(agent.id);
+  if (takenUp) {
+    sendJson({ error: takenUp, takenUp: true }, 409);
     return false;
   }
   // A session started while the quit ends the others would be in no map the

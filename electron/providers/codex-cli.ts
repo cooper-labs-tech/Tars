@@ -262,10 +262,17 @@ export function codexAccepts(binaryPath: string): (flag: string) => boolean {
  */
 export function codexPermissionArgs(mode: string | undefined, accepts: (flag: string) => boolean): string[] {
   if (mode === 'bypass') return ['--dangerously-bypass-approvals-and-sandbox'];
+  // --approve-for-me alone: it runs in the workspace sandbox, and codex refuses --sandbox beside it (measured on 0.163:
+  // a rollout recorded in bypass resumed "Workspace (Approve for me)", reports/resume-30-days/run-codex-resume4).
   if (mode === 'auto') {
     return accepts('--approve-for-me') ? ['--approve-for-me'] : ['--ask-for-approval', 'never', '--sandbox', 'workspace-write'];
   }
-  return [];
+  // Plan is refused for codex upstream (planModeRefusal): codex's own settings, as before.
+  if (mode === 'plan') return [];
+  // Normal, and a record with no mode: said explicitly. Measured on 0.163, `codex resume <id>` with no flag comes back
+  // with the approval policy its rollout recorded ("Workspace (never)"), so a normal agent resumed without approvals
+  // (the Audit's B.3 and D.2 on the 30-day take-up, reports/resume-30-days/run-codex-resume3).
+  return ['--ask-for-approval', 'on-request', '--sandbox', 'workspace-write'];
 }
 
 /** A model of the account, as codex lists it. */

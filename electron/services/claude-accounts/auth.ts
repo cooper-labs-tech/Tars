@@ -18,6 +18,8 @@ export interface ClaudeAuthInfo {
   email: string | null;
   subscriptionType: string | null;
   orgName: string | null;
+  /** The organisation's uuid (`orgId`), which a transcript's `session-owner` line names (measured on 2.1.345). */
+  orgId: string | null;
 }
 
 const TIMEOUT_MS = 20_000;
@@ -146,6 +148,7 @@ export async function claudeAuthStatus(binary: string, configDir: string | null)
     email: signedIn ? stringOrNull(parsed.email) : null,
     subscriptionType: signedIn ? stringOrNull(parsed.subscriptionType) : null,
     orgName: signedIn ? stringOrNull(parsed.orgName) : null,
+    orgId: signedIn ? stringOrNull(parsed.orgId) : null,
   };
 }
 

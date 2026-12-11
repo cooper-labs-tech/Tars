@@ -126,7 +126,7 @@ describe.skipIf(claudeAccountsNotPorted())('claude auth status, what it answers'
 
   it('a signed-out answer carries no e-mail, whatever the output held', async () => {
     const info = await claudeAuthStatus(fakeAnswer('{"loggedIn":false,"email":"x@example.com","subscriptionType":"max"}', 1), null);
-    expect(info).toEqual({ signedIn: false, email: null, subscriptionType: null, orgName: null });
+    expect(info).toEqual({ signedIn: false, email: null, subscriptionType: null, orgName: null, orgId: null });
   });
 
   it('a binary that does not run says so', async () => {
