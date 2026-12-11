@@ -44,7 +44,9 @@ describe('the restriction itself', () => {
   it('names no tool claude does not have: every orchestrator start warned about MultiEdit', () => {
     // claude 2.1.268, 2.1.273 and 2.1.280: `Permission deny rule "MultiEdit"
     // matches no known tool - check for typos.` on stderr, at every start.
-    expect(orchestratorToolFlags(true)).toBe(' --disallowed-tools "Edit" "Write" "NotebookEdit" "Task" "Workflow" "Grep" "Glob" "LSP" "WebFetch" "WebSearch"');
+    // The last one is Claude Code's own computer-use server, denied to every agent (own-computer-use.test.ts): an
+    // MCP server rule, not a tool name, whose start-up warning, if any, the CLI matrix reads.
+    expect(orchestratorToolFlags(true)).toBe(' --disallowed-tools "Edit" "Write" "NotebookEdit" "Task" "Workflow" "Grep" "Glob" "LSP" "WebFetch" "WebSearch" "mcp__computer-use"');
     expect(orchestratorToolFlags(true)).not.toContain('MultiEdit');
   });
 
