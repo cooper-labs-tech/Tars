@@ -73,6 +73,7 @@ export default function NewChatModal({
   initialMode,
   teamOnly,
   setup,
+  onMembers,
   // `initialStep`, `onManageTemplates` and `existingSuperAgent` are still
   // accepted by the props type but no longer read - see types.ts for why each
   // one lost its home in the one-screen redesign.
@@ -433,6 +434,10 @@ export default function NewChatModal({
     () => editedMembers.filter((_, i) => selectedMemberIdx.has(i)),
     [editedMembers, selectedMemberIdx],
   );
+  // The first run's CLAUDE.md preview follows the team this Deploy would deploy.
+  useEffect(() => {
+    if (open && mode === 'team') onMembers?.(selectedMembers);
+  }, [open, mode, selectedMembers, onMembers]);
 
   // Make it a repository: main's git init and a first commit (PR 584), then the members keep their worktrees.
   const makeRepository = useCallback(async () => {

@@ -1,4 +1,4 @@
-import type { AgentCharacter, AgentProvider } from '@/types/electron';
+import type { AgentCharacter, AgentProvider, TeamTemplateMember } from '@/types/electron';
 import type { AgentPermissionMode, AgentEffort } from '@/types/agent';
 import type { ClaudeSkill } from '@/lib/claude-code';
 
@@ -100,6 +100,8 @@ export interface NewChatModalProps {
   teamOnly?: boolean;
   /** The first run's setup list, sent with the deploy, which applies it before any member is made (FRO-869). */
   setup?: { repository?: boolean; github?: boolean; ci?: boolean; claudeMd?: boolean };
+  /** Told the members this team's Deploy would deploy, each time they change: the first run asks its CLAUDE.md preview again for them, so "see it" shows the file this deploy writes. */
+  onMembers?: (members: TeamTemplateMember[]) => void;
   /**
    * @deprecated The template-chip row this opened from the create screen is
    * gone in the one-screen redesign (the frame has no room for it, and no

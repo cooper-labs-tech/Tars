@@ -13,6 +13,7 @@ import { useElectronAgents, useElectronFS } from '@/hooks/useElectron';
 import { useElectronTeamTemplates } from '@/hooks/useElectronTeamTemplates';
 import { lastPathPart } from '@/lib/display-path';
 import { ipcReason } from '@/lib/ipc-error';
+import type { TeamTemplateMember } from '@/types/electron';
 import {
   claudeStepState, deployOutcome, githubLine, readinessLines, setupChoice, setupItems, setupLines, teamLine, teamSummary,
   type SetupFacts, type SetupLine, type SetupStep,
@@ -66,7 +67,9 @@ export default function FirstRun() {
   // only seen: Tars's channels refuse it as not one of its projects (the Audit's M1 on PR 580).
   const folder = added ?? projects.find(p => p.custom)?.path ?? null;
   const [ready, setReady] = useState<{ of: string; is: Readiness | null; error?: string } | null>(null);
-  const [offer, setOffer] = useState<{ of: string; is: Offer | null; error?: string } | null>(null);
+  const [offer, setOffer] = useState<{ of: string; team: string; is: Offer | null; error?: string } | null>(null);
+  // The members New team would deploy while Edit the team is open; else the default team, as the one click deploys it.
+  const [edited, setEdited] = useState<TeamTemplateMember[] | null>(null);
   const [unticked, setUnticked] = useState<{ of: string; steps: SetupStep[] }>({ of: '', steps: [] });
   const [shown, setShown] = useState<SetupStep | null>(null);
   const [brief, setBrief] = useState('');
@@ -77,19 +80,30 @@ export default function FirstRun() {
   const [said, setSaid] = useState<{ lines: Said[]; deployed: boolean; signedOut?: boolean } | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [reread, setReread] = useState(0);
+  const planned = (editing && edited) || team?.members || [];
+  // The offer is asked for the team the next deploy writes CLAUDE.md with (the Audit on #888): asked again whenever it changes.
+  const plannedKey = JSON.stringify(planned);
 
-  // What the folder has and lacks, and what it is offered, read again after a sign-in or a deploy.
+  // What the folder has and lacks, read again after a sign-in or a deploy.
   useEffect(() => {
     if (!folder) return;
     let live = true;
     void window.electronAPI?.project?.readiness(folder).then(r => {
       if (live) setReady(r.success ? { of: folder, is: r } : { of: folder, is: null, error: r.error });
     }).catch((err: unknown) => { if (live) setReady({ of: folder, is: null, error: ipcReason(err, 'Tars could not read the folder.') }); });
-    void window.electronAPI?.projectSetup?.offer(folder).then(r => {
-      if (live) setOffer(r.success ? { of: folder, is: r } : { of: folder, is: null, error: r.error });
-    }).catch((err: unknown) => { if (live) setOffer({ of: folder, is: null, error: ipcReason(err, 'Tars could not read what this folder is offered.') }); });
     return () => { live = false; };
   }, [folder, reread]);
+
+  // What it is offered, for the planned team: read again after a sign-in, a deploy, or a change of the team.
+  useEffect(() => {
+    if (!folder) return;
+    let live = true;
+    const members = JSON.parse(plannedKey) as TeamTemplateMember[];
+    void window.electronAPI?.projectSetup?.offer(folder, members).then(r => {
+      if (live) setOffer(r.success ? { of: folder, team: plannedKey, is: r } : { of: folder, team: plannedKey, is: null, error: r.error });
+    }).catch((err: unknown) => { if (live) setOffer({ of: folder, team: plannedKey, is: null, error: ipcReason(err, 'Tars could not read what this folder is offered.') }); });
+    return () => { live = false; };
+  }, [folder, reread, plannedKey]);
 
   const addFolder = async () => {
     setAddError(null);
@@ -108,8 +122,11 @@ export default function FirstRun() {
   const known = folder && ready?.of === folder ? ready : null;
   const offered = folder && offer?.of === folder ? offer : null;
   const off = unticked.of === folder ? unticked.steps : [];
+  // An offer read for another team keeps its lines, never its CLAUDE.md: "see it" waits for the planned team's.
+  const stale = !!offered && offered.team !== plannedKey;
   const lines: SetupLine[] = folder && known?.is && offered
-    ? setupItems(factsOf(known.is, offered.is, folder)).map(l => ({ ...l, checked: !off.includes(l.step) }))
+    ? setupItems(factsOf(known.is, offered.is, folder))
+      .map(l => ({ ...l, checked: !off.includes(l.step), seeIt: stale && l.step === 'claudeMd' ? undefined : l.seeIt }))
     : [];
   const choice = setupChoice(lines);
   const github = known?.is ? githubLine(known.is.gh, known.is.remote, window.electronAPI?.platform ?? '') : null;
@@ -255,7 +272,7 @@ export default function FirstRun() {
       {folder && (
         <NewChatModal
           open={editing}
-          onClose={() => setEditing(false)}
+          onClose={() => { setEditing(false); setEdited(null); }}
           // Unreachable with teamOnly; kept whole all the same: started with its task, as New agent does, a refusal said.
           onSubmit={async (projectPath, skills, prompt, model, worktree, character, name, secondaryProjectPath, permissionMode, provider, localModel, obsidianVaultPaths, effort, role, cliPath) => {
             try {
@@ -271,6 +288,7 @@ export default function FirstRun() {
           teamOnly
           initialProjectPath={folder}
           setup={choice}
+          onMembers={setEdited}
         />
       )}
     </section>
