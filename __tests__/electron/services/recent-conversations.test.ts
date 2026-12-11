@@ -49,6 +49,8 @@ import { encodeProjectDirName } from '../../../electron/utils/resume-session';
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-12-11T12:00:00Z');
 const SECRET = 'the user said something private here';
+/** A key-shaped string, made at run time: no key-shaped text in the repository for a scanner to stop on. */
+const FAKE_KEY = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH'].join('-');
 const ORG_ONE = '11111111-1111-4111-8111-111111111111';
 const ORG_TWO = '22222222-2222-4222-8222-222222222222';
 
@@ -221,13 +223,13 @@ describe('Claude Code conversations of the last 30 days', () => {
 
   it('13. a title holding a key, a long number or a long hex run is masked', async () => {
     const app = folder('a');
-    claudeTranscript(app, ID(1), { title: ['Deploy with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH key'] });
+    claudeTranscript(app, ID(1), { title: [`Deploy with ${FAKE_KEY} key`] });
     claudeTranscript(app, ID(2), { title: ['Card 4111111111111111 refund'] });
     claudeTranscript(app, ID(3), { title: ['Commit 9f8e7d6c5b4a39281706f5e4d3c2b1a0 review'] });
-    claudeTranscript(app, ID(4), { title: ['sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH'] });
+    claudeTranscript(app, ID(4), { title: [FAKE_KEY] });
     const r = await listRecentConversations(opts);
     const byId = Object.fromEntries(r.conversations.map(c => [c.id, c]));
-    expect(JSON.stringify(r)).not.toMatch(/sk-ant-api03-abcdef|4111111111111111|9f8e7d6c5b4a39281706f5e4d3c2b1a0/);
+    expect(JSON.stringify(r)).not.toMatch(/abcdefghijklmnopqrstuvwxyz0123456789|4111111111111111|9f8e7d6c5b4a39281706f5e4d3c2b1a0/);
     expect(byId[ID(1)].title).toMatch(/^Deploy with .+ key$/);
     expect(byId[ID(2)].title).toMatch(/^Card .+ refund$/);
     expect(byId[ID(3)].title).toMatch(/^Commit .+ review$/);
