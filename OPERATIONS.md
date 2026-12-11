@@ -492,15 +492,35 @@ removed after measuring that nothing in the app listens for it.
 ### Private names: `npm run check:names`
 
 ```bash
-node scripts/check-private-names.mjs              # every hit, the name masked
-node scripts/check-private-names.mjs --quiet      # exit code only
+node scripts/check-private-names.mjs                        # every hit, the name masked
+node scripts/check-private-names.mjs --quiet                # exit code only
+node scripts/check-private-names.mjs --commits origin/main..HEAD   # a PR's commit messages
+node scripts/check-private-names.mjs --text body.txt        # a PR's body: gh pr view N --json body -q .body > body.txt
+node scripts/fingerprint-name.mjs --id n3 --about "what it is" [--mode warn --until BAC-1]   # the name on stdin
 ```
 
 The repository is public, and the names that must never appear in it (real first names, e-mail
-addresses) cannot be written into a check without publishing them. So the list lives outside it,
-in `~/.tars-private/private-names.txt` (`TARS_PRIVATE_NAMES` names another file), one entry per
-line, `#` for a comment. Without that file the check says it checked nothing and passes: CI and
-contributors have no list. A list that names nobody fails it, and so does a tree git cannot list.
+addresses, private projects' names) cannot be written into a check without publishing them. Two
+lists are read:
+
+- **The fingerprints**, `scripts/private-names.fingerprints.json`, in the repository: each name only as
+  `sha256(salt || its normalized form)`, a random salt per entry. The form is the name cut into
+  words (letters or digits, at camelCase turns and at anything else), without accents, lowercased,
+  joined by one space; a name of two words also has its glued form. They are checked everywhere,
+  CI included (`ci.yml`, "Private names"). A fingerprints file that is missing or cannot be trusted
+  fails the check (exit 2). A fingerprint hides a name from a search of the text, not from a guess:
+  a dictionary word falls at once, and a string of n random lowercase letters in 26^n tries, about
+  10^10 a second on one GPU (8 letters: 20 s; 10: 4 h; 13: 8 years).
+- **The private list**, `~/.tars-private/private-names.txt` (`TARS_PRIVATE_NAMES` names another
+  file), one entry per line, `#` for a comment, for what must not even be fingerprinted. Without
+  it the check says so and checks the fingerprints alone. A list that names nobody fails it, and
+  so does a tree git cannot list.
+
+A fingerprint in mode `warn` (with `until`, the ticket it waits for) prints a `WARNING` with where
+its name stands and does not fail; in mode `block` it fails. A fingerprinted name is reported by its
+place and its id only, its path segment masked whole: the words around it could tell it, and a CI
+log is public. `fingerprint-name.mjs` reads the name on stdin (no echo at a terminal), never as an
+argument, and prints neither the name nor its form.
 
 It reads every file git tracks or would add (`git ls-files --cached --others
 --exclude-standard`), as it stands on disk, and its path, which is published as much. A single word is found where it stands as a word,

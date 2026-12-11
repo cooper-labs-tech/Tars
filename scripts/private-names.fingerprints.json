@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "n1",
+      "about": "the E2E seed's second project",
+      "words": 2,
+      "salt": "8720974d540e839e9961d30de32e1f05",
+      "sha256": "1a3497f68ab13e64879ab6638c02adc6f6ca5abb583f6e948c6c842f3762e848",
+      "mode": "warn",
+      "until": "BAC-674"
+    },
+    {
+      "id": "n1",
+      "about": "the E2E seed's second project",
+      "words": 1,
+      "salt": "ea500dc36c540b173124dab41f81e128",
+      "sha256": "9e8223f309dd482cb2577bdf622feafe932aeaacd8bb1bd6d77ce8704ecfe324",
+      "mode": "warn",
+      "until": "BAC-674"
+    }
+  ]
+}
