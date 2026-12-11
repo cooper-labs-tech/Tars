@@ -42,10 +42,15 @@ const realDeps: KillTreeDeps = {
   }),
 };
 
+/**
+ * `force: false` asks the tree to close (taskkill without /F), which a GUI program may answer and a console program
+ * ignores: core/version-probe.ts's endProbe asks first, then forces after its grace.
+ */
 export async function killTree(
   pid: number,
   platform: NodeJS.Platform = process.platform,
   deps: KillTreeDeps = realDeps,
+  force = true,
 ): Promise<KillTreeResult> {
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
     throw new KillTreeError('invalid-pid', `Not a process id: ${String(pid)}`);
@@ -54,11 +59,12 @@ export async function killTree(
 
   const systemRoot = envValue(deps.env ?? process.env, 'SystemRoot', 'win32') || 'C:\\Windows';
   const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe');
+  const args = ['/PID', String(pid), '/T', ...(force ? ['/F'] : [])];
   try {
-    await deps.execFile(taskkill, ['/PID', String(pid), '/T', '/F']);
+    await deps.execFile(taskkill, args);
     return { outcome: 'killed' };
   } catch (err) {
     if ((err as { code?: unknown }).code === TASKKILL_NOT_FOUND) return { outcome: 'already-gone' };
-    throw new KillTreeError('taskkill-failed', `taskkill /PID ${pid} /T /F failed: ${err instanceof Error ? err.message : String(err)}`, err);
+    throw new KillTreeError('taskkill-failed', `taskkill ${args.join(' ')} failed: ${err instanceof Error ? err.message : String(err)}`, err);
   }
 }

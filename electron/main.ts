@@ -1137,6 +1137,10 @@ app.on('before-quit', (event) => {
     // delegated runs' grace below is synchronous, so the two graces run at
     // once instead of one after the other.
     const terminals = endAllTerminals();
+    // The commands Tars started outside the terminals get SIGTERM, then SIGKILL after their grace
+    // (END_GRACE_MS, core/version-probe.ts): git removes its index.lock in between. Waited on with the terminals.
+    let commandsEnded: Promise<void> = Promise.resolve();
+    let authEnded: Promise<void> = Promise.resolve();
     // Each step guarded, and the two that write to disk first: see shutdown.ts.
     // The bus journal writes once per turn of the event loop rather than once
     // per row, so a turn that ends in a quit is the one that never gets there.
@@ -1170,10 +1174,10 @@ app.on('before-quit', (event) => {
       // kept writing into the home after Tars was gone (gate of #298). And
       // what a codex agent's launch asks codex and the login shell: two
       // `codex login status` outlived the quit on Linux (BAC-670).
-      ['endVersionProbes', endVersionProbes],
+      ['endVersionProbes', () => { commandsEnded = endVersionProbes(); }],
       // A `claude auth status` the accounts list started just before the
       // quit: it wrote .claude.json into the home after Tars was gone.
-      ['endAuthCommands', endAuthCommands],
+      ['endAuthCommands', () => { authEnded = endAuthCommands(); }],
       // The agents' inboxes, written now rather than a moment after their last change.
       ['flushAgentInbox', () => agentInbox().flush()],
       // The lessons, when this run used them.
@@ -1182,8 +1186,11 @@ app.on('before-quit', (event) => {
       // the next launch resumes nobody.
       ['endRestartRecovery', () => endRestartRecovery(recovery)],
     ]);
-    void terminals
-      .catch(err => console.error('Failed to end the terminals on quit:', err))
+    void Promise.all([
+      terminals.catch(err => console.error('Failed to end the terminals on quit:', err)),
+      commandsEnded.catch(err => console.error('Failed to end the commands on quit:', err)),
+      authEnded.catch(err => console.error('Failed to end the claude auth commands on quit:', err)),
+    ])
       .finally(() => {
         terminalsEnded = true;
         app.quit();

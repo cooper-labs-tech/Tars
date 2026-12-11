@@ -24,22 +24,43 @@ import { resolveCliBinary, killTree } from '../platform';
 const running = new Set<ChildProcess>();
 
 /**
- * The probe's whole group, then the probe itself should it have left it. Also
- * for the other short commands Tars runs in a group of their own so the quit
- * ends them (claude-accounts/auth.ts).
+ * How long a command Tars ends has to end itself after SIGTERM before SIGKILL. git catches SIGTERM to remove its
+ * index.lock; one ended by SIGKILL left it, and every later git in that repository failed until someone removed it
+ * by hand (the Audit's NO-MERGE of #906 at 29a9c53afd: execFile's timeout had always sent SIGTERM).
  */
-export function endProbe(child: ChildProcess): void {
-  if (child.pid === undefined) return;
-  // Windows has no process groups: taskkill /T ends the probe and what it
-  // started, while the probe runs. Once Node has read its exit, its id is free
-  // and Windows may have handed it to another process, whose tree /T would end
-  // (as acp/client.ts's endProcessTreeOnWindows; version-probe-windows.test.ts).
+export const END_GRACE_MS = 1_000;
+
+const stillRuns = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
+
+/**
+ * The probe's whole group, then the probe itself should it have left it: SIGTERM, then SIGKILL to what is left
+ * after the grace. Resolves once the SIGKILL is sent. Also for the other commands Tars runs in a group of their own
+ * so the quit ends them (claude-accounts/auth.ts, core/held-exec.ts).
+ */
+export function endProbe(child: ChildProcess, graceMs = END_GRACE_MS): Promise<void> {
+  const pid = child.pid;
+  if (pid === undefined) return Promise.resolve();
+  const afterGrace = (then: () => Promise<void> | void) => new Promise<void>(resolve => {
+    const timer = setTimeout(() => { void Promise.resolve(then()).catch(() => {}).finally(resolve); }, graceMs);
+    timer.unref?.();
+  });
+  // Windows has no process groups and no signal a console program can catch:
+  // taskkill /T without /F asks the tree to close, which a console program
+  // ignores, then /F ends it, as execFile's timeout always did. Only while the
+  // probe runs: once Node has read its exit, its id is free and Windows may
+  // have handed it to another process, whose tree /T would end (as
+  // acp/client.ts's endProcessTreeOnWindows; version-probe-windows.test.ts).
   if (process.platform === 'win32') {
-    if (child.exitCode === null && child.signalCode === null) void killTree(child.pid).catch(() => {});
-    return;
+    if (!stillRuns(child)) return Promise.resolve();
+    void killTree(pid, 'win32', undefined, false).catch(() => {});
+    return afterGrace(async () => { if (stillRuns(child)) await killTree(pid).catch(() => {}); });
   }
-  try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
-  try { child.kill('SIGKILL'); } catch { /* already gone */ }
+  try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
+  try { if (stillRuns(child)) child.kill('SIGTERM'); } catch { /* already gone */ }
+  return afterGrace(() => {
+    try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+    try { if (stillRuns(child)) child.kill('SIGKILL'); } catch { /* already gone */ }
+  });
 }
 
 /**
@@ -96,11 +117,11 @@ export function probeCli(
     child.stdout?.on('data', d => { stdout += String(d); });
     child.stderr?.on('data', d => { stderr += String(d); });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; endProbe(child); }, timeoutMs);
+    const timer = setTimeout(() => { timedOut = true; void endProbe(child); }, timeoutMs);
     const settle = (err: Error | null, code: number | null = null, signal: NodeJS.Signals | null = null) => {
       clearTimeout(timer);
       if (!release() && !err) err = new Error(`${line} was ended by the quit`);
-      endProbe(child);
+      void endProbe(child);
       if (err) reject(err);
       else resolve({ code, signal, stdout, stderr });
     };
@@ -122,8 +143,12 @@ export async function probeVersion(
   throw new Error(`${binary} --version ${signal ? `was ended by ${signal}` : `exited with ${code}`}${stderr ? `: ${stderr.trim()}` : ''}`);
 }
 
-/** Ends every probe still running and what it started. For the quit. */
-export function endVersionProbes(): void {
-  for (const child of running) endProbe(child);
+/**
+ * Ends every probe and held command still running, and what each started: SIGTERM, then SIGKILL after the grace.
+ * For the quit, which waits on it (main.ts) as it waits on the terminals.
+ */
+export function endVersionProbes(): Promise<void> {
+  const ending = [...running].map(child => endProbe(child));
   running.clear();
+  return Promise.all(ending).then(() => undefined);
 }

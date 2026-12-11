@@ -12,7 +12,7 @@ import { endProbe, holdForQuit } from './version-probe';
  *
  * Each command now runs as the version probes do (version-probe.ts): in a process group of its own on macOS and
  * Linux, so what it starts ends with it; ended whole at its timeout, not only the binary; ended whole by the quit
- * (endVersionProbes, main.ts); and not started once the quit has begun, its callback told so. One the quit ended is
+ * (endVersionProbes, main.ts), SIGTERM first and SIGKILL after a grace (END_GRACE_MS: git removes its index.lock); and not started once the quit has begun, its callback told so. One the quit ended is
  * an error, never an answer. On Windows, where there are no groups and `detached` would open a console, taskkill
  * ends its tree (endProbe), with no console window (windowsHide).
  *
@@ -64,18 +64,18 @@ export function execFileHeld(
   let settled = false;
   const collect = (into: Buffer[]) => (chunk: Buffer) => {
     size += chunk.length;
-    if (size > maxBuffer && !ended) { ended = 'maxBuffer'; endProbe(child); return; }
+    if (size > maxBuffer && !ended) { ended = 'maxBuffer'; void endProbe(child); return; }
     into.push(chunk);
   };
   child.stdout?.on('data', collect(out));
   child.stderr?.on('data', collect(err));
-  const timer = timeout ? setTimeout(() => { if (!ended) ended = 'timeout'; endProbe(child); }, timeout) : undefined;
+  const timer = timeout ? setTimeout(() => { if (!ended) ended = 'timeout'; void endProbe(child); }, timeout) : undefined;
   const settle = (spawnError: (Error & { code?: unknown }) | null, code: number | null, signal: NodeJS.Signals | null) => {
     if (settled) return;
     settled = true;
     if (timer) clearTimeout(timer);
     const held = release();
-    endProbe(child);
+    void endProbe(child);
     const stdout = Buffer.concat(out).toString(encoding);
     const stderr = Buffer.concat(err).toString(encoding);
     let end: ExecFileException | null = null;
