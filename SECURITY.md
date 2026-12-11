@@ -1167,11 +1167,12 @@ question). That last rests on Hermes's own configuration, which Tars cannot
 check: whatever its plugin delivers for that chat is taken as the owner's.
 Slack and Discord are not the owner: anyone in the channel writes
 there. Keys typed by hand into a terminal are not recorded either: Tars cannot
-tell where such a message starts or ends.
+tell where such a message starts or ends. One exception since 2.0.8: the
+owner's answer to an orchestrator's AskUserQuestion, below.
 
 **What it is.** Tars records each of those messages when it receives it: an
 id (`ow-` and 12 hex characters), its text as received, when, how
-(`window` or `Telegram`), the project it was addressed to, the chat that
+(`window`, `Telegram` or `terminal`), the project it was addressed to, the chat that
 received it when one did, what it was (an answer to a question, a reply to a
 report or to a message, a message to the project) and, for an answer, the
 question with who asked it and when. In memory only:
@@ -1236,10 +1237,79 @@ it and who relayed them, and check the id against them.
   words were, and an answer is typed after the question it answers, as its
   asker wrote it, quoted as data.
 
+**Answers given in an orchestrator's terminal** (2.0.8, BAC-625; planned
+before the code, `services/owner-answers.ts`). When an agent with an
+orchestrator's powers, on claude's binary (claude and the API-key providers that
+run it), asks the owner an AskUserQuestion in its terminal, the answer is
+recorded as the owner's words, `via terminal`, with the question and its
+options as the asker wrote them, who asked and when. Two sources, one of them
+out of every agent's reach:
+
+- the witness: keys the window typed into that terminal while its CLI showed
+  AskUserQuestion's own dialog, and no other (`writeHumanInput`, the one path a
+  person's keys take, from the renderer; Tars's own messages never take it).
+  That dialog is its footer "Enter to select · ↑/↓ to navigate · Esc to
+  cancel" in the screen's last rows, with no permission's "Tab to amend" and
+  no held-message dialog there, no wait the hook reported for anything but a
+  question, and no permission question held in Tars's window. Until the
+  Audit's gate of #884 (M1) any dialog counted, and an agent could plant a
+  question in the transcript, wait for the owner's Enter on a permission or a
+  plan, and append a forged answer. Only an Enter counts: the
+  first notes the transcript's size and inode, and each keeps a window of 5 s
+  open. An arrow opens nothing: a forged answer written while the owner
+  thinks over a moved selection would otherwise be the window's only one;
+- the content: the transcript claude writes for the agent's current session,
+  at the path Tars computes from the agent's own record. Never a hook's body:
+  a hook posts with the agent's own token, which the model holds (§3), so it
+  proves no more than what the agent writes.
+
+When the window closes, the answer is recorded only if exactly one
+AskUserQuestion result was written after the offset, in the current session,
+to a question asked before the offset and never answered before it, naming the
+questions that were asked, in a file that neither shrank nor changed inode,
+and the dialog was seen gone after the last Enter (an Enter that only moves
+to the next part of a question leaves it showing). Two bindings more, from the
+same gate: each question answered was on the screen at one of the owner's
+Enters (its first 200 characters, spaces aside, since claude wraps long
+lines), and so was each option chosen; and any other words, an "Other" answer
+or a note, each equal, spaces aside, one thing the window typed into that
+dialog and sent with an Enter. Contained in what was typed was not enough (the
+Audit's second reading of #884): a forger rewriting the answer in place kept
+"release" out of "do not release yet". Entries of a
+sub-agent (`isSidechain`) are not the session's. Anything else records
+nothing, and Tars's log says why. The question's time in the record is the
+one claude wrote in the transcript, which its writer chooses. A forgery written before the owner's Enter
+is then before its offset, and the owner's real answer is refused with it:
+the answer is lost, never the forgery recorded.
+
+What that answers: an agent's own text (a message, a tool's output, a file, a
+hook's body) never becomes the owner's words; an answer written into the
+transcript with no key from the window opens nothing; a question planted after
+the key is refused; a forged answer beside the real one makes two, and neither
+is recorded. What it does not answer, on one account (§1): a program of the
+agent's, started before the question, that rewrites the transcript in place
+within a second of the owner's key, replacing the CLI's line at the same length
+on the same inode; the same program after an Enter that moves to the next
+part of a question, if it also clears the dialog from the screen (by writing
+to the terminal's device) and posts the end of the wait with the agent's
+token; a process of the account that writes to the orchestrator's terminal
+device (`/dev/ttys*` is writable by its owner) and draws a fake AskUserQuestion
+dialog there, with a question planted in the transcript to match: the owner
+who presses Enter on it chooses an option they saw, and the words of any
+"Other" answer are still their own keys; and an agent that drives the screen
+(computer use, a keystroke script with Tars's accessibility permission), which
+types as the window does. And the words of a chosen option are the asker's: only the choice
+is the owner's, which is why the record keeps the options as written. codex,
+gemini, agy, Qwen Code, pi, opencode, amp and grok are not supported: their
+question tools, where their answers are written and their dialogs were not
+measured, and an orchestrator on one of them keeps `ask_user` for words it can
+relay.
+
 **What it does not prove.** That the owner meant the words for the receiver,
 or for the work the receiver is doing now; that whatever the relaying agent
 says around them, in a message of its own, is the owner's; anything the owner
-typed by hand into a terminal, or said in Slack or Discord. The mark says
+typed by hand into a terminal other than an answer to an orchestrator's
+AskUserQuestion, or said in Slack or Discord. The mark says
 "these are words the owner sent Tars, at that time, for that project or chat,
 as that kind of word", and no more.
 

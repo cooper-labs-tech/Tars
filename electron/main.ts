@@ -72,8 +72,12 @@ import {
   setFieldProbe,
   setMessageRecorder,
   writeProgrammaticInput,
+  onDialogKeys,
 } from './core/pty-manager';
-import { dialogShown } from './core/agent-launch';
+import { askDialogOnly, createOwnerAnswers, transcriptFileOf } from './services/owner-answers';
+import { ownerWords } from './services/owner-words';
+import { accountDir } from './services/claude-accounts/registry';
+import { dialogOpen, dialogShown } from './core/agent-launch';
 import { agentInbox } from './services/agent-inbox';
 import { inboxRecorder } from './services/agent-inbox-recorder';
 import { deliverLessonNotice, ensureLessonsKey, flushLessons, setLessonNotifier, startLessonSummaries, type LessonDeliveryDeps } from './services/lessons-runtime';
@@ -162,7 +166,7 @@ import { codexKeyConfig } from './services/cli-keys';
 import { getProvider } from './providers';
 import { scheduleTick } from './utils/agents-tick';
 import { terminalTokenOf } from './core/agent-tokens';
-import { codexDialogOnScreen } from './core/terminal-mirror';
+import { askQuestionOnScreen, codexDialogOnScreen, screenText } from './core/terminal-mirror';
 import { startSleepWatch, stopSleepWatch } from './services/agent-sleep';
 import { startStatusWatch, stopStatusWatch } from './services/status-truth';
 import { startBornWatch, stopBornWatch } from './services/born-watch';
@@ -176,7 +180,7 @@ import { hermesKanban, tellAgentAsTars, tellOrchestratorAsTars } from './service
 import { memoryFolderOwners, startMemoryGuard } from './services/memory-guard';
 import { homedir } from 'os';
 import { giveSlotBackForOwner, startHeavySlot, stopHeavySlot, slotStatus } from './services/heavy-slot-runtime';
-import { inboxAgentOf } from './core/chat-inbox';
+import { chatNameOf, inboxAgentOf } from './core/chat-inbox';
 import { installSlotShims } from './services/heavy-slot-cli';
 import { startErrorTriage, stopErrorTriage } from './services/error-triage';
 import { sentryTokenOutOf, settingsToSave } from './services/sentry-token';
@@ -1026,6 +1030,46 @@ app.whenReady().then(async () => {
   // And nothing is typed into a dialog its CLI shows: a permission, an
   // AskUserQuestion. Its Enter would answer it (the Audit, 2026-09-24).
   wireDialogProbe();
+  // And the keys the window types into a dialog witness the owner's answer to an orchestrator's AskUserQuestion,
+  // which Tars then reads in the transcript and records as the owner's words (services/owner-answers.ts, BAC-625).
+  const ownerAnswers = createOwnerAnswers({
+    agentOf: (id) => {
+      const agent = agents.get(id);
+      return agent && { ...agent, chatId: chatNameOf(agent)?.id };
+    },
+    transcriptOf: (watched) => {
+      const agent = agents.get(watched.id);
+      if (!agent) return undefined;
+      const account = agent.claudeAccountId && agent.claudeAccountId !== 'default' ? agent.claudeAccountId : undefined;
+      let folder: string | undefined;
+      try {
+        folder = account ? accountDir(account) : undefined;
+      } catch {
+        folder = undefined;
+      }
+      return transcriptFileOf({ ...agent, currentSessionId: watched.currentSessionId }, folder);
+    },
+    record: (words) => ownerWords.record(words),
+    dialogShows: (agentId) => {
+      const agent = agents.get(agentId);
+      return !!agent && dialogShown(agent, agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined);
+    },
+    // AskUserQuestion's own dialog, and no other: a key in a permission's or a plan's binds no answer (the Audit's M1 on #884).
+    askDialogShows: (agentId) => {
+      const agent = agents.get(agentId);
+      if (!agent) return false;
+      return askDialogOnly({
+        askFooterOnScreen: askQuestionOnScreen(agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined),
+        hookWait: dialogOpen(agent) ? (agent.waitingOn?.kind === 'question' ? 'question' : 'permission') : undefined,
+        heldInTars: !!agent.permissionAsk,
+      });
+    },
+    screenText: (agentId) => {
+      const agent = agents.get(agentId);
+      return agent?.ptyId ? screenText(ptyProcesses.get(agent.ptyId)) : undefined;
+    },
+  });
+  onDialogKeys((agentId, data) => ownerAnswers.dialogKeys(agentId, data));
   // And a turn ended by Esc, which sends no hook, ends here from the transcript.
   watchInterruptedTurns();
 

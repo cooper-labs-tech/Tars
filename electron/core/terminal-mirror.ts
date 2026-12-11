@@ -281,6 +281,42 @@ export function dialogOnScreen(pty: IPty | undefined): boolean {
   return rows.some(row => /\bEsc\s+to\s+cancel\b/.test(row) || HELD_PEER_MESSAGE.test(row)) || codexDialogOnScreen(pty) !== undefined;
 }
 
+/** The last three non-blank rows of the screen, bottom first. */
+function bottomRows(pty: IPty | undefined): string[] | undefined {
+  const mirror = pty && mirrors.get(pty);
+  if (!mirror) return undefined;
+  const buffer = mirror.term.buffer.active;
+  const rows: string[] = [];
+  for (let y = buffer.viewportY + mirror.term.rows - 1; y >= buffer.viewportY && rows.length < 3; y--) {
+    const text = buffer.getLine(y)?.translateToString(true).trim() ?? '';
+    if (text) rows.push(text);
+  }
+  return rows;
+}
+
+/**
+ * True when the screen ends on AskUserQuestion's own dialog, and on no other: its footer "Enter to select · ↑/↓ to
+ * navigate · Esc to cancel" in one of the last three non-blank rows, with no permission's "Tab to amend" and no
+ * held-message dialog among them. What binds the owner's answer to that question (services/owner-answers.ts, the
+ * Audit's M1 on #884): dialogOnScreen says a dialog shows, this says which.
+ */
+export function askQuestionOnScreen(pty: IPty | undefined): boolean {
+  const rows = bottomRows(pty);
+  if (!rows) return false;
+  if (rows.some(row => /\bTab\s+to\s+amend\b/.test(row) || HELD_PEER_MESSAGE.test(row))) return false;
+  return rows.some(row => /\bEnter\s+to\s+select\b/.test(row) && /\bEsc\s+to\s+cancel\b/.test(row));
+}
+
+/** The text of the screen as shown now, its visible rows only, or undefined for a terminal with no mirror. */
+export function screenText(pty: IPty | undefined): string | undefined {
+  const mirror = pty && mirrors.get(pty);
+  if (!mirror) return undefined;
+  const buffer = mirror.term.buffer.active;
+  const rows: string[] = [];
+  for (let y = buffer.viewportY; y < buffer.viewportY + mirror.term.rows; y++) rows.push(buffer.getLine(y)?.translateToString(true) ?? '');
+  return rows.join('\n');
+}
+
 /**
  * codex's approval dialogs, by their titles (codex-cli 0.163.0's own strings), and the form it draws before each
  * call of an MCP server's tool in normal mode (measured: `Allow the probe MCP server to run tool "ping"?`).
