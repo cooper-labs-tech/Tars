@@ -40,6 +40,12 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const HOME = process.env.HOME;
 const args = process.argv.slice(2);
+// agy models, which Tars asks before a launch (providers/agy-models.ts): with no account signed in, as here, agy says
+// so and exits (measured on 1.5.27), and Tars knows no list.
+if (args[0] === 'models') {
+  process.stdout.write('Error: Please sign in to view available models. Launch the CLI without arguments to sign in.\n');
+  process.exit(1);
+}
 const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
 const config = path.join(HOME, '.gemini', 'config');
 const log = (entry) => fs.appendFileSync(path.join(HOME, 'agy.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
