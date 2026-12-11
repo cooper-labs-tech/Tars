@@ -161,6 +161,21 @@ export type DiagnosticAnswer =
   | { sent: true; samples: number; from: string; to: string }
   | { sent: false; reason: string };
 
+/** What gh says of github.com (electron/services/project-git.ts GhState): installed, signed in, and as whom. */
+export interface GhStatus { installed: boolean; signedIn: boolean | null; account: string | null; error: string | null }
+
+/** One step of the first run's setup list, applied at deploy (teams.deploy's `setup`, 2.0.8). */
+export interface TeamSetupOutcome {
+  step: 'repository' | 'github' | 'ci' | 'claudeMd';
+  done: boolean;
+  /** One sentence, done or not. */
+  text: string;
+  /** ci: the branch its workflow is committed on, not pushed. */
+  branch?: string;
+  /** github: the repository created, owner/name. */
+  repository?: string;
+}
+
 export interface RepoSummary {
   branch: string;
   status: { status: string; file: string }[];
@@ -2953,7 +2968,10 @@ export interface ElectronAPI {
         ci:
           | { state: 'offer'; path: string; content: string; checks: string[]; stack: 'node' | 'python' | 'go' | 'rust' }
           | { state: 'present'; path: string }
-          | { state: 'not_a_repository' | 'no_remote' | 'not_github' | 'unknown_stack'; why: string };
+          // `preview`: the workflow as it would be written on main, for "see it" before the first run's list makes the
+          // repository and publishes it (2.0.8).
+          | { state: 'not_a_repository' | 'no_remote'; why: string; preview?: { content: string; checks: string[] } }
+          | { state: 'not_github' | 'unknown_stack'; why: string };
         claudeMd: { state: 'offer'; path: string; content: string } | { state: 'present'; path: string };
       }
     >;
@@ -2974,6 +2992,12 @@ export interface ElectronAPI {
    * every worktreeBranch), `signed-out` (send `signedOutOk: true` once the user knows), `cli-missing`, `busy`. `failed`:
    * a member could not be made, and every member this deploy made was taken back; `left` says what could not be.
    * Members are named "<member> - <folder>"; one already on the project is skipped and said.
+   *
+   * `setup` (2.0.8, FRO-869): the project's setup the user ticked, this deploy being its yes. Applied in the order
+   * repository, github, ci, claudeMd, after the deploy's own checks (a refused deploy writes nothing: its `setup` is
+   * empty) and before any member is made. Every answer carries each step asked, `text` one sentence; `done` says its
+   * end holds now (made, or there already). A failed step does not stop the next. A CI committed on `branch` is the
+   * orchestrator's first task to deliver as a pull request, after the brief.
    */
   teams?: {
     deploy: (params: {
@@ -2982,14 +3006,47 @@ export interface ElectronAPI {
       brief?: string;
       startOnDeploy: boolean;
       signedOutOk?: boolean;
+      setup?: { repository?: boolean; github?: boolean; ci?: boolean; claudeMd?: boolean };
     }) => Promise<
-      | { success: true; agentIds: string[]; skipped: Array<{ member: string; reason: string }>; notStarted: Array<{ member: string; reason: string }> }
+      | {
+          success: true;
+          agentIds: string[];
+          skipped: Array<{ member: string; reason: string }>;
+          notStarted: Array<{ member: string; reason: string }>;
+          setup: TeamSetupOutcome[];
+        }
       | {
           success: false;
           error: string;
           code: 'not-a-project' | 'invalid' | 'not-a-repository' | 'signed-out' | 'cli-missing' | 'busy' | 'failed';
           failed: Array<{ member: string; reason: string }>;
           left: string[];
+          setup: TeamSetupOutcome[];
+        }
+    >;
+  };
+
+  /**
+   * GitHub without leaving Tars (2.0.8, FRO-870; electron/handlers/github-handlers.ts), with the gh Settings names.
+   * `loginStart` runs `gh auth login --web --hostname github.com --git-protocol https` in a Tars terminal the window
+   * shows and types into, as claudeAccounts.loginStart; its end says what `gh auth status` says then.
+   * `createRepository` runs `gh repo create <folder name> --private --source . --push` in one of Tars's projects with a
+   * first commit and no remote, gh signed in; `error` is one sentence.
+   */
+  github?: {
+    status: () => Promise<GhStatus>;
+    loginStart: (params?: { cols?: number; rows?: number }) => Promise<{ success: true; ptyId: string } | { success: false; error: string }>;
+    loginWrite: (params: { ptyId: string; data: string }) => Promise<{ success: boolean; error?: string }>;
+    loginResize: (params: { ptyId: string; cols: number; rows: number }) => Promise<{ success: boolean; error?: string }>;
+    loginKill: (params: { ptyId: string }) => Promise<{ success: boolean; error?: string }>;
+    onLoginData: (callback: (event: { ptyId: string; data: string }) => void) => () => void;
+    onLoginExit: (callback: (event: { ptyId: string; exitCode: number; gh: GhStatus }) => void) => () => void;
+    createRepository: (projectPath: string) => Promise<
+      | { success: true; repository: string; url: string }
+      | {
+          success: false;
+          error: string;
+          code: 'not-a-project' | 'not-a-repository' | 'has-remote' | 'gh-missing' | 'gh-signed-out' | 'invalid-name' | 'push-failed' | 'failed';
         }
     >;
   };

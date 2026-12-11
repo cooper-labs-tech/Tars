@@ -24,6 +24,7 @@ import { ClaudeCliMissing, claudeAuthLogout, claudeAuthStatus, loginCommand } fr
 import { countersDir, readAccountUsage, usageForView } from '../services/claude-accounts/counters';
 import { probeUsage, recordProbe, usageProbeEnv } from '../services/claude-accounts/usage-probe';
 import { blockedUntil, deleteAuth, getAuth, setAuth, type AuthState } from '../services/claude-accounts/state';
+import { markOnboardingDone } from '../services/claude-accounts/onboarding';
 import * as fs from 'fs';
 import type { AgentStatus, AppSettings, ClaudeAccount, ClaudeAccountState, ClaudeAccountsSettings, ClaudeAccountsView } from '../types';
 import { refuseWhileQuitting } from '../core/quit-state';
@@ -173,6 +174,8 @@ export function registerClaudeAccountsHandlers(deps: ClaudeAccountsHandlerDeps):
     const p = claudeAuthStatus(binary(), account.configDir)
       .then(info => {
         setAuth(account.id, { signedIn: info.signedIn, email: info.email, subscriptionType: info.subscriptionType, error: null });
+        // Account 1 signed in: Claude Code's own first screens never shown in an agent's terminal (FRO-871).
+        if (account.id === DEFAULT_ACCOUNT_ID) markOnboardingDone(info.signedIn);
       })
       .catch(err => {
         setAuth(account.id, {

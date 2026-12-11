@@ -814,10 +814,32 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('project:setTeamPermissionMode', { projectPath, permissionMode }),
   },
 
-  // A team deployed whole or not at all, its orchestrator started last (2.0.7, handlers/first-run-handlers.ts)
+  // A team deployed whole or not at all, its orchestrator started last (2.0.7, handlers/first-run-handlers.ts), and
+  // since 2.0.8 the project's setup the user ticked, applied first (`setup`)
   teams: {
     deploy: (params: Record<string, unknown>) =>
       ipcRenderer.invoke('teams:deploy', params),
+  },
+
+  // GitHub without leaving Tars (2.0.8, handlers/github-handlers.ts): gh's sign-in in a Tars terminal, and a private
+  // repository for a project, each on the user's yes
+  github: {
+    status: () => ipcRenderer.invoke('github:status'),
+    loginStart: (params: { cols?: number; rows?: number } = {}) => ipcRenderer.invoke('github:login-start', params),
+    loginWrite: (params: { ptyId: string; data: string }) => ipcRenderer.invoke('github:login-write', params),
+    loginResize: (params: { ptyId: string; cols: number; rows: number }) => ipcRenderer.invoke('github:login-resize', params),
+    loginKill: (params: { ptyId: string }) => ipcRenderer.invoke('github:login-kill', params),
+    onLoginData: (callback: (event: { ptyId: string; data: string }) => void) => {
+      const listener = (_: unknown, event: { ptyId: string; data: string }) => callback(event);
+      ipcRenderer.on('github:login-data', listener);
+      return () => ipcRenderer.removeListener('github:login-data', listener);
+    },
+    onLoginExit: (callback: (event: { ptyId: string; exitCode: number; gh: unknown }) => void) => {
+      const listener = (_: unknown, event: { ptyId: string; exitCode: number; gh: unknown }) => callback(event);
+      ipcRenderer.on('github:login-exit', listener);
+      return () => ipcRenderer.removeListener('github:login-exit', listener);
+    },
+    createRepository: (projectPath: string) => ipcRenderer.invoke('github:create-repository', projectPath),
   },
 
   // The heavy-run slot for the whole machine (services/heavy-slot.ts): who holds it, who waits and why, and the
