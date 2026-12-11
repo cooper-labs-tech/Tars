@@ -420,7 +420,7 @@ function ClientLayoutInner({ children }: { children: React.ReactNode }) {
                     variant="primary"
                     className="flex-1"
                     onClick={() => window.electronAPI?.updates?.openExternal(
-                      updateInfo?.downloadUrl || 'https://github.com/cooper-labs-tech/Tars/releases/latest',
+                      updateInfo?.downloadUrl || 'https://github.com/usetars/tars/releases/latest',
                     )}
                   >
                     Download it instead

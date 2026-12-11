@@ -11,6 +11,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { agents, saveAgents, killStalePty, ensureProjectTrusted, appendAgentOutput, armTaskStartWatch } from '../../core/agent-manager';
 import { markNoTerminal } from '../../core/no-terminal';
 import { launchPrompt, noteTurnCut, ptyProcesses, writeProgrammaticInput, type MessageSender } from '../../core/pty-manager';
+import { agentInbox } from '../agent-inbox';
+import { recordLaunched } from '../agent-inbox-recorder';
 import { spawnAgentPty, cliRunningIn } from '../../core/agent-pty';
 import { killPty } from '../../core/pty-kill';
 import { removeAgent } from '../../core/agent-remove';
@@ -252,7 +254,7 @@ async function spawnAgentSessionInSlot(
 
   // Provider env vars: CLAUDE_* tracking vars + ANTHROPIC_BASE_URL /
   // ANTHROPIC_API_KEY for alt providers (OpenRouter, DeepSeek, Moonshot...).
-  const providerEnvVars = cliProvider.getPtyEnvVars(agent.id, agent.projectPath, agent.skills || [], appSettings, { model: opts.model ?? agent.model, effort: agent.effort });
+  const providerEnvVars = cliProvider.getPtyEnvVars(agent.id, agent.projectPath, agent.skills || [], appSettings, { model: opts.model ?? agent.model, effort: agent.effort, orchestratorMode: isSuperAgentApi });
 
   const keyRefusal = missingKeyRefusal(agent.provider, providerEnvVars);
   if (keyRefusal) {
@@ -502,6 +504,8 @@ async function spawnAgentSessionInSlot(
   if (prompt.trim()) typeLaunchTask(cliProvider, ptyProcess, { prompt: taskPrompt, skills: agent.skills, isSuperAgent: isSuperAgentApi });
 
   agent.ptyId = ptyId;
+  // The message this session starts on is in the agent's inbox, typed into this terminal (the Audit's M1 on #713).
+  if (opts.sender && prompt.trim()) recordLaunched(agentInbox(), agent.id, ptyId, { sender: opts.sender, text: prompt, taskRef: opts.taskRef });
   // The request this prompt runs is delivered with it, and its first turn is
   // its turn (core/task-requests.ts). A link left from before (an older Tars)
   // is carried onto the new terminal, as it was.
@@ -2024,7 +2028,7 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
   }
   // Refused as its next launch would be: an API-key provider without its key.
   if (update.provider !== undefined) {
-    const keyRefusal = missingKeyRefusal(update.provider, getProvider(update.provider).getPtyEnvVars(agent.id, agent.projectPath, agent.skills, ctx.getAppSettings()));
+    const keyRefusal = missingKeyRefusal(update.provider, getProvider(update.provider).getPtyEnvVars(agent.id, agent.projectPath, agent.skills, ctx.getAppSettings(), { orchestratorMode: hasOrchestratorPowers(agent) }));
     if (keyRefusal) return { status: 400, error: keyRefusal };
   }
   return { update };
@@ -2545,7 +2549,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
 
     const id = uuidv4();
     // Refused as its first launch would be: an API-key provider without its key.
-    const keyRefusal = missingKeyRefusal(provider as AgentStatus['provider'], getProvider(provider as AgentStatus['provider']).getPtyEnvVars(id, projectPath, skills, ctx.getAppSettings()));
+    const keyRefusal = missingKeyRefusal(provider as AgentStatus['provider'], getProvider(provider as AgentStatus['provider']).getPtyEnvVars(id, projectPath, skills, ctx.getAppSettings(), { orchestratorMode: false }));
     if (keyRefusal) {
       sendJson({ error: keyRefusal }, 400);
       return;

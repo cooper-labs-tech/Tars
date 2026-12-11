@@ -70,7 +70,15 @@ import {
   pluginPtyProcesses,
   endAllTerminals,
   setFieldProbe,
+  setMessageRecorder,
+  writeProgrammaticInput,
 } from './core/pty-manager';
+import { dialogShown } from './core/agent-launch';
+import { agentInbox } from './services/agent-inbox';
+import { inboxRecorder } from './services/agent-inbox-recorder';
+import { deliverLessonNotice, ensureLessonsKey, flushLessons, setLessonNotifier, startLessonSummaries, type LessonDeliveryDeps } from './services/lessons-runtime';
+import { registerLessonsHandlers } from './handlers/lessons-handlers';
+import { migrateDefaultCorrectors } from './services/default-correctors';
 import { startErrorReports } from './services/error-reports';
 import { lastLocalCommandAt } from './services/agent-truth';
 
@@ -595,8 +603,14 @@ app.whenReady().then(async () => {
   // The owner's switch, Claude in Chrome acts without asking, read once here, before any agent is loaded or launched:
   // a write to its file during the run changes nothing until the next start (services/chrome-without-asking.ts).
   loadChromeSwitch();
+  // The key that signs the lessons, when one was made before (services/lessons-runtime.ts): unsealed before any
+  // session is given its lessons, waited for 3 s at most, since the system's store may ask the owner first.
+  await Promise.race([ensureLessonsKey(false), new Promise<void>((resolve) => { setTimeout(resolve, 3000); })]);
   // Load agents from disk
   loadAgents();
+  // Once, at this version's first launch, the reviewers named before it become their project's correctors: here,
+  // before the API server answers, so no name given over it is taken for an old one (services/default-correctors.ts).
+  migrateDefaultCorrectors(agents.values());
   // And the run token folders a delegated run or a crash left behind (services/acp/run-token-file.ts).
   sweepRunTokenFolders();
   // Whether the last run stopped abruptly, and who was working then, read
@@ -743,6 +757,27 @@ app.whenReady().then(async () => {
   // Review: every repository of every project, scanned and searched (services/review-repositories.ts).
   registerReviewHandlers();
   registerAgentQueueHandlers();
+  // The owner's acts on the lessons agents draw from their corrections: the window's only (handlers/lessons-handlers.ts).
+  registerLessonsHandlers({
+    typeNote: (agentId, text) => {
+      const agent = agents.get(agentId);
+      const pty = agent?.ptyId ? ptyProcesses.get(agent.ptyId) : undefined;
+      return !!pty && writeProgrammaticInput(pty, text, true, { agentId, from: 'Tars', sender: { kind: 'tars' }, note: true }) !== 'refused';
+    },
+  });
+  // What the owner is told of the lessons, kept for each project's inbox chat (no agent receives it): a refused lesson
+  // that looks like an agent being steered at once, unless the owner turned it off, and every project's week on the
+  // owner's day; on the phone only through the owner's own Hermes relay, never with a refused token or private name.
+  const lessonDelivery: LessonDeliveryDeps = {
+    settings: () => appSettings,
+    broadcast: broadcastToAllWindows,
+    tellUser: (text, projectPath) => tellUser(text, projectPath),
+    projects: () => [...agents.values()].map((a) => a.projectPath),
+  };
+  setLessonNotifier((n) => {
+    deliverLessonNotice(n, lessonDelivery).catch((err: unknown) => console.warn(`[lessons] the notice was not delivered: ${(err as Error).message}`));
+  });
+  startLessonSummaries(lessonDelivery);
 
 
   // The relay to the user's Telegram through their Hermes, following its switch
@@ -780,6 +815,19 @@ app.whenReady().then(async () => {
   const restarted = startRestartRecovery(previousRun);
   recovery = restarted;
   startAgentWatch();
+  // The agent inbox (services/agent-inbox.ts): every message handed to an agent with a sender is recorded where it is
+  // handed over, and followed to its end; the agent reads it again with inbox_read, the window lists it.
+  setMessageRecorder(inboxRecorder(agentInbox(), {
+    sessionOf: (id) => agents.get(id)?.currentSessionId ?? undefined,
+    terminalOf: (id, terminal) => {
+      const ptyId = agents.get(id)?.ptyId;
+      return ptyId && ptyProcesses.get(ptyId) === terminal ? ptyId : undefined;
+    },
+    dialogOn: (id, terminal) => {
+      const agent = agents.get(id);
+      return agent ? dialogShown(agent, terminal) : false;
+    },
+  }));
   // Requests still out from the run before: what was queued or typed into a
   // terminal that is gone never ran, and each requester is told (the Audit's
   // R3). The one in hand stays only for a worker the resume restarts (after an
@@ -1124,6 +1172,10 @@ app.on('before-quit', (event) => {
       // A `claude auth status` the accounts list started just before the
       // quit: it wrote .claude.json into the home after Tars was gone.
       ['endAuthCommands', endAuthCommands],
+      // The agents' inboxes, written now rather than a moment after their last change.
+      ['flushAgentInbox', () => agentInbox().flush()],
+      // The lessons, when this run used them.
+      ['flushLessons', flushLessons],
       // Last: what is owed on disk, and the run marked as ended cleanly, so
       // the next launch resumes nobody.
       ['endRestartRecovery', () => endRestartRecovery(recovery)],

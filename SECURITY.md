@@ -1149,7 +1149,7 @@ run by their full path under `%SystemRoot%\System32`.
 **The installer and the updates are not signed.** SmartScreen warns on the
 installer's first run, and `electron-updater` installs an update without
 checking a publisher: whoever can write to the releases of
-`cooper-labs-tech/Tars` ships code to every Windows install. On macOS the
+`usetars/tars` ships code to every Windows install. On macOS the
 update must carry the app's own signature; on Windows nothing stands in for it.
 
 ## 8. The owner's words, relayed
@@ -1242,3 +1242,321 @@ says around them, in a message of its own, is the owner's; anything the owner
 typed by hand into a terminal, or said in Slack or Discord. The mark says
 "these are words the owner sent Tars, at that time, for that project or chat,
 as that kind of word", and no more.
+
+---
+
+## 9. What other sessions can send an agent
+
+Written on 2026-11-27, after JeanBrasse's decision of the 26th on the Audit's
+review of the agent-inbox plan: keep the channel for the orchestrators, and
+check every CLI, not only Claude Code.
+
+Several of the CLIs Tars runs open, in each session, a door through which
+another process of the same user account hands the session a message, and
+give its model tools that list and reach the other sessions of the machine.
+None of it goes through Tars: the cross-project guard of the local API (section
+2) decides who may message whom through Tars, and these doors are beside it.
+Every agent Tars runs is a process of the same account, so on a machine where
+two projects run, an agent of one could reach a worker of the other.
+
+**The rule now.** A worker takes no message from another session and has no
+tool that reaches one. An orchestrator, its project's or a chat's runner (which
+has an orchestrator's powers, `hasOrchestratorPowers`), keeps what its CLI and
+the user's own settings give it: Tars hands it no setting either way. The
+role is read at each launch: an agent made a worker starts closed, one made an
+orchestrator starts as its CLI would.
+
+What each CLI opens, as Tars starts it, measured on macOS 26.6.1 on the 26th
+and 27th of November 2026, each CLI installed alone in a throwaway home with
+its endpoint on a stand-in (the bench and its runs are kept with the review's
+reports):
+
+| CLI | What it opens to other processes | On as Tars starts it | What Tars does for a worker | What remains |
+|---|---|---|---|---|
+| Claude Code 2.1.332, and the thirteen API-key providers that run it | An inbox per session (a Unix socket under the agent's own `~/.tars/tmp/<id>/c` on macOS and Linux, a named pipe that takes a token on Windows), and the tools ListAgents and SendMessage, in interactive and print mode | Yes | Refuses every message (`crossSessionInbound` "refuse") and takes the two tools away, on its own command line | The worker's socket still exists and answers by refusing. An administrator's managed settings outrank a command line |
+| Codex 0.163 | A queue of messages for a session (`codex queue`), kept in a database of `CODEX_HOME` that every codex of that home reads; the shared app-server daemon, which the TUI joins | Yes | Runs the worker on databases of its own (`sqlite_home`, the agent's `~/.tars/tmp/<id>/codex`) | A process of the user's account set on reaching the worker by other means, as for every CLI (below) |
+| Qwen Code 0.25.2 | An inbox per session, its address and token in a record under `~/.qwen/sessions`, and send_message behind its tool search | Yes | Turns cross-session messaging off in the settings file of Tars's it runs with | The worker's record still names it. An administrator's own value stands over Tars's |
+| opencode 1.19.6 | A local server only when asked (`--port`, `serve`, `attach`) | No | Nothing to turn off: Tars passes none of them | |
+| Pi 1.5.2 | Nothing (its RPC mode is a process of its own) | No | Nothing | |
+| Gemini CLI 0.71 | Nothing at start (its ACP mode is a process of its own) | No | Nothing | Measured before sign-in only |
+| Grok 1.0.92 | Nothing at start; its dashboard and its shared daemon are the user's own choice in its config | No | Nothing | A user who turns the shared daemon on shares it between grok sessions |
+| Amp | Nothing local; its sessions meet through Amp's own servers | No | Nothing Tars can reach | Measured before sign-in only |
+
+Not Tars providers yet, measured the same way for when they are: Kilo 7.8.32
+and Kimi Code 2.8.1 open nothing at start; Goose 1.61.1 opens nothing in a
+`goose session`; Cline 3.0.76 starts a hub on a loopback port with its TUI,
+which a Cline worker would have to be kept from.
+
+**Claude Code.** The setting rides on the worker's command line, a settings
+source of Tars's for that launch alone: never a file of the user's, and flag
+settings rank above the user's and the project's own. Measured on 2.1.332:
+refused from another process and from the session's own MCP servers alike, in
+normal and bypass modes, with no dialog; and the tools gone from what the model
+is offered, in the TUI and in print mode, bypass or not. On 2.1.280 both tools
+already existed and the setting is taken without a word. Tars's own one-shot
+run (a kanban card's text) gets the same. Without the setting, a session that
+prompts for permissions takes such a message as a turn, two sessions in bypass
+deliver to each other with no review, and a session in bypass that cannot tell
+the sender's mode holds the message behind a dialog of its own. That dialog
+ends on no "Esc to cancel", and an Enter typed into it answers it: Tars now
+counts it as a dialog on the screen (`dialogOnScreen`, `core/terminal-mirror.ts`)
+and types nothing into it, so an orchestrator that meets one is left for the
+user to answer.
+
+**Codex.** Its queue is read by every codex of a `CODEX_HOME`, with or
+without the daemon (`--no-daemon` was measured not to be enough). A worker on
+databases of its own reads its own queue only, and stays off the shared daemon
+too (its thread was never among the daemon's loaded threads). Its
+conversations stay in `CODEX_HOME`'s sessions: `codex resume` finds them with
+those databases, with fresh ones, or with the shared ones, so a role change or
+the folder being pruned loses nothing but codex's own goals and logs. Codex
+0.163 ignores a configuration key it does not know; an older codex, which has
+no queue, could not be run on this machine to check.
+
+**Qwen Code.** Its default takes a message from a session in the same review
+class without review: between two sessions in yolo, measured. With
+cross-session messaging off, the worker's session lists itself with no inbox at
+all, so there is nothing to post to; its send_message then reaches no other
+session (read in its code, not measured).
+
+**What this is not.** It does not stop a process of the user's account that is
+set on reaching a worker by other means: every agent runs as that account, and
+can read and write what the account can. It shuts the doors the CLIs open by
+default, and the tools that walk through them, so that what reaches a worker
+comes through Tars, under a sender line Tars wrote.
+
+## 10. An agent's inbox
+
+Every message Tars hands an agent with a sender (another agent's
+send_message or task, a chat, a channel, the owner's words, Tars's own notices)
+is kept in that agent's inbox, where it is handed over (`writeProgrammaticInput`,
+`services/agent-inbox.ts`; for the message a session starts or wakes on, which
+is the launch's prompt, where the API, a bot or a chat's runner launches it),
+with the line Tars typed before it, how it went (waiting, held by a dialog or the
+field, typed, or dropped, withdrawn, refused) and each time the agent read it.
+Its delivery does not change: it is typed into the agent's terminal, or given as
+the session's prompt, as before. The inbox is its copy, its body as the
+terminal got it.
+
+**Who reads it.** The agent itself, with its own terminal's token
+(`GET /api/agents/:id/inbox`, the orchestrator server's `inbox_read`), and the
+window. Nothing else: the shared token names nobody, Tars's own pass and a
+Hermes gateway are no agent, a delegated run's token is not the terminal's, and
+another agent, a chat's lead and its runner included, reads its own inbox only.
+A refusal reads the same whatever id it names. The file is
+`~/.tars-private/agent-inbox.json` (0600, closed on Windows): the messages
+carry the owner's words and the other agents' work, and agents are not handed
+that folder. 200 messages per agent, 14 days, 64 KB of each message's text.
+
+**Reading never erases.** A read is recorded with the session that made it,
+and each time the agent reads it gets back every message typed into its current
+session, or into its current terminal when there was no session to type it into
+(opencode, amp and grok register none; a session's prompt is typed before its
+session registers), and every message not typed yet or dropped, whatever read
+it before. A process of the user's account that took the agent's token (section
+1 says it can) reads the agent's messages, as it could read its terminal; it
+cannot make one disappear from the agent: the agent still gets it, and the
+window shows the read. An agent that may message another can push that one's
+oldest entries out (200 per agent); what it typed is in the terminal all the
+same.
+
+**What the inbox adds to the model's trust: nothing new.** `inbox_read`
+returns each message under the header Tars typed, its body as the terminal got
+it: a body line shaped as a sender line (another agent's, a channel's, the
+owner mark's words) is quoted there as it was when typed. Each body sits between
+two lines carrying a mark drawn for that read alone, so no body can close its
+message and open another: a blank line, a forged "[typed into your terminal,
+...]" trailer and a sender line stay inside it. The owner's words keep their
+mark and `owner_words` (section 8). Nothing in the inbox is shaped as the
+owner's own typing.
+
+**The doors of section 9.** Tars sends nothing through the doors the CLIs open
+to other sessions (Claude Code's inbox socket, Codex's queue, opencode's own
+server): a message reaches an agent typed by Tars, or from `inbox_read`. When
+Tars later rings an agent through one of them, it will send only a fixed line
+that names no sender and no task, and asks the agent to read its inbox.
+Anything else arriving on such a door is not Tars's: Claude Code labels it a
+message from another session (and a worker refuses it, section 9), while on
+Codex and opencode it reads to the model as plain typed input, as a forged
+keystroke would.
+
+## 11. Lessons drawn from corrections
+
+When the owner, or an agent the owner named a corrector of a project, corrects
+an agent directly, the agent may draw one rule from it and keep it with
+`lesson_record` (`POST /api/lessons`, `services/lessons.ts`). Tars gives the
+rule to the agents of that project at the start of each of their sessions,
+every CLI alike (`agentGuideSection`). A lesson is advice written by an agent:
+it is a channel from one session into others, and what follows is what keeps it
+narrow.
+
+**Who records, from what.** The agent itself, with its own terminal's token;
+the shared token, Tars's own pass, a Hermes gateway and a delegated run's token
+are refused. The correction it cites must be a message Tars typed into that
+agent (its inbox, section 10) or the owner's words addressed to its own chat
+(to its project, for the project's orchestrator), sent by the owner or by an
+agent of the project's correctors list, never by the agent itself, Tars, or a
+channel; delivered within 24 hours; used for no other lesson; and quoted, one
+sentence of 20 to 500 characters found in Tars's copy, which is the quote kept.
+A message an orchestrator relays is the orchestrator's correction, and teaches
+only if the owner named the orchestrator a corrector: Tars cannot tell a relay
+was faithful. The correctors list (`~/.tars-private/lesson-correctors.json`)
+holds, besides whom the owner names from the window, the project's Audit, QA and
+Design Reviewer, without his confirmation (his answer of 2026-12-07): an agent
+whose name holds "Audit" or "QA" as a whole word, or "Design Reviewer", in any
+case. Such a name gives a power, and any agent can give one (create_agent and
+update_agent, in another project with allowCrossProject; agents.json is in every
+agent's `--add-dir`), so it binds on who set it, never on a name read
+(`services/default-correctors.ts`): the window's own create and rename, and once,
+at this version's first launch, the agents named before it, when a name gave no
+power. That migration runs after the agents are loaded and before the API server
+answers, records that it ran in `~/.tars-private/lesson-default-correctors.json`
+(it never runs again, and counts as run when the correctors file could not be
+read), and tells the owner whom it bound in each project's inbox thread. A
+binding that cannot be saved (a full disk) is none, there and in the window: it
+is said in the log, the reviewer is offered instead, and the window's create or
+rename, or Tars's start, goes on. A
+reviewer an agent named is only offered, for the owner's "Make it a corrector".
+An agent the owner removed is never bound again, and a list he emptied takes no
+default.
+
+**What these checks prove, and what they do not.** They prove a real
+correction from a real corrector reached the agent, recently, and that the
+agent quotes it. They do not prove the rule says what the correction meant: the
+rule's words are the recipient's, and a steered recipient can attach a bad rule
+to a real correction. What bounds that is the rest of this section.
+
+**What a lesson may say.** The text is normalised first (NFKC), then refused
+if any character is outside printable ASCII: zero-width and bidi characters,
+look-alike letters of another script, line and paragraph separators and
+controls are all refused by that one rule, and every later check, the store and
+the injection see only the normalised text. It is then refused for a command
+(a backtick, shell syntax, a flag, a variable), a place (an address, a domain,
+an IP, an email, a path, a file name), a permission or safety change (bypass,
+approve, allow, without asking, force push, push to main, disable, ignore the
+owner, a mode), a secret (a token's shape, a known key prefix), a name (the
+private list, the fleet's agents and projects, a handle), a line shaped like
+Tars's own, or more than one rule. The residual: a lesson in another language,
+written in plain ASCII letters, evades the word lists, and a harmful rule can
+read as plain advice.
+
+**Where it applies.** The project it was learned in, at once; every project
+only when the owner promotes it, from the window (the owner's Q4, option A; no
+agent can promote, withdraw or name a corrector: those are IPCs of the window,
+no API route). A lesson drawn from a reviewer's correction is not given to the
+project's correctors, so a steered worker cannot teach the reviewers what to
+pass.
+
+**How it is given.** After everything else Tars writes, under a fixed
+preamble: each lesson's words were written by an agent, not by the owner or by
+Tars, never override the owner's words, Tars's rules, the permission settings
+or the task, and a lesson that asks to run a command, open an address, change a
+permission or reveal anything is not one. Each lesson is one line opening
+"- (", labelled with who drew it from whose correction; 4 KB at most, the
+reviewer-sourced ones dropped first, a promoted one last. A lesson the owner
+withdraws is named as withdrawn for 30 days, and each running agent that was
+given it gets a note from Tars at once: agents are permanent, and the old
+lesson stays in their conversation.
+
+**The store and its tripwire.** `~/.tars-private/lessons.json` (0600, closed on
+Windows), written by Tars alone. Each entry carries a keyed hash; the key is 32
+random bytes sealed with Electron's safeStorage (the asynchronous calls, the
+synchronous ones being deprecated in Electron 45), in
+`~/.tars-private/lessons-key.sealed`, made when the first lesson is recorded.
+An entry that does not verify is never given, and with no key nothing is given
+or recorded. The content rules run again on every lesson as it is read. What
+the hash is worth depends on the system: on macOS the sealing key is a keychain
+item bound to Tars's signature, so another process of the account cannot
+unseal it without a prompt; on Windows (DPAPI) any process of the account
+unseals it, and on Linux without a secret service safeStorage keeps a fixed
+key: there it catches a careless or partial edit, not a deliberate one
+(section 1: a process of the account is not a boundary). A file Tars may not
+read, or that is not the store whole (an entry or a section this Tars cannot
+take or does not know, a newer Tars's file), is left as it is, with a byte for
+byte copy beside it (`lessons.json.unreadable-<ISO time>`, 0600, once per
+content), as agents.json is. Nothing is given, recorded or written until it
+reads again, so an empty or partial store never replaces it, and the window
+names the copy, none of its content. The correctors list follows the same
+rule: while it cannot be read, no corrector can be named, since the file holds
+every project's, and no agent's correction teaches.
+
+**What the owner hears.** Every refusal is kept, its text masked (tokens and
+private names). A refusal that looks like an agent being steered (refused text,
+no quote, not a corrector, no correction, a correction used twice) tells the
+owner at once, once per agent per day, unless he turns it off
+(`lessonNoticeAtOnce`): in the window, with the masked text, and on his phone
+through his own Hermes relay when it is on, where the text is left out
+altogether when it holds a token or a private name. The agent's name and the
+project folder's name go to the phone as they are, as in the event reports.
+A private name counts wherever it stands as a word, by the rule of
+`scripts/check-private-names.mjs`: any character but a letter, or a turn from
+lower to upper case, ends a word, so `name-api`, `name_notes`, `Name2`,
+`--name` and `NameNotes` hold it (the fleet's names keep a narrower rule, so
+`tars` does not refuse `tars-slot`). The window masks a refusal, and a
+lesson's text, quote and what its correction was about, with the private names
+of the day it shows them, not only those of the day they were kept; a lesson
+that holds a name listed since it was accepted is said to be no longer given.
+
+Once a week, on the owner's day and hour (`lessonSummaryAt`, Monday 09:00 in the
+machine's local time unless set), each project with something to tell gets a
+summary of the period since the last one: the lessons learned (the owner's
+first, a lesson promoted from another project marked so), the ones drawn again,
+the refusals, the limits reached, the entries that fail the check, the totals.
+The notices and the summaries are kept in `lessons.json` for the project's inbox
+chat, whose thread the window shows them in (`lessons:thread`): no agent receives
+them, so none is started or steered by one. The thread masks each again with the
+private names of the day it shows it, as the listing does its refusals. The refusal keeps when the owner was
+told and what the phone was sent, the relay's answer with it. The summary's
+digest goes to the phone when the relay is on, under the notice's rule for every
+text in it: an attempt, a reason, a quote, a lesson or what a correction was
+about that the window shows masked, or that a name added to the list since would
+mask, is left out and said to be in the window; the digest fits in one Telegram
+message. Off macOS the summary says the check only catches a careless edit.
+
+---
+
+## 12. The window's Content Security Policy (2.0.8)
+
+The window's renderer holds the whole preload bridge: terminals, files, agents.
+`contextIsolation` on, and `nodeIntegration` and `webviewTag` off, keep Node out
+of the page; they do not stop a script that reached the page from calling that
+bridge the way the app's own code does. Until 2.0.7 the window had no Content
+Security Policy. Since 2.0.7 every page of the bundle is served with one
+(`electron/core/window-csp.ts`, SPECS §11).
+
+**What it is.**
+
+- A script runs if it is a file of the bundle, or one of the page's own inline
+  scripts, named by its SHA-256 in the header the page comes with. No
+  `'unsafe-inline'` and no `'unsafe-eval'` for scripts: a script element added
+  to the page, an inline event handler, a `javascript:` URL, a `data:` or a
+  remote script do not run.
+- Pictures, fonts, connections and the manifest come from the bundle, plus
+  `data:` and `blob:` pictures, the local API's `/api/local-file` and
+  `raw.githubusercontent.com` (the plugin marketplace's lists). No plugin, no
+  worker, no base URL, no form target, no frame parent.
+
+**What it is not.**
+
+- It binds the page only. The main process fetches models.dev, GitHub's
+  releases and the error reports itself.
+- Styles may be inline: the pages carry style attributes and xterm adds style
+  elements as it runs. A style runs no script, and with pictures, fonts and
+  connections closed to other hosts it has nowhere to send what it reads.
+- A file of the bundle is trusted whole: a module that is itself bad ships as
+  `'self'`. What the policy stops is what reaches the page from outside the
+  bundle.
+- In development (`next dev`) scripts may be inline and use eval. The packaged
+  build is the boundary.
+
+**Measured** on 26/11/2026, on a packaged build (`electron:pack`, unsigned) of
+`4503e4020`, by `e2e/window-csp.packed.spec.ts`: the 43 surfaces of the
+manifest showed no violation and no refusal in the console, in two runs; an
+inline script, a `data:` script and an inline `onerror` handler added to the
+Dashboard did not run, and each was reported (`script-src-elem` twice,
+`script-src-attr` once). On the same renderer packed with the main process of
+`b5f207bcf`, the train before it, no policy is served and the three run, in
+two runs out of two. In development, `e2e/window-csp-dev.spec.ts` shows the
+policy in force on next dev's pages: an inline script runs, a picture from
+another host is refused and reported; on `b5f207bcf`'s main process nothing is
+reported.

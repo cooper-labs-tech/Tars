@@ -33,6 +33,19 @@ contextBridge.exposeInMainWorld('__SENTRY_IPC__', {
   },
 });
 
+/**
+ * The port this Tars's local API listens on, as main hands it to the window (core/window-manager.ts,
+ * windowArguments: `--tars-api-port=<port>`), read here because a sandboxed preload cannot import it. A whole
+ * number from 1 to 65535 or nothing: a window main did not open gets null, never a default port.
+ */
+function apiPortFromArguments(argv: readonly string[]): number | null {
+  const handed = argv.find((argument) => argument.startsWith('--tars-api-port='));
+  const digits = handed?.slice('--tars-api-port='.length) ?? '';
+  if (!/^[1-9][0-9]{0,4}$/.test(digits)) return null;
+  const port = Number(digits);
+  return port <= 65535 ? port : null;
+}
+
 // Expose protected APIs to renderer
 contextBridge.exposeInMainWorld('electronAPI', {
   // PTY terminal management
@@ -122,6 +135,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('agent:wake', id),
     setFirstTask: (params: { id: string; task: string | null }) =>
       ipcRenderer.invoke('agent:set-first-task', params),
+    inbox: (id: string) =>
+      ipcRenderer.invoke('agent:inbox', id),
     resize: (params: { id: string; cols: number; rows: number }) =>
       ipcRenderer.invoke('agent:resize', params),
     setSecondaryProject: (params: { id: string; secondaryProjectPath: string | null }) =>
@@ -640,6 +655,41 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('template:import', payload),
   },
 
+  // The lessons agents draw from their corrections (electron/handlers/lessons-handlers.ts): the owner's acts, window only.
+  lessons: {
+    list: () =>
+      ipcRenderer.invoke('lessons:list'),
+    promote: (id: string) =>
+      ipcRenderer.invoke('lessons:promote', id),
+    withdraw: (id: string) =>
+      ipcRenderer.invoke('lessons:withdraw', id),
+    correctors: (projectPath: string) =>
+      ipcRenderer.invoke('lessons:correctors', projectPath),
+    setCorrectors: (projectPath: string, ids: string[]) =>
+      ipcRenderer.invoke('lessons:correctors:set', projectPath, ids),
+    // What the window shows in a project's inbox chat: the notices of refusals and the weekly summaries.
+    thread: (projectPath: string) =>
+      ipcRenderer.invoke('lessons:thread', projectPath),
+    // A refused lesson that looks like an agent being steered, at once (lessonNoticeAtOnce).
+    onNotice: (callback: (notice: unknown) => void) => {
+      const listener = (_: unknown, notice: unknown) => callback(notice);
+      ipcRenderer.on('lessons:notice', listener);
+      return () => ipcRenderer.removeListener('lessons:notice', listener);
+    },
+    // A project's weekly summary, as it is made.
+    onSummary: (callback: (summary: unknown) => void) => {
+      const listener = (_: unknown, summary: unknown) => callback(summary);
+      ipcRenderer.on('lessons:summary', listener);
+      return () => ipcRenderer.removeListener('lessons:summary', listener);
+    },
+    // A project's thread changed since it was told (the phone's answer came): read it again.
+    onChanged: (callback: (change: unknown) => void) => {
+      const listener = (_: unknown, change: unknown) => callback(change);
+      ipcRenderer.on('lessons:changed', listener);
+      return () => ipcRenderer.removeListener('lessons:changed', listener);
+    },
+  },
+
   // Hermes integration (remote scheduler wiring)
   hermes: {
     getConnectionInfo: () =>
@@ -1108,4 +1158,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Platform info
   platform: process.platform,
+
+  // The port this Tars's local API listens on (null if main did not hand one): a vault note's local picture is
+  // http://127.0.0.1:<apiPort>/api/local-file?path=…, the one API route the window's policy allows as a picture.
+  apiPort: apiPortFromArguments(process.argv),
 });

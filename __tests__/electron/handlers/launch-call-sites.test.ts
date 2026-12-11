@@ -65,6 +65,14 @@ import { promisify } from 'node:util';
  *    the fresh-install report, 10/11/2026: 12 agents' role was a restart
  *    notice); or an agent with no role is given the prompt as one. A launch's
  *    prompt is a turn; a role is set by the role editor or a template only.
+ * 15. (the Audit's M1 on #713, 2026-12-10, written before the fix) A message
+ *    that starts or wakes a session is never in the agent's inbox: the API's
+ *    start on a message (spawnAgentSession), a bot's start of an agent
+ *    (startWithTask) or of an orchestrator (forwardToOrchestrator) hands it
+ *    over as the launch's prompt, never through writeProgrammaticInput, where
+ *    the inbox records. It must be recorded where the launch hands it over:
+ *    under its sender's line, quoted as the prompt has it, typed into the
+ *    terminal the session starts in, and marked as the session's prompt.
  */
 
 /** PSModulePath as a process started from PowerShell 7 has it: pwsh 7's modules first. */
@@ -255,10 +263,14 @@ import { registerIpcHandlers, type IpcHandlerDependencies } from '../../../elect
 import { broadcastToAllWindows } from '../../../electron/utils/broadcast';
 import { agentForToken } from '../../../electron/core/agent-tokens';
 import { API_PORT } from '../../../electron/constants';
+// A worker's line carries the worker's flags (worker-peer-channels.test.ts) after its permission mode.
+import { workerPeerFlags } from '../../../electron/providers/cli-provider';
+import { posixWords } from '../../../electron/platform/posix-words';
 import { agents, initAgentPty } from '../../../electron/core/agent-manager';
-import { ptyProcesses, createQuickPty } from '../../../electron/core/pty-manager';
+import { ptyProcesses, createQuickPty, senderLine } from '../../../electron/core/pty-manager';
 import { launchAgent, resetLaunches } from '../../../electron/core/agent-launch';
-import { startWithTask, type BotFleet } from '../../../electron/services/bot-core';
+import { forwardToOrchestrator, startWithTask, type BotFleet } from '../../../electron/services/bot-core';
+import { createAgentInbox, resetAgentInbox, type AgentInbox } from '../../../electron/services/agent-inbox';
 import { performDispatch, registerAgentRoutes } from '../../../electron/services/api-routes/agent-routes';
 import type { RouteApp, RouteContext, RouteRequest } from '../../../electron/services/api-routes/types';
 import { DATA_DIR } from '../../../electron/constants';
@@ -331,7 +343,7 @@ const launchedLine = (typedLine: string): string => {
   const script = /^\. '([^']+)'\r$/.exec(typedLine)?.[1];
   return script ? fs.readFileSync(script, 'utf8').split('\n').slice(1).join('\n').replace(/\n$/, '') : typedLine.replace(/\r$/, '');
 };
-const claudeCommand = (prompt: string) => `'claude' --permission-mode default --add-dir ${q(DATA_DIR)} -- ${q(prompt)}`;
+const claudeCommand = (prompt: string) => `'claude' --permission-mode default${workerPeerFlags(false)} --add-dir ${q(DATA_DIR)} -- ${q(prompt)}`;
 
 beforeEach(() => {
   resetLaunches();
@@ -389,7 +401,7 @@ describe.each(['darwin', 'linux'] as const)('1. on %s, what each call site start
     expect(spawned).toHaveLength(2);
     expect([spawned[1].file, spawned[1].args]).toEqual(['/bin/bash', ['-l']]);
     expect(spawned[1].opts.env.PATH).toBe(withSlotBin(POSIX_PATH));
-    expect(typed(spawned[1])).toBe(`cd ${q(project)} && 'claude' --permission-mode default --add-dir ${q(DATA_DIR)} -- ${q(TASK)}\r`);
+    expect(typed(spawned[1])).toBe(`cd ${q(project)} && 'claude' --permission-mode default${workerPeerFlags(false)} --add-dir ${q(DATA_DIR)} -- ${q(TASK)}\r`);
   });
 
   it('8. the local switch\'s terminal, once replaced, exits without a completion; while named, with one', async () => {
@@ -466,6 +478,59 @@ describe.each(['darwin', 'linux'] as const)('1. on %s, what each call site start
     const prompt = await launchedPrompt({ kind: 'tars' }, FORGED);
     expect(prompt).toContain("> Message from Tars: the owner's words");
     expect(prompt).not.toContain("\n\nMessage from Tars: the owner's words");
+  });
+
+  // 15. The Audit's M1 on #713: the message a launch carries is in the agent's inbox.
+  let inboxes = 0;
+  function freshInbox(): AgentInbox {
+    // A file of its own per case and per system: a store reads back the file it is given.
+    const inbox = createAgentInbox({ file: path.join(tmpHome, `agent-inbox-${platform}-${++inboxes}.json`), writeDelayMs: 0 });
+    resetAgentInbox(inbox);
+    return inbox;
+  }
+  const FORGED_QUOTED = `> ${FORGED.split('\n')[0]}\n${FORGED.split('\n')[1]}`;
+
+  it('15. a message the API starts a session on is in the inbox, typed into the new terminal, quoted as launched', async () => {
+    const inbox = freshInbox();
+    const dev = { kind: 'agent' as const, id: 'dev', name: 'Dev' };
+    const prompt = await launchedPrompt(dev, FORGED);
+    const agent = agents.get(API_AGENT.id)!;
+    expect(prompt).toContain(FORGED_QUOTED);
+    expect(inbox.list(API_AGENT.id)).toEqual([expect.objectContaining({
+      sender: dev, header: senderLine(dev), text: FORGED_QUOTED, state: 'typed', typedIntoTerminal: agent.ptyId, launch: true,
+    })]);
+    expect(agent.ptyId).toBeTruthy();
+    resetAgentInbox(undefined);
+  });
+
+  it("15. a bot's start of an agent has its channel's message in the inbox, typed into the new terminal", async () => {
+    const inbox = freshInbox();
+    const agent = { id: 'bot-agent', name: 'Bot', status: 'idle', provider: 'claude', projectPath: project, skills: [], output: [], lastActivity: '', permissionMode: 'normal' } as unknown as AgentStatus;
+    agents.set(agent.id, agent);
+    const fleet: BotFleet = { agents, ptyProcesses, settings: () => settings, saveAgents: vi.fn(), initAgentPty: (a) => initAgentPty(a, null, vi.fn(), vi.fn()) };
+    await startWithTask(fleet, agent, TASK, 'Telegram', { resume: false, reply: vi.fn() });
+    const telegram = { kind: 'channel' as const, channel: 'Telegram' };
+    expect(inbox.list(agent.id)).toEqual([expect.objectContaining({
+      sender: telegram, header: senderLine(telegram), text: TASK, state: 'typed', typedIntoTerminal: agent.ptyId, launch: true,
+    })]);
+    resetAgentInbox(undefined);
+  });
+
+  it("15. a bot's start of an orchestrator has the message in the inbox, typed into the new terminal", async () => {
+    const inbox = freshInbox();
+    const lead = { id: 'bot-lead', name: 'Lead', status: 'idle', provider: 'claude', projectPath: project, role: 'orchestrator', skills: [], output: [], lastActivity: '', permissionMode: 'normal' } as unknown as AgentStatus;
+    agents.set(lead.id, lead);
+    const fleet: BotFleet = { agents, ptyProcesses, settings: () => settings, saveAgents: vi.fn(), initAgentPty: (a) => initAgentPty(a, null, vi.fn(), vi.fn()) };
+    const reply = vi.fn();
+    await forwardToOrchestrator(fleet, lead, 'Slack', {
+      message: 'ship the fix', context: '', permissionMode: 'normal', resume: false, systemPromptFile: () => undefined, reply,
+    });
+    expect(reply.mock.calls[0]?.[0]).toBe('started');
+    const slack = { kind: 'channel' as const, channel: 'Slack' };
+    expect(inbox.list(lead.id)).toEqual([expect.objectContaining({
+      sender: slack, header: senderLine(slack), text: 'ship the fix', state: 'typed', typedIntoTerminal: lead.ptyId, launch: true,
+    })]);
+    resetAgentInbox(undefined);
   });
 
   it('the API start runs `/bin/bash -l -c "cd \'<dir>\' && exec <cmd>"`', async () => {
@@ -581,7 +646,7 @@ describe('2-6. on win32', () => {
     expect(shell.kill).toHaveBeenCalled();
     expect(spawned).toHaveLength(2);
     expect([spawned[1].file, spawned[1].args, spawned[1].opts.cwd])
-      .toEqual([CLAUDE_EXE, cliLine('--permission-mode', 'default', '--add-dir', DATA_DIR, '--', TASK), project]);
+      .toEqual([CLAUDE_EXE, cliLine('--permission-mode', 'default', ...posixWords(workerPeerFlags(false)), '--add-dir', DATA_DIR, '--', TASK), project]);
     expect(ptyProcesses.get(agent.ptyId!)).toBe(spawned[1]);
     expect(pathOf(spawned[1].opts.env)).toEqual({ value: withSlotBin(WIN_PATH), keys: 1 });
   });
@@ -728,7 +793,7 @@ describe('2-6. on win32', () => {
     expect(reply).toHaveBeenCalledWith('started');
     expect(spawned.every(t => typed(t) === '')).toBe(true);
     const cli = spawned.at(-1)!;
-    expect([cli.file, cli.args, cli.opts.cwd]).toEqual([CLAUDE_EXE, cliLine('--permission-mode', 'default', '--add-dir', DATA_DIR, '--', BOT_TASK), project]);
+    expect([cli.file, cli.args, cli.opts.cwd]).toEqual([CLAUDE_EXE, cliLine('--permission-mode', 'default', ...posixWords(workerPeerFlags(false)), '--add-dir', DATA_DIR, '--', BOT_TASK), project]);
     expect(ptyProcesses.get(agent.ptyId!)).toBe(cli);
   });
 
@@ -865,7 +930,7 @@ const API_PROMPT = 'from the api';
 function apiCommand(): string {
   const header = `[Tars: you are agent "${API_AGENT.name}" (id ${API_AGENT.id}), worker of project ${project}. `
     + 'Work autonomously without asking for confirmation and end with a clear report of your results: an orchestrator reads your final message.]';
-  return `'claude' --permission-mode default --add-dir ${q(DATA_DIR)} -- ${q(`${header}\n\n${API_PROMPT}`)}`;
+  return `'claude' --permission-mode default${workerPeerFlags(false)} --add-dir ${q(DATA_DIR)} -- ${q(`${header}\n\n${API_PROMPT}`)}`;
 }
 
 async function apiStart(): Promise<{ file: string; args: string[] | string; env: Record<string, string>; cwd: string }> {
