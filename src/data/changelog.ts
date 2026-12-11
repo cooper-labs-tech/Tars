@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'When you answer a question an orchestrator asks you in its terminal, Tars now keeps your answer as your own words, with the question and its options, so that orchestrator can pass it to another one under Tars\'s mark, as it already could with what you send from a chat or Telegram. Tars reads the answer where Claude Code records it, only right after keys you typed into that question from the window, never from what an agent writes. Claude Code agents only.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

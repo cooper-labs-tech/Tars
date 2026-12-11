@@ -459,7 +459,7 @@ export type MessageSender =
    * record of them, never the relaying agent's text. Made by the relay route
    * and nowhere else.
    */
-  | { kind: 'owner-relay'; wordsId: string; at: number; via: 'window' | 'Telegram'; by: { id: string; name?: string };
+  | { kind: 'owner-relay'; wordsId: string; at: number; via: 'window' | 'Telegram' | 'terminal'; by: { id: string; name?: string };
     /** What the words were, in Tars's words (services/owner-words.ts): "an answer to a question", ... */
     about?: string };
 
@@ -738,6 +738,25 @@ export function draftOf(ptyProcess: pty.IPty): Draft {
 }
 
 /**
+ * Who hears of the keys a person types into a dialog: the witness of the owner's answers (services/owner-answers.ts).
+ * Told after the key is written, and never of what Tars types itself.
+ */
+let dialogKeysListener: ((agentId: string, data: string) => void) | null = null;
+
+export function onDialogKeys(listener: ((agentId: string, data: string) => void) | null): void {
+  dialogKeysListener = listener;
+}
+
+function tellDialogKeys(agentId: string | undefined, data: string): void {
+  if (!agentId || !dialogKeysListener) return;
+  try {
+    dialogKeysListener(agentId, data);
+  } catch (err) {
+    console.warn('[pty] the dialog keys listener failed:', err);
+  }
+}
+
+/**
  * A key a person typed into an agent's terminal.
  *
  * Every one of them passes here, which is the only reason the field can be
@@ -759,6 +778,7 @@ export function writeHumanInput(ptyProcess: pty.IPty, data: string): void {
   // not keep the person from answering it (takeField).
   if (dialogOpenIn(ptyProcess, state)) {
     ptyProcess.write(data);
+    tellDialogKeys(state.agentId ?? terminalOwner.get(ptyProcess), data);
     return;
   }
   if (isKeystroke(data)) {

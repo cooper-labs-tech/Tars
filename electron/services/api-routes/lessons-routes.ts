@@ -37,7 +37,7 @@ const fold = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim();
 interface Correction {
   text: string;
   deliveredAt: number;
-  from: { kind: 'owner'; via: 'window' | 'Telegram' } | { kind: 'agent'; id: string; name?: string } | { kind: 'none' };
+  from: { kind: 'owner'; via: 'window' | 'Telegram' | 'terminal' } | { kind: 'agent'; id: string; name?: string } | { kind: 'none' };
   about?: string;
 }
 
