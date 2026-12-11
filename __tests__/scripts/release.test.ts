@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fakeGh, publishedAssets, sha256, type FakeGh, type FakeGhState, type FakeRelease } from './fake-gh';
 import { main, moveToCanonical, Refusal, verifyArtifacts } from '../../scripts/release.mjs';
 import { skipOnWindows } from '../setup/platform-limits';
@@ -40,6 +41,16 @@ import { skipOnWindows } from '../setup/platform-limits';
  * Written before the code of the hardening PR (the Audit's H4 on #591, 09/12):
  * S8. A built app whose fuses or archive integrity differ from what Tars ships is
  *     published, or what differs is not said; or the check is skipped.
+ * Written before the code that publishes the zip's block map (BAC-664, option A, 11/12). electron-updater downloads
+ * a mac update as a difference only when the release carries `<zip>.blockmap`; no release up to 2.0.7 did, so every
+ * update was the whole 249 MB zip:
+ * B1. The build has no block map of the zip, and the release is published without it: every update downloaded whole,
+ *     and nothing said.
+ * B2. The block map published is not the zip's (another build's, the dmg's, or a file that is no block map): the
+ *     updater assembles a file whose sha512 is wrong, throws it away and downloads the whole zip, silently.
+ * B3. The block map is checked and not handed to `gh release create`, so it never reaches GitHub.
+ * B4. GitHub serves a block map with other bytes than the one checked, and the release reads back as good.
+ * B5. The dry run does not say the block map is among what it would publish.
  */
 
 const VERSION = '2.0.1';
@@ -186,6 +197,26 @@ function installElectron(root: string, version: string, { binary = version }: { 
 
 const base64Sha512 = (content: Buffer | string) => createHash('sha512').update(content).digest('base64');
 
+const BLOCKMAP_MODULE = createRequire(import.meta.url).resolve('app-builder-lib/out/targets/blockmap/blockmap');
+const blockMaps = new Map<string, Buffer>();
+/**
+ * The block map electron-builder writes beside a zip of `content`, made by electron-builder's own code: a file's
+ * block map is what a test lays out, never a placeholder the check could not tell from the real one.
+ */
+function blockMapOf(content: string): Buffer {
+  let made = blockMaps.get(content);
+  if (!made) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tars-release-blockmap-'));
+    fs.writeFileSync(path.join(dir, 'in'), content);
+    execFileSync(process.execPath, ['-e', 'require(process.argv[1]).buildBlockMap(process.argv[2], "gzip", process.argv[3])',
+      BLOCKMAP_MODULE, path.join(dir, 'in'), path.join(dir, 'out')], { stdio: 'pipe' });
+    made = fs.readFileSync(path.join(dir, 'out'));
+    fs.rmSync(dir, { recursive: true, force: true });
+    blockMaps.set(content, made);
+  }
+  return made;
+}
+
 /** A build of `version` in `releaseDir`, as electron-builder lays it out. */
 function artifacts(releaseDir: string, version: string, { wrongSha = false } = {}) {
   fs.mkdirSync(path.join(releaseDir, 'mac-arm64', 'Tars.app', 'Contents'), { recursive: true });
@@ -196,7 +227,7 @@ function artifacts(releaseDir: string, version: string, { wrongSha = false } = {
   fs.writeFileSync(path.join(releaseDir, dmg), dmgBytes);
   fs.writeFileSync(path.join(releaseDir, zip), zipBytes);
   fs.writeFileSync(path.join(releaseDir, `${dmg}.blockmap`), 'b');
-  fs.writeFileSync(path.join(releaseDir, `${zip}.blockmap`), 'b');
+  fs.writeFileSync(path.join(releaseDir, `${zip}.blockmap`), blockMapOf(zipBytes));
   fs.writeFileSync(path.join(releaseDir, 'builder-debug.yml'), `debug of ${version}`);
   const zipSha = wrongSha ? base64Sha512('something else') : base64Sha512(zipBytes);
   fs.writeFileSync(path.join(releaseDir, 'latest-mac.yml'), [
@@ -219,10 +250,10 @@ function artifacts(releaseDir: string, version: string, { wrongSha = false } = {
   return { dmg, zip, dmgBytes, zipBytes };
 }
 
-/** GitHub's release of `version` made from exactly its dmg, zip and latest-mac.yml in `releaseDir`. */
+/** GitHub's release of `version` made from exactly its dmg, zip, the zip's block map and latest-mac.yml in `releaseDir`. */
 function releasedFrom(releaseDir: string, version: string): FakeRelease {
   return {
-    assets: [`Tars-${version}-arm64.dmg`, `Tars-${version}-arm64-mac.zip`, 'latest-mac.yml'].map(name => {
+    assets: [`Tars-${version}-arm64.dmg`, `Tars-${version}-arm64-mac.zip`, `Tars-${version}-arm64-mac.zip.blockmap`, 'latest-mac.yml'].map(name => {
       const bytes = fs.readFileSync(path.join(releaseDir, name));
       return { name, size: bytes.length, digest: sha256(bytes) };
     }),
@@ -429,6 +460,8 @@ describe('npm run release --dry-run', { timeout: 30_000 }, () => {
 
     expect(out).toContain('1. checks passed');
     expect(out).toContain('3. artifacts checked');
+    expect(out, 'B1, B2').toContain(`Tars-${VERSION}-arm64-mac.zip.blockmap is the zip's block map`);
+    expect(out, 'B5').toMatch(new RegExp(`5\\. would run gh release create v${VERSION.replace(/\./g, '\\.')} \\S+-arm64\\.dmg \\S+-arm64-mac\\.zip \\S+-arm64-mac\\.zip\\.blockmap \\S+latest-mac\\.yml `));
     expect(out).toContain("- An agent's change, said the way the app says it");
     expect(code).toBe(0);
     expect(inventory(dir, worktree)).toEqual(before);
@@ -607,6 +640,8 @@ describe('npm run release, publishing', { timeout: 30_000 }, () => {
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'BUILD_SIGNING'), 'utf8')), 'S2: the build signs with the identity the preflight chose')
       .toEqual({ CSC_NAME: STUB_HASH, APPLE_KEYCHAIN_PROFILE: 'Tars' });
     const published = gh.state().releases?.[`v${VERSION}`];
+    expect(published?.assets.map(asset => asset.name), 'B3: the zip block map is published, before latest-mac.yml')
+      .toEqual([`Tars-${VERSION}-arm64.dmg`, `Tars-${VERSION}-arm64-mac.zip`, `Tars-${VERSION}-arm64-mac.zip.blockmap`, 'latest-mac.yml']);
     expect(published?.assets).toEqual(releasedFrom(kept, VERSION).assets.map(asset => ({ ...asset, state: 'uploaded' })));
     expect(published?.target).toBe(git(dir, 'rev-parse', 'HEAD').trim());
     expect(published?.notes).toContain("- An agent's change, said the way the app says it");
@@ -660,6 +695,9 @@ describe('npm run release, publishing', { timeout: 30_000 }, () => {
   it.skipIf(noPlutil()).each([
     ['its tag on another commit', { target: 'f'.repeat(40) }, `v${VERSION} points at ${'f'.repeat(40)}, not at the commit built`],
     ['the dmg with other bytes', { digests: { [`Tars-${VERSION}-arm64.dmg`]: sha256('other bytes') } }, `GitHub serves Tars-${VERSION}-arm64.dmg with ${sha256('other bytes')}`],
+    // B4
+    ['the zip block map with other bytes', { digests: { [`Tars-${VERSION}-arm64-mac.zip.blockmap`]: sha256('other bytes') } },
+      `GitHub serves Tars-${VERSION}-arm64-mac.zip.blockmap with ${sha256('other bytes')}`],
     ['another latest-mac.yml', { manifest: `version: ${VERSION}\n` }, 'the latest-mac.yml GitHub serves is not the one checked'],
     ['another release as the latest', { latest: 'v2.0.0' }, `/releases/latest is v2.0.0, not v${VERSION}`],
   ])('stops, once published, on GitHub serving %s, and goes no further', async (_, serve, refusal) => {
@@ -770,7 +808,36 @@ describe('checking a build against its manifest', () => {
   };
 
   it.skipIf(noPlutil())('accepts the build as the harness lays it out, so each refusal below is its own check', async () => {
-    await expect(verifyArtifacts(build(() => {}), VERSION)).resolves.toMatchObject({ yml: expect.stringMatching(/latest-mac\.yml$/) });
+    await expect(verifyArtifacts(build(() => {}), VERSION)).resolves.toMatchObject({
+      yml: expect.stringMatching(/latest-mac\.yml$/),
+      blockmap: expect.stringMatching(new RegExp(`Tars-${VERSION.replace(/\./g, '\\.')}-arm64-mac\\.zip\\.blockmap$`)),
+    });
+  });
+
+  const zipMap = (dir: string) => path.join(dir, `Tars-${VERSION}-arm64-mac.zip.blockmap`);
+
+  it('B1. stops on a build with no block map of the zip: every update would be the whole zip', async () => {
+    const releaseDir = build(dir => fs.rmSync(zipMap(dir)));
+
+    await expect(verifyArtifacts(releaseDir, VERSION))
+      .rejects.toThrow(`Tars-${VERSION}-arm64-mac.zip.blockmap does not exist: every mac update would be downloaded whole`);
+  });
+
+  it.each([
+    ["another build's", () => blockMapOf('zip of an earlier build')],
+    ["the dmg's", () => blockMapOf(`dmg of ${VERSION}`)],
+  ])('B2. stops on a block map that is %s, not the zip\'s', async (_, bytes) => {
+    const releaseDir = build(dir => fs.writeFileSync(zipMap(dir), bytes()));
+
+    await expect(verifyArtifacts(releaseDir, VERSION))
+      .rejects.toThrow(`Tars-${VERSION}-arm64-mac.zip.blockmap is not the block map of Tars-${VERSION}-arm64-mac.zip`);
+  });
+
+  it('B2. stops on a block map that is no block map at all', async () => {
+    const releaseDir = build(dir => fs.writeFileSync(zipMap(dir), 'b'));
+
+    await expect(verifyArtifacts(releaseDir, VERSION))
+      .rejects.toThrow(`Tars-${VERSION}-arm64-mac.zip.blockmap cannot be read as a block map`);
   });
 
   it('stops on a manifest written for another version', async () => {
