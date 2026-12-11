@@ -1442,6 +1442,35 @@ agent died.
 | waits with `waiting for the machine to stop swapping` | over 16 MB swapped out per 10 s | wait, or end a heavy run of your own |
 | waits with `at most N runs at once` | the ceiling (`heavySlots`) is reached | wait, or raise the ceiling in the settings |
 
+### The machine's alerts, always on
+
+Outside any heavy run too (3.0.0, BAC-643; `electron/services/machine-alerts.ts`): every 30 s, on the slot's shared
+reading (`machineNow`, cached 5 s), the disk, the memory and the swap are set against their levels, and every project's
+orchestrator is told, typed as Tars, **once per level crossed**. Tars stops nothing.
+
+| Signal | Read as | Said under (or over) | Said again only once |
+|---|---|---|---|
+| Disk | GB free on the home folder's volume (`~/.tars`, `~/.claude`, the worktrees); a project on another volume is not watched | 10, 6, 3 GB (the slot's) | back 2 GB above the level |
+| Memory | share free: `memory_pressure -Q` (macOS), `MemAvailable / MemTotal` (Linux), `os.freemem / os.totalmem` (Windows) | 10 %, 5 % | back 5 points above |
+| Swap | growth of the swap used between two passes; unknown on Windows | 1,000 MB a minute (the slot's) | 5 minutes under 250 MB a minute |
+
+- A fall across several levels is one alert, at the lowest. A figure the system could not give is neither an alert
+  nor a recovery. No recovery is told. A machine with no swap (Linux at `SwapTotal 0`) is never said to swap.
+- An orchestrator mid-turn is told at a later pass, while the level is still said; one not running is not told, and
+  never started for it. A deeper alert replaces the one still owed; a level rearmed drops it.
+- Each alert is written to `~/.tars/logs/machine-alerts.log` (moved to `.1` past 256 KB), then whom it reached, whom
+  it did not and why, and what was owed and dropped (its level rearmed, or a deeper alert said).
+- The disk is read off the event loop, one read at a time, given up after 5 s: a home on a network disk whose server
+  is gone no longer blocks the main process (`health/machine.ts`). A caller that comes while the read is on its way
+  (the slot's reading and the health sample) awaits it and gets its figure.
+- The commands are the system's own, by full path (`/usr/bin/vm_stat`, `/usr/sbin/sysctl`, `/usr/bin/memory_pressure`,
+  `/usr/bin/getconf`): an agent's command of the same name earlier on PATH is never read.
+- During a heavy run the slot's own alerts go on as before, naming the run, to its holder.
+- The window does not show them yet (its frame is to be drawn); `machineAlertsStatus()` holds the present state and
+  the day's alerts with whom each reached.
+- Tests: `DOROTHY_MACHINE_ALERTS_EVERY_MS` and `DOROTHY_E2E_MACHINE_FILE` (the figures from a JSON file), under
+  `DOROTHY_E2E` only, the file never in a packaged build (`e2e/machine-alerts.spec.ts`).
+
 ---
 
 ## Orchestration: the cross-project guard

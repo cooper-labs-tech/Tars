@@ -104,7 +104,11 @@ function floors(): SlotStatus['floors'] {
   return { diskGb: Number(s.heavySlotMinDiskGb ?? 15), memFreePct: Number(s.heavySlotMinFreeMemPct ?? 20) };
 }
 
-async function machineNow(): Promise<SlotMachine> {
+/**
+ * The machine as last read, again at most every 5 s: the slot's admissions and alerts, and the machine's alerts that
+ * are always on (services/machine-alerts.ts), read the same figures and never run the commands twice over.
+ */
+export async function machineNow(): Promise<NonNullable<SlotStatus['machine']>> {
   const now = Date.now();
   if (lastMachine && now - Date.parse(lastMachine.at) < MACHINE_EVERY_MS) return lastMachine;
   const m = await readMachine({ previous: previousSwap, now });

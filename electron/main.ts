@@ -175,7 +175,8 @@ import { migrateLocalTasks, setKanbanAgentDirectory } from './services/kanban-bo
 import { hermesKanban, tellAgentAsTars, tellOrchestratorAsTars } from './services/api-routes/kanban-routes';
 import { memoryFolderOwners, startMemoryGuard } from './services/memory-guard';
 import { homedir } from 'os';
-import { giveSlotBackForOwner, startHeavySlot, stopHeavySlot, slotStatus } from './services/heavy-slot-runtime';
+import { giveSlotBackForOwner, machineNow, startHeavySlot, stopHeavySlot, slotStatus } from './services/heavy-slot-runtime';
+import { machineAlertsEveryMs, machineAlertsReader, startMachineAlerts } from './services/machine-alerts';
 import { inboxAgentOf } from './core/chat-inbox';
 import { installSlotShims } from './services/heavy-slot-cli';
 import { startErrorTriage, stopErrorTriage } from './services/error-triage';
@@ -876,6 +877,18 @@ app.whenReady().then(async () => {
     owners: memoryFolderOwners(agents.values()),
     tell: tellOrchestratorAsTars,
   }));
+  // The machine's disk, memory and swap, always watched: every project's orchestrator told once per level crossed,
+  // and Tars stops nothing (services/machine-alerts.ts, 3.0.0). Read from the slot's shared reading.
+  startMachineAlerts(machineAlertsEveryMs(process.env), {
+    read: machineAlertsReader(process.env, app.isPackaged, async () => {
+      const m = await machineNow();
+      return { at: Date.parse(m.at), diskFreeGb: m.diskFreeGb, memFreePct: m.memFreePct, swapUsedMb: m.swapUsedMb };
+    }),
+    projects: () => [...new Set([...agents.values()].map((a) => a.projectPath))],
+    tell: tellOrchestratorAsTars,
+    // Each alert, whom it reached and whom not: ~/.tars/logs/machine-alerts.log, moved to .1 past 256 KB.
+    log: (line) => retentionLog(`[machine-alerts] ${line}`, path.join(DATA_DIR, 'logs', 'machine-alerts.log')),
+  });
   startKeepAwake();
   // The heavy-run slot for the whole machine (services/heavy-slot.ts): its shims in ~/.tars/bin for `tars-slot`, its
   // passes, and the window's read of who holds it and who waits.
