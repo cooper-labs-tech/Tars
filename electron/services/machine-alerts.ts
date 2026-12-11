@@ -145,9 +145,21 @@ export interface MachineAlertsDeps {
   projects: () => string[];
   /** Tars's note to the project's orchestrator (kanban-routes.ts tellOrchestratorAsTars): 'typed', or why not. */
   tell: (projectPath: string, text: string) => Promise<string>;
+  /**
+   * Tars's log (~/.tars/logs/machine-alerts.log in the app): each alert, whom it reached, whom not and why. Until the
+   * window shows them, what an owner can read after a night of alerts nobody heard (the Audit's gate of #883).
+   */
+  log?: (line: string) => void;
 }
 
 type Owed = { project: string; alert: MachineAlert; entry: MachineAlertEntry };
+
+/** An alert as the log names it: `disk under 6 GB`, and with its figure, `(5.5 GB free)`. */
+function logHead(a: MachineAlert): { head: string; figure: string } {
+  if (a.signal === 'disk') return { head: `disk under ${num(a.level)} GB`, figure: `${num(a.value)} GB free` };
+  if (a.signal === 'memory') return { head: `memory under ${num(a.level)} %`, figure: `${Math.round(a.value)} % free` };
+  return { head: `swap over ${perMinute(a.level)}`, figure: perMinute(a.value) };
+}
 
 export function createMachineAlerts(deps: MachineAlertsDeps): { pass(): Promise<void>; status(): MachineAlertsStatus } {
   let state = freshAlertState();
@@ -155,16 +167,32 @@ export function createMachineAlerts(deps: MachineAlertsDeps): { pass(): Promise<
   const onTheWay = new Set<string>();
   const day: MachineAlertEntry[] = [];
   let unreadSaid = false;
+  const log = deps.log ?? ((line: string) => console.log(`[machine-alerts] ${line}`));
+  /** Whom it reached, or why not: on the day's list and in the log. */
+  const said = (o: Owed, outcome: string) => {
+    const to = `${o.project}'s orchestrator`;
+    o.entry.sentTo.push(outcome === 'told' ? to : `${to}: ${outcome}`);
+    log(`${logHead(o.alert).head}: ${to} ${outcome}`);
+  };
+  const drop = (key: string, why: string) => {
+    const o = owed.get(key);
+    if (!o) return;
+    owed.delete(key);
+    // One on its way says its own outcome when it comes back (give).
+    if (!onTheWay.has(key)) said(o, `not told (dropped: ${why})`);
+  };
 
   const give = (key: string, o: Owed) => {
     onTheWay.add(key);
-    const to = `${o.project}'s orchestrator`;
     deps.tell(o.project, o.entry.text).catch(() => 'failed').then(delivery => {
       onTheWay.delete(key);
-      const current = owed.get(key);
-      if (delivery === 'not-now' || delivery === 'failed') return;
-      if (current === o) owed.delete(key);
-      o.entry.sentTo.push(delivery === 'typed' ? to : `${to}: not told (${delivery})`);
+      const still = owed.get(key) === o;
+      if (delivery === 'not-now' || delivery === 'failed') {
+        if (!still) said(o, `not told (${delivery}, then dropped)`);
+        return;
+      }
+      if (still) owed.delete(key);
+      said(o, delivery === 'typed' ? 'told' : `not told (${delivery})`);
     });
   };
 
@@ -184,10 +212,17 @@ export function createMachineAlerts(deps: MachineAlertsDeps): { pass(): Promise<
         for (const alert of step.alerts) {
           const entry: MachineAlertEntry = { at: new Date().toISOString(), ...alert, text: alertText(alert), sentTo: [] };
           day.push(entry);
+          const projects = [...new Set(deps.projects())];
+          const { head, figure } = logHead(alert);
+          log(`${head} (${figure}), owed to ${projects.length ? projects.join(', ') : 'no project'}`);
           // A deeper alert replaces the one still owed of the same signal.
-          for (const project of new Set(deps.projects())) owed.set(`${project}\0${alert.signal}`, { project, alert, entry });
+          for (const project of projects) {
+            const key = `${project}\0${alert.signal}`;
+            drop(key, 'a deeper alert');
+            owed.set(key, { project, alert, entry });
+          }
         }
-        for (const [key, o] of owed) if (!stillSaid(state, o.alert)) owed.delete(key);
+        for (const [key, o] of owed) if (!stillSaid(state, o.alert)) drop(key, 'the level rearmed');
       }
       for (const [key, o] of owed) if (!onTheWay.has(key)) give(key, o);
     },

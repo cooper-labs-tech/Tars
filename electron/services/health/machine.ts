@@ -97,7 +97,7 @@ export function swapOutMbPer10s(previous: SwapOutPoint | undefined, now: SwapOut
 /** Linux's page size, read once (`getconf PAGESIZE`), 4 KB when it cannot be read. */
 let linuxPageBytes: Promise<number> | undefined;
 function pageBytesOnLinux(): Promise<number> {
-  linuxPageBytes ??= run('getconf', ['PAGESIZE']).then(out => (out === null ? null : parsePageSize(out)) ?? 4096);
+  linuxPageBytes ??= run('/usr/bin/getconf', ['PAGESIZE']).then(out => (out === null ? null : parsePageSize(out)) ?? 4096);
   return linuxPageBytes;
 }
 
@@ -167,24 +167,26 @@ function run(file: string, args: string[]): Promise<string | null> {
 
 type Statfs = (path: string) => Promise<{ bavail: number | bigint; bsize: number | bigint }>;
 
-/** A read of the disk still on its way: the next one does not start another (machine-alerts.test.ts A14). */
-let diskReading = false;
+/** The read of the disk on its way, until it settles: every caller meanwhile awaits it (machine-alerts.test.ts A14, A15). */
+let diskRead: Promise<number | null> | undefined;
 const DISK_WAIT_MS = 5_000;
 
 /**
  * Free GB on the home folder's disk, read off the event loop: a home on a network disk whose server is gone blocked
  * statfsSync, so the main process and the window with it (3.0.0, BAC-643). At most one read at a time, so a disk that
- * never answers holds one of libuv's threads, not one more at every pass; given up after `waitMs`, unknown then.
+ * never answers holds one of libuv's threads, not one more at every pass. A caller that comes while it is on its way
+ * (the slot's reading and the health sample) gets its figure; each waits `waitMs` at most, unknown then.
  */
 function diskFreeGb(home: string, statfs: Statfs = fs.promises.statfs, waitMs = DISK_WAIT_MS): Promise<number | null> {
-  if (diskReading) return Promise.resolve(null);
-  diskReading = true;
+  if (!diskRead) {
+    const read = Promise.resolve().then(() => statfs(home))
+      .then(s => tenth((Number(s.bavail) * Number(s.bsize)) / (1024 * MB)), () => null)
+      .finally(() => { if (diskRead === read) diskRead = undefined; });
+    diskRead = read;
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const read = Promise.resolve().then(() => statfs(home))
-    .then(s => tenth((Number(s.bavail) * Number(s.bsize)) / (1024 * MB)), () => null)
-    .finally(() => { diskReading = false; if (timer) clearTimeout(timer); });
   const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), waitMs); timer.unref?.(); });
-  return Promise.race([read, late]);
+  return Promise.race([diskRead, late]).finally(() => clearTimeout(timer));
 }
 
 /** One read of the machine's memory, swap, disk and load. Never throws: a field it could not read is null. */
@@ -203,7 +205,7 @@ export async function readMachine(opts: {
   let swapOutBytes: number | null = null;
   const disk = diskFreeGb(opts.home ?? os.homedir(), opts.statfs, opts.diskWaitMs);
   if (platform === 'darwin') {
-    const [vm, swap, pressure] = await Promise.all([run('vm_stat', []), run('sysctl', ['-n', 'vm.swapusage']), run('memory_pressure', ['-Q'])]);
+    const [vm, swap, pressure] = await Promise.all([run('/usr/bin/vm_stat', []), run('/usr/sbin/sysctl', ['-n', 'vm.swapusage']), run('/usr/bin/memory_pressure', ['-Q'])]);
     const pages = vm === null ? null : parseVmStat(vm);
     memFreeMb = pages?.freeMb ?? null;
     compressedMb = pages?.compressedMb ?? null;

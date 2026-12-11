@@ -1458,8 +1458,13 @@ orchestrator is told, typed as Tars, **once per level crossed**. Tars stops noth
   nor a recovery. No recovery is told. A machine with no swap (Linux at `SwapTotal 0`) is never said to swap.
 - An orchestrator mid-turn is told at a later pass, while the level is still said; one not running is not told, and
   never started for it. A deeper alert replaces the one still owed; a level rearmed drops it.
+- Each alert is written to `~/.tars/logs/machine-alerts.log` (moved to `.1` past 256 KB), then whom it reached, whom
+  it did not and why, and what was owed and dropped (its level rearmed, or a deeper alert said).
 - The disk is read off the event loop, one read at a time, given up after 5 s: a home on a network disk whose server
-  is gone no longer blocks the main process (`health/machine.ts`).
+  is gone no longer blocks the main process (`health/machine.ts`). A caller that comes while the read is on its way
+  (the slot's reading and the health sample) awaits it and gets its figure.
+- The commands are the system's own, by full path (`/usr/bin/vm_stat`, `/usr/sbin/sysctl`, `/usr/bin/memory_pressure`,
+  `/usr/bin/getconf`): an agent's command of the same name earlier on PATH is never read.
 - During a heavy run the slot's own alerts go on as before, naming the run, to its holder.
 - The window does not show them yet (its frame is to be drawn); `machineAlertsStatus()` holds the present state and
   the day's alerts with whom each reached.

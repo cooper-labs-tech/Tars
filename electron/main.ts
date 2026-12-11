@@ -886,6 +886,8 @@ app.whenReady().then(async () => {
     }),
     projects: () => [...new Set([...agents.values()].map((a) => a.projectPath))],
     tell: tellOrchestratorAsTars,
+    // Each alert, whom it reached and whom not: ~/.tars/logs/machine-alerts.log, moved to .1 past 256 KB.
+    log: (line) => retentionLog(`[machine-alerts] ${line}`, path.join(DATA_DIR, 'logs', 'machine-alerts.log')),
   });
   startKeepAwake();
   // The heavy-run slot for the whole machine (services/heavy-slot.ts): its shims in ~/.tars/bin for `tars-slot`, its
