@@ -52,6 +52,20 @@ import { moveTestHome } from '../setup/test-home';
  *     shell word, to the path it was given. A command that is more than one
  *     word, or expands anything, is not taken for a path.
  * 13. A second start rewrites the settings file though nothing changed.
+ * 14. (The Audit's NO-MERGE at 3cbcd8f632.) The hooks folder moves at each
+ *     launch without the user doing anything, and the old one is gone: an
+ *     AppImage mounts at a new /tmp/.mount_Tars<random>, macOS's App
+ *     Translocation runs a downloaded Tars from a new
+ *     .../AppTranslocation/<random>/d/Tars.app, and the app moved to
+ *     Applications leaves its first path behind. A rule that knows an old
+ *     hook only while its folder exists keeps the dead one and adds one more
+ *     per launch, each failing at every prompt. A vanished folder is Tars's by
+ *     the shape of a packaged Tars's path (Tars<anything>.app/Contents/
+ *     Resources/app.asar.unpacked, .mount_Tars<random>/resources/
+ *     app.asar.unpacked, Tars/resources/app.asar.unpacked), never by the
+ *     file name alone: a
+ *     vanished Dorothy, or a user's own scripts/hooks/on-stop.sh, is never
+ *     Tars's.
  */
 
 const onWindows = process.platform === 'win32';
@@ -421,5 +435,111 @@ describe('12: one quoting, read back as one shell word', () => {
     const shared = await import('../../electron/utils/shell-quote');
     const providers = await import('../../electron/providers/cli-provider');
     expect(providers.shellQuote).toBe(shared.shellQuote);
+  });
+});
+
+describe('14: a hooks folder that moved at each launch, the old one gone', () => {
+  /** A packaged Tars's hooks folder at `appRoot` (the folder that holds app.asar.unpacked), with its probes. */
+  function packaged(appRoot: string): string {
+    const parent = path.join(appRoot);
+    const hooks = hooksIn(path.join(parent, 'app.asar.unpacked'));
+    return hooks;
+  }
+  /** Launch Tars from `hooks`, then quit, and the folder goes (an AppImage unmounted, a translocation ended). */
+  async function launchAndVanish(cli: 'claude' | 'gemini', hooks: string, last: boolean) {
+    if (cli === 'claude') await configureClaude(hooks, 'darwin');
+    else await configureGemini(hooks, 'darwin');
+    if (!last) fs.rmSync(path.dirname(path.dirname(hooks)), { recursive: true, force: true });
+  }
+  const userOwnStop = () => {
+    const file = path.join(tmp, `u${n++}`, 'scripts', 'hooks', 'on-stop.sh');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, PROBE, { mode: 0o755 });
+    return file;
+  };
+
+  const SHAPES: Array<[string, (i: number) => string]> = [
+    ['an AppImage mount', i => path.join(tmp, `m${n}-${i}`, `.mount_Tars${'ABC'[i]}x9Q`, 'resources')],
+    ['macOS App Translocation', i => path.join(tmp, `v${n}-${i}`, 'AppTranslocation', `6F1C-${i}`, 'd', 'Tars.app', 'Contents', 'Resources')],
+    ['a sandbox build that moved', i => path.join(tmp, `s${n}-${i}`, 'release', 'mac-arm64', 'Tars Sandbox.app', 'Contents', 'Resources')],
+    ['a Linux package folder', i => path.join(tmp, `o${n}-${i}`, 'opt', 'Tars', 'resources')],
+  ];
+
+  for (const cli of ['claude', 'gemini'] as const) {
+    it.skipIf(onWindows).each(SHAPES)(`${cli}: three launches from %s leave one working hook per event`, async (_shape, at) => {
+      const user = userOwnStop();
+      const userEntry = entry(user, 7);
+      const file = cli === 'claude' ? claudeFile() : geminiFile();
+      const stopType = cli === 'claude' ? 'Stop' : 'AfterAgent';
+      seed(file, { hooks: { [stopType]: [userEntry] } });
+      let hooks = '';
+      for (let i = 0; i < 3; i++) {
+        hooks = packaged(at(i));
+        await launchAndVanish(cli, hooks, i === 2);
+      }
+      const table = read(file).hooks;
+      const files = cli === 'claude' ? CLAUDE_FILES.map(([t, f]) => [t, f]) : GEMINI_FILES.map(([t, f]) => [t, `gemini/${f}`]);
+      for (const [type, rel] of files) {
+        const all = commands(table, type).filter(c => c !== user);
+        expect(all, type).toHaveLength(1);
+        expectRuns(all[0], path.join(hooks, rel));
+      }
+      expect(table[stopType][0]).toEqual(userEntry);
+    });
+  }
+
+  it.skipIf(onWindows)('a translocated launch, then the app moved to Applications: one hook per event', async () => {
+    const translocated = packaged(path.join(tmp, `t${n++}`, 'private', 'var', 'folders', 'xy', 'T', 'AppTranslocation', 'A1B2', 'd', 'Tars.app', 'Contents', 'Resources'));
+    await launchAndVanish('claude', translocated, false);
+    const moved = packaged(path.join(tmp, `a${n++}`, 'Applications', 'Tars.app', 'Contents', 'Resources'));
+    await launchAndVanish('claude', moved, true);
+    const table = read(claudeFile()).hooks;
+    for (const [type, file] of CLAUDE_FILES) {
+      expect(commands(table, type), type).toHaveLength(1);
+      expectRuns(commands(table, type)[0], path.join(moved, file));
+    }
+  });
+
+  it.skipIf(onWindows).each([
+    ['a vanished Dorothy', () => path.join(tmp, `d${n++}`, 'Dorothy.app', 'Contents', 'Resources', 'app.asar.unpacked', 'hooks', 'on-stop.sh')],
+    ['a vanished Dorothy AppImage', () => path.join(tmp, `d${n++}`, '.mount_Dorothy1', 'resources', 'app.asar.unpacked', 'hooks', 'on-stop.sh')],
+    ['a user\'s own scripts/hooks, gone', () => path.join(tmp, `g${n++}`, 'someone', 'scripts', 'hooks', 'on-stop.sh')],
+    ['a vanished Tars-named folder that is not a packaged app', () => path.join(tmp, `g${n++}`, 'Tars', 'hooks', 'on-stop.sh')],
+    ['a Tars.app shape under ~/.claude', () => path.join(home, '.claude', 'Tars.app', 'Contents', 'Resources', 'app.asar.unpacked', 'hooks', 'on-stop.sh')],
+  ])('never takes %s for Tars\'s', async (_what, place) => {
+    const hooks = tarsHooks('Tars Sandbox.app');
+    const theirs = entry(`'${place()}'`, 9);
+    seed(claudeFile(), { hooks: { Stop: [theirs] } });
+    await configureClaude(hooks, 'darwin');
+    const s = read(claudeFile()).hooks;
+    expect(s.Stop[0]).toEqual(theirs);
+    expect(s.Stop).toHaveLength(2);
+  });
+
+  it.each([
+    ['/Volumes/Gone/Applications/Tars.app/Contents/Resources/app.asar.unpacked/hooks/on-stop.sh', true],
+    ['/private/var/folders/x1/T/AppTranslocation/0A1B/d/Tars.app/Contents/Resources/app.asar.unpacked/hooks/on-stop.sh', true],
+    ['/Users/me/Downloads/Tars Sandbox.app/Contents/Resources/app.asar.unpacked/hooks/gemini/on-stop.sh', true],
+    ['/tmp/.mount_TarsQx81/resources/app.asar.unpacked/hooks/on-stop.sh', true],
+    ['/opt/Tars/resources/app.asar.unpacked/hooks/on-stop.sh', true],
+    ['C:\\Users\\Some User\\AppData\\Local\\Programs\\Tars\\resources\\app.asar.unpacked\\hooks\\on-stop.sh', true],
+    ['/Applications/Dorothy.app/Contents/Resources/app.asar.unpacked/hooks/on-stop.sh', false],
+    ['/opt/Other/resources/app.asar.unpacked/hooks/on-stop.sh', false],
+    ['/Users/someone/scripts/hooks/on-stop.sh', false],
+    ['/Users/someone/Tars/hooks/on-stop.sh', false],
+    ['/Users/someone/.claude/Tars.app/Contents/Resources/app.asar.unpacked/hooks/on-stop.sh', false],
+  ])('isTarsHooksFile(%s), its folder gone: %s', async (file, ours) => {
+    const { isTarsHooksFile } = await import('../../electron/utils/hook-command');
+    const rel = file.replace(/\\/g, '/').split('/hooks/')[1];
+    expect(isTarsHooksFile(file, rel, path.join(home, '.claude'), path.join(tmp, 'this-app', 'hooks'))).toBe(ours);
+  });
+
+  it('Windows: an older Tars\'s bare .sh in a vanished Programs\\Tars is replaced by the runner', async () => {
+    const hooks = tarsHooks('Some User');
+    const gone = 'C:\\Users\\Some User\\AppData\\Local\\Programs\\Tars\\resources\\app.asar.unpacked\\hooks\\on-stop.sh';
+    seed(claudeFile(), { hooks: { Stop: [entry(gone, 30)] } });
+    await configureClaude(hooks, 'win32');
+    const runner = path.join(hooks, 'tars-hook.mjs').replace(/\\/g, '/');
+    expect(commands(read(claudeFile()).hooks, 'Stop')).toEqual([`node "${runner}" on-stop`]);
   });
 });
