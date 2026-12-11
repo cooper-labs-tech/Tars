@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { agents } from '../core/agent-manager';
-import { ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
+import { draftOf, ptyProcesses, writeProgrammaticInput } from '../core/pty-manager';
+import { collectDrafts, holdDrafts } from './update-drafts';
 import { cliRunningIn } from '../core/agent-pty';
 import { launchAgent, sessionStarted } from '../core/agent-launch';
 import { transcriptPath, transcriptRoots } from '../utils/resume-session';
@@ -57,6 +58,8 @@ function typeNote(agentId: string, note: string): Promise<boolean> {
 
 export function startRestartRecovery(previous: PreviousRun | null): { flush: () => void; resumed: Promise<ResumeOutcome[]> } {
   // What the last run owed, taken back before anything new is owed.
+  // The unsent lines a quit for an update kept, put back as each agent's session registers (U3).
+  holdDrafts(previous?.drafts ?? []);
   const carried = readCarryOver();
   carryNews(carried.notes);
   carryKanban(carried.kanban);
@@ -120,5 +123,11 @@ export function startRestartRecovery(previous: PreviousRun | null): { flush: () 
  */
 export function endRestartRecovery(handle: { flush: () => void } | null, forUpdate: { to: string | null } | null = null): void {
   handle?.flush();
-  endRun({ forUpdate });
+  // Read before the terminals' exits come in: each agent's field as Tars's model has it (U3).
+  const drafts = forUpdate ? collectDrafts([...agents.keys()], (id) => {
+    const ptyId = agents.get(id)?.ptyId;
+    const terminal = ptyId ? ptyProcesses.get(ptyId) : undefined;
+    return terminal ? draftOf(terminal) : undefined;
+  }) : [];
+  endRun({ forUpdate, drafts });
 }

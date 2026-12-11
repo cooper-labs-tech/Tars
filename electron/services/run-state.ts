@@ -4,6 +4,7 @@ import { privatePath } from '../constants';
 import { processExists } from '../platform/process-exists';
 import { processStartOf } from '../platform/process-start';
 import { writeSecretFileSync } from '../utils/secret-file';
+import type { KeptDraft } from './update-drafts';
 
 /**
  * Whether the last run of Tars ended abruptly, and who was working when it did
@@ -57,6 +58,8 @@ export interface PreviousRun {
    * quitAndInstall): its working agents are resumed all the same, told why (BAC-679). Absent after an abrupt end.
    */
   restartedFor?: { to: string | null };
+  /** With restartedFor only: the unsent lines kept at that quit, put back by services/update-drafts.ts (U3). */
+  drafts?: KeptDraft[];
 }
 
 interface RunRecord {
@@ -71,6 +74,8 @@ interface RunRecord {
   cleanExit: boolean;
   /** Quit to install an update, to this version: the next launch resumes its working agents (BAC-679). */
   endedForUpdate?: { to: string | null };
+  /** The unsent drafts kept at a quit for an update. */
+  drafts?: KeptDraft[];
   resumed: string[];
   working: WorkingRecord[];
 }
@@ -126,6 +131,9 @@ function read(file: string): RunRecord | null {
       cleanExit: parsed.cleanExit === true,
       ...(parsed.endedForUpdate && typeof parsed.endedForUpdate === 'object'
         ? { endedForUpdate: { to: typeof parsed.endedForUpdate.to === 'string' && /^\d{1,3}\.\d{1,3}\.\d{1,4}(?:-[0-9A-Za-z.]{1,20})?$/.test(parsed.endedForUpdate.to) ? parsed.endedForUpdate.to : null } }
+        : {}),
+      ...(Array.isArray(parsed.drafts)
+        ? { drafts: parsed.drafts.filter((d): d is KeptDraft => !!d && typeof d.agentId === 'string' && typeof d.text === 'string' && d.text.length <= 800) }
         : {}),
       resumed: Array.isArray(parsed.resumed) ? parsed.resumed.filter((id): id is string => typeof id === 'string') : [],
       working: Array.isArray(parsed.working)
@@ -184,7 +192,7 @@ export function beginRun(opts: Options = {}): PreviousRun | null {
     working: previous.working,
     resumedAndCrashedAgain: !previous.cleanExit && previous.resumed.length > 0 && previous.lastWriteAt - previous.startedAt < RESUME_LOOP_MS,
     version: previous.appVersion ?? null,
-    ...(previous.cleanExit && previous.endedForUpdate ? { restartedFor: previous.endedForUpdate } : {}),
+    ...(previous.cleanExit && previous.endedForUpdate ? { restartedFor: previous.endedForUpdate, drafts: previous.drafts ?? [] } : {}),
   };
 }
 
@@ -216,9 +224,12 @@ export function recordResumed(ids: string[], opts: Options = {}): void {
  * A clean end: the next launch resumes nobody. Unless it is a quit to install an update (`forUpdate`, set only by the
  * window's Restart through update-checker.ts): then the next launch resumes the agents working now, told why (BAC-679).
  */
-export function endRun(opts: Options & { forUpdate?: { to?: string | null } | null } = {}): void {
+export function endRun(opts: Options & { forUpdate?: { to?: string | null } | null; drafts?: KeptDraft[] } = {}): void {
   if (!current) return;
   current.cleanExit = true;
-  if (opts.forUpdate) current.endedForUpdate = { to: opts.forUpdate.to ?? null };
+  if (opts.forUpdate) {
+    current.endedForUpdate = { to: opts.forUpdate.to ?? null };
+    current.drafts = (opts.drafts ?? []).filter((d) => typeof d?.agentId === 'string' && typeof d.text === 'string');
+  }
   write(opts);
 }
