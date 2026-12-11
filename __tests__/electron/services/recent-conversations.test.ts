@@ -37,6 +37,12 @@
  *     user's: not listed, counted.
  * 17. (B.9) An unreadable file's reason quotes its text: only the line's number and kind.
  * 18. Codex's one-shot runs (`source: exec`) read as conversations: counted, not listed; `vscode` sessions are listed.
+ * And from Tars-Frontend's frames and the Audit's second read (11/12), before the code:
+ * 19. A source that cannot be read (EACCES) is invisible, or fails the whole listing: each source (Claude Code per
+ *     account, codex, pi) is said, read, unreadable with its errno and one sentence, or absent; the rest is listed.
+ *     The window is told each source as it ends (`progress`), and when the reading ended (`readAt`).
+ * 20. An unknown account's conversations cannot be grouped: each carries its organisation uuid.
+ * 21. (the Audit's nit) The parents of homes (`/Users`, `/home`) and `/root` pass the folder's guards.
  * Pi's sessions: to measure first (PLAN.md section 10), their cases come with that measure.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -251,6 +257,10 @@ describe('Claude Code conversations of the last 30 days', () => {
     claudeTranscript(plain, `${ID(1).slice(0, -1)}b`);
     const byId = Object.fromEntries((await listRecentConversations(opts)).conversations.map(c => [c.id, c]));
     for (const [n] of cases) expect(byId[ID(n)]?.folderIssue, `case ${n}`).toEqual(expect.any(String));
+    // 21. The parents of homes.
+    for (const [n, cwd] of [[11, '/Users'], [12, '/home'], [13, '/root']] as Array<[number, string]>) claudeTranscript(cwd, ID(n));
+    const again = Object.fromEntries((await listRecentConversations(opts)).conversations.map(c => [c.id, c]));
+    for (const n of [11, 12, 13]) expect(again[ID(n)]?.folderIssue, `case ${n}`).toEqual(expect.any(String));
     expect(byId[`${ID(1).slice(0, -1)}b`].folderIssue).toBeNull();
   });
 
@@ -351,5 +361,39 @@ describe('codex conversations of the last 30 days', () => {
     const [c] = (await listRecentConversations(opts)).conversations;
     expect(c).toMatchObject({ provider: 'codex', id: ID(1), unreadable: expect.stringMatching(/line 1/) });
     expect(JSON.stringify(c)).not.toContain(SECRET);
+  });
+});
+
+describe('the sources read (Tars-Frontend\'s frames)', () => {
+  it('19. each source said: read with its count, absent, or unreadable with its errno, and the rest listed', async () => {
+    claudeTranscript(folder('a'), ID(1));
+    const progress: Array<{ key: string; state: string; count: number }> = [];
+    const r = await listRecentConversations({ ...opts, piDir: path.join(home, '.pi', 'agent', 'sessions'), onProgress: e => progress.push(e) });
+    const byKey = Object.fromEntries(r.sources.map(x => [x.key, x]));
+    expect(byKey['claude:default']).toMatchObject({ state: 'read', count: 1, label: expect.stringContaining('Claude Code') });
+    expect(byKey.codex).toMatchObject({ state: 'read', count: 0 });
+    expect(byKey.pi).toMatchObject({ state: 'absent', count: 0 });
+    expect(Date.parse(r.readAt)).toBe(NOW);
+    expect(progress.filter(e => e.state !== 'reading').map(e => e.key).sort()).toEqual(['claude:default', 'codex', 'pi']);
+    expect(progress.find(e => e.key === 'claude:default' && e.state === 'read')?.count).toBe(1);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('19. a source that cannot be read: unreadable, its errno and one sentence, the others listed', async () => {
+    claudeTranscript(folder('a'), ID(1));
+    codexRollout(folder('svc'), ID(2));
+    fs.chmodSync(path.join(codexHome, 'sessions'), 0o000);
+    try {
+      const r = await listRecentConversations(opts);
+      expect(r.sources.find(x => x.key === 'codex')).toMatchObject({ state: 'unreadable', code: 'EACCES', error: expect.stringMatching(/^[^\n]+\.$/) });
+      expect(r.conversations.map(c => c.id)).toEqual([ID(1)]);
+    } finally {
+      fs.chmodSync(path.join(codexHome, 'sessions'), 0o700);
+    }
+  });
+
+  it('20. an unknown account\'s conversations carry their organisation', async () => {
+    claudeTranscript(folder('a'), ID(1), { owner: ORG_TWO });
+    const [c] = (await listRecentConversations(opts)).conversations;
+    expect(c).toMatchObject({ account: 'unknown', organization: ORG_TWO });
   });
 });
