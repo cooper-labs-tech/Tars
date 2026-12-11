@@ -253,7 +253,7 @@ describe('a command ended by the quit or its timeout may end itself first (the A
 });
 
 describe('the quit waits no longer than the commands it ends (QA on 0b06f80969)', () => {
-  it('10. a command that ends at once on SIGTERM does not hold the quit for the grace', async () => {
+  it.skipIf(skipOnWindows(SIGNALS_REASON))('10. a command that ends at once on SIGTERM does not hold the quit for the grace', async () => {
     const { probe, held } = await fresh();
     const { script, dir } = standIn();
     try {
