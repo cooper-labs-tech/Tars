@@ -457,6 +457,14 @@ describe('update-checker', () => {
       expect(marked).toEqual({ to: '2.0.9' });
     });
 
+    it('marks nothing when no version was downloaded: electron-updater then neither quits nor throws', () => {
+      initAutoUpdater(() => null);
+      getEventHandler('update-downloaded')?.({});
+      mockAutoUpdater.quitAndInstall.mockImplementationOnce(() => undefined);
+      quitAndInstall();
+      expect(quittingForUpdate()).toBeNull();
+    });
+
     it('takes the mark back when the hand-over is refused, so a later plain quit resumes nobody', () => {
       initAutoUpdater(() => null);
       getEventHandler('update-downloaded')?.({ version: '2.0.9' });
