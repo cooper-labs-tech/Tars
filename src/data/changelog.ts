@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Tars\'s hooks and Claude Code\'s status line now run when Tars, or your home folder, is in a folder whose name holds a space, such as "Tars Sandbox.app": every prompt and every tool of a Claude agent printed "hook failed" with "No such file or directory", and Gemini\'s hooks and the status line failed the same way. A hook of your own with the same file name as one of Tars\'s is no longer taken for Tars\'s and repointed.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',

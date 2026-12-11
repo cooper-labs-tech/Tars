@@ -3,7 +3,8 @@ import * as path from 'path';
 import * as os from 'os';
 import { DATA_DIR_SHELL, dataPath } from '../constants';
 import { updateSharedJsonSync } from './shared-file';
-import { usesNodeHooks, nodeHookCommand, parseNodeHookCommand, isTarsHooksFile } from './hook-command';
+import { usesNodeHooks, nodeHookCommand, parseNodeHookCommand, isTarsHooksFile, shHookCommand } from './hook-command';
+import { shellWord } from './shell-quote';
 import { getHooksPath } from './hooks-path';
 import { unlinkRetryingSync } from '../platform/rename-replacing';
 
@@ -380,11 +381,20 @@ function isTarsNodeStatusLine(command: unknown, hooksDir: string): boolean {
 }
 
 /**
+ * The status line Tars wrote on darwin and linux: statusline.sh in its data
+ * folder, as one shell word (since 2.0.8: Claude Code runs it with /bin/sh -c,
+ * which cut a HOME with a space), or bare as every Tars wrote it before.
+ */
+function isTarsShStatusLine(command: unknown): boolean {
+  return typeof command === 'string' && (command === SCRIPT_PATH || shellWord(command) === SCRIPT_PATH);
+}
+
+/**
  * Enable the statusline: install script + add config to Claude settings.json
  */
 export function enableStatusLine({ platform = process.platform, hooksDir }: StatusLineOptions = {}): void {
   const nodeForm = usesNodeHooks(platform);
-  const command = nodeForm ? nodeStatusLineCommand(hooksDir ?? getHooksPath()) : SCRIPT_PATH;
+  const command = nodeForm ? nodeStatusLineCommand(hooksDir ?? getHooksPath()) : shHookCommand(SCRIPT_PATH);
   if (!nodeForm) installScript();
 
   updateClaudeSettings(settings => ({
@@ -411,7 +421,7 @@ export function disableStatusLine({ platform = process.platform, hooksDir }: Sta
     const configured = settings.statusLine as { command?: unknown } | undefined;
     const isOurs = !!configured
       && typeof configured === 'object'
-      && (configured.command === SCRIPT_PATH
+      && (isTarsShStatusLine(configured.command)
         || (usesNodeHooks(platform) && isTarsNodeStatusLine(configured.command, hooksDir ?? getHooksPath())));
     if (!isOurs) return undefined;
     const withoutOurs = { ...settings };

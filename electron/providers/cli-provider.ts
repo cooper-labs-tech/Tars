@@ -1,5 +1,6 @@
 import type { AgentProvider, AppSettings, AgentPermissionMode, AgentEffort } from '../types';
 import { loadSettingsWithSecrets } from '../services/settings-secrets';
+import { shellQuote } from '../utils/shell-quote';
 
 /**
  * Synchronously read the persisted app settings. Providers use this in
@@ -280,19 +281,8 @@ export function promptOperand(prompt: string | undefined): string {
   return ` -- ${shellQuote(prompt)}`;
 }
 
-/**
- * A value as one POSIX shell word: wrapped in single quotes, each `'` in it
- * written `'\''`. Inside single quotes nothing is special, so spaces, `$`,
- * backticks and line breaks reach the program as they are.
- *
- * Every folder a command hands its CLI (`--add-dir`, `--include-directories`)
- * goes through this. They used to be written `'${DATA_DIR}'`, and DATA_DIR carries the home folder's own name:
- * a home such as `/Users/o'neil` closed the quote early and the command did
- * not run, and a name built to close it could add arguments of its own.
- */
-export function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
+/** A value as one POSIX shell word: utils/shell-quote.ts, the one quoting every command Tars writes shares. */
+export { shellQuote };
 
 /**
  * Whether orchestrator mode is enforced for a binary, or only asked for.

@@ -35,10 +35,10 @@ vi.mock('../../../electron/constants', async (importOriginal) => {
 
 const SETTINGS = path.join(tmpHome, '.claude', 'settings.json');
 const OUR_SCRIPT = path.join(tmpData, 'statusline.sh');
-/** What turning it on points the entry at: the script above, or on win32 the Node status line. */
+/** What turning it on points the entry at: the script above as one shell word (2.0.8), or on win32 the Node status line. */
 const OUR_COMMAND = process.platform === 'win32'
   ? `node "${path.join(process.cwd(), 'hooks', 'statusline.mjs').replace(/\\/g, '/')}"`
-  : OUR_SCRIPT;
+  : `'${OUR_SCRIPT}'`;
 
 /** The shape of the real file: the key under test, and the nine around it. */
 function settingsWith(statusLine: unknown): Record<string, unknown> {
