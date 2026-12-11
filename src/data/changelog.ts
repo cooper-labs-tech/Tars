@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'Deleting an agent or a chat now keeps its worktree whenever something else still uses it: another agent or chat working in it or in a folder inside it, or a project of your list that is that folder or inside it, even one added through a link. Until now only another agent in the very same folder kept it, and the rest lost their files. Tars says who uses it, and checks again right before deleting.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
