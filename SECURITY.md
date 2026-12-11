@@ -1245,9 +1245,16 @@ recorded as the owner's words, `via terminal`, with the question and its
 options as the asker wrote them, who asked and when. Two sources, one of them
 out of every agent's reach:
 
-- the witness: keys the window typed into that terminal while its CLI showed a
-  dialog (`writeHumanInput`, the one path a person's keys take, from the
-  renderer; Tars's own messages never take it). Only an Enter counts: the
+- the witness: keys the window typed into that terminal while its CLI showed
+  AskUserQuestion's own dialog, and no other (`writeHumanInput`, the one path a
+  person's keys take, from the renderer; Tars's own messages never take it).
+  That dialog is its footer "Enter to select · ↑/↓ to navigate · Esc to
+  cancel" in the screen's last rows, with no permission's "Tab to amend" and
+  no held-message dialog there, no wait the hook reported for anything but a
+  question, and no permission question held in Tars's window. Until the
+  Audit's gate of #884 (M1) any dialog counted, and an agent could plant a
+  question in the transcript, wait for the owner's Enter on a permission or a
+  plan, and append a forged answer. Only an Enter counts: the
   first notes the transcript's size and inode, and each keeps a window of 5 s
   open. An arrow opens nothing: a forged answer written while the owner
   thinks over a moved selection would otherwise be the window's only one;
@@ -1261,8 +1268,14 @@ AskUserQuestion result was written after the offset, in the current session,
 to a question asked before the offset and never answered before it, naming the
 questions that were asked, in a file that neither shrank nor changed inode,
 and the dialog was seen gone after the last Enter (an Enter that only moves
-to the next part of a question leaves it showing). Anything else records
-nothing, and Tars's log says why. A forgery written before the owner's Enter
+to the next part of a question leaves it showing). Two bindings more, from the
+same gate: each question answered was on the screen at one of the owner's
+Enters (its first 200 characters, spaces aside, since claude wraps long
+lines), and so was each option chosen; and any other words, an "Other" answer
+or a note, are words the window typed into that dialog. Entries of a
+sub-agent (`isSidechain`) are not the session's. Anything else records
+nothing, and Tars's log says why. The question's time in the record is the
+one claude wrote in the transcript, which its writer chooses. A forgery written before the owner's Enter
 is then before its offset, and the owner's real answer is refused with it:
 the answer is lost, never the forgery recorded.
 
@@ -1276,8 +1289,13 @@ within a second of the owner's key, replacing the CLI's line at the same length
 on the same inode; the same program after an Enter that moves to the next
 part of a question, if it also clears the dialog from the screen (by writing
 to the terminal's device) and posts the end of the wait with the agent's
-token; and an agent that drives the screen (computer use, a keystroke script
-with Tars's accessibility permission), which types as the window does. And the words of a chosen option are the asker's: only the choice
+token; a process of the account that writes to the orchestrator's terminal
+device (`/dev/ttys*` is writable by its owner) and draws a fake AskUserQuestion
+dialog there, with a question planted in the transcript to match: the owner
+who presses Enter on it chooses an option they saw, and the words of any
+"Other" answer are still their own keys; and an agent that drives the screen
+(computer use, a keystroke script with Tars's accessibility permission), which
+types as the window does. And the words of a chosen option are the asker's: only the choice
 is the owner's, which is why the record keeps the options as written. codex,
 gemini, agy, Qwen Code, pi, opencode, amp and grok are not supported: their
 question tools, where their answers are written and their dialogs were not

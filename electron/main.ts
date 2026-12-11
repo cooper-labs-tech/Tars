@@ -74,10 +74,10 @@ import {
   writeProgrammaticInput,
   onDialogKeys,
 } from './core/pty-manager';
-import { createOwnerAnswers, transcriptFileOf } from './services/owner-answers';
+import { askDialogOnly, createOwnerAnswers, transcriptFileOf } from './services/owner-answers';
 import { ownerWords } from './services/owner-words';
 import { accountDir } from './services/claude-accounts/registry';
-import { dialogShown } from './core/agent-launch';
+import { dialogOpen, dialogShown } from './core/agent-launch';
 import { agentInbox } from './services/agent-inbox';
 import { inboxRecorder } from './services/agent-inbox-recorder';
 import { deliverLessonNotice, ensureLessonsKey, flushLessons, setLessonNotifier, startLessonSummaries, type LessonDeliveryDeps } from './services/lessons-runtime';
@@ -166,7 +166,7 @@ import { codexKeyConfig } from './services/cli-keys';
 import { getProvider } from './providers';
 import { scheduleTick } from './utils/agents-tick';
 import { terminalTokenOf } from './core/agent-tokens';
-import { codexDialogOnScreen } from './core/terminal-mirror';
+import { askQuestionOnScreen, codexDialogOnScreen, screenText } from './core/terminal-mirror';
 import { startSleepWatch, stopSleepWatch } from './services/agent-sleep';
 import { startStatusWatch, stopStatusWatch } from './services/status-truth';
 import { startBornWatch, stopBornWatch } from './services/born-watch';
@@ -1053,6 +1053,20 @@ app.whenReady().then(async () => {
     dialogShows: (agentId) => {
       const agent = agents.get(agentId);
       return !!agent && dialogShown(agent, agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined);
+    },
+    // AskUserQuestion's own dialog, and no other: a key in a permission's or a plan's binds no answer (the Audit's M1 on #884).
+    askDialogShows: (agentId) => {
+      const agent = agents.get(agentId);
+      if (!agent) return false;
+      return askDialogOnly({
+        askFooterOnScreen: askQuestionOnScreen(agent.ptyId ? ptyProcesses.get(agent.ptyId) : undefined),
+        hookWait: dialogOpen(agent) ? (agent.waitingOn?.kind === 'question' ? 'question' : 'permission') : undefined,
+        heldInTars: !!agent.permissionAsk,
+      });
+    },
+    screenText: (agentId) => {
+      const agent = agents.get(agentId);
+      return agent?.ptyId ? screenText(ptyProcesses.get(agent.ptyId)) : undefined;
     },
   });
   onDialogKeys((agentId, data) => ownerAnswers.dialogKeys(agentId, data));

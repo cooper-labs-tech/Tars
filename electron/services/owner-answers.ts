@@ -9,12 +9,16 @@
  * - the content: the transcript claude writes for the agent's current session, read by Tars at the path it computes
  *   itself, never a hook's body (posted with the agent's own token, which the model holds: SECURITY.md §3).
  *
- * The first Enter typed into the dialog notes the transcript's size and inode; each Enter keeps the window open
- * ANSWER_WINDOW_MS more. When it closes, Tars records the answer only if exactly one AskUserQuestion result was written
- * after that offset, to a question asked before it and never answered before, in the same session, on the same file,
- * never shorter, and the dialog was seen gone after the last Enter. Anything else records nothing and says why in the
- * log. What this does not prove is in SECURITY.md: on one account, a program
- * of the agent's can rewrite the file in place, and an agent that drives the screen types as the window does.
+ * Only keys typed while AskUserQuestion's own dialog shows count (its footer on the screen, no permission or other
+ * wait beside it: askDialogOnly). The first Enter notes the transcript's size and inode; each Enter keeps the window
+ * open ANSWER_WINDOW_MS more and keeps a copy of the screen as it was. When it closes, Tars records the answer only if
+ * exactly one AskUserQuestion result was written after that offset, to a question asked before it and never answered
+ * before, in the same session (sub-agents' entries aside), on the same file, never shorter; the dialog was seen gone
+ * after the last Enter; each question answered, and each option chosen, was on one of those screens; and any other
+ * words (an "Other" answer, a note) are words the window typed into that dialog. Anything else records nothing and
+ * says why in the log (the Audit's M1 on #884 bound the answer to that question and to the owner's keys). What this
+ * does not prove is in SECURITY.md §8: on one account, a program of the agent's can rewrite the file in place or draw
+ * a dialog on the terminal, and an agent that drives the screen types as the window does.
  *
  * Claude's binary only (claude, and the API-key providers that run it): no other CLI's question tool was measured.
  */
@@ -84,7 +88,7 @@ function blocksOf(entry: Entry): Block[] {
 function asksIn(entries: Entry[], sessionId: string): Array<{ id: string; entry: Entry; input: AskInput }> {
   const out: Array<{ id: string; entry: Entry; input: AskInput }> = [];
   for (const entry of entries) {
-    if (entry.type !== 'assistant' || entry.sessionId !== sessionId) continue;
+    if (entry.type !== 'assistant' || entry.sessionId !== sessionId || entry.isSidechain === true) continue;
     for (const b of blocksOf(entry)) {
       if (b.type === 'tool_use' && b.name === 'AskUserQuestion' && typeof b.id === 'string') {
         out.push({ id: b.id, entry, input: (b.input ?? {}) as AskInput });
@@ -98,7 +102,7 @@ function asksIn(entries: Entry[], sessionId: string): Array<{ id: string; entry:
 function resultsIn(entries: Entry[], sessionId: string): Array<{ id: string; result?: AskResult }> {
   const out: Array<{ id: string; result?: AskResult }> = [];
   for (const entry of entries) {
-    if (entry.type !== 'user' || entry.sessionId !== sessionId) continue;
+    if (entry.type !== 'user' || entry.sessionId !== sessionId || entry.isSidechain === true) continue;
     const result = entry.toolUseResult && typeof entry.toolUseResult === 'object' ? entry.toolUseResult as AskResult : undefined;
     for (const b of blocksOf(entry)) {
       if (b.type === 'tool_result' && typeof b.tool_use_id === 'string') out.push({ id: b.tool_use_id, result });
@@ -201,6 +205,57 @@ function questionText(a: AnsweredQuestion): string {
   return a.options.length ? `${a.question} [options: ${a.options.join(' / ')}]` : a.question;
 }
 
+/**
+ * Whether the dialog on screen is AskUserQuestion's and no other: its footer drawn (core/terminal-mirror.ts
+ * askQuestionOnScreen), no wait the hook reported for anything but a question (a permission, a plan), and no
+ * permission question held in Tars's window.
+ */
+export function askDialogOnly(seen: { askFooterOnScreen: boolean; hookWait?: 'question' | 'permission'; heldInTars?: boolean }): boolean {
+  return seen.askFooterOnScreen && seen.hookWait !== 'permission' && !seen.heldInTars;
+}
+
+/** The text a dialog key adds to what the window typed: printable characters, a paste's content, Backspace applied. */
+function typedInto(typed: string, data: string): string {
+  const text = data
+    .replace(/\x1b\[20[01]~/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1bO./g, '')
+    .replace(/\x1b./g, '');
+  let out = typed;
+  for (const ch of text) {
+    if (ch === '\x7f' || ch === '\b') out = out.slice(0, -1);
+    else if (ch === '\r' || ch === '\n' || ch === '\t') out += ' ';
+    else if (ch >= ' ') out += ch;
+  }
+  return out.length > TYPED_MAX ? out.slice(-TYPED_MAX) : out;
+}
+/** The most the window's typing kept for a dialog. */
+const TYPED_MAX = 8_000;
+
+/** Text compared as shown: claude wraps a long line where the terminal ends it, so spaces are not compared. */
+const bare = (text: string) => text.replace(/\s+/g, '');
+/** A long question may not fit the screen whole: its first 200 characters, spaces aside, are compared. */
+const shownOn = (screens: string[], text: string) => {
+  const wanted = bare(text).slice(0, 200);
+  return wanted.length > 0 && screens.some(sc => bare(sc).includes(wanted));
+};
+
+/** Why an answer is not bound to what the owner saw and typed, or null when it is. */
+function unbound(a: AnsweredQuestion, screens: string[], typed: string): string | null {
+  if (!shownOn(screens, a.question)) return 'the question was never on the screen when the owner pressed Enter';
+  const was = bare(typed);
+  const pieces = a.options.includes(a.answer) ? [a.answer] : a.answer.split(', ');
+  for (const piece of pieces) {
+    if (a.options.includes(piece)) {
+      if (!shownOn(screens, piece)) return 'the option chosen was never on the screen';
+    } else if (!bare(piece) || !was.includes(bare(piece))) {
+      return 'the answer holds words the window never typed into the dialog';
+    }
+  }
+  if (a.notes && !was.includes(bare(a.notes))) return 'the note holds words the window never typed into the dialog';
+  return null;
+}
+
 export function createOwnerAnswers(deps: {
   agentOf: (id: string) => AnswerAgent | undefined;
   /** The transcript of the agent's current session, as Tars computes it, or undefined when there is none. */
@@ -208,6 +263,10 @@ export function createOwnerAnswers(deps: {
   record: (words: Omit<OwnerWords, 'id' | 'at'>) => OwnerWords;
   /** Whether the agent's CLI shows a dialog now (core/agent-launch.ts dialogShown). */
   dialogShows: (agentId: string) => boolean;
+  /** Whether that dialog is AskUserQuestion's and no other (askDialogOnly). */
+  askDialogShows: (agentId: string) => boolean;
+  /** The agent's screen as shown now (core/terminal-mirror.ts screenText). */
+  screenText: (agentId: string) => string | undefined;
   log?: (line: string) => void;
   windowMs?: number;
 }) {
@@ -222,15 +281,21 @@ export function createOwnerAnswers(deps: {
     file: string; ino: number; offset: number; sessionId: string;
     /** The dialog was seen gone since the last Enter: the CLI took the answer, rather than moving to the next part. */
     gone: boolean;
+    /** The screen at each Enter: what the owner saw when they answered. */
+    screens: string[];
     timer: ReturnType<typeof setTimeout>; sampler: ReturnType<typeof setInterval>;
   };
   const open = new Map<string, Watch>();
+  /** What the window typed into each agent's AskUserQuestion dialog since its last window closed. */
+  const typed = new Map<string, string>();
 
   function close(agentId: string): void {
     const watch = open.get(agentId);
     open.delete(agentId);
     if (!watch) return;
     clearInterval(watch.sampler);
+    const keys = typed.get(agentId) ?? '';
+    typed.delete(agentId);
     const agent = deps.agentOf(agentId);
     const who = agent?.name || agentId;
     const refuse = (why: string) => log(`[owner-answers] ${who}'s answer not recorded: ${why}`);
@@ -265,6 +330,10 @@ export function createOwnerAnswers(deps: {
     // shows, and an answer written meanwhile is not the owner's.
     if (!watch.gone) return refuse('the dialog still showed after the last Enter');
     for (const a of found.answers) {
+      const why = unbound(a, watch.screens, keys);
+      if (why) return refuse(why);
+    }
+    for (const a of found.answers) {
       deps.record({
         text: a.notes ? `${a.answer}\nNotes: ${a.notes}` : a.answer,
         via: 'terminal',
@@ -284,11 +353,27 @@ export function createOwnerAnswers(deps: {
      * only moves the selection gives a forger the time the owner spends thinking.
      */
     dialogKeys(agentId: string, data: string): void {
+      let ask = false;
+      try {
+        ask = deps.askDialogShows(agentId);
+      } catch {
+        ask = false;
+      }
+      // A permission's, a plan's or a held message's dialog: nothing the owner types there answers a question.
+      if (!ask) return;
+      typed.set(agentId, typedInto(typed.get(agentId) ?? '', data));
       if (!data.includes('\r')) return;
+      let shown = '';
+      try {
+        shown = deps.screenText(agentId) ?? '';
+      } catch {
+        shown = '';
+      }
       const watch = open.get(agentId);
       if (watch) {
         clearTimeout(watch.timer);
         watch.gone = false;
+        watch.screens.push(shown);
         watch.timer = unref(setTimeout(() => close(agentId), windowMs));
         return;
       }
@@ -303,7 +388,7 @@ export function createOwnerAnswers(deps: {
         return;
       }
       const opened: Watch = {
-        file, ino: st.ino, offset: st.size, sessionId: agent.currentSessionId, gone: false,
+        file, ino: st.ino, offset: st.size, sessionId: agent.currentSessionId, gone: false, screens: [shown],
         timer: unref(setTimeout(() => close(agentId), windowMs)),
         sampler: unref(setInterval(() => {
           let shows = true;
