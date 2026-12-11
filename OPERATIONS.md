@@ -155,6 +155,8 @@ then the sandbox opened the live install's profile, and spawned its agents with 
 `CFFIXED_USER_HOME` moves the keychains too, so Claude's sign-in is not shared: on macOS the
 script gives the sandbox a keychain of its own (`~/Tars-sandbox/Library/Keychains/sandbox.keychain-db`,
 an empty password, unlocked at each launch), where you sign in once and which yours never sees.
+With an empty password, any process of your account can read a sign-in made there: sign in to the
+sandbox with a test account, or knowing that.
 
 **One Tars per profile, on every platform** (2.0.3; Windows had it before). A second launch on
 the same profile hands over: the first Tars's window comes forward, and the second ends before it

@@ -25,62 +25,94 @@ import { spawnSync } from 'node:child_process';
  *      be stored ("A default keychain could not be found").
  *  K2. The sandbox's search list holds a keychain of the real home, or more
  *      than the sandbox's own: a sandbox agent reads the owner's secrets.
- *  K3. Something stored in the sandbox lands in the real keychain, or the
- *      real default keychain or search list is changed.
- *  K4. A second launch makes a new keychain, or leaves it locked: the sign-in
- *      made at the first launch is lost or unreadable.
+ *  K3. A security call runs outside the sandbox's environment, or the real
+ *      default keychain or search list is changed.
+ *  K4. A launch makes a new keychain over the one kept, or starts the app
+ *      before the keychain is unlocked: the sign-in is lost, or the claude CLI
+ *      asks macOS for it and a password window opens on the owner's screen.
+ *  K5. The keychain locks after a timeout or on sleep (set-keychain-settings
+ *      given -l, -u or -t, or not run): a window opens later, mid-session.
+ *  K6. The sandbox's domain answers a default keychain outside the sandbox and
+ *      the script replaces that list anyway; or its keychain is not kept as the
+ *      default and the app starts anyway.
+ *  K7. Off macOS, it calls security at all.
+ *
+ * No window, ever (11/12: a first version of this test locked a real keychain
+ * and read it, and macOS opened "security wants to use the keychain 'sandbox'"
+ * on the owner's screen, several times). So K1 to K7 run against a stand-in of
+ * security on the PATH, which records its calls and touches no keychain. One
+ * real check remains, on macOS: a throwaway keychain, never locked, and nothing
+ * stored until the test itself has unlocked it with its password (-p), which
+ * never asks.
  */
 
 const script = path.resolve('scripts', 'sandbox.sh');
 
-/** `security` as the real user sees it: no CFFIXED_USER_HOME, the real home's domain. */
-function realSecurity(...args: string[]) {
-  const env = { ...process.env, HOME: os.userInfo().homedir };
-  delete env.CFFIXED_USER_HOME;
-  return spawnSync('security', args, { env, encoding: 'utf8' });
-}
+type Call = { home: string; cffixed: string; args: string };
 
-/** A stand-in for the app: it reports the keychains it is started with, and stores one item. */
-function fakeApp(root: string): string {
-  const app = path.join(root, 'Probe.app');
-  const bin = path.join(app, 'Contents', 'MacOS', 'Probe');
-  fs.mkdirSync(path.dirname(bin), { recursive: true });
-  fs.writeFileSync(bin, [
+/**
+ * A stand-in for security, uname and the app, in a folder put first on the PATH.
+ * security keeps a default keychain in a file and records every call; the app
+ * records that it started. seededDefault: the domain already answers that
+ * keychain. ignoreSet: it keeps no new default.
+ */
+function stage(uname: string, seededDefault = '', ignoreSet = false) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tars-sandbox-fake-')));
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  const state = path.join(root, 'state');
+  fs.mkdirSync(home);
+  fs.mkdirSync(bin);
+  fs.mkdirSync(state);
+  if (seededDefault) fs.writeFileSync(path.join(state, 'default'), seededDefault);
+  fs.writeFileSync(path.join(bin, 'uname'), `#!/bin/sh\necho ${uname}\n`);
+  fs.writeFileSync(path.join(bin, 'security'), [
     '#!/bin/bash',
-    'out="$HOME/probe-$PROBE_RUN.txt"',
-    '{',
-    '  default="$(security default-keychain -d user 2>&1 | tr -d \'" \')"',
-    '  echo "default=$default"',
-    '  echo "list=$(security list-keychains -d user 2>&1 | tr -d \'" \' | tr \'\\n\' \' \')"',
-    // With no keychain, storing opens macOS\'s "cannot find a keychain" window and waits, and a
-    // locked one asks for its password: only read and store into one there and unlocked.
-    '  info="$(security show-keychain-info "$default" </dev/null 2>&1)" && unlocked=yes || unlocked=no',
-    '  echo "unlocked=$unlocked"',
-    '  echo "settings=${info##*\\" }"',
-    '  case "$default$unlocked" in',
-    '    /*yes)',
-    '      echo "found=$(security find-generic-password -s "$PROBE_SERVICE" -a probe -w 2>&1)"',
-    '      security add-generic-password -U -s "$PROBE_SERVICE" -a probe -w stored >/dev/null 2>&1 && echo "added=yes" || echo "added=no" ;;',
-    '    *) echo "added=no usable keychain" ;;',
-    '  esac',
-    '} > "$out.tmp"',
-    'mv "$out.tmp" "$out"',
+    'state="$FAKE_STATE"',
+    'printf \'%s|%s|%s\\n\' "$HOME" "$CFFIXED_USER_HOME" "$*" >> "$state/calls"',
+    'case "$1" in',
+    '  default-keychain)',
+    '    if [ "$4" = "-s" ]; then [ -n "$FAKE_IGNORE_SET" ] || printf \'%s\' "$5" > "$state/default"; exit 0; fi',
+    '    if [ -s "$state/default" ]; then echo "    \\"$(cat "$state/default")\\""; exit 0; fi',
+    '    echo "security: SecKeychainCopyDomainDefault user: A default keychain could not be found." >&2; exit 1 ;;',
+    '  create-keychain) : > "${@: -1}" ;;',
+    'esac',
+    'exit 0',
     '',
   ].join('\n'));
-  fs.chmodSync(bin, 0o755);
-  return app;
-}
-
-function readProbe(file: string): Record<string, string> {
-  const deadline = Date.now() + 20_000;
-  while (!fs.existsSync(file)) {
-    if (Date.now() > deadline) throw new Error(`the app never wrote ${file}`);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  }
-  return Object.fromEntries(fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => {
-    const at = line.indexOf('=');
-    return [line.slice(0, at), line.slice(at + 1).trim()];
-  }));
+  for (const f of ['uname', 'security']) fs.chmodSync(path.join(bin, f), 0o755);
+  const app = path.join(root, 'Probe.app');
+  const appBin = path.join(app, 'Contents', 'MacOS', 'Probe');
+  fs.mkdirSync(path.dirname(appBin), { recursive: true });
+  fs.writeFileSync(appBin, '#!/bin/bash\nprintf \'%s|%s|APP\\n\' "$HOME" "$CFFIXED_USER_HOME" >> "$FAKE_STATE/calls"\n');
+  fs.chmodSync(appBin, 0o755);
+  const sandbox = path.join(home, 'Tars-sandbox');
+  const launch = () => spawnSync('bash', [script, app], {
+    env: {
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      HOME: home,
+      FAKE_STATE: state,
+      ...(ignoreSet ? { FAKE_IGNORE_SET: '1' } : {}),
+    },
+    encoding: 'utf8',
+  });
+  const calls = (waitForApp: boolean): Call[] => {
+    const file = path.join(state, 'calls');
+    const deadline = Date.now() + 10_000;
+    // The app is started in the background: wait for its line when it is expected.
+    while (waitForApp && !(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('|APP\n'))) {
+      if (Date.now() > deadline) throw new Error('the app never started');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+    if (!fs.existsSync(file)) return [];
+    return fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => {
+      const [h, c, ...rest] = line.split('|');
+      return { home: h, cffixed: c, args: rest.join('|') };
+    });
+  };
+  const reset = () => fs.rmSync(path.join(state, 'calls'), { force: true });
+  const done = () => fs.rmSync(root, { recursive: true, force: true });
+  return { sandbox, keychain: path.join(sandbox, 'Library', 'Keychains', 'sandbox.keychain-db'), launch, calls, reset, done };
 }
 
 describe('scripts/sandbox.sh', () => {
@@ -97,54 +129,130 @@ describe('scripts/sandbox.sh', () => {
     expect(fs.readdirSync(home)).toEqual([]);
   });
 
-  it.skipIf(process.platform !== 'darwin')('K1 to K4. the app starts on the sandbox\'s own keychain, unlocked at each launch, and the real one never sees it', () => {
+  it.skipIf(process.platform === 'win32')('K1 to K5. on macOS, makes the sandbox\'s keychain once, its default and only one, unlocked and set never to lock, before the app starts', () => {
+    const s = stage('Darwin');
+    try {
+      const K = s.keychain;
+      const first = s.launch();
+      expect(first.status, first.stdout + first.stderr).toBe(0);
+      const calls1 = s.calls(true);
+      // K3: every call in the sandbox's environment.
+      for (const c of calls1) expect([c.home, c.cffixed]).toEqual([s.sandbox, s.sandbox]);
+      expect(calls1.map((c) => c.args)).toEqual([
+        'default-keychain -d user',
+        `create-keychain -p  ${K}`,
+        `list-keychains -d user -s ${K}`, // K2: the sandbox's own, alone
+        `default-keychain -d user -s ${K}`, // K1
+        `unlock-keychain -p  ${K}`, // K4
+        `set-keychain-settings ${K}`, // K5: no -l, -u or -t, and only once unlocked
+        'default-keychain -d user',
+        'APP', // K4: last, after the unlock
+      ]);
+      // security keeps the list in Library/Preferences, and silently keeps nothing without it.
+      expect(fs.statSync(path.join(s.sandbox, 'Library', 'Preferences')).isDirectory()).toBe(true);
+
+      s.reset();
+      const second = s.launch();
+      expect(second.status, second.stdout + second.stderr).toBe(0);
+      // K4: the keychain kept is not made anew, and is unlocked again before the app.
+      expect(s.calls(true).map((c) => c.args)).toEqual([
+        `default-keychain -d user`,
+        `list-keychains -d user -s ${K}`,
+        `default-keychain -d user -s ${K}`,
+        `unlock-keychain -p  ${K}`,
+        `set-keychain-settings ${K}`,
+        'default-keychain -d user',
+        'APP',
+      ]);
+    } finally {
+      s.done();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('K6. refuses when the sandbox\'s domain answers a keychain outside it, and when its own is not kept as the default: no list replaced, no app', () => {
+    const outside = stage('Darwin', '/Users/someone/Library/Keychains/login.keychain-db');
+    try {
+      const run = outside.launch();
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('Refused');
+      expect(outside.calls(false).map((c) => c.args)).toEqual(['default-keychain -d user']);
+    } finally {
+      outside.done();
+    }
+    const unkept = stage('Darwin', '', true);
+    try {
+      const run = unkept.launch();
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain('could not be made its default');
+      expect(unkept.calls(false).map((c) => c.args)).not.toContain('APP');
+    } finally {
+      unkept.done();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('K7. off macOS, never calls security', () => {
+    const s = stage('Linux');
+    try {
+      const run = s.launch();
+      expect(run.status, run.stdout + run.stderr).toBe(0);
+      expect(s.calls(true).map((c) => c.args)).toEqual(['APP']);
+    } finally {
+      s.done();
+    }
+  });
+
+  // The one real check: macOS's own security, a throwaway keychain never locked. Nothing reads or
+  // stores a keychain's content until the test has unlocked it with its password (-p, never a
+  // window), and only once it is the sandbox's default (storing with none opens a window too).
+  // The real keychains are never searched (a locked one would ask): only their default and list are
+  // read, before and after, and put back if they moved.
+  it.skipIf(process.platform !== 'darwin')('K1 K2 K3, for real: what the sandbox stores lands in its own keychain, and the real default and list do not move', () => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tars-sandbox-kc-')));
     const home = path.join(root, 'home');
     fs.mkdirSync(home);
     const sandbox = path.join(home, 'Tars-sandbox');
     const keychain = path.join(sandbox, 'Library', 'Keychains', 'sandbox.keychain-db');
-    const app = fakeApp(root);
-    const service = `tars-sandbox-test-${process.pid}-${Date.now()}`;
-    const realDefault = realSecurity('default-keychain', '-d', 'user').stdout;
-    const realList = realSecurity('list-keychains', '-d', 'user').stdout;
+    const app = path.join(root, 'Probe.app');
+    const appBin = path.join(app, 'Contents', 'MacOS', 'Probe');
+    fs.mkdirSync(path.dirname(appBin), { recursive: true });
+    fs.writeFileSync(appBin, '#!/bin/bash\ntouch "$HOME/started"\n');
+    fs.chmodSync(appBin, 0o755);
+    const realEnv: NodeJS.ProcessEnv = { ...process.env, HOME: os.userInfo().homedir };
+    delete realEnv.CFFIXED_USER_HOME;
+    const real = (...args: string[]) => spawnSync('security', args, { env: realEnv, encoding: 'utf8' }).stdout;
+    const asSandbox = (...args: string[]) => spawnSync('security', args, {
+      env: { PATH: process.env.PATH ?? '', HOME: sandbox, CFFIXED_USER_HOME: sandbox }, encoding: 'utf8',
+    });
+    const realDefault = real('default-keychain', '-d', 'user');
+    const realList = real('list-keychains', '-d', 'user');
     try {
-      const launch = (n: number) => {
-        const run = spawnSync('bash', [script, app], {
-          env: { PATH: process.env.PATH ?? '', HOME: home, PROBE_SERVICE: service, PROBE_RUN: String(n) },
-          encoding: 'utf8',
-        });
-        expect(run.status, run.stdout + run.stderr).toBe(0);
-        return readProbe(path.join(sandbox, `probe-${n}.txt`));
-      };
-
-      const first = launch(1);
-      expect(first.default).toBe(keychain); // K1
-      expect(first.unlocked).toBe('yes');
-      expect(first.settings).toBe('no-timeout'); // K4: no lock after a timeout or on sleep
-      expect(first.list).toBe(keychain); // K2: the sandbox's own, alone
-      expect(first.found).not.toBe('stored');
-      expect(first.added).toBe('yes');
-
-      // Between launches: locked, as after a restart of the Mac, and another keychain in the sandbox's list.
-      const asSandbox = (...args: string[]) => spawnSync('security', args, { env: { PATH: process.env.PATH ?? '', HOME: sandbox, CFFIXED_USER_HOME: sandbox } });
-      const intruder = path.join(root, 'intruder.keychain-db');
-      expect(asSandbox('create-keychain', '-p', '', intruder).status).toBe(0);
-      expect(asSandbox('list-keychains', '-d', 'user', '-s', keychain, intruder).status).toBe(0);
-      expect(asSandbox('lock-keychain', keychain).status).toBe(0);
-
-      const second = launch(2);
-      expect(second.default).toBe(keychain);
-      expect(second.list).toBe(keychain); // K2: the intruder is out of it
-      // K4: unlocked again, and kept (a keychain made anew would not hold it).
-      expect(second.unlocked).toBe('yes');
-      expect(second.found).toBe('stored');
-
-      // K3: the real keychains as they were, and blind to what the sandbox stored.
-      expect(realSecurity('find-generic-password', '-s', service).status).not.toBe(0);
-      expect(realSecurity('default-keychain', '-d', 'user').stdout).toBe(realDefault);
-      expect(realSecurity('list-keychains', '-d', 'user').stdout).toBe(realList);
+      const run = spawnSync('bash', [script, app], { env: { PATH: process.env.PATH ?? '', HOME: home }, encoding: 'utf8' });
+      expect(run.status, run.stdout + run.stderr).toBe(0);
+      expect(asSandbox('default-keychain', '-d', 'user').stdout.trim()).toBe(`"${keychain}"`); // K1
+      expect(asSandbox('list-keychains', '-d', 'user').stdout.trim()).toBe(`"${keychain}"`); // K2
+      // Only now, and only after an unlock that cannot ask: store into that keychain, then read back.
+      expect(asSandbox('unlock-keychain', '-p', '', keychain).status).toBe(0);
+      const service = `tars-sandbox-test-${process.pid}-${Date.now()}`;
+      expect(asSandbox('add-generic-password', '-s', service, '-a', 'probe', '-w', 'stored', keychain).status).toBe(0);
+      expect(asSandbox('find-generic-password', '-s', service, '-a', 'probe', '-w', keychain).stdout.trim()).toBe('stored');
     } finally {
+      // The app runs in the background: let it end before its folder goes.
+      const deadline = Date.now() + 10_000;
+      while (!fs.existsSync(path.join(sandbox, 'started')) && Date.now() < deadline) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+      // K3: the real default keychain and list as they were before; put back before failing if not.
+      const nowDefault = real('default-keychain', '-d', 'user');
+      const nowList = real('list-keychains', '-d', 'user');
+      if (nowDefault !== realDefault || nowList !== realList) {
+        const paths = (out: string) => out.split('\n').map((l) => l.trim().replace(/^"|"$/g, '')).filter(Boolean);
+        spawnSync('security', ['list-keychains', '-d', 'user', '-s', ...paths(realList)], { env: realEnv });
+        const before = paths(realDefault)[0];
+        if (before) spawnSync('security', ['default-keychain', '-d', 'user', '-s', before], { env: realEnv });
+      }
       fs.rmSync(root, { recursive: true, force: true });
+      expect(nowDefault).toBe(realDefault);
+      expect(nowList).toBe(realList);
     }
-  }, 60_000);
+  }, 30_000);
 });

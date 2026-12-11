@@ -44,6 +44,14 @@ echo "App          : $APP"
 # security call below runs in the sandbox's environment, so it reads and writes
 # the sandbox's keychain list, never yours. macOS only: elsewhere there is no
 # CFFIXED_USER_HOME and no security command.
+#
+# It never opens a window. No call below reads or writes what a keychain holds:
+# only the list, the default, the lock and the settings, and the unlock is given
+# its password (-p). The keychain is unlocked here, at every launch, before the
+# app starts and so before any claude reads it (a locked one would make each
+# read ask for its password in a window), and set to lock neither after a
+# timeout nor on sleep (set-keychain-settings with no -l, -u or -t), once
+# unlocked.
 if [ "$(uname)" = Darwin ]; then
   KEYCHAIN="$SANDBOX/Library/Keychains/sandbox.keychain-db"
   SANDBOX_REAL="$(cd "$SANDBOX" && pwd -P)"
@@ -65,12 +73,11 @@ if [ "$(uname)" = Darwin ]; then
     # An empty password on purpose: a throwaway keychain for test sign-ins,
     # gone with rm -rf ~/Tars-sandbox.
     sandbox_security create-keychain -p "" "$KEYCHAIN"
-    # No lock after a timeout or on sleep.
-    sandbox_security set-keychain-settings "$KEYCHAIN"
   fi
   sandbox_security list-keychains -d user -s "$KEYCHAIN"
   sandbox_security default-keychain -d user -s "$KEYCHAIN"
   sandbox_security unlock-keychain -p "" "$KEYCHAIN"
+  sandbox_security set-keychain-settings "$KEYCHAIN"
   CURRENT="$(sandbox_security default-keychain -d user 2>/dev/null | tr -d '" ' || true)"
   case "$CURRENT" in
     "$KEYCHAIN"|"$SANDBOX_REAL/Library/Keychains/sandbox.keychain-db") ;;
