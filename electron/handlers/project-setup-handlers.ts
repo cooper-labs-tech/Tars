@@ -6,7 +6,9 @@ import { DATA_DIR } from '../constants';
 import { agents } from '../core/agent-manager';
 import { updateAgent } from '../core/agent-update';
 import { restartRunnersOf } from '../services/chat-runners';
-import { acceptedProject, setupOffer, teamOf, writeCi, writeClaudeMd } from '../services/project-setup';
+import { acceptedProject, claudeMdTeam, setupOffer, teamOf, writeCi, writeClaudeMd } from '../services/project-setup';
+import { plannedTeam } from '../services/team-deploy';
+import type { TeamTemplateMember } from '../types/team-template';
 import type { AgentPermissionMode } from '../types';
 
 /**
@@ -41,10 +43,13 @@ function agentFolders(): string[] {
 const UNKNOWN = 'projectPath is not one of Tars\'s projects: add it on the Projects page first.';
 
 export function registerProjectSetupHandlers(): void {
-  ipcMain.handle('project:setupOffer', async (_event, projectPath: unknown) => {
+  // `members`: the team the window will deploy (2.0.8). Given, the CLAUDE.md offered names it as the deploy will write
+  // it, byte for byte (claudeMdTeam, the deploy's own); the window asks again whenever the team changes.
+  ipcMain.handle('project:setupOffer', async (_event, projectPath: unknown, members?: unknown) => {
     const project = projectOf(projectPath);
     if (!project) return { success: false, error: UNKNOWN };
-    return { success: true, ...(await setupOffer(project, teamOf(project, agents.values()))) };
+    const planned = Array.isArray(members) ? plannedTeam(members as TeamTemplateMember[], project) : [];
+    return { success: true, ...(await setupOffer(project, claudeMdTeam(project, agents.values(), planned))) };
   });
 
   ipcMain.handle('project:writeCi', async (_event, projectPath: unknown) => {

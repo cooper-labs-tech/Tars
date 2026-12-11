@@ -807,7 +807,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // What a project is offered so that the owner's workflow runs there (handlers/project-setup-handlers.ts): its CI
   // workflow and its CLAUDE.md, written only on the owner's yes, and one permission level for its whole team.
   projectSetup: {
-    offer: (projectPath: string) => ipcRenderer.invoke('project:setupOffer', projectPath),
+    // `members`: the team to deploy, so the CLAUDE.md shown is the one the deploy writes; asked again when it changes.
+    offer: (projectPath: string, members?: Array<Record<string, unknown>>) => ipcRenderer.invoke('project:setupOffer', projectPath, members),
     writeCi: (projectPath: string) => ipcRenderer.invoke('project:writeCi', projectPath),
     writeClaudeMd: (projectPath: string) => ipcRenderer.invoke('project:writeClaudeMd', projectPath),
     setTeamPermissionMode: (projectPath: string, permissionMode: string) =>

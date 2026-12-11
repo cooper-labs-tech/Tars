@@ -252,6 +252,16 @@ export async function writeClaudeMd(projectPath: string, team: readonly TeamMemb
   return { path: offer.path };
 }
 
+/**
+ * The team a CLAUDE.md names: the project's agents (teamOf), then the members a deploy will make, as they will be
+ * named, those already there once. The offer ("See it") and the deploy's own step both take it, so the file shown is
+ * the file written, byte for byte (the Audit's NO-MERGE on #888).
+ */
+export function claudeMdTeam<A extends TeamMember>(projectPath: string, fleet: Iterable<A>, planned: readonly TeamMember[]): TeamMember[] {
+  const present = teamOf(projectPath, fleet);
+  return [...present, ...planned.filter(m => !present.some(a => a.name === m.name))];
+}
+
 /** A project's team: its agents, never another project's, nor a chat's runner, whose settings are its orchestrator's. */
 export function teamOf<A extends { projectPath: string; kind?: string }>(projectPath: string, fleet: Iterable<A>): A[] {
   return Array.from(fleet).filter(a => a.projectPath === projectPath && a.kind !== 'chat');

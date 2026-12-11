@@ -115,6 +115,17 @@ export function deployedName(memberName: string, projectPath: string): string {
   return `${memberName.trim()} - ${path.basename(path.resolve(projectPath)) || 'project'}`;
 }
 
+/**
+ * The team as it will be named on the project, for what the setup list writes about it (its CLAUDE.md): the deploy's
+ * own step and the offer "See it" shows both build it here, so the file shown is the file written (the Audit's
+ * NO-MERGE on #888).
+ */
+export function plannedTeam(members: readonly TeamTemplateMember[], projectPath: string): PlannedMember[] {
+  return (Array.isArray(members) ? members : [])
+    .filter(m => typeof m?.name === 'string' && m.name.trim())
+    .map(m => ({ name: deployedName(m.name, projectPath), role: m.role, savedPrompt: m.savedPrompt, projectPath }));
+}
+
 const isClaude = (m: TeamTemplateMember) => !m.provider || m.provider === 'claude';
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -193,7 +204,7 @@ export async function deployTeam(params: TeamDeployParams, deps: TeamDeployDeps)
     // The project's setup the user ticked (FRO-869), this deploy being its yes: in order, each step said, a failed one
     // not stopping the next (each says itself why it cannot be done). What it wrote stays, whatever follows.
     const setup: SetupOutcome[] = [];
-    const planned: PlannedMember[] = members.map(m => ({ name: deployedName(m.name, projectPath), role: m.role, savedPrompt: m.savedPrompt, projectPath }));
+    const planned = plannedTeam(members, projectPath);
     for (const step of asked) {
       setup.push(await deps.setupStep(step, projectPath, planned).catch(err => ({ step, done: false, text: `${reasonOf(err).replace(/[.:]+$/, '')}.` })));
     }

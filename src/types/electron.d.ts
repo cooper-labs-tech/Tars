@@ -2961,7 +2961,12 @@ export interface ElectronAPI {
   // workflow (committed on chore/ci in a worktree, never pushed) and its CLAUDE.md (never over one it has), written
   // only on the owner's yes; and one permission level for its whole team, applied as agent:update applies it.
   projectSetup?: {
-    offer: (projectPath: string) => Promise<
+    /**
+     * `members` (2.0.8): the team the window will deploy. Given, the CLAUDE.md offered names it as the deploy writes it,
+     * byte for byte (the deploy's `setup.claudeMd` builds it the same way); ask again whenever the team changes. Left
+     * out, the project's agents alone, as before.
+     */
+    offer: (projectPath: string, members?: TeamTemplateMember[]) => Promise<
       | { success: false; error: string }
       | {
         success: true;

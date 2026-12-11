@@ -10,7 +10,7 @@ import { setFirstTask } from '../core/first-task';
 import { safeGit } from '../utils/safe-git';
 import { deployTeam, type ClaudeSignIn, type MemberAgentConfig, type PlannedMember, type SetupOutcome, type SetupStepName, type TeamDeployParams } from '../services/team-deploy';
 import { createGithubRepository, gitInit, projectReadiness } from '../services/project-git';
-import { setupOffer, teamOf, writeCi, writeClaudeMd } from '../services/project-setup';
+import { claudeMdTeam, setupOffer, writeCi, writeClaudeMd } from '../services/project-setup';
 import { ghRun, registerGithubHandlers } from './github-handlers';
 import { DEFAULT_ACCOUNT_ID, readAccountsSettings } from '../services/claude-accounts/registry';
 import { setAuth } from '../services/claude-accounts/state';
@@ -101,9 +101,8 @@ async function setupStep(step: SetupStepName, projectPath: string, planned: Plan
     if ('code' in written) return { step, done: false, text: sentence(written.error) };
     return { step, done: true, branch: written.branch, text: `Committed the CI workflow on ${written.branch}, not pushed.` };
   }
-  // claudeMd: the team as it will be named, and the project's agents already there.
-  const team = [...teamOf(project, agents.values()), ...planned.filter(m => !teamOf(project, agents.values()).some(a => a.name === m.name))];
-  const written = await writeClaudeMd(project, team);
+  // claudeMd: the project's agents and the team as it will be named, as the offer "See it" showed (claudeMdTeam).
+  const written = await writeClaudeMd(project, claudeMdTeam(project, agents.values(), planned));
   if ('code' in written) return { step, done: written.code === 'exists', text: written.code === 'exists' ? 'It has its CLAUDE.md already: nothing was written over it.' : sentence(written.error) };
   return { step, done: true, text: 'Wrote CLAUDE.md: the checks, each agent\'s area, and how a change is delivered.' };
 }
