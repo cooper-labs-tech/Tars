@@ -17,6 +17,9 @@
 //    committed and its delivery is the orchestrator's first task, after the brief; CLAUDE.md names the team deployed.
 // 5. Nothing is written without the yes: a deploy refused by its own checks (Claude Code signed out) runs nothing of
 //    the list.
+// 6. (the Audit's NO-MERGE on #888) "See it" shows a CLAUDE.md built from the agents already there, none at a first
+//    run, and the deploy writes another: the offer is asked with the team to deploy, and the file written is the one
+//    it showed.
 // Its artefact, in the run directory: values.json (every answer asserted), gh-calls.jsonl (each call of the stand-in
 // gh, its argv and folder), login.txt (what the GitHub sign-in terminal showed), claude.json (the sandbox's
 // ~/.claude.json after the run), CLAUDE.md and ci.yml as written, and end.png.
@@ -195,6 +198,11 @@ test('the first run signs in to GitHub, creates the private repository, applies 
     expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
     fs.rmSync(path.join(bin, 'signed-out'));
 
+    // 6. (the Audit's NO-MERGE on #888) "See it" shows the CLAUDE.md of the team to deploy, the one the deploy writes.
+    values.preview = await call('projectSetup.offer', [project, team]);
+    const shown = (values.preview as { claudeMd: { state: string; content: string } }).claudeMd;
+    expect(shown.state).toBe('offer');
+
     // 4. One deploy applies the ticked list in order, then makes the team.
     values.deployed = await call('teams.deploy', [{ projectPath: project, members: team, brief: 'Build the login page.', startOnDeploy: false,
       setup: { repository: true, github: true, ci: true, claudeMd: true } }]);
@@ -218,6 +226,7 @@ test('the first run signs in to GitHub, creates the private repository, applies 
     // CLAUDE.md: the team as deployed.
     const claudeMd = fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8');
     fs.writeFileSync(path.join(OUT, 'CLAUDE.md'), claudeMd);
+    expect(claudeMd, 'the CLAUDE.md written is the one "See it" showed').toBe(shown.content);
     expect(claudeMd).toContain('**Orchestrator - my-app** (orchestrator)');
     expect(claudeMd).toContain('**Frontend - my-app**');
     expect(claudeMd).toContain('npm run test');
