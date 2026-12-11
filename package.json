@@ -1,6 +1,6 @@
 {
   "name": "tars",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "private": true,
   "main": "electron/dist/main.js",
   "scripts": {
@@ -44,7 +44,9 @@
       "electron/resources/**/*",
       "out/**/*",
       "node_modules/**/*",
-      "!node_modules/@next/swc*",
+      "!node_modules/@next/swc-*/**",
+      "!node_modules/@img/sharp-*/**",
+      "!node_modules/sharp/**",
       "!node_modules/@next/env",
       "skills/**/*",
       "hooks/**/*"

@@ -874,7 +874,11 @@ a build of the version being released.
    quarantined copy of the dmg and of its app, as Gatekeeper judges a download; then (3c) the
    built app's Electron fuses and `ElectronAsarIntegrity` in its `Info.plist`, read back and
    compared with what Tars ships (`node scripts/packaged-hardening.mjs verify <Tars.app>` alone;
-   SECURITY.md, "A packaged Tars runs only its own code"): a difference stops the release;
+   SECURITY.md, "A packaged Tars runs only its own code"), and the packages that carry native code
+   in the app, read by their first bytes inside the asar and beside it (`scripts/native-binaries.mjs`):
+   `better-sqlite3` and `node-pty` alone, since library validation signs every binary with the Team ID.
+   `build.files` keeps next's `@next/swc-*`, `sharp` and `@img/sharp-*` out (only the build scripts
+   use sharp). A difference stops the release;
 4. writes the notes from that changelog entry, with the footer saying the dmg and the zip are
    signed and notarized, in the form of `v1.7.1`. A long dash stops it;
 5. `gh release create v<version>` with the dmg, the zip and `latest-mac.yml`, on the exact commit

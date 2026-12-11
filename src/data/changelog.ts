@@ -7,6 +7,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    id: 65,
+    version: '2.0.8',
+    date: '2026-12-11',
+    updates: [
+      'A release of Tars now carries native code only from the two libraries it runs, better-sqlite3 and node-pty, and the release check refuses any other: next\'s compiler and the sharp image library, which only Tars\'s build uses, are no longer in the app.',
+    ],
+  },
+  {
     id: 64,
     version: '2.0.7',
     date: '2026-12-08',
