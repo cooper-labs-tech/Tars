@@ -46,6 +46,8 @@ import { hasPosixModes } from '../../setup/platform-limits';
  * 19. The restart for an update sticks: the launch after it ends cleanly, and the one after resumes them again.
  * 20. Over-correction: a plain quit, the user's own, now resumes agents; or a crash after an update restart no longer
  *     reads as a crash.
+ * 21. (U3) The drafts kept at a quit for an update are not handed to the next launch, or are handed after another kind
+ *     of end, or a damaged entry in them reaches the field.
  */
 
 let file: string;
@@ -271,6 +273,14 @@ describe('the run record', () => {
     const crashed = beginRun(opts());
     expect(crashed).not.toBeNull();
     expect(crashed!.restartedFor).toBeUndefined();
+  });
+
+  it('21. the drafts kept at a quit for an update come back at the next launch, and only then', () => {
+    beginRun(opts());
+    endRun({ ...opts(), forUpdate: { to: '2.0.9' }, drafts: [{ agentId: 'a', text: 'fix it' }, { agentId: 7, text: 'x' } as never] });
+    expect(beginRun(opts())!.drafts).toEqual([{ agentId: 'a', text: 'fix it' }]);
+    clock += 600_000;
+    expect(beginRun(opts())!.drafts ?? []).toEqual([]);
   });
 
   it("6. a task's text is cut to 200 characters", () => {
