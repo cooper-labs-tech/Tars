@@ -100,6 +100,11 @@ import { windowsHomeSpellings } from '../../electron/platform/home-spellings';
  *     The home itself, in each spelling the error reports know (platform/home-spellings.ts), keeps its file name only.
  * 32. Only a segment equal to the name is masked: `<name>-gate.md` or `notes_<NAME>.md` keeps it. A name of 4 letters
  *     or more is looked for inside each segment, case aside; a shorter one only as a whole segment (`kazoo.md` stays).
+ Added before its code, QA's NO-MERGE on #896 at 3b0cec7fa8 (12/12, test 21 red now and then):
+ * 33. A git call of the own-work check that ran past its time passes as a turn git cannot read, and the verdict is
+ *     recorded, when the clock still shows time left: a timer falls at its time give or take a millisecond, and the
+ *     check read the clock (`left() <= 0`), not the error. Whether the turn's log or an ancestor check ran late,
+ *     safeGit's bound (`killed`) or the check's own, it must refuse as unchecked, whatever time is left.
  */
 
 let home: string;
@@ -462,6 +467,43 @@ describe('gate verdicts', () => {
     const call = routeWith({ callerOf: fleet, record: (c, x) => recordVerdict(deps({ git: slow, deadlineMs: 300 }), c, x) });
     const out = await call({ body: { gate: 'qa', pr: 75, head: c2, verdict: 'merge' }, callerAgentId: 'qa-agent' });
     expect(out.status).toBe(503);
+  });
+
+  /** 33: qa-agent's own turn made `mine` on c2; the judged head is c2, which `mine` is no ancestor of. */
+  const ownTurnOnC2 = () => {
+    git('checkout', '-q', 'feat/x');
+    const mine = commitAt('m.txt', 'mine\n', 'mine', T + 601_500);
+    session('own', repo, 'feat/x', [mine], T + 600_000, { agentId: 'qa-agent', starts: [c2] });
+  };
+  /** As safeGit fails a call past its bound: killed, at once. */
+  const pastItsTime = () => Promise.reject(Object.assign(new Error('git: past its 300 ms'), { killed: true }));
+
+  it('33: the turn\'s log past its time refuses as unchecked, with nearly all of the deadline left', async () => {
+    ownTurnOnC2();
+    expect(await recordVerdict(deps({ git: pastItsTime, deadlineMs: 60_000 }), caller(), v({ pr: 81, head: c2, branch: undefined })))
+      .toMatchObject({ recorded: false, refused: 'unchecked' });
+    expect(store.verdictLinksOf('s1'), 'nothing written').toEqual([]);
+  });
+
+  it('33: an ancestor check past its time refuses as unchecked, never reads as a no', async () => {
+    ownTurnOnC2();
+    // The log answers (`mine` was made in the turn); whether `mine` is an ancestor of c2 is asked, and that runs late.
+    const logThenLate: VerdictDeps['git'] = async (dir, args) => (args[0] === 'log' ? { stdout: execFileSync('git', args, { cwd: dir, encoding: 'utf8' }) } : pastItsTime());
+    expect(await recordVerdict(deps({ git: logThenLate, deadlineMs: 60_000 }), caller(), v({ pr: 82, head: c2, branch: undefined })))
+      .toMatchObject({ recorded: false, refused: 'unchecked' });
+  });
+
+  it('33: the check\'s own bound (5 s a call) falling with a second of the deadline left refuses as unchecked', async () => {
+    ownTurnOnC2();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const never: VerdictDeps['git'] = () => new Promise(() => undefined);
+      const r = recordVerdict(deps({ git: never, deadlineMs: 6_000 }), caller(), v({ pr: 83, head: c2, branch: undefined }));
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(await r).toMatchObject({ recorded: false, refused: 'unchecked' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('22, 23: the command stays here, its SHA-256 goes; a gate with no command gets no hash', async () => {

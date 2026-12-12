@@ -108,10 +108,17 @@ export function parseVerdict(body: Record<string, unknown>): { ok: true; verdict
 
 function bounded<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), Math.max(0, ms));
+    const timer = setTimeout(() => reject(Object.assign(new Error(`no answer in ${ms} ms`), { late: true })), Math.max(0, ms));
     p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
   });
 }
+
+/**
+ * A call that ran past its time, read from its error, never from the clock: safeGit's (`killed`, it stopped git) or
+ * bounded's own (`late`). A timer falls at its time give or take a millisecond, so `left()` may still be above 0 then.
+ */
+const ranLate = (err: unknown): boolean => typeof err === 'object' && err !== null
+  && ((err as { killed?: unknown }).killed === true || (err as { late?: unknown }).late === true);
 
 /** gh where a shell finds it; its output even on the exit codes gh gives with JSON (checks failing or pending). */
 const defaultGh = (timeoutMs: number) => (args: string[], cwd?: string) => new Promise<string>((resolve, reject) => {
@@ -136,19 +143,22 @@ function runners(deps: VerdictDeps, deadline: number) {
     async ancestors(folder: string, heads: string[], head: string): Promise<{ found: Set<string>; incomplete: boolean }> {
       const found = new Set<string>();
       const asked = heads.filter(h => HEAD.test(h)).slice(0, MAX_ANCESTOR_CHECKS);
+      let unasked = false;
       for (let i = 0; i < asked.length; i++) {
         const ms = Math.min(5000, left());
         if (ms <= 0) return { found, incomplete: true };
-        const yes = await bounded(git(folder, ['merge-base', '--is-ancestor', asked[i], head], { timeout: ms }), ms).then(() => true, () => false);
-        if (yes) found.add(asked[i]);
+        const yes = await bounded(git(folder, ['merge-base', '--is-ancestor', asked[i], head], { timeout: ms }), ms).then(() => true, (err: unknown) => (ranLate(err) ? null : false));
+        if (yes === null) unasked = true; // past its time: not known, not a no
+        else if (yes) found.add(asked[i]);
       }
-      return { found, incomplete: heads.filter(h => HEAD.test(h)).length > asked.length };
+      return { found, incomplete: unasked || heads.filter(h => HEAD.test(h)).length > asked.length };
     },
     /**
      * Whether one of these turns made `head` or an ancestor of it: a commit between the turn's start and end heads,
      * committed while the turn ran (its start, to its work's end, give or take OWN_SLACK_MS). A checkout, a pull or a
-     * fetch moves HEAD to commits made before: none of them counts. `unchecked` when the deadline came first; a turn
-     * git cannot read (a commit gone) proves nothing and is passed.
+     * fetch moves HEAD to commits made before: none of them counts. `unchecked` when the deadline came first, or when
+     * a git call ran past its time, whatever is left of the deadline (33); a turn git cannot read (a commit gone)
+     * proves nothing and is passed.
      */
     async ownWork(folder: string, turns: Array<{ startedAt: number; until: number | null; startHead: string | null; endHead: string }>, head: string): Promise<'own' | 'clear' | 'unchecked'> {
       for (const t of turns) {
@@ -158,8 +168,8 @@ function runners(deps: VerdictDeps, deadline: number) {
         let out: string;
         try {
           out = (await bounded(git(folder, ['log', '--format=%H %ct', `--max-count=${MAX_OWN_COMMITS}`, ...range, '--'], { timeout: ms }), ms)).stdout;
-        } catch {
-          if (left() <= 0) return 'unchecked';
+        } catch (err) {
+          if (ranLate(err) || left() <= 0) return 'unchecked';
           continue;
         }
         const from = t.startedAt - OWN_SLACK_MS;
@@ -169,7 +179,8 @@ function runners(deps: VerdictDeps, deadline: number) {
           if (c === head) return 'own';
           ms = Math.min(5000, left());
           if (ms <= 0) return 'unchecked';
-          const yes = await bounded(git(folder, ['merge-base', '--is-ancestor', c, head], { timeout: ms }), ms).then(() => true, () => false);
+          const yes = await bounded(git(folder, ['merge-base', '--is-ancestor', c, head], { timeout: ms }), ms).then(() => true, (err: unknown) => (ranLate(err) ? null : false));
+          if (yes === null) return 'unchecked';
           if (yes) return 'own';
           if (left() <= 0) return 'unchecked';
         }
