@@ -176,9 +176,19 @@ function runners(deps: VerdictDeps, deadline: number) {
      * fetch moves HEAD to commits made before: none of them counts. `unchecked` when the deadline came first, and
      * whenever git does not answer: a call past its time, whatever is left of the deadline, an ancestor check that is
      * neither a yes nor a no, a log that failed for any reason but one (33). A turn whose commits git no longer has
-     * (128, a bad revision or object) proves nothing and is passed.
+     * (128, a bad revision or object) proves nothing and is passed, only when the judged head is in the folder: with
+     * the head absent too, nothing says the head does not contain them (33).
      */
     async ownWork(folder: string, turns: Array<{ startedAt: number; until: number | null; startHead: string | null; endHead: string }>, head: string): Promise<'own' | 'clear' | 'unchecked'> {
+      /** Whether the judged head is in the folder, asked once: `cat-file -e`, read-only; any failure is a no. */
+      let headHere: boolean | undefined;
+      const judgedHeadHere = async (): Promise<boolean> => {
+        if (headHere === undefined) {
+          const ms = Math.min(5000, left());
+          headHere = ms > 0 && await bounded(git(folder, ['cat-file', '-e', `${head}^{commit}`], { timeout: ms }), ms).then(() => true, () => false);
+        }
+        return headHere;
+      };
       for (const t of turns) {
         let ms = Math.min(5000, left());
         if (ms <= 0) return 'unchecked';
@@ -187,7 +197,7 @@ function runners(deps: VerdictDeps, deadline: number) {
         try {
           out = (await bounded(git(folder, ['log', '--format=%H %ct', `--max-count=${MAX_OWN_COMMITS}`, ...range, '--'], { timeout: ms }), ms)).stdout;
         } catch (err) {
-          if (commitsGone(err)) continue;
+          if (commitsGone(err) && await judgedHeadHere()) continue;
           return 'unchecked';
         }
         const from = t.startedAt - OWN_SLACK_MS;

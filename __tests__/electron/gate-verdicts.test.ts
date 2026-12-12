@@ -110,6 +110,9 @@ import { windowsHomeSpellings } from '../../electron/platform/home-spellings';
  *     and not fetched, so it contains that commit), or a log that fails for any reason but its commits being gone (git
  *     absent, a signal, a folder no longer a repository). Only exit 1 is a no, and only a log git says has a bad
  *     revision or object (128, in locale C) passes its turn: a turn whose commits git no longer has proves nothing.
+ *     (The orchestrator, after the Audit's MERGE at af38d946e2, before its code.) Or the turn's commits are gone and
+ *     the judged head is not in the folder either (pruned, or made in another clone): the turn passes as gone with no
+ *     ancestor check at all, and the check says clear. A gone turn passes only when the judged head is in the folder.
  */
 
 let home: string;
@@ -532,6 +535,12 @@ describe('gate verdicts', () => {
   it('33: a turn whose commits git no longer has proves nothing, and the verdict is recorded', async () => {
     session('gone', repo, 'feat/x', ['f'.repeat(40)], T + 600_000, { agentId: 'qa-agent', starts: [c2] });
     expect((await recordVerdict(deps(), caller(), v({ pr: 86, head: c2, branch: undefined }))).recorded).toBe(true);
+  });
+
+  it('33: a turn whose commits are gone, with the judged head not in the folder either, refuses as unchecked', async () => {
+    session('gone', repo, 'feat/x', ['f'.repeat(40)], T + 600_000, { agentId: 'qa-agent', starts: ['e'.repeat(40)] });
+    expect(await recordVerdict(deps(), caller(), v({ pr: 87, head: 'd'.repeat(40), branch: undefined })))
+      .toMatchObject({ recorded: false, refused: 'unchecked' });
   });
 
   it('22, 23: the command stays here, its SHA-256 goes; a gate with no command gets no hash', async () => {
