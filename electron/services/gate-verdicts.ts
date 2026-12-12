@@ -120,6 +120,22 @@ function bounded<T>(p: Promise<T>, ms: number): Promise<T> {
 const ranLate = (err: unknown): boolean => typeof err === 'object' && err !== null
   && ((err as { killed?: unknown }).killed === true || (err as { late?: unknown }).late === true);
 
+const exitCode = (err: unknown): unknown => (typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined);
+
+/**
+ * `merge-base --is-ancestor`: exit 0 is a yes, exit 1 a no (as disk-janitor's mergedInto reads it). Anything else is
+ * not known: past its time, git absent, or 128, a commit the folder lacks (a head pushed over one's own and not
+ * fetched contains it all the same, the Audit's NO-MERGE at 4240219398).
+ */
+const isAncestor = (p: Promise<unknown>): Promise<boolean | null> =>
+  p.then(() => true, (err: unknown) => (!ranLate(err) && exitCode(err) === 1 ? false : null));
+
+/** git's words, in locale C, when a revision it is asked for is not in the folder. */
+const GONE = /bad revision|unknown revision|Invalid revision range|bad object/;
+/** A turn's log that failed only because git no longer has the turn's commits: code 128 and git's own words. */
+const commitsGone = (err: unknown): boolean => !ranLate(err) && exitCode(err) === 128
+  && GONE.test(String((err as { stderr?: unknown }).stderr ?? ''));
+
 /** gh where a shell finds it; its output even on the exit codes gh gives with JSON (checks failing or pending). */
 const defaultGh = (timeoutMs: number) => (args: string[], cwd?: string) => new Promise<string>((resolve, reject) => {
   execFile('gh', args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, PATH: buildFullPath() } },
@@ -134,7 +150,8 @@ const defaultGh = (timeoutMs: number) => (args: string[], cwd?: string) => new P
 function runners(deps: VerdictDeps, deadline: number) {
   const ghTimeout = deps.ghTimeoutMs ?? 10_000;
   const gh = deps.gh ?? defaultGh(ghTimeout);
-  const git = deps.git ?? ((dir: string, args: string[], opts: { timeout: number }) => safeGit(dir, args, opts));
+  // In locale C: a failed log is read by git's own words (commitsGone), safeGit passing the caller's LC_ALL on.
+  const git = deps.git ?? ((dir: string, args: string[], opts: { timeout: number }) => safeGit(dir, args, { ...opts, env: { LC_ALL: 'C' } }));
   const left = () => deadline - Date.now();
   return {
     left,
@@ -147,8 +164,8 @@ function runners(deps: VerdictDeps, deadline: number) {
       for (let i = 0; i < asked.length; i++) {
         const ms = Math.min(5000, left());
         if (ms <= 0) return { found, incomplete: true };
-        const yes = await bounded(git(folder, ['merge-base', '--is-ancestor', asked[i], head], { timeout: ms }), ms).then(() => true, (err: unknown) => (ranLate(err) ? null : false));
-        if (yes === null) unasked = true; // past its time: not known, not a no
+        const yes = await isAncestor(bounded(git(folder, ['merge-base', '--is-ancestor', asked[i], head], { timeout: ms }), ms));
+        if (yes === null) unasked = true; // not known, not a no
         else if (yes) found.add(asked[i]);
       }
       return { found, incomplete: unasked || heads.filter(h => HEAD.test(h)).length > asked.length };
@@ -156,9 +173,10 @@ function runners(deps: VerdictDeps, deadline: number) {
     /**
      * Whether one of these turns made `head` or an ancestor of it: a commit between the turn's start and end heads,
      * committed while the turn ran (its start, to its work's end, give or take OWN_SLACK_MS). A checkout, a pull or a
-     * fetch moves HEAD to commits made before: none of them counts. `unchecked` when the deadline came first, or when
-     * a git call ran past its time, whatever is left of the deadline (33); a turn git cannot read (a commit gone)
-     * proves nothing and is passed.
+     * fetch moves HEAD to commits made before: none of them counts. `unchecked` when the deadline came first, and
+     * whenever git does not answer: a call past its time, whatever is left of the deadline, an ancestor check that is
+     * neither a yes nor a no, a log that failed for any reason but one (33). A turn whose commits git no longer has
+     * (128, a bad revision or object) proves nothing and is passed.
      */
     async ownWork(folder: string, turns: Array<{ startedAt: number; until: number | null; startHead: string | null; endHead: string }>, head: string): Promise<'own' | 'clear' | 'unchecked'> {
       for (const t of turns) {
@@ -169,8 +187,8 @@ function runners(deps: VerdictDeps, deadline: number) {
         try {
           out = (await bounded(git(folder, ['log', '--format=%H %ct', `--max-count=${MAX_OWN_COMMITS}`, ...range, '--'], { timeout: ms }), ms)).stdout;
         } catch (err) {
-          if (ranLate(err) || left() <= 0) return 'unchecked';
-          continue;
+          if (commitsGone(err)) continue;
+          return 'unchecked';
         }
         const from = t.startedAt - OWN_SLACK_MS;
         const to = t.until === null ? Infinity : t.until + OWN_SLACK_MS;
@@ -179,7 +197,7 @@ function runners(deps: VerdictDeps, deadline: number) {
           if (c === head) return 'own';
           ms = Math.min(5000, left());
           if (ms <= 0) return 'unchecked';
-          const yes = await bounded(git(folder, ['merge-base', '--is-ancestor', c, head], { timeout: ms }), ms).then(() => true, (err: unknown) => (ranLate(err) ? null : false));
+          const yes = await isAncestor(bounded(git(folder, ['merge-base', '--is-ancestor', c, head], { timeout: ms }), ms));
           if (yes === null) return 'unchecked';
           if (yes) return 'own';
           if (left() <= 0) return 'unchecked';

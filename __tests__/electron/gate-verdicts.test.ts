@@ -105,6 +105,11 @@ import { windowsHomeSpellings } from '../../electron/platform/home-spellings';
  *     recorded, when the clock still shows time left: a timer falls at its time give or take a millisecond, and the
  *     check read the clock (`left() <= 0`), not the error. Whether the turn's log or an ancestor check ran late,
  *     safeGit's bound (`killed`) or the check's own, it must refuse as unchecked, whatever time is left.
+ *     (The Audit's NO-MERGE at 4240219398, before its code.) Or git fails another way and the check reads it as a no:
+ *     an ancestor check that exits 128 (the judged head is not in the folder: pushed over the recorder's own commit
+ *     and not fetched, so it contains that commit), or a log that fails for any reason but its commits being gone (git
+ *     absent, a signal, a folder no longer a repository). Only exit 1 is a no, and only a log git says has a bad
+ *     revision or object (128, in locale C) passes its turn: a turn whose commits git no longer has proves nothing.
  */
 
 let home: string;
@@ -504,6 +509,29 @@ describe('gate verdicts', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('33: the judged head not in the folder, over the turn\'s own commit, refuses as unchecked, never reads as a no', async () => {
+    ownTurnOnC2();
+    // The developer pushed over the recorder's commit; the recorder never fetched it: its folder lacks the head.
+    const theirs = path.join(home, 'their-clone');
+    execFileSync('git', ['clone', '-q', '--branch', 'feat/x', repo, theirs]);
+    execFileSync('git', ['-c', 'user.name=d', '-c', 'user.email=d@example.com', '-c', 'commit.gpgSign=false', 'commit', '-q', '--allow-empty', '-m', 'over'], { cwd: theirs });
+    const over = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: theirs, encoding: 'utf8' }).trim();
+    expect(await recordVerdict(deps(), caller(), v({ pr: 84, head: over, branch: undefined })))
+      .toMatchObject({ recorded: false, refused: 'unchecked' });
+  });
+
+  it('33: a turn\'s log that fails for another reason than its commits being gone refuses as unchecked', async () => {
+    ownTurnOnC2();
+    const absent: VerdictDeps['git'] = () => Promise.reject(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }));
+    expect(await recordVerdict(deps({ git: absent }), caller(), v({ pr: 85, head: c2, branch: undefined })))
+      .toMatchObject({ recorded: false, refused: 'unchecked' });
+  });
+
+  it('33: a turn whose commits git no longer has proves nothing, and the verdict is recorded', async () => {
+    session('gone', repo, 'feat/x', ['f'.repeat(40)], T + 600_000, { agentId: 'qa-agent', starts: [c2] });
+    expect((await recordVerdict(deps(), caller(), v({ pr: 86, head: c2, branch: undefined }))).recorded).toBe(true);
   });
 
   it('22, 23: the command stays here, its SHA-256 goes; a gate with no command gets no hash', async () => {
