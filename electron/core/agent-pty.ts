@@ -44,6 +44,8 @@ const TERMINAL_NAME = 'xterm-256color';
 const heardFrom = new WeakMap<pty.IPty, { lastAt: number }>();
 /** The agent PTYs whose output is listened to for that. */
 const listening = new WeakSet<pty.IPty>();
+/** A terminal Tars is printing a line of its own in (printInTerminal): not the shell speaking. */
+const tarsPrinting = new WeakSet<pty.IPty>();
 
 /** A shell that has spoken and then been quiet this long is at its prompt. */
 export const SHELL_QUIET_MS = 150;
@@ -153,6 +155,8 @@ export function spawnAgentPty(opts: {
   // CLI" and says nothing to Tars then (gate of #380). Never handed on.
   delete env.CLAUDE_PID;
 
+  // What Tars could not set for this CLI, said in its terminal once it is up (below).
+  const notes: string[] = [];
   const spawnedAt = Date.now();
   const spawned = spawnPty(opts.shell, opts.args, {
     name: TERMINAL_NAME,
@@ -199,7 +203,7 @@ export function spawnAgentPty(opts: {
       ...(agentId ? agentTmpEnvOrNone(agentId) : {}),
       // A chat's orchestrator, with the reading option on: chat_list and chat_read (PR F).
       ...(agentId ? chatsReadEnv(agentId) : {}),
-      ...managedCliEnv(opts.binaryName),
+      ...managedCliEnv(opts.binaryName, notes),
       // The state mod (services/state-mod.ts), for a claude new enough to load
       // it: its hooks report this terminal's state from inside the CLI.
       ...stateModLaunchEnv(opts.binaryName, env),
@@ -246,9 +250,28 @@ export function spawnAgentPty(opts: {
     // What shellReady waits on: a launch typed before the shell has printed its
     // prompt goes through the terminal's canonical mode (see shellReady).
     listening.add(spawned);
-    spawned.onData(() => { heardFrom.set(spawned, { lastAt: Date.now() }); });
+    spawned.onData(() => { if (!tarsPrinting.has(spawned)) heardFrom.set(spawned, { lastAt: Date.now() }); });
   }
+  // Said where the user sees the agent start: in its terminal, as its output, once the caller has subscribed to it.
+  if (notes.length) setImmediate(() => { for (const note of notes) printInTerminal(spawned, note); });
   return spawned;
+}
+
+/**
+ * A line of Tars's in an agent's terminal, through the terminal's own output: the window's panel, the output Tars
+ * keeps (Logs, a panel mounted later) and the mirror all read it as they read the CLI's. node-pty's terminal hands
+ * a data event to every onData listener, on every system (lib/terminal.js, _forwardEvents); never typed into the CLI.
+ * Not heard as the shell, whose first words shellReady waits for before a launch is typed.
+ */
+function printInTerminal(terminal: pty.IPty, text: string): void {
+  const emit = (terminal as unknown as { emit?: (event: string, data: string) => unknown }).emit;
+  if (typeof emit !== 'function') return;
+  tarsPrinting.add(terminal);
+  try {
+    emit.call(terminal, 'data', `\r\n${text}\r\n`);
+  } finally {
+    tarsPrinting.delete(terminal);
+  }
 }
 
 /**
