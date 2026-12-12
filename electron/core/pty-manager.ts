@@ -1,3 +1,4 @@
+import { noteTarsEnding, noteTypedForTraces, noteWindowKeys } from '../services/traces-runtime';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomBytes } from 'crypto';
@@ -6,12 +7,12 @@ import { beginQuit, isQuitting, refuseWhileQuitting } from './quit-state';
 import * as pty from 'node-pty';
 import { spawnPty } from './pty-spawn';
 import { resolveShell, shellArgs, childEnv } from '../platform';
-import { holdExitUntilTerminalsExit, killPty as endTerminal, shellStillRuns } from './pty-kill';
+import { holdExitUntilTerminalsExit, killPty as endTerminal, onBeforeKill, shellStillRuns } from './pty-kill';
 import { killTree } from '../platform/kill-tree';
 import { v4 as uuidv4 } from 'uuid';
 import * as os from 'os';
 import { app, BrowserWindow } from 'electron';
-import { Draft, confirmSubmitted, emptyDraft, feedDraft, isKeystroke } from './input-draft';
+import { Draft, confirmSubmitted, emptyDraft, feedDraft, feedDraftSubmitting, isKeystroke } from './input-draft';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { envelopeValue } from '../utils/envelope-value';
 import { twoZones } from '../utils/two-zones';
@@ -73,6 +74,11 @@ const FIRST_READ_MS = 1_000;
  */
 export async function endAllTerminals(graceMs: number = TERMINAL_GRACE_MS): Promise<void> {
   beginQuit();
+  // Each agent's session told first: the quit ends its terminal (trace feature B3).
+  for (const terminal of ptyProcesses.values()) {
+    const owner = terminalOwner.get(terminal);
+    if (owner) noteTarsEnding(owner, 'quit');
+  }
   const agentMaps = [ptyProcesses, skillPtyProcesses, pluginPtyProcesses];
   const trees = agentMaps.flatMap(map => [...map.values()]);
   const shells = [...quickPtyProcesses.values()];
@@ -661,6 +667,28 @@ export function rememberTerminalOwner(ptyProcess: pty.IPty, agentId: string): vo
   terminalOwner.set(ptyProcess, agentId);
 }
 
+// An agent's terminal Tars kills to replace it (a new folder, key, provider or account; a start over a terminal
+// still there) ends its session's requests too: Tars's cut, unless the caller named another cause just before (a
+// restart, core/agent-restart.ts). Trace feature B3.
+onBeforeKill((terminal) => {
+  const owner = terminalOwner.get(terminal as pty.IPty);
+  if (owner) noteTarsEnding(owner, 'replace', Date.now(), { ifNone: true });
+});
+
+/**
+ * The person's keys into the field, and the lines they sent from the pane that the draft model vouches for: in a
+ * traced session, the turn each opens is theirs (the Audit's M1 on #687). A line it is not sure of is noted by no one,
+ * and a turn it might open stays unattributed, as before; so are the keys held while Tars owns the field, replayed
+ * after its message (they go through feedDraft alone).
+ */
+function feedHumanKeys(ptyProcess: pty.IPty, state: TerminalInput, data: string): void {
+  const fed = feedDraftSubmitting(state.draft, data);
+  state.draft = fed.draft;
+  const agentId = terminalOwner.get(ptyProcess);
+  if (!agentId) return;
+  for (const line of fed.submitted) noteTypedForTraces({ agentId, sender: { kind: 'user', via: 'pane' } }, line);
+}
+
 /**
  * What the CLI in a terminal was started without and is owed: how Tars works
  * and the project's memory, for a CLI with no SessionStart hook that started
@@ -761,6 +789,10 @@ export function writeHumanInput(ptyProcess: pty.IPty, data: string): void {
     ptyProcess.write(data);
     return;
   }
+  // A lone Esc or Ctrl-C into a traced agent's turn: an interruption, and the cause of the cut it makes (trace feature
+  // B3, services/traces-runtime.ts). Read here, before node-pty writes it, the same bytes on every system.
+  const owner = state.agentId ?? terminalOwner.get(ptyProcess);
+  if (owner) noteWindowKeys(owner, data);
   if (isKeystroke(data)) {
     state.lastKeyAt = Date.now();
     state.lastKeyClosesPanel = data === '\r' || data === '\x1b';
@@ -769,7 +801,7 @@ export function writeHumanInput(ptyProcess: pty.IPty, data: string): void {
     state.held.push(data);
     return;
   }
-  state.draft = feedDraft(state.draft, data);
+  feedHumanKeys(ptyProcess, state, data);
   ptyProcess.write(data);
   if (state.queue.length > 0) pump(ptyProcess);
   fieldChanged(ptyProcess);
@@ -1384,6 +1416,8 @@ export function writeProgrammaticInput(
   // Sanitised once, for both shapes below: the short path has no paste to
   // break out of, and is exactly the one where a lone carriage return works.
   data = asTypedText(data);
+  // Who this is from, for a traced agent's session (services/traces-runtime.ts): the turn it opens is theirs.
+  noteTypedForTraces(origin, data);
   if (!bracketPaste) {
     // Plain shell command for a raw bash/zsh prompt: send directly, or through
     // a file when it holds a tab or a newline (shellLine). Nothing

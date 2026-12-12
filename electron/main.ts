@@ -25,7 +25,7 @@ import { startGithubWatch } from './services/github-watch';
 import { onRelayReply, onRelayStatus, relayEnabled, relaySend, relayWasSent, startHermesRelay, tellUser } from './services/hermes-relay';
 import { startRelayRouting } from './services/hermes-relay-routing';
 import { reportsOn } from './services/event-reports';
-import { app, dialog, ipcMain, Notification, powerSaveBlocker } from 'electron';
+import { app, dialog, ipcMain, Notification, powerMonitor, powerSaveBlocker } from 'electron';
 import { applyAppMenu } from './core/devtools-policy';
 import { endPermissionAsks } from './services/permission-asks';
 import { stopSharedMcp } from './services/mcp-shared';
@@ -93,6 +93,7 @@ import { readFleetResources } from './services/fleet-resources-runtime';
 import { startApiServer, getApiServerState, apiServerEmitter } from './services/api-server';
 import { registerApiStateHandlers } from './handlers/api-state-handlers';
 import { startOpenAIBridgeServer, stopOpenAIBridgeServer } from './services/openai-bridge';
+import { noteCliInterrupt, noteToolCall, startTracesRuntime, stopTracesRuntime } from './services/traces-runtime';
 import {
   initSlackBot,
   getSlackApp,
@@ -128,6 +129,7 @@ import {
 
 // Handlers
 import { registerIpcHandlers, IpcHandlerDependencies } from './handlers/ipc-handlers';
+import { startLoadWatch } from './handlers/load-handlers';
 import { noteApiPhase } from './core/api-listening';
 import { registerCLIPathsHandlers } from './handlers/cli-paths-handlers';
 import { registerBusHandlers } from './handlers/bus-handlers';
@@ -181,6 +183,7 @@ import { installSlotShims } from './services/heavy-slot-cli';
 import { startErrorTriage, stopErrorTriage } from './services/error-triage';
 import { sentryTokenOutOf, settingsToSave } from './services/sentry-token';
 import { SECRETS_FILE, migrateSecrets, readSecrets, saveSettingsSplit } from './services/settings-secrets';
+import { approvalsAsHeld } from './services/endpoint-approvals';
 import { loadChromeSwitch } from './services/chrome-without-asking';
 import { retireTelegramBot, withoutRetiredSettings } from './services/telegram-retired';
 import { agentStatusEmitter, emitAgentStatus } from './services/agent-events';
@@ -346,7 +349,8 @@ function loadAppSettings(): AppSettings {
       // The switch is on only for the boolean true: the file is in ~/.tars,
       // which every agent can write, and "false" or 1 would read as on to a
       // page that tests it for truth (the Audit's L1 on #360).
-      return { ...defaults, ...sentryTokenOutOf(saved), ...readSecrets(), newInterface: saved.newInterface === true, chatsReadEachOther: saved.chatsReadEachOther === true };
+      // So is the owner's approval of each endpoint (services/endpoint-approvals.ts): the file alone approves none.
+      return approvalsAsHeld({ ...defaults, ...sentryTokenOutOf(saved), ...readSecrets(), newInterface: saved.newInterface === true, chatsReadEachOther: saved.chatsReadEachOther === true }, { atBoot: true });
     }
   } catch (err) {
     console.error(`Failed to load app settings: ${describeSecretFileError(err)}`);
@@ -354,12 +358,21 @@ function loadAppSettings(): AppSettings {
   return { ...defaults, ...sentryTokenOutOf({}), ...readSecrets() };
 }
 
+/**
+ * The settings written, or a throw saying why. For a caller that must not hold in memory what is not on disk (the
+ * traces' and endpoints' settings, traces-handlers.ts: a consent to upload set in memory and never written was
+ * answered ok, the Audit's L2 on #599).
+ */
+function writeAppSettingsFile(settings: AppSettings): void {
+  ensureDataDir();
+  // 0600 and atomic. The secrets go to ~/.tars-private (settings-secrets.json,
+  // and the Sentry token's own file), the rest to app-settings.json.
+  saveSettingsSplit(withoutRetiredSettings(settingsToSave(settings)) as AppSettings);
+}
+
 function saveAppSettingsToFile(settings: AppSettings) {
   try {
-    ensureDataDir();
-    // 0600 and atomic. The secrets go to ~/.tars-private (settings-secrets.json,
-    // and the Sentry token's own file), the rest to app-settings.json.
-    saveSettingsSplit(withoutRetiredSettings(settingsToSave(settings)) as AppSettings);
+    writeAppSettingsFile(settings);
   } catch (err) {
     console.error('Failed to save app settings:', err);
   }
@@ -392,6 +405,7 @@ function createIpcDependencies(): IpcHandlerDependencies {
     getAppSettings: () => appSettings,
     setAppSettings: (settings: AppSettings) => { appSettings = settings; void errorReports.sync(); keepAwake.sync(); },
     saveAppSettings: saveAppSettingsToFile,
+    writeAppSettings: writeAppSettingsFile,
     saveAgents,
     initAgentPty: (agent: AgentStatus) => initAgentPty(
       agent,
@@ -457,6 +471,22 @@ function initApiServer() {
   // See services/openai-bridge.ts for why this cannot just be another /api/*
   // route, and for the addressing scheme that lets one server serve both.
   startOpenAIBridgeServer();
+  // The endpoint proxy and the trace store (services/traces-runtime.ts): loopback, a no-op until an agent runs on
+  // an inference endpoint. Traces are written only for the projects and agents the user opted in.
+  startTracesRuntime({
+    getSettings: () => appSettings,
+    setSettings: (settings) => { appSettings = settings; },
+    writeSettings: writeAppSettingsFile,
+    getAgent: (id) => agents.get(id),
+    clientVersion: app.getVersion(),
+    launchedBinary: (agent) => agent.cliPath || getProvider(agent.provider).resolveBinaryPath(appSettings),
+    power: powerMonitor,
+    systemVersion: () => process.getSystemVersion(),
+    locale: () => app.getSystemLocale(),
+    packaged: app.isPackaged,
+    queue: oneTaskQueue,
+    emit: (channel, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed()) w.webContents.send(channel, payload); },
+  });
   moveLocalKanbanToHermes();
   // Sentry's new errors, as parked tasks on the board of the project named in
   // Settings, told to its orchestrator. Does nothing until the token, the
@@ -857,6 +887,8 @@ app.whenReady().then(async () => {
   startStallWatch();
   // Agents with no turn for 30 minutes sleep, orchestrators never (services/agent-sleep.ts).
   startSleepWatch();
+  // The load window's card hears of a pool written and a window's end (handlers/load-handlers.ts).
+  startLoadWatch();
   // What an agent started that outlives its session: recorded, and said to its orchestrator an hour on, never
   // ended by Tars (services/born-watch.ts, 2.0.5).
   startBornWatch({
@@ -930,7 +962,10 @@ app.whenReady().then(async () => {
   startPiSessionWatch({
     dirOf: (agentId) => piSessionDir(DATA_DIR, agentId),
     post: postAsTerminal('pi-sessions'),
-    interrupted: (agentId, sessionId) => turnInterrupted(agentId, sessionId),
+    // A turn pi's log says was interrupted: its traced session ties it to the request it cut (trace feature B3).
+    interrupted: (agentId, sessionId) => { if (turnInterrupted(agentId, sessionId)) noteCliInterrupt(agentId); },
+    // Each tool call pi logs, for the traced session's gaps (trace feature C1).
+    toolCall: noteToolCall,
   });
   startCodexSessionWatch({
     post: postAsTerminal('codex-sessions'),
@@ -938,7 +973,10 @@ app.whenReady().then(async () => {
       const agent = agents.get(agentId);
       return codexDialogOnScreen(agent?.ptyId ? ptyProcesses.get(agent.ptyId) : undefined);
     },
-    interrupted: (agentId, sessionId) => turnInterrupted(agentId, sessionId),
+    // codex's turn_aborted, the same (trace feature B3).
+    interrupted: (agentId, sessionId) => { if (turnInterrupted(agentId, sessionId)) noteCliInterrupt(agentId); },
+    // Each command codex logs, and what it sent back of it (trace feature C1).
+    toolCall: noteToolCall,
     resumableSessionOf: (agentId) => agents.get(agentId)?.resumableSessionId,
     codexRunning: (agentId) => {
       const agent = agents.get(agentId);
@@ -1191,6 +1229,7 @@ app.on('before-quit', (event) => {
   runShutdownSteps([
     ['closeVaultDb', closeVaultDb],
     ['stopOpenAIBridgeServer', stopOpenAIBridgeServer],
+    ['stopTracesRuntime', stopTracesRuntime],
   ]);
 });
 

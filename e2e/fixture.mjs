@@ -594,6 +594,24 @@ function withSandboxPath(full, specEnv) {
 const RENDERING_ARGS = ['--lang=fr-FR', ...(onWindows ? ['--disable-lcd-text'] : [])];
 
 /**
+ * The owner's approval of each endpoint a spec seeds as approved, written where Tars keeps it: an approval the private
+ * record does not hold is none (services/endpoint-approvals.ts, the Audit's I-2 on #711). Only when the sandbox has
+ * no record yet, so a second launch on the same home reads what the first one left.
+ */
+export function recordSeededApprovals(sandboxHome) {
+  const record = path.join(sandboxHome, '.tars-private', 'endpoint-approvals.json');
+  const settingsFile = path.join(sandboxHome, '.tars', 'app-settings.json');
+  if (fs.existsSync(record) || !fs.existsSync(settingsFile)) return;
+  const seeded = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).inferenceEndpoints ?? [];
+  const held = Object.fromEntries(seeded
+    .filter(e => e && e.approved === true && e.approvedBaseUrl && e.approvedBaseUrl === e.baseUrl)
+    .map(e => [e.id, { baseUrl: e.baseUrl, extraHeaders: e.approvedExtraHeaders ?? e.extraHeaders ?? {}, at: new Date().toISOString() }]));
+  if (Object.keys(held).length === 0) return;
+  fs.mkdirSync(path.dirname(record), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(record, `${JSON.stringify(held, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
  * The one way a spec starts the app: inside its sandbox, Chromium profile
  * included, or not at all.
  *
@@ -620,6 +638,11 @@ const RENDERING_ARGS = ['--lang=fr-FR', ...(onWindows ? ['--disable-lcd-text'] :
  * `profile` names the profile folder in the sandbox, `electron-profile` unless
  * given: Tars is one instance per profile (core/desktop-lifecycle.ts), so a
  * spec that runs two Tars on one home gives the second a profile of its own.
+ *
+ * `ownerApprovedSeed` (true unless given): an endpoint a spec seeds as approved
+ * in app-settings.json stands for one the owner approved before, so its approval
+ * is written where Tars keeps the owner's (recordSeededApprovals). A spec that
+ * tests an approval only the settings file holds passes false.
  */
 /**
  * Where a program that follows XDG keeps its cache, configuration and data: the sandbox's, whatever the runner's
@@ -646,8 +669,9 @@ function writeSandboxGitIdentity(home) {
   if (!fs.existsSync(file)) fs.writeFileSync(file, '[user]\n\tname = Tars E2E\n\temail = e2e@tars.invalid\n');
 }
 
-export async function launchSandboxed(electron, sandboxHome, { env = {}, profile = 'electron-profile', ...options } = {}) {
+export async function launchSandboxed(electron, sandboxHome, { env = {}, profile = 'electron-profile', ownerApprovedSeed = true, ...options } = {}) {
   writeSandboxGitIdentity(sandboxHome);
+  if (ownerApprovedSeed) recordSeededApprovals(sandboxHome);
   const app = await electron.launch({
     ...options,
     // A packed app (executablePath, e2e/sandbox-build.packed.spec.ts) runs its own code: no '.' to name it.

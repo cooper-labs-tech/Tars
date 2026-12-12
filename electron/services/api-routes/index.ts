@@ -1,3 +1,5 @@
+import { registerEndpointRoutes } from './endpoint-routes';
+import { registerVerdictRoutes } from './verdict-routes';
 import { RouteApp, RouteContext } from './types';
 import { registerHealthRoutes } from './health-routes';
 import { registerHooksRoutes } from './hooks-routes';
@@ -45,6 +47,9 @@ export function registerAllRoutes(app: RouteApp, ctx: RouteContext): void {
   registerJanitorRoutes(app);
   // The owner's words, relayed under Tars's mark (services/owner-words.ts, SECURITY.md §8).
   registerOwnerWordsRoutes(app, ctx);
+  registerEndpointRoutes(app, ctx);
+  // A gate's verdict, recorded by the agent that gates, linked to traced turns (services/gate-verdicts.ts).
+  registerVerdictRoutes(app);
   registerInboxRoutes(app);
   // The lessons an agent draws from its corrections (services/lessons.ts, SECURITY.md §11).
   registerLessonsRoutes(app);

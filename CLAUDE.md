@@ -80,6 +80,8 @@ DOROTHY_HERMES_SESSION_EVERY_MS # under DOROTHY_E2E only: how often Tars asks it
 DOROTHY_WAITS_MINUTE_MS  # under DOROTHY_E2E only: a minute of the waits' clock (200 ms at least; else 60 s): a held message's 3, a message behind work's 10, and the 30 of the digest that tells its sender (services/waits-digest.ts)
 DOROTHY_API_RETRY_MS     # under DOROTHY_E2E only: each delay between the local API's bind attempts (200 ms at least; else 1 s growing to 30 s, about 90 s in all, services/api-server.ts)
 DOROTHY_MEMORY_GUARD_EVERY_MS # under DOROTHY_E2E only: how often each project's MEMORY.md is read against what Claude Code loads (200 ms at least; else every 5 minutes, services/memory-guard.ts)
+DOROTHY_PR_EVERY_MS   # under DOROTHY_E2E only: how often the pull requests of ended traced sessions are read (200 ms at least; else every 5 minutes, services/traces-runtime.ts)
+DOROTHY_E2E_GH        # under DOROTHY_E2E only, never in a packaged build (app.isPackaged): the absolute path of a stand-in gh, which every gh read of a test build runs: the pull requests of ended traced sessions (services/github-watch.ts testGhOf) and the load window's question whether a repository is public (handlers/load-handlers.ts); else gh on the PATH
 DOROTHY_E2E_PASSWD_HOME # under DOROTHY_E2E only: the home a test build takes for the account's own (core/sandbox-build.ts); else the password database's
 DOROTHY_E2E_PTY_MAX   # under DOROTHY_E2E only, never in a packaged build (app.isPackaged): the pool of terminals is Tars's own open terminals out of this many (a whole count, 0 included), and once they reach it a start is refused as on a full machine, NoTerminalLeft, by the same rule on every system; 0 refuses every start (core/pty-pool.ts ptyTestMax, core/pty-spawn.ts useTestPtyMax); else the machine's pool
 DOROTHY_E2E_LESSONS_KEY # under DOROTHY_E2E only, never in a packaged build (app.isPackaged): 64 hex digits, the key that signs the lessons, so a test run never makes or unseals one in the account's keychain; anything else is ignored (services/lessons-runtime.ts ensureLessonsKey); else the key sealed by safeStorage in ~/.tars-private/lessons-key.sealed
@@ -116,6 +118,7 @@ CLAUDE_CODE_ENABLE_FUNCTION_HOOKS  # set to 1 with it: the mod is a hooks module
 CLAUDE_CHROME_CLASSIFIER_FLOOR     # '0' for a claude agent while the owner's switch chromeActsWithoutAsking is on (2.0.7, ~/.tars-private/owner-switches.json, set only by the window; services/chrome-without-asking.ts): Claude in Chrome's calls back under bypass, out of the auto mode classifier a server flag hands them to
 TMPDIR                # ~/.tars/tmp/<short id>/t, the agent's own temporary folder, which a boot does not empty (services/agent-tmp.ts)
 CLAUDE_CODE_TMPDIR    # ~/.tars/tmp/<short id>/c, where Claude Code keeps the agent's scratchpad and background task output
+TARS_ENDPOINT_TOKEN   # an agent on an inference endpoint: its terminal's token for the endpoint proxy (API_PORT + 2), minted with the terminal, never the endpoint's key (qwen-code gets it as OPENAI_API_KEY, with OPENAI_BASE_URL and OPENAI_MODEL; opencode its provider in OPENCODE_CONFIG_CONTENT). SECURITY.md § 9
 TARS_CHATS_READ       # '1' for an agent that runs a chat, started while chatsReadEachOther is on: mcp-orchestrator then registers chat_list
 ```
 

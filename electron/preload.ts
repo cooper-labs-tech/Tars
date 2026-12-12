@@ -79,6 +79,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       /** The toggle's old name, read only when `role` is absent. */
       orchestratorMode?: boolean;
       cliPath?: string;
+      /** The inference endpoint its harness runs on, with `model` one of its models. */
+      endpointId?: string;
+      /** Its own trace switch, off by default. */
+      traces?: boolean;
     }) => ipcRenderer.invoke('agent:create', config),
     update: (params: {
       id: string;
@@ -101,6 +105,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       /** The toggle's old name, read only when `role` is absent. */
       orchestratorMode?: boolean;
       cliPath?: string | null;
+      /** The inference endpoint its harness runs on, or null for none. */
+      endpointId?: string | null;
+      traces?: boolean;
     }) => ipcRenderer.invoke('agent:update', params),
     start: (params: { id: string; prompt: string; options?: { model?: string; resume?: boolean; provider?: string; localModel?: string } }) =>
       ipcRenderer.invoke('agent:start', params),
@@ -1129,6 +1136,81 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Whether Tars keeps the computer awake now, and per which setting (2.0.5, services/keep-awake.ts).
   keepAwake: {
     state: () => ipcRenderer.invoke('keepAwake:state'),
+  },
+
+
+  // Inference endpoints (services/inference-endpoints.ts): OpenAI-compatible endpoints an open harness runs on through
+  // Tars's endpoint proxy. A key goes in and never comes back (keySet only). Approval is here and nowhere else.
+  endpoints: {
+    list: () => ipcRenderer.invoke('endpoints:list'),
+    save: (e: { id?: string; name: string; baseUrl: string; holdMaxSeconds?: number; allowPlainHttp?: boolean; extraHeaders?: Record<string, string>; contextWindow?: number | null; maxOutputTokens?: number | null; shown?: { baseUrl: string; extraHeaders: Record<string, string> } }) => ipcRenderer.invoke('endpoints:save', e),
+    approve: (id: string, seen: { baseUrl: string; extraHeaders: Record<string, string> }) => ipcRenderer.invoke('endpoints:approve', id, seen),
+    setKey: (id: string, key: string | null) => ipcRenderer.invoke('endpoints:setKey', id, key),
+    remove: (id: string) => ipcRenderer.invoke('endpoints:remove', id),
+    refreshModels: (id: string) => ipcRenderer.invoke('endpoints:refreshModels', id),
+    check: (id: string) => ipcRenderer.invoke('endpoints:check', id),
+    harnesses: () => ipcRenderer.invoke('endpoints:harnesses'),
+    waits: () => ipcRenderer.invoke('endpoints:waits'),
+    onChanged: (callback: (payload: unknown) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+      ipcRenderer.on('endpoints:changed', listener);
+      return () => ipcRenderer.removeListener('endpoints:changed', listener);
+    },
+    onWaiting: (callback: (payload: unknown) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+      ipcRenderer.on('endpoints:waiting', listener);
+      return () => ipcRenderer.removeListener('endpoints:waiting', listener);
+    },
+  },
+
+  // The load window (trace feature C3, services/load-window.ts): its state (the proposal, the window running, the last
+  // one), the owner's approval, Not now and the Stop switch, and the Projects view with its grants. Approve, grant, Not now and
+  // stop are taken from this window alone: no API route, tool or message reaches them.
+  load: {
+    state: () => ipcRenderer.invoke('load:state'),
+    approve: (input: { pool: string; sha256: string; proposalId: string; window: Record<string, unknown> }) => ipcRenderer.invoke('load:approve', input),
+    notNow: (input: { pool: string; sha256: string }) => ipcRenderer.invoke('load:notNow', input),
+    stop: (runId: string) => ipcRenderer.invoke('load:stop', runId),
+    projects: () => ipcRenderer.invoke('load:projects'),
+    grant: (input: { path: string; enabled: boolean; allowedByName: boolean; endpointId: string | null; model: string | null; harnesses: string[] } | { path: string; remove: true }) => ipcRenderer.invoke('load:grant', input),
+    onChanged: (callback: (state: unknown) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: unknown) => callback(state);
+      ipcRenderer.on('load:changed', listener);
+      return () => ipcRenderer.removeListener('load:changed', listener);
+    },
+  },
+
+  // Native traces (services/trace-store.ts): the back-office page's reads, its export and delete, the opt-ins, the
+  // pairs that may be traced, and the external reader's token (shown once when rotated).
+  traces: {
+    settings: () => ipcRenderer.invoke('traces:settings'),
+    setSettings: (s: { projects?: string[]; capBytes?: number; retentionDays?: number; excludeClosedModels?: boolean; uploadUrl?: string; uploadAllowPlainHttp?: boolean }) => ipcRenderer.invoke('traces:setSettings', s),
+    pairs: () => ipcRenderer.invoke('traces:pairs'),
+    addPair: (pair: { harness: string; models: string; note?: string }) => ipcRenderer.invoke('traces:addPair', pair),
+    removePair: (pair: { harness: string; models: string }) => ipcRenderer.invoke('traces:removePair', pair),
+    importPairs: () => ipcRenderer.invoke('traces:importPairs'),
+    // The one share switch (the owner's decision of 01/12): on, and off. Training follows it.
+    giveUploadConsent: () => ipcRenderer.invoke('traces:giveUploadConsent'),
+    stopSharing: () => ipcRenderer.invoke('traces:stopSharing'),
+    uploadState: () => ipcRenderer.invoke('traces:uploadState'),
+    deleteEverywhere: () => ipcRenderer.invoke('traces:deleteEverywhere'),
+    abandonDeletion: () => ipcRenderer.invoke('traces:abandonDeletion'),
+    ackDeletionCleared: () => ipcRenderer.invoke('traces:ackDeletionCleared'),
+    offer: (q: { provider: string; model?: string; endpointId?: string; projectPath?: string }) => ipcRenderer.invoke('traces:offer', q),
+    stats: () => ipcRenderer.invoke('traces:stats'),
+    list: (filter: Record<string, unknown>) => ipcRenderer.invoke('traces:list', filter),
+    session: (traceId: string) => ipcRenderer.invoke('traces:session', traceId),
+    requestMessages: (requestId: string) => ipcRenderer.invoke('traces:requestMessages', requestId),
+    exportTo: (filter: Record<string, unknown>) => ipcRenderer.invoke('traces:exportTo', filter),
+    remove: (sel: { traceIds: string[] } | { filter: Record<string, unknown> }) => ipcRenderer.invoke('traces:remove', sel),
+    readerToken: () => ipcRenderer.invoke('traces:readerToken'),
+    rotateReaderToken: () => ipcRenderer.invoke('traces:rotateReaderToken'),
+    revokeReaderToken: () => ipcRenderer.invoke('traces:revokeReaderToken'),
+    onChanged: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('traces:changed', listener);
+      return () => ipcRenderer.removeListener('traces:changed', listener);
+    },
   },
 
   // The local API's state, the process holding its port, and Retry (handlers/api-state-handlers.ts). Not `api`:

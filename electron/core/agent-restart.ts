@@ -10,6 +10,8 @@ import { pendingBackgroundWork } from '../services/agent-truth';
 import { broadcastToAllWindows } from '../utils/broadcast';
 import { scheduleTick } from '../utils/agents-tick';
 import { hasOrchestratorPowers } from './agent-role';
+import { clearSessionStart, noteSessionStart } from './session-start';
+import { noteTarsEnding } from '../services/traces-runtime';
 import type { AgentStatus } from '../types';
 
 /**
@@ -399,6 +401,8 @@ async function restartNow(agent: AgentStatus, cause: 'settings' | 'asked'): Prom
       const old = ptyProcesses.get(agent.ptyId);
       ptyProcesses.delete(agent.ptyId);
       try {
+        // Its traced session told first: a restart, and the cause of a cut in flight (trace feature B3).
+        if (old) noteTarsEnding(agent.id, 'restart');
         if (old) killPty(old);
       } catch (err) {
         console.warn(`[restart] ${agent.name || agent.id}: the old terminal did not close cleanly:`, err);
@@ -409,7 +413,12 @@ async function restartNow(agent: AgentStatus, cause: 'settings' | 'asked'): Prom
     agent.ptyId = undefined;
     agent.ptyCwd = undefined;
 
-    const result = await launchAgent(agent.id, '', { resumeSessionId: conversation });
+    // Started again, for its traced session (core/session-start.ts): for a settings change, or asked.
+    noteSessionStart(agent.id, { trigger: 'restart', via: cause });
+    const launched = launchAgent(agent.id, '', { resumeSessionId: conversation });
+    // The note goes once the launch is over, beside it: awaited as it was, the restart keeps its timing.
+    launched.then(() => clearSessionStart(agent.id), () => clearSessionStart(agent.id));
+    const result = await launched;
     if (!result.success) throw new Error(result.error);
     return { success: true };
   } catch (err) {

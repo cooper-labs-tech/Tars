@@ -1,3 +1,4 @@
+import { validateEndpointChoice } from '../inference-endpoints';
 import { apiListening, notListening } from '../../core/api-listening';
 import { agentResources } from '../fleet-resources-runtime';
 import type { AgentProcess } from '../fleet-resources';
@@ -21,6 +22,7 @@ import { agentStatusOnExit, isQuitting } from '../../core/quit-state';
 import { clearStop, noteRestartAfterStop, stopAgent, stopReasonOf } from '../../core/agent-stop';
 import { diskRefusal, freeSpace } from '../../core/disk-space';
 import { noteWaker, wakeFromSleep } from '../../core/agent-asleep';
+import { VIA_OF_CHANNEL, clearSessionStart, noteSessionStart, type StartNote } from '../../core/session-start';
 import type { AgentWakeVia } from '../../types';
 import { sessionStarted, SENDER_WAIT_MS, launchBegins, launchAbandoned, dialogShown, takeSlot } from '../../core/agent-launch';
 import { getAllProviders, getProvider, isValidProvider } from '../../providers';
@@ -225,6 +227,25 @@ async function spawnAgentSession(
   } finally {
     slot.release();
   }
+}
+
+/**
+ * Why a session started through the API opens its terminal: a task that came with a ref, a channel's message, the
+ * owner's own words (their answer on Telegram, or relayed), a start with no task, or a message handed over by an agent
+ * or by Tars. By kind only: who sent it is never kept.
+ */
+function apiStartNote(agent: AgentStatus, prompt: string, opts: SpawnOpts): StartNote {
+  const sender = opts.sender;
+  const asked = opts.taskRef ? agent.taskQueue?.find(r => r.ref === opts.taskRef)?.requesterAgentId : undefined;
+  const asker = asked ?? (sender?.kind === 'agent' ? sender.id : undefined);
+  const requester = asker ? { requesterAgentId: asker } : {};
+  const via = sender?.kind === 'channel' ? VIA_OF_CHANNEL[sender.channel] : 'api';
+  if (opts.taskRef) return { trigger: 'task', via, taskRef: opts.taskRef, ...requester };
+  if (sender?.kind === 'channel') return { trigger: 'channel', via };
+  if (sender?.kind === 'user') return { trigger: 'owner', via: VIA_OF_CHANNEL[sender.via] };
+  if (sender?.kind === 'owner-relay') return { trigger: 'owner', via: 'relay' };
+  if (!prompt.trim()) return { trigger: 'start', via, ...requester };
+  return { trigger: 'task', via, ...requester };
 }
 
 async function spawnAgentSessionInSlot(
@@ -477,6 +498,8 @@ async function spawnAgentSessionInSlot(
   // after a /start typed its message into a claude not yet reading, and it was
   // lost 4 times in 5 while the caller heard 200 (the Audit, gate of #134).
   const launch = launchBegins(agent.id, { withTask: !!prompt.trim() });
+  // Why this terminal opens, for its traced session (core/session-start.ts).
+  noteSessionStart(agent.id, apiStartNote(agent, prompt, opts));
   let ptyProcess: ReturnType<typeof spawnAgentPty>;
   try {
     ptyProcess = spawnAgentPty({
@@ -492,6 +515,8 @@ async function spawnAgentSessionInSlot(
     });
   } catch (err) {
     launchAbandoned(agent.id, launch);
+    // No terminal opened: its note goes with it (core/session-start.ts).
+    clearSessionStart(agent.id);
     // No terminal left on the machine: the agent says why, as the 503 does (core/no-terminal.ts).
     markNoTerminal(agent, err, saveAgents);
     throw err;
@@ -1031,7 +1056,7 @@ function busyText(agent: AgentStatus, ref?: string): string {
  */
 async function waitTurn(agent: AgentStatus, ref: string): Promise<boolean> {
   for (;;) {
-    if (!agents.has(agent.id)) { oneTaskQueue.cancel(ref, 'its agent was removed'); return false; }
+    if (!agents.has(agent.id)) { oneTaskQueue.cancel(ref, 'its agent was removed', 'agent_removed'); return false; }
     if (!oneTaskQueue.find(ref)) return false;
     if (oneTaskQueue.takeTurn(agent.id, ref, terminalTurn(agent))) return true;
     await new Promise((r) => setTimeout(r, TASK_WAIT_STEP_MS));
@@ -1752,7 +1777,7 @@ export function replayQueuedItem(item: QueuedTask): void {
   const ctx = replayContext;
   const agent = agents.get(item.agentId);
   if (!ctx || !agent) {
-    oneTaskQueue.cancel(item.ref, agent ? 'Tars could not hand it over again' : 'its agent was removed');
+    oneTaskQueue.cancel(item.ref, agent ? 'Tars could not hand it over again' : 'its agent was removed', agent ? 'not_handed_again' : 'agent_removed');
     return;
   }
   const replay = item.replay as DispatchReplay | RunTaskReplay | undefined;
@@ -1776,7 +1801,7 @@ export function replayQueuedItem(item: QueuedTask): void {
     })();
     return;
   }
-  oneTaskQueue.cancel(item.ref, 'Tars could not hand it over again');
+  oneTaskQueue.cancel(item.ref, 'Tars could not hand it over again', 'not_handed_again');
 }
 
 /** Waits for a queued dispatch's turn, then hands it over, its turn kept until it is in the terminal or given up. */
@@ -1888,6 +1913,7 @@ const MODEL_NAME = /^[a-zA-Z0-9._:\/\[\]-]+$/;
 /** What update_agent changes, as POST /api/agents/:id/update takes it. */
 const UPDATE_FIELDS = [
   'name', 'character', 'provider', 'model', 'localModel', 'effort', 'permissionMode', 'cliPath', 'skills', 'secondaryProjectPath',
+  'endpointId', 'traces',
 ] as const;
 const CHARACTERS: readonly AgentCharacter[] = ['robot', 'ninja', 'wizard', 'astronaut', 'knight', 'pirate', 'alien', 'viking'];
 const EFFORTS: readonly AgentEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -1956,7 +1982,7 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
   }
   if (!UPDATE_FIELDS.some(field => asked[field] !== undefined)) return { status: 400, error: `Nothing to change: name a setting. ${takes}` };
 
-  const { name, character, provider, model, localModel, effort, permissionMode, cliPath, skills, secondaryProjectPath } = asked;
+  const { name, character, provider, model, localModel, effort, permissionMode, cliPath, skills, secondaryProjectPath, endpointId, traces } = asked;
   const update: Omit<AgentUpdate, 'id'> = {};
   if (name !== undefined) {
     if (typeof name !== 'string' || !name.trim()) return { status: 400, error: 'An agent\'s name is a string with at least one character in it.' };
@@ -2017,9 +2043,27 @@ function updateFrom(body: unknown, agent: AgentStatus, ctx: RouteContext): { upd
     if (handed) return { status: 400, error: `Not changed: ${handed}` };
     update.secondaryProjectPath = secondaryProjectPath;
   }
+  if (endpointId !== undefined) {
+    if (endpointId !== null && (typeof endpointId !== 'string' || !/^ep-[0-9a-f]{6}$/.test(endpointId))) {
+      return { status: 400, error: 'endpointId is an inference endpoint\'s id (ep- and 6 hex), or null for the CLI\'s own account.' };
+    }
+    update.endpointId = endpointId;
+  }
+  if (traces !== undefined) {
+    if (typeof traces !== 'boolean') return { status: 400, error: 'traces is true or false.' };
+    update.traces = traces;
+  }
   if (update.provider !== undefined && update.provider !== agent.provider) {
     if (!('model' in update)) update.model = null;
     if (!('cliPath' in update)) update.cliPath = null;
+  }
+  // An endpoint, its harness and its model together (services/inference-endpoints.ts), against the settings the app holds.
+  const endpointAfter = update.endpointId === undefined ? agent.endpointId : update.endpointId ?? undefined;
+  if (update.endpointId !== undefined || (endpointAfter && (update.provider !== undefined || update.model !== undefined))) {
+    const wrong = validateEndpointChoice(ctx.getAppSettings(), {
+      endpointId: endpointAfter, provider: update.provider ?? agent.provider, model: update.model === undefined ? agent.model : update.model,
+    });
+    if (wrong) return { status: 400, error: `Not changed: ${wrong}` };
   }
   // Plan on a provider that has none would run as normal (the Audit's Low 2 on #407).
   if (update.provider !== undefined || update.permissionMode !== undefined) {
@@ -2604,7 +2648,7 @@ export function registerAgentRoutes(app_: RouteApp, ctx: RouteContext): void {
       }
       const cliWasUp = cliAtWork(agent);
       const binaryBefore = getProvider(agent.provider).binaryName;
-      const result = await updateAgent({ id: agent.id, ...asked.update }, { endsNoCli: true });
+      const result = await updateAgent({ id: agent.id, ...asked.update }, { endsNoCli: true, settings: ctx.getAppSettings() });
       if (!result.success) {
         sendJson({ error: result.error, ...(result.code ? { code: result.code } : {}) }, result.code === 'cli_running' ? 409 : 400);
         return;

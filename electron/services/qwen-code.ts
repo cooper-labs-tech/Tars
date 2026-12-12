@@ -230,9 +230,9 @@ function administratorSettings(file: string): Record<string, unknown> | null {
 /**
  * The settings file of Tars's one agent runs with, its path for
  * QWEN_CODE_SYSTEM_SETTINGS_PATH: the hooks, Tars's MCP servers, the agent's
- * effort, and qwen's own updater off (Tars updates it once for the fleet,
- * cli-updater.ts). No token and no key: the identity and the key are in the
- * terminal's environment.
+ * effort, qwen's own updater off (Tars updates it once for the fleet,
+ * cli-updater.ts), and its follow-up suggestions off. No token and no key: the
+ * identity and the key are in the terminal's environment.
  *
  * That variable names qwen's system settings slot, which an administrator's
  * file fills (the Audit's M1 on #461): pointed at Tars's file, the
@@ -248,16 +248,32 @@ function administratorSettings(file: string): Record<string, unknown> | null {
  * settings decide. Measured on 0.25.2: a post from another yolo session was
  * delivered to the default session unreviewed. No role said is a worker.
  */
-export function writeQwenAgentSettings(agentId: string, opts: { effort?: string; systemFile?: string; orchestratorMode?: boolean } = {}, dataDir?: string): string {
+export function writeQwenAgentSettings(
+  agentId: string,
+  opts: { effort?: string; systemFile?: string; orchestratorMode?: boolean; generation?: { contextWindow: number | null; outputCap: number | null; autoCompaction?: 'on' | 'off' | null } } = {},
+  dataDir?: string,
+): string {
   const name = SAFE_ID.test(agentId) ? agentId : agentId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'agent';
   const file = path.join(qwenDataDir(dataDir), 'agents', `${name}.json`);
   const admin = administratorSettings(opts.systemFile ?? qwenSystemSettingsFile(process.platform, process.env, dataDir));
   const effort = safeEffort(opts.effort);
+  // On an inference endpoint, its model's real limits (trace feature C2, measured on 0.25.2): the context window Qwen
+  // Code compacts against (200,000 for a model it does not know) and the cap it asks for.
+  const window = opts.generation?.contextWindow ?? null;
+  const cap = opts.generation?.outputCap ?? null;
+  const generationConfig = window !== null || cap !== null
+    ? { ...(window !== null ? { contextWindowSize: window } : {}), ...(cap !== null ? { samplingParams: { max_tokens: cap } } : {}) }
+    : undefined;
+  const model = { ...(effort ? { reasoningEffort: effort } : {}), ...(generationConfig ? { generationConfig } : {}) };
   const tars = {
     hooks: readJson<HookTable>(hooksFile(dataDir), {}),
     mcpServers: qwenMcpServers(dataDir),
-    ...(effort ? { model: { reasoningEffort: effort } } : {}),
+    ...(Object.keys(model).length ? { model } : {}),
     general: { enableAutoUpdate: false },
+    // Its follow-up suggestions, on by default in 0.25.2: after each cleanly ended turn, one more request with the
+    // whole history, the main system and the tools, for a line nobody reads in an agent's terminal. A traced session
+    // took it for a turn, and the endpoint billed it (measured, the Audit's M2 on #687).
+    ui: { enableFollowupSuggestions: false },
     ...(opts.orchestratorMode === true ? {} : { agents: { crossSessionMessaging: false } }),
   };
   writeJson(file, admin ? underAdministrator(tars, admin) : tars);

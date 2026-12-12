@@ -195,7 +195,7 @@ The CLI `qwen` (a Gemini CLI fork) as a CLI of Tars's, measured with qwen 0.25.2
 - **Effort**: no flag; the setting `model.reasoningEffort` (low to max), in Tars's settings file for the agent (below). The status bar read "deepseek-v4-flash low" with it set to low.
 - **Permission modes**: `--approval-mode` plan (plan), default (normal), auto-edit (auto), yolo (bypass). Plan is offered (`hasPlanMode`).
 - **Orchestrator**: `--exclude-tools edit write_file agent`, its own tool names (enforced, `enforcesOrchestratorMode`).
-- **Tars's settings file**: `QWEN_CODE_SYSTEM_SETTINGS_PATH` names `~/.tars/qwen-code/agents/<id>.json`, read above the user's settings (hooks concatenated), written at each launch: Tars's hooks, Tars's MCP servers (registered into `~/.tars/qwen-code/mcp-servers.json`, never `~/.qwen`), the effort, and `general.enableAutoUpdate: false`. No token and no key in it. That slot is qwen's system settings: an administrator's file there (the platform's default, or the one `QWEN_CODE_SYSTEM_SETTINGS_PATH` names in Tars's own environment) is merged over Tars's at each launch, their values winning, hooks joined (any other list theirs alone), their MCP servers whole; one that cannot be read stops the agent from starting, saying why (SECURITY.md). Esc in a turn, which sends no Stop, is read from qwen's transcript (a request's lifecycle ended `cancelled`): a delegated task ends `interrupted`. The next task goes in only when nothing but that Esc was typed since Tars's message opened the turn, and no other message of Tars's went into it: qwen and Claude Code put the cut prompt back into an empty field (and qwen what was queued in the turn), so Tars takes its own message out with backspaces before typing; otherwise the task waits for the field, as for any draft. Lists are joined with the administrator's for hooks only: any other list is theirs alone, so an allowlist is never widened. An npm-installed qwen is updated only while the user's `general.enableAutoUpdate` is not false, as its own install is. Settings > MCP does not manage Qwen Code's servers.
+- **Tars's settings file**: `QWEN_CODE_SYSTEM_SETTINGS_PATH` names `~/.tars/qwen-code/agents/<id>.json`, read above the user's settings (hooks concatenated), written at each launch: Tars's hooks, Tars's MCP servers (registered into `~/.tars/qwen-code/mcp-servers.json`, never `~/.qwen`), the effort, `general.enableAutoUpdate: false`, and `ui.enableFollowupSuggestions: false` (its follow-up suggestion, on by default in 0.25.2, was one more request with the whole history after each turn, which a traced session took for a turn). No token and no key in it. That slot is qwen's system settings: an administrator's file there (the platform's default, or the one `QWEN_CODE_SYSTEM_SETTINGS_PATH` names in Tars's own environment) is merged over Tars's at each launch, their values winning, hooks joined (any other list theirs alone), their MCP servers whole; one that cannot be read stops the agent from starting, saying why (SECURITY.md). Esc in a turn, which sends no Stop, is read from qwen's transcript (a request's lifecycle ended `cancelled`): a delegated task ends `interrupted`. The next task goes in only when nothing but that Esc was typed since Tars's message opened the turn, and no other message of Tars's went into it: qwen and Claude Code put the cut prompt back into an empty field (and qwen what was queued in the turn), so Tars takes its own message out with backspaces before typing; otherwise the task waits for the field, as for any draft. Lists are joined with the administrator's for hooks only: any other list is theirs alone, so an allowlist is never widened. An npm-installed qwen is updated only while the user's `general.enableAutoUpdate` is not false, as its own install is. Settings > MCP does not manage Qwen Code's servers.
 - **Hooks**: Qwen Code fires Claude Code's hooks with Claude Code's fields (SessionStart, UserPromptSubmit with the prompt, Stop with `last_assistant_message`, StopFailure, Notification idle_prompt and permission_prompt, PermissionRequest with `tool_name`, SessionEnd, PostToolUse), so Tars's own scripts run as they are (the Node runner on win32): its turns are heard, its status is a claude agent's, a permission it asks for reads `waiting` / `permission` (`hasClaudeHooks`, `core/end-of-turn.ts`). SessionStart's additionalContext is not read (measured): how Tars works goes in the first prompt, as for every CLI without Claude's bootstrap.
 - **MCP**: a server gets qwen's whole environment (its own internal tokens removed, `sanitizeChildEnv`) and then its own `env`: the agent's identity (`CLAUDE_AGENT_ID`, its terminal's token) reaches Tars's servers through the environment, so send_message, delegate_task and the kanban speak as that agent.
 - **Key**: `keyEnvFor('qwen-code', settings, { model })`, the envKey of the agent's model (see An API key per CLI).
@@ -215,6 +215,388 @@ Measured on codex-cli 0.163.0 (standalone install, ChatGPT account), the version
 - **Its turns** (`services/codex-sessions.ts`). codex writes each session to `$CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*.jsonl`. A codex terminal's launch is noted (spawnAgentPty); a session begun after it in that folder is the agent's only on evidence that it is: its first message carries the agent's identity line (`[Tars: you are agent "<name>" (id <id>)`, which every session Tars begins carries, spawnAgentSession's header or, for a CLI with no bootstrap, the first prompt or the first message typed in, `identityLine`), the agent's own codex holds its rollout open (codex holds it from its first line to its end, measured on 0.163; lsof on macOS, `/proc/<pid>/fd` on Linux, `platform/open-files.ts`, asked once per session, and again when ps or lsof failed or timed out, six times at most, 1 to 16 s apart, a failure never binding it), or it is a fork of the agent's own session that its launch began (`forked_from_id`). A first message naming another agent is nobody's, and so are, on Windows, where no tool lists a process's files, a session that names nobody, and the guardian of the automatic review, a subagent. A new rollout is read from its head on, each byte once, up to its first message (1 MiB at most), never whole at each tick, and its lines are cut from its bytes, so a character codex wrote in two pieces is read whole. Its lines are posted, as the agent's terminal with its own token, as Claude Code's hooks post: SessionStart, UserPromptSubmit with the task's text, the answer and Stop at `task_complete`, StopFailure with codex's error. So `wait_for_agent`, the one-task queue and the room see codex end its turns (`hasEndOfTurn`), and `delegate_task` follows a codex agent's task to its turn's end and answers with codex's final message, in full, without tokens or cost (`turnsHeard`, `agent-routes.ts`). A turn interrupted with Esc (`turn_aborted`, reason `interrupted`, and no task_complete after it) stops the agent's task as interrupted before its rest is posted (`turnInterrupted`, `task-watch.ts`): a delegated task says so, and the agent's next task is not held behind a turn that is over.
 - **Its own session after a restart, or a wake** (a codex agent is permanent too). The session Tars registered from its rollout is kept as `resumableSessionId`, and the first start of a run, or a wake, is `codex resume <id>` (`resolveResumeSessionId` finds the rollout by its id, under the day it began). Measured on 0.163: `codex resume` continues the session in its own rollout, with its conversation, and writes a line to it at once; `codex fork <id>`, for a restart that applies new settings, begins a new session that names the one it forks (`forked_from_id`); a codex started with no prompt writes no rollout before its first turn. The session watch binds a resumed session once its rollout grows past where it was at the launch, and registers it as a `resume`; a launch is waited on for as long as its codex runs, so a first task typed hours after Start is followed too. A codex agent at rest is put to sleep like the others.
 - **An approval codex waits on** is read from the screen, by its dialog's title and answers (`codexDialogOnScreen`): in normal mode codex asks before a command it runs outside its sandbox, and before each call of an MCP server's tool, in a form of its own (measured: `Allow the probe MCP server to run tool "ping"?`, then Allow, Allow for this session, Always allow, Cancel). `waiting` on a permission while it is shown, with that title, `running` once it is gone, and no writer types into it: Enter would allow the call. In auto, codex's automatic review answered the same call by itself (measured with Tars's send_message).
+
+### Inference endpoints and native traces (`services/inference-endpoints.ts`, `endpoint-proxy.ts`, `trace-store.ts`)
+
+An agent running codex, pi, qwen-code or opencode can run on an OpenAI-compatible inference endpoint, chosen per
+agent (`endpointId`, with `model` one of the endpoint's own `/v1/models`).
+
+**The proxy.** Tars writes everything the harness needs, through one adapter per harness (`endpoint-harness.ts`).
+Each adapter points its harness at the endpoint proxy (`http://127.0.0.1:<API_PORT + 2>/v1`), with the terminal's
+token as its key. Measured on 19/11 against a stand-in endpoint, a tool call each:
+- **codex 0.163:** a model provider of Tars's on the command line, Responses only, since it refuses `wire_api = "chat"`
+  at load. The user's `config.toml` is not touched.
+- **qwen-code 0.25.2:** `--auth-type openai` with `OPENAI_BASE_URL`, `OPENAI_MODEL`, and the token in
+  `OPENAI_API_KEY`.
+- **pi 1.5.2:** one provider of Tars's in its `models.json`, named with `--provider`.
+- **opencode 1.19.6:** an inline provider in `OPENCODE_CONFIG_CONTENT`, and `--model tars-endpoint/<model>`.
+
+The proxy:
+- swaps the token for the endpoint's key;
+- adds `X-Session-Id` (the trace id) and `X-Agent-Id` while the owner's one share switch is on, to an endpoint whose
+  traces the owner allowed (the owner's decision of 01/12: the endpoint has no header switch of its own); never
+  while sharing is off, never to an endpoint with traces off;
+- adds `X-Install-Id` (that exact name), the install's back-office id as a lower-case canonical uuid (any other id
+  sends no header, and the log says so once), with the session headers only, while the install is registered with
+  the back-office, and never after a deletion (`TraceUploader.currentInstallId`); a harness's own is always dropped.
+  So a deletion of the whole install can reach the endpoint's own copy of what it served;
+- adds the endpoint's extra headers, a fixed map of at most 16 (`extraHeaders`), to every request, over a harness's
+  header of the same name. None may be the credential (Authorization, x-api-key, Cookie), the connection's own or the
+  body's framing (Host, Content-Length, Content-Type, Transfer-Encoding, Connection, Accept-Encoding, any hop-by-hop
+  or `Proxy-` header), a session header or the install header; a name or value with CR or LF is refused. They are kept with the endpoint's
+  record, which agents read, so never a credential;
+- passes chat completions, Responses, Anthropic Messages and `/v1/models` unchanged, streams included, chunk by chunk.
+
+**Pause, not fail.** Before any byte has reached the harness, a 503 or 429, which an endpoint answers before the
+request reaches its engine, or a refused connection is held, for any method. A 502 or a reset is held for a GET only:
+either can come once a POST reached the engine, so sending it again could run the generation twice. A held request is
+tried again as `Retry-After` says, up to the endpoint's `holdMaxSeconds` (120 by default: several standard 503 or 429
+answers, under the harnesses' own request timeouts), and the window shows the wait.
+
+**Endpoints and approval.** The user adds endpoints in Settings, and agents add them through `endpoint_*`. A new or
+re-pointed base URL from an agent, or extra headers an agent adds or changes, wait for the owner's approval in the
+window: a header goes out with the owner's key, and may route or bill the requests at the endpoint. Approval stays
+apart from saving: the owner's save of another field (the name, the hold) leaves such a change pending, and
+only the window's approval approves it, for the address and headers it showed (refused if an agent changed them again
+meanwhile). An address or headers the owner types, or the approved values put back, are the owner's own; a save
+names what its form showed, and is refused when an agent changed the endpoint since. The approval is kept in
+`~/.tars-private/endpoint-approvals.json` (`services/endpoint-approvals.ts`), and every read of the settings file
+holds the endpoints to it: an approval `app-settings.json` alone holds, which any agent can write, is none after a
+restart (refused at the proxy and the gate, waiting in the window). Nothing was carried over from the file. Keys come
+from the window, or from an agent's drop file (`~/.tars/endpoint-keys/<name>.key`). SECURITY.md § 12.
+
+**Traces.** A session is traced only when all of these hold (`trace-gate.ts`):
+- the project's switch and the agent's are both on (both off by default);
+- the endpoint is approved: the owner's approval of its address turns its traces on, and it has no trace setting of its
+  own (the owner's ruling of 01/12). At the first start under this rule, an install sharing while an approved endpoint
+  still held an older Tars's `allowTraces: false` has sharing turned off once, as the switch does, recorded in
+  `~/.tars-private/traces-endpoint-no-asked.json`, so the owner turns it on again knowingly. An old "no" no longer
+  stops the recording on this Mac: such an endpoint's sessions are recorded as any approved endpoint's, sharing on or
+  off, and only the share switch decides what leaves;
+- the harness and model pair is on the owner's list (empty as Tars ships, or imported from a file);
+- with the default on, the model is not a closed one (Claude, GPT, o-series, Gemini). The owner can turn it off,
+  warned that the providers' terms may forbid training on their outputs.
+
+`~/.tars/traces/traces.db` holds one row per terminal session:
+- turns open on a user instruction, never on a tool result or a harness's reminder, and side calls (a title, a memory
+  summary) open none;
+- requests carry their timing, usage, attempts and the endpoint's `X-Request-Id`. The time to the first token
+  (`ttft_ms`) measures the model: for a stream, when the first chunk with text, reasoning or a tool call came, on
+  chat completions, Responses and Anthropic Messages alike (a chunk with only a role, or empty, is not one; a stream
+  with no content has none); for a response that is not streamed, its first byte. It is read on the copy once the
+  response has ended, never on the relay's path;
+- messages, system prompts and tool sets are stored once by content hash, compressed;
+- authorship comes from what Tars typed into the terminal. A closed model's words set `mixed`, and an instruction
+  Tars did not type counts in `unknown_turns`;
+- each session keeps its environment: the harness's exact version, read from the binary its terminal started (an npm
+  package's own version, else its `--version` asked in a throwaway folder that is its working folder and its home,
+  `harness-version.ts`), the harness's own
+  session id (codex's `session-id`), the system's name, version, kernel and architecture, the machine's model, chip,
+  cores and memory, exact, read by each system's own means, Tars's version, the locale, the time zone and its offset,
+  and whether it ran on battery (`session-environment.ts`); and the sleeps, wakes and changes of power during it.
+  Never the computer's name, the user's, a serial number or an address;
+- each request keeps how many traced sessions were live on this computer when it was sent;
+- from the endpoint's `Server-Timing` (W3C: `recv` and `send` as epoch ms on its clock, `queue` and `upstream` as
+  durations), each request keeps its round trip and the offset of the endpoint's clock from ours, taken with the times
+  the proxy wrote the answered attempt out whole (t1) and got its headers (t4): offset = ((t2 - t1) + (t3 - t4)) / 2,
+  round trip = (t4 - t1) - (t3 - t2), and the endpoint's queue and upstream times. Each is null when the endpoint
+  sent no header or one that could not be read, never 0; a negative round trip is kept as measured. The session keeps
+  the median of its round trips and the offset at its shortest one, negatives left out (`server-timing.ts`). The
+  `Date` header is never used, and nothing is derived from the endpoint's times for the model's own TTFT;
+- a harness's installation id (codex sends one in its body) is taken out of a request before it is stored;
+- the start holds what started the session, said by the path that opens its terminal (`core/session-start.ts`):
+  `owner`, `task`, `channel`, `restart`, `start` (no task), `wake` (an agent asleep at its spawn) or `redelegation`
+  (a task's ref another session had), and `unknown` when no start said why, never a guess. It also holds how, by its
+  kind only (never who), the task's ref and asker, when it entered the agent's queue and was handed over, the
+  session's first request at the endpoint, and the commit and branch the agent's folder was on (a branch over the
+  back-office's 255 bytes, UTF-8, is left out of the upload whole, never cut);
+- the outcome holds the branch, the head, held requests and errors, the requests given up while held, and the tasks
+  of the task ledger the session ran, its own first: each with its id, source, parent, asker, status, queue times,
+  first request and end, and `alsoIn` when the same task ran in another session. The list keeps the last 50, fewer
+  when they would make the outcome weigh more than 16 KiB less 512 bytes (the back office refuses an outcome over
+  16 KiB), and `tasksOmitted` counts the rest. A turn carries the ref of the task it served (the one the words that
+  opened it handed over, or for a session's first turn the one it started on), so no task loses its turns. Once the session has ended, the
+  end of its branch's pull request (merged or closed, its number, and when) moves its change sequence, so the reader
+  and the upload take it again. It is read with `gh pr list --state closed` (the repository's last 50) every 5
+  minutes, for 14 days after the session ended, and never for a session on its repository's default branch (origin's
+  HEAD, else main or master). A pull request 50 others closed after before a read found it (Tars off for days in a busy
+  repository) is not found;
+- a task taken out of the agent's queue before it started is kept with the session by its kind (`cancelled`,
+  `taken_back`, `dropped_with_stop`, `queue_cleared`, `agent_removed`, `not_handed_again`): the last 50, within 8 KiB
+  less 256 bytes, `lostDemandOmitted` counting the rest. A request the harness gave up while the proxy held it is a
+  request row with status 499 and a structured `cancel`, its turn `abandoned`; it never reached the endpoint, so it
+  counts in no request count, no model time and no first request;
+- every request cut before its end carries `cancel: { by, cause, at, deliveredBytes }` (`trace-store.ts`
+  CANCEL_CAUSES): by the harness (`esc` or `ctrl_c`, a lone key the window sent during the request;
+  `cli_interrupt`, codex's or pi's own log; `abandoned_while_held`; `unknown`), by Tars ending its terminal (`stop`,
+  `restart`, `sleep`, `remove`, `quit`, `replace`), by the proxy at its hold's ceiling (`hold_ceiling`) or by the
+  endpoint cutting the stream (`stream_cut`). A cut by the harness or Tars ends its turn `abandoned` and is no
+  endpoint error; the proxy's and the endpoint's are. Given up while held is one rule (`givenUpWhileHeld`):
+  `abandoned_while_held`, or a cut by the harness or Tars (an Esc, a Ctrl-C, a stop...) of a request the proxy held
+  and never answered (status 499, after a hold). Such a request never reached the endpoint and counts in
+  `abandonedWhileHeld` only; every other cut request reached it, and counts in its turn's and its session's request
+  count, its turn's model time and the first request;
+- each turn carries its interventions: `interrupted` (a lone Esc or Ctrl-C from the window while the model answered
+  or its tools ran, a stop, a removal or the quit while the turn was open, or the CLI's own log), `restarted`,
+  `next` (who sent the next instruction, by kind, and its delay in seconds from this turn's end), `corrected` (that
+  instruction from the owner or an orchestrator within 10 minutes of a turn that ended done) and `redelegated` (a
+  later session that took the session's task, read from that session's start). The owner's words sent from an agent's pane are
+  theirs, as Tars's own writes are, on a line the draft model vouches for (below: noted once, `via: 'pane'`);
+- each main request that reached the endpoint carries its `gap` (trace feature C1): from the previous such request's
+  end (a side request and one given up while held are no reply) to when it left for the endpoint, in ms, split into
+  `toolMs` (the union of its tool calls' runs, each cut to the gap: calls run together count once), `inputWaitMs`
+  (until the typed words that opened its turn were typed, with `inputBy`, the turn's author; 0 inside a turn),
+  `heldMs` (the proxy's hold) and `harnessMs` (the rest). A part no log or typing record says is null, never 0, and
+  the rest is then null too; parts over the gap by more than 25 ms (`GAP_TOLERANCE_MS`) leave the rest null. A
+  session's first request has no gap;
+- each request carries `toolCalls`, the calls whose results it newly carries, by id: `{ toolCallId, exit, ms,
+  denied, timedOut, failed, truncated, truncatedBytes? }` (the bytes cut only when the harness counts them), ids,
+  numbers and flags only, never a command or an output. Every duration and count of a call and of a gap is a whole
+  number, rounded from a log that writes fractions, and an exit that is not a whole number is none. They are
+  read from the harness's own log by the watchers that already follow it (`services/tool-calls.ts`): codex 0.170's
+  `CommandExecution` items and output lines (measured), pi 1.3.0's and 1.5.2's `toolResult` lines (read in their
+  code). A line read late, after its request or the session's end, still lands on the session it happened in, and
+  moves its change sequence; one outside every session of the agent is dropped. Each call's row weighs in the store's
+  size and its session's bytes, by its id and its facts, so the cap counts it. Qwen Code's and opencode's (measured:
+  0.25.2, 1.19.6) are read by a follower of their own (`services/harness-tool-logs.ts`), every 2 s while a traced
+  session of theirs runs and 30 s after its end: Qwen Code's chat file of the agent's session (its `qwen-code.tool_call`
+  telemetry and `tool_result` lines; its session id, posted by the agent's hooks, a plain id before it joins the path),
+  each byte once, at most 1 MiB a pass; opencode's database, opened read-only, the `tool` parts of the sessions begun
+  in the agent's folder since the traced session started, at most 500 rows a pass, and never opened while opencode is
+  not running (its WAL store closed cleanly has no -wal, which a read-only open would make and leave). After the
+  session's end, the rows opencode's clean exit moved into the store (its last call, written after the last pass) are
+  read once from a copy in Tars's temporary folder, deleted at once, so the last request keeps its tool time. Node
+  copies byte by byte on Tars's main thread wherever it makes no clone (APFS included), so a store over 64 MB is not
+  copied and that last tool time stays unknown; a copy a crash left behind is removed at the next start, once a few
+  minutes old. A harness not read (none other runs on an endpoint yet) leaves its requests' `toolMs` null;
+- each turn's workspace (`turn-workspace.ts`): the agent's checkout at the turn's start and end, read when the
+  request that opens the turn reaches the proxy and when the next one does (the terminal's exit for the last), its
+  HEAD and a hash of its working tree, dirty and untracked files included (`workspace-snapshot.ts`); the files the
+  turn changed and the lines it added and removed (`line-diff.ts`, binary files counted in no line); and the share of
+  its added lines still there at the session's end, then again on the default branch once its branch is merged or
+  deleted (the hourly sweep looks), the session's change sequence moved each time. A session on the default branch,
+  or with no branch, is not looked at again; one still open, or that git could not tell, is looked at again an hour
+  on, doubling to a day, for 14 days after its end; a squash or rebase merge counts once the pull request's own end
+  in the outcome (`outcome.pr`) says merged. A file renamed whole (the same blob under another path), by a turn or on
+  the default branch, keeps its lines. A file the snapshot cannot read is there and unknown, never deleted. Only
+  reads touch the checkout (safeGit, `--no-optional-locks`: no index refresh, no lock, no object written), each
+  bounded; what failed or timed out is null, never 0. The file versions kept to count survival stay in the store,
+  local, counted against the cap and deleted with the session;
+- the gates' verdicts (`gate-verdicts.ts`): QA's, the Audit's or CI's merge or no_merge on a pull request's head.
+  - **Who records:** `qa` and `audit` by the agent that gates, through the MCP tool `record_verdict`
+    (`POST /api/verdicts`), with its own token, in its own name, for its own project, with its name and role from the
+    fleet. `ci` by Tars alone, from `gh pr checks` (all passed: merge; one failed: no_merge; running or none: nothing);
+    an agent's `ci` is refused. A qa or audit verdict on the recorder's own work is refused, whatever branch it names:
+    a commit one of its own traced turns made (between the turn's start and end heads, committed while the turn ran,
+    within 2 s) is the judged head or an ancestor of it. A checkout, a pull or a fetch moved HEAD to commits made
+    before, and is no work. A pull in the recorder's own turn counts as its work for what it brings in that turn (a
+    known limit): its merge commit, and the commits others made while the turn ran that it fast-forwards to.
+    That check runs first, within the same deadline, and a verdict whose check did not finish is refused too (503).
+    The latest per gate, pull request and head stands.
+  - **Linked turns:** the project's turns whose end head is the judged head, in any session, turns that only sat on
+    it included, on purpose: the verdict is on the state they ended in, and a reader tells the turns that moved the
+    head by their start head. Also the turns on the pull request's branch whose end head is an ancestor of it
+    (`merge-base --is-ancestor`; the branch from the verdict, else `gh pr view`; without either, the exact head
+    alone). A session's branch is its outcome's once it ended, else the one its folder is on while it runs. At a
+    session's end its gates are kept, and the project's verdicts are linked again for it, its branch now known.
+  - **Bounds:** every end head is checked as a hash before git sees it, and the whole call stays within 15 s
+    (`incomplete` when ancestors were left unchecked).
+  - **In the outcome** as `gates` (with `by`, `byName`, `byRole`), the change sequence moved on a change. The turns
+    are inclusive ranges of turn indexes. The newest gates are kept while the whole outcome stays within 12 KiB (the
+    back office takes 16 KiB), the others counted in `gatesOmitted`. What the session's end writes into the outcome
+    comes first and the gates take what is left, so a session whose tasks fill 12 KiB carries no gate.
+  - **Report:** kept only as a plain relative path (`utils/report-path.ts`, the upload API v1, Outcome): one under the
+    recorder's folder or its project is made relative to it first; a path whose segments are letters, digits, dot,
+    dash and underscore, none `.` or `..` and none naming the owner (the account's user name or its home folder's
+    name, whole, or inside a segment when it has 4 letters or more, case aside), is kept; anything else (an absolute
+    path, a URL, a home, a climb, a Windows form) keeps its file name alone, `<path>/<file name>`, or `<path>` when
+    that name is not plain.
+  - **Uploaded** without the recorder's name or the test command (`trace-store.ts gateAsSent`): the command's SHA-256
+    goes instead, `testCmdHash` (the upload API v1, Outcome), and the report as recorded (one an older build recorded
+    otherwise goes masked). The stored outcome and the local export keep the name and the command. Each gate counts
+    within the 12 KiB at the larger of its two shapes, kept and sent, since a command shorter than its hash grows on
+    the way up; and the outcome is measured again once scrubbed (a placeholder can be longer than what it masks: a
+    name of three letters becomes `<PERSON_n>`), the oldest gates dropped and counted in `gatesOmitted` until it fits
+    the back office's 16 KiB (`trace-upload.ts outcomeWithin`).
+- an endpoint may carry its model's real context window and output cap (the owner's, in the window: a window of 1,024
+  to 10,000,000 tokens, a cap of 1 up to it). They reach the harness at launch through its own knob: codex
+  `-c model_context_window` and `-c model_max_output_tokens`, Qwen Code its settings file's `generationConfig` (both
+  measured: without them codex takes 258,400 tokens and Qwen Code 200,000 for a model they do not know), pi its
+  models.json, opencode its model's `limit` (from their docs). The session keeps what it was given and whether the
+  harness compacts on its own (`endpoint-harness.ts`);
+- a history rewritten since the last main request is a compaction or a truncation (`trace-wire.ts` historyRewrite):
+  that request is marked (`contextReset`, with the tokens it dropped) and stays in its turn, whatever its last message
+  looks like; only a new task someone is known to have typed opens one (kind `new`): typed through Tars, or sent
+  from the pane on a line the draft model vouches for (`input-draft.ts`; a slash command, or a line it lost track of,
+  is no one's). Typed words after an answer cut short, the history kept, reset nothing. The same history sent again
+  opens no turn. Histories are compared without the
+  harness's `<system-reminder>` blocks (Qwen Code 0.25.2 moves them between requests, measured), and only for the
+  harnesses whose history is measured (codex, Qwen Code); the others are never marked on the wire's guess.
+  At the session's end the harness's own log names the compactions, read only, asynchronously and bounded from the
+  agent's own folders (`harness-compactions.ts`): codex's `compacted` rollout line, Qwen Code's `chat_compression`
+  transcript line (among its 64 newest); one no log names stays, from the wire. A session keeps its newest 200
+  compactions and counts the rest (`compactionsOmitted`).
+
+Retention and a size cap come from Settings. The back-office reads it through `window.electronAPI.traces`. An external
+reader reads it through `GET /api/traces/*`, with its own token, as the reader's trace format tables.
+
+A deleted session leaves a tombstone, written in the same transaction as the delete: its id, why it went (`user`,
+`retention` or `cap`) and when, nothing of its content. The reader lists them from a cursor at
+`GET /api/traces/deletions` (`{ deletions: [{ sessionId, reason, at }], nextCursor, more }`, the back-office's deletions
+feed's shape, one install), so it deletes its own copies. A tombstone is kept 365 days, then pruned by the hourly
+sweep, but one whose per-session delete is still owed to the back-office (below) stays until it is sent.
+
+**Upload** (`trace-upload.ts`, `trace-scrub.ts`). With a back-office address set (empty by default) and the user's
+consent, opted-in sessions are uploaded:
+- each string scrubbed: secrets, home paths, e-mail addresses, IP addresses, phone numbers and the names Tars knows
+  (the project's git authors and committers written whole, the account's own name whole or by its parts) become
+  placeholders numbered within the session (`<SECRET_1>`, `<EMAIL_2>`...), the same numbers in every upload of it
+  (kept with the session in the local store), and the session carries `maskingVersion` and `maskCounts` by type. The
+  back-office takes both fields before a Tars that sends them ships;
+- projects and endpoints as HMAC keys;
+- who serves the model, comparable across installs (`endpoint-class.ts`, the upload API v1): each session's
+  `endpointProvider`, the class of the address approved when it was traced (`openai`, `anthropic`, `openrouter`,
+  `google`, `deepseek` for a public API host on Tars's list, `local` for loopback and private networks, `other` for the
+  rest), and `endpointHost` only for a host on that list, compared lowercase and whole. Never the address, nor any
+  other host; neither field when no address was kept;
+- blobs by the hash of their scrubbed content, sent once;
+- one idempotent batch per session state;
+- each request marked `side: true` or `false` (a title or memory call is a side request, as in the export), so a side
+  request is never counted as a step of its turn. A back-office refuses fields it does not know (422
+  `invalid_batch`), so it takes `side` before Tars sends it: the back-office is updated first. A batch it refuses
+  stays unsent and is tried again on the backoff, never sent without the mark;
+- each session with its environment, its power events, the harness's own session id, its median round trip and its
+  clock offset, what the harness was given, its compactions and how many were left out, and each request with its live count, its round
+  trip, its clock offset, the endpoint's queue and upstream times and its `contextReset`; the back-office takes them
+  before Tars sends them, as for `side`. A harness version over 40 characters or a session id over 128, the back-office's limits, is left out,
+  never cut;
+- a session's `start` and `lostDemand`, a request's `cancel`, `gap` and `toolCalls` (at most 64 per request, and
+  only a call whose id is letters, digits and `_ . : -`, 1 to 128 of them: the id is the one string of a call, sent
+  unscrubbed, and the back-office caps it at 128; any other is left out whole, never cut; the rest counted in
+  `toolCallsOmitted`) and a turn's `interventions`. The back-office takes them before a Tars that sends them, as it
+  took `side`;
+- each session with `consent: { training }` (trace feature A5): whether it may be used to train models, as the share
+  switch stood while it ran: true only for a session opened while sharing was on and never turned off since, false
+  for one recorded while sharing was off, or before the field existed. True only for a session on the private list
+  of those Tars opened while training was on (`~/.tars-private/traces-training-allowed.json`), whatever the store's
+  stamp says: one rule (`trace-store.ts` summaryOf) for the export's `traces` row, the read API's session document
+  and change list, and the upload. The back-office is #678's, which takes the field first;
+- resumed after a restart, with backoff.
+
+**One switch** (the owner's decision of 01/12). The window has one share switch: on is `traces:giveUploadConsent`,
+off is `traces:stopSharing`, which takes the consent back at once and deletes nothing (that is `deleteEverywhere`).
+There is no notice of what leaves, no preview, no training switch and no header switch: the outside project reads
+what the back-office holds through its API.
+
+**Training consent** (trace feature A5). Training follows the share switch, on with it by default
+(`TRAINING_DEFAULT`), off with it, and nothing else sets it; it is kept in `~/.tars-private/traces-training.json`.
+The install's value goes to the back-office with the registration (`consent: { training }`) and on every change
+(`PUT /v1/installs/me/consent`, `{ training }`, the install token), first in a pass (before the per-session deletes
+owed), with sharing off too, so turning sharing off withdraws training for the sessions already sent. A change not
+taken stays owed across a restart. Off applies at once to every session running and is written after; on is written
+first, and a yes that cannot be written leaves training off, said in the answer and in the upload state
+(`trainingNote`).
+
+`deleteEverywhere` asks the back-office to delete all of it. A session sent and then deleted here, by the user or by
+retention, is owed a `DELETE /v1/sessions/{sessionId}`: sent first in each pass, retried as every other call, with the
+install's token to the install it went to, at the address set. It goes with sharing off too, since it carries only the
+id of a session the back-office already holds, and never while a whole deletion is owed or under way. A session the cap
+removes is not deleted there: the cap is this disk's room, not a decision about the data. A session counts as sent
+from its first upload call (an upload mark at sequence 0, written before it, which the sent count leaves out), so one
+deleted while its batches land, or after a pass that failed half way, is owed its delete too; no mark is written for a
+session that is gone. A new install, a whole deletion that went through, or an install that is gone (forgotten by the
+back-office, or its file removed) forgets the deletes owed to it.
+
+The consent is written before it is given, to its own file in the private folder and then to the settings, and a
+write that fails answers the window with the reason: nothing is given. A withdrawal holds in memory at once. It does
+not come back at a restart on a full volume or in a private folder that may not be written, the two cases measured,
+and a start that finds it was not written down takes it for a deletion, so nothing recorded before it is sent. It
+does come back when its file can be neither removed nor emptied and no write of the settings holds before Tars quits
+(SECURITY.md, § 12). A grant (a trace or endpoint setting that widens sharing) is written first, then held in memory,
+or answered with the reason; a save that fails leaves the keys' file as it was. A revoke of sharing made in the
+window applies first: emptying or changing the address, opting a project out, removing a pair, leaving closed models
+out, turning an endpoint's traces off, removing an endpoint. Each holds in memory at once, is written, and is tried
+again every minute until it holds. The window is answered ok with the reason it is not saved yet (`unsaved`), except
+for the address, which is answered with the reason it was not saved, its withdrawal holding. When the consent's file
+can be neither removed nor emptied either, that reason says a restart before the settings are saved would share
+again what the revoke stopped. An agent that turns its endpoint's traces off or moves its address through the local
+API has its change written first, and on a failed write is answered with the reason, nothing changed: a revoke
+applied first could drop the owner's consent. What is sent follows the trace gate as it is at sending, so a revoke
+also holds back what was recorded before it.
+
+A revoke whose write never holds before Tars quits (it tries once more as it quits, a quit that reaches its shutdown
+steps: not a crash, a forced kill or a power loss) fails closed, and does more than
+the user asked. Its consent's
+file is dropped (none is given meanwhile), so the next start finds a consent the settings name and its file does
+not hold, and takes it for a deletion of its own (`uploadDeletionBy: 'start'`): the sessions recorded before that
+start are never sent anywhere, and if an install is still there its DELETE is owed, offered in the window and asked
+only when the user deletes again. The start cannot tell such a revoke from a withdrawal it could not write down, so
+it reads the closed way. What it keeps: the local traces stay, and a new consent shares what is recorded after that
+start.
+
+### The load window (`services/load-window.ts`, `load-pool.ts`, `load-grants.ts`, `load-run-record.ts`)
+
+A load window runs a pool of tasks against a project's endpoint agents for a set time, so that their sessions are
+traced under a known load. Agents write the pool; only the owner starts it, with a click.
+
+**The pool.** `~/.tars/load-pools/<pool>/tasks.jsonl`, one task a line, and optionally `window.json`. Agents write
+them; Tars only reads them, never through a link. Every line is checked, and a line that breaks a rule is listed as
+`tasks.jsonl:<line>` with its reason. A file over 4 MiB, or a line over 64 KiB, is refused. Each task carries:
+- task_id, project, repo (`owner/name`, or null), base_commit (40 hex characters) and prompt;
+- language, setup (a list of commands), test_cmd (or null) and time_cap_min (10 to 120);
+- expected_tools, harnesses (null for any), weight and max_runs;
+- split (train, heldout or eval), train_ok, source and licence.
+
+`window.json` gives the window's values, each with its default: rate_per_hour 6, a Poisson distribution, seed 1,
+window_min 60, max_concurrent 3, initial_sessions 0, and a weighted pick without replacement. A bad value is listed as
+`window.json` with its key, and its default is kept.
+
+**The proposal.** Tars shows the newest pool that has not run and was not set aside. It shows:
+- its folder, its time and its sha256;
+- the tasks that can run, by split;
+- every project with its verdict;
+- every task with its setup and test command, as they will run;
+- the refused lines;
+- the endpoint, the harnesses and the load agents;
+- the window.
+
+A project runs only when every one of these holds, checked in this order:
+- it is one of Tars's projects;
+- it is opted into traces;
+- it is a git work tree;
+- the owner chose its endpoint, an approved one, a model it serves, and one harness or more;
+- its repository is public, as gh says, unless the owner allowed it by name;
+- the owner turned load windows on for it.
+
+The owner sets these in the card's Projects view (`load:projects`, `load:grant`), kept in
+`~/.tars-private/load-grants.json`. A project's endpoint, model and harnesses are kept whether its switch is on or off;
+the switch holds only when the project can then run. The view shows each project's repository, its visibility, its
+state and the reason, and its load agents. The proposal decides each project with the same check, so the two never
+disagree.
+
+A private repository, or one gh cannot tell, refuses the project whole. A task runs only when:
+- its repo is one of the project's remotes;
+- its base_commit is already in the project (nothing is fetched);
+- one of its harnesses is granted.
+
+The load agents are the project's own (`load: true`), then one per granted harness, named Load N, at most
+max_concurrent a project. They run codex, pi, qwen-code or opencode on the grant's endpoint, never Claude.
+
+**The approval.** Approve carries the sha256 and the proposal's id the card showed. When the pool changed since, or
+the checks now give another proposal, it is refused as stale, and the card shows the new one. The owner may change
+the window's values before approving. The approved bytes are written as the run's snapshot,
+`~/.tars/load-runs/<run>/tasks.snapshot.jsonl`, and the arrivals are planned from them and the approved seed. Nothing
+reads the live pool after that. The approval itself is kept in `~/.tars-private/load-approved.json`, with everything
+a decision about the run reads: its pool, the snapshot's sha256, the approved task lines, the window, when, and its
+stop. A run counts only when it is there: a run record under `~/.tars` that no approval names is no window. The
+run's tasks and planned arrivals are derived from the verified snapshot, the approved lines and the approved window
+(the seed makes them the same each time). A snapshot changed after the approval, or a run record whose tasks or
+planned arrivals are no longer those, stops its run with an error. One window runs at a time. "Not now" sets a pool
+aside until its file changes, kept in `~/.tars-private/load-set-aside.json`. The Stop switch ends the window
+(`switch`), and so do the window's end (`window_end`), the 15 GB disk floor (`disk_floor`) and an error, each kept with
+the approval. The run record, `run.json`, is the run's log, read for what the window shows of it and for no decision:
+the window, the tasks with their split and train_ok, the planned arrivals, each arrival as it went (blocked and why:
+`max_concurrent`, `busy_cap`, `heavy_slot` or `no_harness`), the agents, the worktrees and a copy of the stop.
 
 ### Alt-provider safety gate
 
@@ -1038,6 +1420,7 @@ Consumed surfaces: `/api/memory` (files, state, session search, source `hermes` 
 | `/review` | Review | What the agents actually changed. Since 2.0.4 the left column lists every repository of every project as main's scan finds them (`src/components/Review/`): a project that is one repository shows its working trees with their agents, a folder of repositories each with its branch and what changed, a folder with no git explained when picked, a folder gone said once (the removal of a project added by hand whose folder is gone, drawn, waits for 2.0.5: `fs:list-projects` leaves such a project out), and a search over every repository and changed file opens a repository or a file. Before, a per-worktree column, with the projects added in Tars that no agent works in. Then the changed-file list with add/delete counts read without the patches (`review:diff` with `listOnly`), a file's own patch once it is picked (`review:file`), cut at 4000 lines with a note, a file's read error said; with no file picked the panel asks for one. Refresh rereads the list. Replaced a 20-line `git diff --stat`. Since 2.0.4 every repository of every project: `review:repositories(projectPath)` answers a project's last scan at once and, with `refresh` or never scanned, a scan whose `review:repositories:event`s say each repository as it is found (`found`), each one's branch, changed files with their lines, base and commits ahead, and the agents working there (`repository`), the folders read (`progress`), and the project's state with the folders it skipped and why (`done`: `repository`, `repositories`, `no-git`, `gone`, or `unreachable` for a drive that is not there). The scan reads the whole folder with no depth or count limit, past `node_modules`, `.git`, `.worktrees`, `.claude/worktrees` and hidden folders, follows no link, does not look inside a repository, and reads four repositories at a time through safe-git (`services/review-repositories.ts`). `review:search(query)` matches every repository's name and path in its project and every changed file's path, case aside, in every project Tars knows, with no limit, in `review:search:event` batches of about 200, grouped by repository; `review:cancel(id)` stops a scan or a search | `Review · dark`, `Review · light`, `Review · states` |
 | `/logs` | Logs | One search box for the whole fleet, over each agent's output as its terminal shows it (the live mirror, else its kept output replayed headless), a Claude agent's transcript first, since a full-screen session keeps no history. Plain substring, or `/regex/` when delimited | `Logs · dark` |
 | `/usage` | Usage | Cost and tokens over one timeframe chosen in the header (24 hours, 14 days, 12 weeks, 12 months): four tiles, the provider rows, and cost, token and message charts on the same bars, then each task's own and total cost, or by agent each agent's, with the averages per agent and per model. Budget rows stay month to date and rate windows live. See §6, On the page | `Usage · dark` (14 days) / `· light` (12 months) / `· daily messages` / `· last 24 hours` / `· cost per task` / `· cost per agent` |
+| `/traces` | Traces | The sessions Tars recorded for agents on an inference endpoint that allows it (`src/components/Traces/`), over IPC only (`window.electronAPI.traces`): the figures (sessions, requests, storage against the cap, days kept), the sessions newest first, 50 at a time, filtered by project, harness, model, endpoint and date, with their totals; a session's turns by author, a turn's requests (TTFT, total, status, finish, tokens, the upstream id, a request held while its endpoint paused) and what one request sent and produced, part by part; Storage and access (the cap, the days, the store by project, the reader token made and shown once, rotated or revoked, export through main's save dialog); Who may be traced (the owner's pairs, empty as Tars ships, added by hand or imported from a file, the closed models a default of Settings). Empty, it says which switches are on | `Traces · sessions`, `· a session's turns`, `· storage and reader access`, `· who may be traced`, their states |
 | `/memory` | Brain | The six sources of §5, in three tabs: Projects (native `~/.claude/projects/*/memory/` files, editable), Agents (every project, one box holding its memory files, which lists them when clicked and opens each, its agents, the CLAUDE.md files and the tools they share, as boxes in rings, each ring a band of boxes laid like bricks so the drawing grows with the square root of its boxes, `src/lib/graph-layout.ts`; fitted to the canvas, never past 100 %, 24px beside it and, above and below, clear of the zoom controls and the legend (52px and 56px across the whole width), when it opens, when the canvas is resized, when the graph is rebuilt and from fit, the canvas scrolling only when the graph is larger than it; zoom from that fit, or 25 %, to 200 %; a drag off the boxes pans it), Backends (probed status) | `Brain · Projects` / `· Agents` / `· Agents · fifty agents, fitted` / `· Agents · a project's memory files` / `· Backends` |
 | `/vault` | Vault | What agents produce: each project's reports and tools (2.0.4), and the documents made here, in SQLite. Their memory lives in Brain, not here | `Vault · dark`, `Vault · project folders · a report` and its states |
 | `/skills` | Extensions | Two tabs: Skills and Plugins, with marketplace fetch and an install terminal | `Extensions · Skills` / `· Plugins` |
@@ -1045,7 +1428,7 @@ Consumed surfaces: `/api/memory` (files, state, session search, source `hermes` 
 | `/whats-new` | What's new | `src/data/changelog.ts`; marks itself seen in `localStorage` and fires a `whats-new-seen` event the sidebar listens for | `What's new · dark` |
 | `/tray-panel` | Tray panel | Rendered inside the menu-bar popover window, fed by the `agents:tick` broadcast. Overrides xterm's viewport scrollbar so it overlays instead of stealing columns | `Tray panel` |
 
-Settings groups: **General** (Preferences, Terminal, Notifications, System) · **AI & Providers** (Providers, Claude accounts, CLI Paths, Permissions) · **Hermes** (Connection, Gateways) · **Integrations** (Telegram, Slack, Discord, X, Google Workspace) · **Extensions** (Skills & Plugins, Custom MCP, Tasmania) · **Workspace** (Git, Memory Backends).
+Settings groups: **General** (Preferences, Terminal, Notifications, System) · **AI & Providers** (Providers, Claude accounts, Inference endpoints, CLI Paths, Permissions) · **Hermes** (Connection, Gateways) · **Integrations** (Telegram, Slack, Discord, X, Google Workspace) · **Extensions** (Skills & Plugins, Custom MCP, Tasmania) · **Workspace** (Git, Memory Backends).
 
 15 overlays are inventoried separately: New agent (4 steps), Deploy team, the four template dialogs, three kanban dialogs, Start prompt, Agent terminal, Plugin install, Install terminal, and the Claude account dialogs (add and sign in, remove).
 

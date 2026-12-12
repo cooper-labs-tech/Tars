@@ -6,6 +6,8 @@ import * as http from 'node:http';
 import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { hostileRepo, type HostileRepo } from '../../fixtures/hostile-repo';
+import { withGitStandIn, STAND_IN_REASON } from '../../fixtures/git-stand-in';
+import { skipOnWindows } from '../../setup/platform-limits';
 
 /**
  * No program a repository names runs in Tars's main process (the Audit's
@@ -54,6 +56,14 @@ import { hostileRepo, type HostileRepo } from '../../fixtures/hostile-repo';
  *      core.sshCommand on an ssh fetch, its core.askPass or a credential
  *      helper of its own for that remote (`credential.<url>.helper`) when an
  *      https or http remote asks for a password.
+ *  G12. (QA's red on #896, 12/12, measured on pc-run's Linux before the fix.)
+ *      A call past its time is handed back as a success with an empty output:
+ *      execFile's own timeout cuts git's output off when it falls, and a git
+ *      that then exits 0 (it was ending as the bound fell, as a fast git on
+ *      Linux does under a 1 ms bound in 26 snapshots of 30; or it stopped
+ *      cleanly when told to) reads as one that printed nothing. The workspace
+ *      snapshot then hashed an empty tree. Or a call that hangs is not stopped
+ *      at its bound.
  */
 
 import { safeGit, safeGitSync, safeGitEnv } from '../../../electron/utils/safe-git';
@@ -245,5 +255,20 @@ describe('a fetch reaches its remote, by a transport that runs nothing the repos
       await r.close();
     }
     expect(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : '', 'programs the repository named').toBe('');
+  });
+});
+
+describe('a call past its time fails', () => {
+  it.skipIf(skipOnWindows(STAND_IN_REASON))('G12. a git that stops cleanly at its bound, exit 0 and nothing printed, fails the call, as one that hangs does, and none is left running', async () => {
+    for (const kind of ['clean', 'hang'] as const) {
+      const started = Date.now();
+      const { result, leftRunning } = await withGitStandIn(h.root, kind, () => safeGit(h.repo, ['rev-parse', 'HEAD'], { timeout: 300 })
+        .then((r) => `resolved with ${JSON.stringify(r.stdout)}`, (err: { killed?: boolean }) => `failed, killed ${err.killed}`));
+      expect(result, kind).toBe('failed, killed true');
+      expect(Date.now() - started, `${kind}: returns at its bound`).toBeLessThan(5_000);
+      const left = await leftRunning();
+      expect(left.started, `${kind}: the stand-in ran`).toBeGreaterThan(0);
+      expect(left.alive, `${kind}: left running`).toEqual([]);
+    }
   });
 });

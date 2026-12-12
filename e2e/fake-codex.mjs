@@ -24,12 +24,17 @@
 // - `codex login status` exits 0 "Logged in using ChatGPT" or 1 "Not logged in", as 0.163 does (measured). With
 //   FAKE_CODEX_SIGN_IN=1 it reads its login as codex does by default, from its home's auth.json, and a home with none
 //   shows 0.163's sign-in screen, waits for a key and writes no session (measured on 0.163); without, it is signed in.
+// - `--version` answers `codex-cli 0.163.0`, and logs the HOME, CODEX_HOME, npm prefix and working folder it was given;
+// - on an inference endpoint (the provider Tars names with `-c model_provider=...` and `-c model_providers.<id>...`), a
+//   turn is a model's through Tars's proxy, over Responses in the request codex 0.170 sends, and each command the
+//   model asks for goes into the rollout in codex 0.170's lines (endpointTurn, below).
 // Every launch and turn is logged to FAKE_CODEX_LOG, one JSON line each, with whether the agent's token was in its
 // environment, never the token.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { runFakeCommand } from './fake-command.mjs';
 
 const LOG = process.env.FAKE_CODEX_LOG;
 const log = (entry) => { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ t: new Date().toISOString(), pid: process.pid, ...entry }) + '\n'); };
@@ -56,6 +61,11 @@ if (argv[0] === 'login' && argv[1] === 'status') {
   log({ login: 'status', codexHome: process.env.CODEX_HOME ?? null, signedIn: signedIn() });
   process.stdout.write(signedIn() ? 'Logged in using ChatGPT\n' : 'Not logged in\n');
   process.exit(signedIn() ? 0 : 1);
+}
+if (argv[0] === '--version' || argv[0] === '-V') {
+  log({ version: true, home: process.env.HOME ?? null, codexHome: process.env.CODEX_HOME ?? null, npmPrefix: process.env.npm_config_prefix ?? null, cwd: process.cwd() });
+  process.stdout.write('codex-cli 0.163.0\n');
+  process.exit(0);
 }
 if (argv[0] === '--help' || argv[0] === '-h') {
   log({ help: true });
@@ -232,6 +242,25 @@ function callTars(tool, args) {
   });
 }
 
+/**
+ * On an inference endpoint: the provider Tars names on the command line, as codex takes it (`-c model_provider=...`,
+ * `-c model_providers.<id>.base_url=...`, its token in the variable `env_key` names). The installation id codex keeps
+ * in its home (`installation_id`, made on first use) goes with every request (endpointTurn, below).
+ */
+const configValue = (key) => opts.configs.find(c => c.startsWith(`${key}=`))?.slice(key.length + 1).replace(/^"|"$/g, '') ?? null;
+const providerId = configValue('model_provider');
+const endpoint = providerId && configValue(`model_providers.${providerId}.base_url`)
+  ? { baseUrl: configValue(`model_providers.${providerId}.base_url`), keyVar: configValue(`model_providers.${providerId}.env_key`) }
+  : null;
+function installationId() {
+  const file = path.join(home, 'installation_id');
+  try { return fs.readFileSync(file, 'utf8').trim(); } catch { /* made below */ }
+  const id = randomUUID();
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(file, id);
+  return id;
+}
+
 async function turn(text) {
   // codex begins a fresh session's rollout with its first turn, and not before (measured on 0.163).
   if (!sessionFile) newSession();
@@ -264,6 +293,12 @@ async function turn(text) {
     log({ aborted: true, tag: hold[1] });
     return;
   }
+  if (endpoint) {
+    const answer = await endpointTurn(text, turnId);
+    out(`\n• ${answer}\n\n› `);
+    write('event_msg', { type: 'task_complete', turn_id: turnId, last_agent_message: answer });
+    return;
+  }
   let answer = 'ok';
   const approve = /APPROVE (\w+)/.exec(text);
   const send = /SEND (\S+) (.+)$/m.exec(text);
@@ -286,6 +321,109 @@ async function turn(text) {
   }
   out(`\n• ${answer}\n\n› `);
   write('event_msg', { type: 'task_complete', turn_id: turnId, last_agent_message: answer });
+}
+
+/**
+ * A turn on the endpoint: the model's, through the Responses API, with codex 0.170's exec_command tool, in the request
+ * codex 0.170 sends (the capture of 26/11, ids made here): the session-id, thread-id and x-codex-turn-metadata headers,
+ * and client_metadata in the body, both carrying the installation id codex keeps in its home. It asks for a stream, as
+ * codex does, and reads a stream or a whole answer, whichever the endpoint sends. The commands one answer asks for run
+ * together, as codex's do, each read by e2e/fake-command.mjs (no shell), and go into the rollout as codex 0.170 writes
+ * them (measured on 27/11, electron/services/tool-calls.ts): each call's `function_call` item; each command's end, as
+ * it ends, an `item_completed` CommandExecution (`started_at_ms`, `completed_at_ms`, `exit_code`, `status`,
+ * `aggregated_output`); then, once the answer's last command has ended, each call's `function_call_output` ("Wall
+ * time", "Process exited with code", "Original token count", "Output:"). Nothing is asked before a command runs.
+ * Each answer's usage goes into the rollout as a `token_usage_record` line.
+ * `COMPACT` (once) or `COMPACT TWICE` in the task: after a tool call, codex compacts as 0.163 was measured to (trace
+ * feature C2, 27/11): a call of its own with no tools asking for a summary, a `compacted` line in its rollout, then a
+ * history of the task and the summary as a new user message. The long context codex sends ahead of a task stands for
+ * what the compaction drops, so the prompt after it is shorter; each summary is its own.
+ */
+async function endpointTurn(text, turnId) {
+  const key = (endpoint.keyVar && process.env[endpoint.keyVar]) || '';
+  const install = installationId();
+  const turnMetadata = JSON.stringify({ installation_id: install, session_id: sessionId, thread_id: sessionId, turn_id: turnId, window_id: `${sessionId}:0`, request_kind: 'turn', model: opts.model, reasoning_effort: effort ?? 'medium' });
+  const tools = [{ type: 'function', name: 'exec_command', description: 'Runs a command in a PTY, returning output or a session ID for ongoing interaction.', strict: false, parameters: { type: 'object', properties: { cmd: { type: 'string', description: 'Shell command to execute.' }, yield_time_ms: { type: 'number' } }, required: ['cmd'], additionalProperties: false } }];
+  const first = { type: 'message', role: 'user', content: [{ type: 'input_text', text }] };
+  let compactions = /\bCOMPACT TWICE\b/.test(text) ? 2 : /\bCOMPACT\b/.test(text) ? 1 : 0;
+  const context = { type: 'message', role: 'developer', content: [{ type: 'input_text', text: `<environment_context>${' context'.repeat(600)}</environment_context>` }] };
+  let input = compactions > 0 ? [context, first] : [first];
+  let compacted = 0;
+  // One call to the endpoint: its output items, read from a stream or a whole answer, and its usage, kept in the rollout.
+  const ask = async (body, step) => {
+    const res = await fetch(`${endpoint.baseUrl.replace(/\/+$/, '')}/responses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', Authorization: `Bearer ${key}`, originator: 'codex_exec', 'user-agent': 'codex_exec/0.163.0 (stand-in)',
+        'session-id': sessionId, 'thread-id': sessionId, 'x-codex-window-id': `${sessionId}:0`, 'x-codex-turn-metadata': turnMetadata,
+      },
+      body: JSON.stringify({
+        model: opts.model, stream: true, instructions: 'You are Codex, a stand-in.', tool_choice: 'auto', parallel_tool_calls: false,
+        reasoning: { effort: effort ?? 'medium' }, store: false, include: [], prompt_cache_key: sessionId,
+        client_metadata: { 'x-codex-installation-id': install, thread_id: sessionId, turn_id: turnId, 'x-codex-turn-metadata': turnMetadata, 'x-codex-window-id': `${sessionId}:0`, session_id: sessionId },
+        ...body,
+      }),
+    });
+    const raw = await res.text();
+    const items = [];
+    let answer = {};
+    if ((res.headers.get('content-type') ?? '').includes('text/event-stream')) {
+      for (const block of raw.split('\n\n')) {
+        const data = block.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
+        if (!data) continue;
+        let event;
+        try { event = JSON.parse(data); } catch { continue; }
+        if (event.type === 'response.output_item.done') items.push(event.item);
+        if (event.type === 'response.completed' && event.response) answer = event.response;
+      }
+    } else {
+      try { answer = JSON.parse(raw); if (Array.isArray(answer.output)) items.push(...answer.output); } catch { /* no answer */ }
+    }
+    log({ model: true, status: res.status, step, keyHead: key.slice(0, 4), session: sessionId, compaction: !body.tools });
+    if (res.ok) write('token_usage_record', { session_id: sessionId, response_id: answer.id, usage: { input_tokens: answer.usage?.input_tokens ?? 0, output_tokens: answer.usage?.output_tokens ?? 0 } });
+    return { res, items, id: answer.id };
+  };
+  for (let step = 0; step < 8; step++) {
+    const { res, items } = await ask({ input, tools }, step);
+    if (!res.ok) return `the endpoint answered ${res.status}`;
+    const calls = items.filter(i => i.type === 'function_call');
+    if (!calls.length) return items.filter(i => i.type === 'message').flatMap(m => m.content ?? []).map(c => c.text ?? '').join('') || 'no answer';
+    for (const c of calls) { write('response_item', c); input.push(c); }
+    const ran = await Promise.all(calls.map(async (c) => {
+      let cmd = '';
+      try { cmd = JSON.parse(c.arguments).cmd ?? ''; } catch { /* no command */ }
+      const started = Date.now();
+      const r = await runFakeCommand(cmd);
+      const completed = Date.now();
+      write('event_msg', {
+        type: 'item_completed', thread_id: sessionId, turn_id: turnId, started_at_ms: started, completed_at_ms: completed,
+        item: {
+          type: 'CommandExecution', id: c.call_id, process_id: String(process.pid), command: ['/bin/sh', '-lc', cmd], cwd: process.cwd(), parsed_cmd: [],
+          source: 'unified_exec_startup', status: r.code === 0 ? 'completed' : 'failed', aggregated_output: r.out, exit_code: r.code,
+          duration: { secs: Math.floor((completed - started) / 1000), nanos: ((completed - started) % 1000) * 1e6 },
+        },
+      });
+      log({ command: true, callId: c.call_id, ms: completed - started, exit: r.code });
+      return { c, r, ms: completed - started };
+    }));
+    for (const { c, r, ms } of ran) {
+      const output = { type: 'function_call_output', call_id: c.call_id, output: `Chunk ID: ${randomUUID().slice(0, 6)}\nWall time: ${(ms / 1000).toFixed(4)} seconds\nProcess exited with code ${r.code}\nOriginal token count: ${Math.ceil(r.out.length / 4)}\nOutput:\n${r.out}` };
+      write('response_item', { ...output, id: `fco_${randomUUID()}` });
+      input.push(output);
+    }
+    if (compactions > 0) {
+      compactions--;
+      const prompt = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.' }] };
+      const { res: cres, items: summary, id: summaryId } = await ask({ input: [...input, prompt] }, step);
+      if (!cres.ok) return `the endpoint answered ${cres.status}`;
+      const said = summary.filter(i => i.type === 'message').flatMap(m => m.content ?? []).map(c => c.text ?? '').join('') || 'no summary';
+      compacted++;
+      const bridge = `Another language model started to solve this problem and produced a summary of its thinking process. You also have access to the state of the tools that were used by that language model. Use this to build on the work that has already been done and avoid duplicating work. Here is the summary produced by the other language model, use the information in this summary to assist with your own analysis:\n${said} (summary ${compacted})`;
+      write('compacted', { message: bridge, compaction_response_id: summaryId });
+      input = [first, { type: 'message', role: 'user', content: [{ type: 'input_text', text: bridge }] }];
+    }
+  }
+  return 'too many steps';
 }
 
 let busy = Promise.resolve();

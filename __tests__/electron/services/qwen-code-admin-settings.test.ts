@@ -35,6 +35,13 @@ import * as path from 'node:path';
  *      lists widens an administrator's allowlist (tools.allowed, tools.core,
  *      mcp.allowed) the day Tars writes the same key: only hooks are joined,
  *      every other list is the administrator's alone.
+ *  A9. (The Audit's M2 on #687, 01/12, measured on a real 0.25.2, written before
+ *      its code.) Qwen's follow-up suggestions stay on, its default: after each
+ *      cleanly ended turn it sends one more request with the whole history, the
+ *      main system and the tools, "[SUGGESTION MODE: ...]", which a traced
+ *      session takes for a turn of its own, and which the endpoint is billed for.
+ *      Tars's file turns `ui.enableFollowupSuggestions` off; an administrator's
+ *      value still wins (A2).
  */
 
 import { qwenSystemSettingsFile, writeQwenAgentSettings, saveQwenHooks, setQwenMcpServer, underAdministrator } from '../../../electron/services/qwen-code';
@@ -111,11 +118,18 @@ describe('an agent of Qwen Code, and the administrator\'s system settings', () =
   it('A7. without an administrator\'s file, the agent\'s file is Tars\'s alone', () => {
     const s = read(writeQwenAgentSettings('a1', { effort: 'low', systemFile: admin }, dataDir));
     // `agents`: a worker's cross-session messaging off, since 2026-11-27 (worker-peer-channels.test.ts, 11).
-    expect(Object.keys(s).sort()).toEqual(['agents', 'general', 'hooks', 'mcpServers', 'model']);
+    // `ui`: follow-up suggestions off (the Audit's M2 on #687).
+    expect(Object.keys(s).sort()).toEqual(['agents', 'general', 'hooks', 'mcpServers', 'model', 'ui']);
     expect(s.general).toEqual({ enableAutoUpdate: false });
     const orchestrator = read(writeQwenAgentSettings('o1', { effort: 'low', systemFile: admin, orchestratorMode: true }, dataDir));
-    expect(Object.keys(orchestrator).sort()).toEqual(['general', 'hooks', 'mcpServers', 'model']);
+    expect(Object.keys(orchestrator).sort()).toEqual(['general', 'hooks', 'mcpServers', 'model', 'ui']);
     expect(Object.keys(s.mcpServers)).toEqual(['claude-mgr-orchestrator']);
+  });
+
+  it('A9. turns Qwen\'s follow-up suggestions off, an administrator\'s value still winning', () => {
+    expect(read(writeQwenAgentSettings('a1', { systemFile: admin }, dataDir)).ui).toEqual({ enableFollowupSuggestions: false });
+    write(admin, { ui: { enableFollowupSuggestions: true, theme: 'Dark' } });
+    expect(read(writeQwenAgentSettings('a1', { systemFile: admin }, dataDir)).ui).toEqual({ enableFollowupSuggestions: true, theme: 'Dark' });
   });
 
   it('A8. joins hooks and nothing else: an administrator\'s list is never widened by Tars\'s', () => {

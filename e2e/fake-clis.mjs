@@ -25,13 +25,15 @@
 //   DELEGATE <agent id> <prompt>   calls Tars's delegate_task, through Tars's MCP server as this CLI starts it;
 //   SEND <agent id> <message>      calls send_message the same way;
 //   ECHO <word>                    answers "echo <word>";
-//   APPROVE <tag>                  asks for an approval, as this CLI asks, before it answers.
+//   APPROVE <tag>                  asks for an approval, as this CLI asks, before it answers;
+//   VERDICT <base64url JSON>       calls record_verdict with those arguments, as a gating agent does.
 // Every launch, typed line, turn, hook, tool call and answer is one JSON line in FAKE_CLI_LOG, with whether Tars's
 // agent token reached it or the MCP server, never a token or a key.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { runFakeCommand } from './fake-command.mjs';
 
 // The specs run from the repository's root, as the others do (path.resolve('hooks')); Playwright loads this file
 // through its CommonJS transform, where import.meta does not exist.
@@ -240,7 +242,9 @@ export async function run() {
       const a = argv[i];
       if (a === '-p' || a === '--print' || a === '--single') { opts.oneShot = true; continue; }
       if (a === '--permission-mode') { opts.bypass = ['bypassPermissions', 'bypass', 'yolo', 'auto'].includes(argv[++i]); continue; }
-      if (a === '--model' || a === '-m' || a === '--provider' || a === '--effort') { i++; continue; }
+      if (a === '--model' || a === '-m') { opts.model = argv[++i]; continue; }
+      if (a === '--provider') { opts.provider = argv[++i]; continue; }
+      if (a === '--effort') { i++; continue; }
       if (a.startsWith('-')) continue;
       opts.prompt = opts.prompt ? `${opts.prompt} ${a}` : a;
     }
@@ -439,6 +443,8 @@ export async function run() {
   log({ launch: true, argv, cwd, token: !!process.env.CLAUDE_MGR_API_TOKEN, instance: !!process.env.TARS_INSTANCE_ID, sid, prompt: opts.prompt, oneShot: opts.oneShot, question, loggedIn, servers: Object.keys(mcpServers()) });
 
   let dialog = null;
+  /** The model call in flight (an AbortController), which a lone Esc on the input cuts. */
+  let modelCall = null;
   function ask(tag) {
     hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: `echo ${tag}` } });
     hook('Notification', { notification_type: 'permission_prompt', message: `${kind} needs your permission to use Bash` });
@@ -460,13 +466,22 @@ export async function run() {
       hook('StopFailure', { error: 'authentication_failed', error_details: answer });
       return;
     }
-    const directive = /\b(DELEGATE|SEND|ECHO|APPROVE) (\S+)(?: (.+))?$/ms.exec(text);
-    if (!directive) answer = 'ok';
+    const directive = /\b(DELEGATE|SEND|ECHO|APPROVE|VERDICT) (\S+)(?: (.+))?$/ms.exec(text);
+    // opencode's own turn (its store's tool parts) when its model names the endpoint's provider, pi's its own, and any
+    // other on an endpoint the chat completions turn (#682's endpointOf: qwen-code's variables, opencode's config).
+    const endpoint = endpointOf();
+    if (kind === 'opencode' && opencodeEndpoint()) answer = await opencodeModelTurn(text);
+    else if (kind === 'pi' && piEndpoint()) answer = await piModelTurn(text);
+    else if (endpoint) answer = await modelTurn(text, endpoint);
+    else if (!directive) answer = 'ok';
     else if (directive[1] === 'ECHO') answer = `echo ${directive[2]}`;
     else if (directive[1] === 'APPROVE') answer = (opts.bypass || await ask(directive[2])) ? `ran echo ${directive[2]}` : `did not run echo ${directive[2]}`;
     else if (directive[1] === 'SEND') {
       const r = await callTars('send_message', { id: directive[2], message: (directive[3] ?? '').trim() });
       answer = `send_message ${r.isError ? 'refused' : 'sent'}: ${r.text.split('\n')[0]}`;
+    } else if (directive[1] === 'VERDICT') {
+      const r = await callTars('record_verdict', JSON.parse(Buffer.from(directive[2], 'base64url').toString('utf8')));
+      answer = `record_verdict ${r.isError ? 'refused' : 'recorded'}: ${r.text.split('\n')[0]}`;
     } else {
       const r = await callTars('delegate_task', { id: directive[2], prompt: (directive[3] ?? '').trim(), timeoutSeconds: Number(process.env.FAKE_DELEGATE_TIMEOUT_S) || 90 });
       answer = `delegate_task ${r.isError ? 'refused' : 'answered'}: ${r.text}`;
@@ -477,6 +492,319 @@ export async function run() {
     if (kind === 'gemini') hook('AfterAgent', { prompt: text, prompt_response: answer, stop_hook_active: false });
     else hook('Stop', { stop_hook_active: false, last_assistant_message: answer, permission_mode: permissionMode });
     if (kind !== 'claude') hook('Notification', { notification_type: 'idle_prompt', message: 'waiting for your input' });
+  }
+
+  // pi on an inference endpoint (trace feature C1): the provider Tars names (`--provider`), from pi's models.json in its
+  // agent folder, as pi 1.5.2 reads it, its key the variable `apiKey` names (`$NAME`).
+  function piEndpoint() {
+    if (!opts.provider) return null;
+    const agentDir = process.env.PI_CODING_AGENT_DIR || path.join(HOME, '.pi', 'agent');
+    const p = readJson(path.join(agentDir, 'models.json'))?.providers?.[opts.provider];
+    if (!p?.baseUrl) return null;
+    const key = typeof p.apiKey === 'string' && p.apiKey.startsWith('$') ? process.env[p.apiKey.slice(1)] ?? '' : p.apiKey ?? '';
+    return { base: String(p.baseUrl).replace(/\/+$/, ''), key };
+  }
+
+  // A pi turn on the endpoint, through chat completions with pi's bash tool. The calls one answer asks for run together,
+  // as pi runs them by default, each read by e2e/fake-command.mjs (no shell), and go into the session file as pi 1.3.0
+  // and 1.5.2 write them (read in their code, electron/services/tool-calls.ts): the assistant line asking for them
+  // (`toolCall` blocks, stopReason `toolUse`) once its answer has ended, then, once the last call has ended, each
+  // `toolResult` line with its `durationMs`, `isError`, and for a code other than 0, "Command exited with code N".
+  async function piModelTurn(text) {
+    const ep = piEndpoint();
+    const tools = [{ type: 'function', function: { name: 'bash', description: 'Execute a bash command in the current working directory.', parameters: { type: 'object', properties: { command: { type: 'string' }, timeout: { type: 'number' } }, required: ['command'] } } }];
+    const messages = [{ role: 'system', content: 'You are a stand-in of pi.' }, { role: 'user', content: text }];
+    const line = (message) => {
+      n += 1;
+      fs.appendFileSync(transcript, JSON.stringify({ type: 'message', id: `e${n}`, parentId: null, timestamp: new Date().toISOString(), message: { ...message, timestamp: Date.now() } }) + '\n');
+    };
+    for (let step = 0; step < 6; step++) {
+      const res = await fetch(`${ep.base}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ep.key}` }, body: JSON.stringify({ model: opts.model, messages, tools, stream: true, stream_options: { include_usage: true } }) });
+      const raw = await res.text();
+      log({ model: true, status: res.status, step, keyHead: ep.key.slice(0, 4) });
+      if (!res.ok) return `the endpoint answered ${res.status}`;
+      let content = '';
+      const calls = new Map();
+      for (const block of raw.split('\n\n')) {
+        const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+        if (!data || data === '[DONE]') continue;
+        let chunk;
+        try { chunk = JSON.parse(data); } catch { continue; }
+        for (const c of chunk.choices ?? []) {
+          content += c.delta?.content ?? '';
+          for (const tc of c.delta?.tool_calls ?? []) {
+            const call = calls.get(tc.index) ?? { id: '', name: '', arguments: '' };
+            if (tc.id) call.id = tc.id;
+            if (tc.function?.name) call.name += tc.function.name;
+            call.arguments += tc.function?.arguments ?? '';
+            calls.set(tc.index, call);
+          }
+        }
+      }
+      if (!calls.size) return content || 'no answer';
+      const list = [...calls.values()].map((c) => { let command = ''; try { command = JSON.parse(c.arguments).command ?? ''; } catch { /* none */ } return { ...c, command }; });
+      line({ role: 'assistant', content: list.map((c) => ({ type: 'toolCall', id: c.id, name: c.name, arguments: { command: c.command } })), stopReason: 'toolUse' });
+      messages.push({ role: 'assistant', content: null, tool_calls: list.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) });
+      const ran = await Promise.all(list.map(async (c) => {
+        const started = Date.now();
+        const r = await runFakeCommand(c.command);
+        log({ command: true, callId: c.id, ms: Date.now() - started, exit: r.code });
+        return { c, r, durationMs: Date.now() - started };
+      }));
+      for (const { c, r, durationMs } of ran) {
+        const said = r.code === 0 ? r.out || '(no output)' : `${r.out}\n\nCommand exited with code ${r.code}`;
+        line({ role: 'toolResult', toolCallId: c.id, toolName: 'bash', content: [{ type: 'text', text: said }], isError: r.code !== 0, durationMs });
+        messages.push({ role: 'tool', tool_call_id: c.id, content: said });
+      }
+    }
+    return 'too many steps';
+  }
+
+  // `tars-fake-files <base64url JSON>`, a command only a spec's endpoint asks for (trace-turn-workspace.spec.ts): the
+  // edits a coding agent's tools make, for real, in the folder it runs in: `write` (path to text), `delete` (paths),
+  // then `commit` (a message: git add -A and a commit, identity on the command line). A path is relative and stays
+  // inside the folder. Said back as the tool's result; logged.
+  function fakeFiles(encoded) {
+    const job = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    const cwd = process.cwd();
+    const inside = (p) => {
+      const full = path.resolve(cwd, p);
+      if (path.isAbsolute(p) || !full.startsWith(cwd + path.sep)) throw new Error(`refused path ${p}`);
+      return full;
+    };
+    for (const [p, text] of Object.entries(job.write ?? {})) { const full = inside(p); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); }
+    for (const p of job.delete ?? []) fs.rmSync(inside(p), { force: true });
+    let committed = '';
+    if (job.commit) {
+      const id = ['-c', 'user.name=fake agent', '-c', 'user.email=fake@example.com', '-c', 'commit.gpgSign=false'];
+      spawnSync('git', [...id, 'add', '-A'], { cwd });
+      const r = spawnSync('git', [...id, 'commit', '-q', '-m', job.commit], { cwd, encoding: 'utf8' });
+      committed = r.status === 0 ? ` and committed "${job.commit}"` : ` (commit failed: ${(r.stderr || '').trim()})`;
+    }
+    log({ files: Object.keys(job.write ?? {}), deleted: job.delete ?? [], commit: job.commit ?? null, committed });
+    return `wrote ${Object.keys(job.write ?? {}).length} file(s)${committed}\n`;
+  }
+
+  // On an inference endpoint (Tars's endpoint proxy, OPENAI_BASE_URL and OPENAI_API_KEY in its environment, as
+  // Qwen Code 0.25.2 reads them with --auth-type openai, measured 19/11): a turn is a model's, through chat
+  // completions, streamed, with a shell tool. The command asked for is run as its words say (an `echo` prints its
+  // argument), on every system alike, and its output is sent back as the tool's result. Logged: each request's
+  // status, the time its first chunk came and the time it ended, and what the key looked like (its first four
+  // characters), never the key.
+  // Where a harness on an inference endpoint sends its model calls, read as the real one reads it: qwen-code from
+  // OPENAI_BASE_URL, OPENAI_API_KEY and OPENAI_MODEL; opencode from the provider Tars writes into
+  // OPENCODE_CONFIG_CONTENT (its baseURL, its apiKey naming an environment variable, its one model). Null off one.
+  function endpointOf() {
+    if (kind === 'qwen-code' && process.env.OPENAI_BASE_URL) {
+      return { base: process.env.OPENAI_BASE_URL, key: process.env.OPENAI_API_KEY ?? '', model: process.env.OPENAI_MODEL };
+    }
+    if (kind === 'opencode' && process.env.OPENCODE_CONFIG_CONTENT) {
+      let provider;
+      try { provider = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).provider?.['tars-endpoint']; } catch { return null; }
+      if (!provider?.options?.baseURL) return null;
+      const keyVar = /^\{env:([A-Z0-9_]+)\}$/.exec(String(provider.options.apiKey ?? ''))?.[1];
+      return { base: provider.options.baseURL, key: keyVar ? process.env[keyVar] ?? '' : String(provider.options.apiKey ?? ''), model: Object.keys(provider.models ?? {})[0] };
+    }
+    return null;
+  }
+
+  // One conversation per process, as Qwen Code keeps it (its GeminiChat, read in 0.25.2's source on 01/12): the system
+  // prompt, then each turn's words, pushed before the turn is sent, then the model's calls, the tools' results and its
+  // answer as they come. Every request of a later turn carries the turns before it. An answer an Esc cuts keeps the
+  // text that had come, and the words stay.
+  const conversation = [{ role: 'system', content: 'You are a stand-in coding agent.' }];
+  // The text of a streamed answer so far, from its data lines.
+  const streamedText = (raw) => raw.split('\n\n')
+    .map((block) => block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join(''))
+    .filter((data) => data && data !== '[DONE]')
+    .flatMap((data) => { try { return JSON.parse(data).choices ?? []; } catch { return []; } })
+    .map((c) => c.delta?.content ?? '').join('');
+  async function modelTurn(text, endpoint) {
+    const base = endpoint.base.replace(/\/+$/, '');
+    const key = endpoint.key;
+    const tools = [{ type: 'function', function: { name: 'run_shell_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } }];
+    const messages = conversation;
+    messages.push({ role: 'user', content: text });
+    // A task that asks for a title gets a side request first, as opencode's title call is (no tools, a system prompt of
+    // its own, not streamed): what a trace marks `side`.
+    if (/\btitle\b/i.test(text)) {
+      const res = await fetch(`${base}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify({ model: endpoint.model, messages: [{ role: 'system', content: 'Generate a short title for the conversation.' }, { role: 'user', content: text }], stream: false }) });
+      await res.text();
+      log({ model: true, side: true, status: res.status, keyHead: key.slice(0, 4), keyLength: key.length });
+    }
+    // A task that says `GIVE UP AFTER <ms>` gives its model call up after that long, as a harness's own timeout or an
+    // Esc does: what a request given up while Tars holds it looks like (trace feature A3).
+    const giveUp = /\bGIVE UP AFTER (\d+)\b/.exec(text);
+    for (let step = 0; step < 4; step++) {
+      const sentAt = Date.now();
+      // A lone Esc typed while the model answers cuts the call, as Qwen Code's own Esc does (trace feature B3).
+      const call = new AbortController();
+      modelCall = call;
+      const interrupted = (firstChunkAt) => {
+        modelCall = null;
+        log({ model: true, interrupted: true, sentAt, firstChunkAt, at: Date.now() });
+        return 'interrupted';
+      };
+      let res;
+      try {
+        res = await fetch(`${base}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify({ model: endpoint.model, messages, tools, stream: true, stream_options: { include_usage: true } }), signal: giveUp ? AbortSignal.any([call.signal, AbortSignal.timeout(Number(giveUp[1]))]) : call.signal });
+      } catch (err) {
+        if (call.signal.aborted) return interrupted(undefined);
+        modelCall = null;
+        if (!giveUp) throw err;
+        log({ model: true, gaveUp: true, sentAt, gaveUpAt: Date.now(), keyHead: key.slice(0, 4), keyLength: key.length });
+        return `gave up after ${giveUp[1]} ms`;
+      }
+      let firstChunkAt;
+      let raw = '';
+      const reader = res.body.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (firstChunkAt === undefined) firstChunkAt = Date.now();
+          raw += Buffer.from(value).toString('utf8');
+        }
+      } catch (err) {
+        if (call.signal.aborted) {
+          const partial = streamedText(raw);
+          if (partial) messages.push({ role: 'assistant', content: partial });
+          return interrupted(firstChunkAt);
+        }
+        throw err;
+      }
+      modelCall = null;
+      log({ model: true, status: res.status, sentAt, firstChunkAt, endAt: Date.now(), keyHead: key.slice(0, 4), keyLength: key.length, model_: endpoint.model });
+      if (!res.ok) return `the endpoint answered ${res.status}`;
+      let content = '';
+      const calls = new Map();
+      for (const block of raw.split('\n\n')) {
+        const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+        if (!data || data === '[DONE]') continue;
+        let chunk;
+        try { chunk = JSON.parse(data); } catch { continue; }
+        for (const c of chunk.choices ?? []) {
+          content += c.delta?.content ?? '';
+          for (const tc of c.delta?.tool_calls ?? []) {
+            const call = calls.get(tc.index) ?? { id: '', name: '', arguments: '' };
+            if (tc.id) call.id = tc.id;
+            if (tc.function?.name) call.name += tc.function.name;
+            call.arguments += tc.function?.arguments ?? '';
+            calls.set(tc.index, call);
+          }
+        }
+      }
+      if (!calls.size) {
+        if (content) messages.push({ role: 'assistant', content });
+        return content || 'no answer';
+      }
+      const list = [...calls.values()];
+      messages.push({ role: 'assistant', content: null, tool_calls: list.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) });
+      // Each command as its words say (e2e/fake-command.mjs, no shell), one after the other as Qwen Code 0.25.2 runs
+      // them, logged in its chat file as it logs them (measured on 27/11, trace feature C1): a `qwen-code.tool_call`
+      // telemetry line as each one ends, then each one's `tool_result` line once the last has ended.
+      const results = [];
+      for (const c of list) {
+        let command = '';
+        try { command = JSON.parse(c.arguments).command ?? ''; } catch { /* nothing */ }
+        const started = Date.now();
+        // `tars-fake-files <json>` (trace-turn-workspace.spec.ts) writes and commits for real (fakeFiles); any other
+        // command runs as e2e/fake-command.mjs reads it.
+        const files = /^tars-fake-files (\S+)$/.exec(String(command).trim());
+        const r = files ? { out: fakeFiles(files[1]), code: 0 } : await runFakeCommand(command);
+        qwenLine({ type: 'system', subtype: 'ui_telemetry', systemPayload: { uiEvent: { 'event.name': 'qwen-code.tool_call', 'event.timestamp': new Date().toISOString(), call_id: c.id, function_name: c.name, duration_ms: Date.now() - started, started_at_ms: started, status: r.code === 0 ? 'success' : 'error', execution_status: r.code === 0 ? 'success' : 'error', success: r.code === 0, decision: 'auto_accept' } } });
+        results.push({ c, r });
+        messages.push({ role: 'tool', tool_call_id: c.id, content: r.out || `exit ${r.code}` });
+      }
+      for (const { c, r } of results) {
+        qwenLine({ type: 'tool_result', message: { role: 'user', parts: [{ functionResponse: { id: c.id, name: c.name, response: { output: r.out } } }] }, toolCallResult: { callId: c.id, status: r.code === 0 ? 'success' : 'error', executionStatus: r.code === 0 ? 'success' : 'error', resultDisplay: { type: 'shell_result', version: 1, exitCode: r.code, signal: null, pid: null, outcome: r.code === 0 ? 'completed' : 'failed', output: r.out, truncated: false } } });
+      }
+    }
+    return 'too many steps';
+  }
+
+  // opencode on an inference endpoint (trace feature C1): the provider Tars hands it in OPENCODE_CONFIG_CONTENT, named
+  // by the model it is given (`<provider>/<model>`), its key the variable `{env:NAME}` names.
+  function opencodeEndpoint() {
+    const [provider, ...model] = String(opts.model ?? '').split('/');
+    if (!provider || !model.length) return null;
+    let cfg;
+    try { cfg = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? ''); } catch { return null; }
+    const p = cfg?.provider?.[provider]?.options;
+    if (!p?.baseURL) return null;
+    const keyVar = /^\{env:([A-Z0-9_]+)\}$/.exec(String(p.apiKey ?? ''))?.[1];
+    return { base: String(p.baseURL).replace(/\/+$/, ''), key: keyVar ? process.env[keyVar] ?? '' : String(p.apiKey ?? ''), model: model.join('/') };
+  }
+
+  // An opencode turn on the endpoint, through chat completions with opencode's bash tool. The calls one answer asks for
+  // run together, as opencode 1.19.6 runs them, each read by e2e/fake-command.mjs (no shell), and go into its SQLite
+  // store as it keeps them (measured on 27/11, electron/services/tool-calls.ts): a `session` row with the folder it
+  // runs in, and a `part` row per call, `running` with its start, then `completed` with its end, exit code and cut.
+  let opencodeDb = null;
+  let opencodeSession = null;
+  async function opencodeModelTurn(text) {
+    const ep = opencodeEndpoint();
+    if (!opencodeDb) {
+      const { DatabaseSync } = await import('node:sqlite');
+      const file = path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'opencode', 'opencode.db');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      opencodeDb = new DatabaseSync(file);
+      opencodeDb.exec(`CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, project_id TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER);
+        CREATE TABLE IF NOT EXISTS part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);`);
+    }
+    if (!opencodeSession) {
+      opencodeSession = `ses_${crypto.randomBytes(9).toString('hex')}`;
+      opencodeDb.prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?)').run(opencodeSession, 'global', cwd, 'stand-in', Date.now(), Date.now());
+    }
+    const put = opencodeDb.prepare('INSERT OR REPLACE INTO part VALUES (?, ?, ?, ?, ?, ?)');
+    const tools = [{ type: 'function', function: { name: 'bash', description: 'Executes a given bash command.', parameters: { type: 'object', properties: { command: { type: 'string' }, description: { type: 'string' } }, required: ['command'] } } }];
+    const messages = [{ role: 'system', content: 'You are a stand-in of opencode.' }, { role: 'user', content: text }];
+    for (let step = 0; step < 6; step++) {
+      const res = await fetch(`${ep.base}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ep.key}` }, body: JSON.stringify({ model: ep.model, messages, tools, stream: true, stream_options: { include_usage: true } }) });
+      const raw = await res.text();
+      log({ model: true, status: res.status, step, keyHead: ep.key.slice(0, 4) });
+      if (!res.ok) return `the endpoint answered ${res.status}`;
+      let content = '';
+      const calls = new Map();
+      for (const block of raw.split('\n\n')) {
+        const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+        if (!data || data === '[DONE]') continue;
+        let chunk;
+        try { chunk = JSON.parse(data); } catch { continue; }
+        for (const c of chunk.choices ?? []) {
+          content += c.delta?.content ?? '';
+          for (const tc of c.delta?.tool_calls ?? []) {
+            const call = calls.get(tc.index) ?? { id: '', name: '', arguments: '' };
+            if (tc.id) call.id = tc.id;
+            if (tc.function?.name) call.name += tc.function.name;
+            call.arguments += tc.function?.arguments ?? '';
+            calls.set(tc.index, call);
+          }
+        }
+      }
+      if (!calls.size) return content || 'no answer';
+      const list = [...calls.values()].map((c) => { let command = ''; try { command = JSON.parse(c.arguments).command ?? ''; } catch { /* none */ } return { ...c, command }; });
+      messages.push({ role: 'assistant', content: null, tool_calls: list.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) });
+      const message = `msg_${crypto.randomBytes(6).toString('hex')}`;
+      const ran = await Promise.all(list.map(async (c) => {
+        const partId = `prt_${crypto.randomBytes(6).toString('hex')}`;
+        const start = Date.now();
+        put.run(partId, message, opencodeSession, start, start, JSON.stringify({ type: 'tool', tool: 'bash', callID: c.id, state: { status: 'running', input: { command: c.command }, title: c.command, time: { start } } }));
+        const r = await runFakeCommand(c.command);
+        const end = Date.now();
+        put.run(partId, message, opencodeSession, start, end, JSON.stringify({ type: 'tool', tool: 'bash', callID: c.id, state: { status: 'completed', input: { command: c.command }, output: r.out || '(no output)', metadata: { output: r.out || '(no output)', exit: r.code, truncated: false }, title: c.command, time: { start, end } } }));
+        log({ command: true, callId: c.id, ms: end - start, exit: r.code });
+        return { c, r };
+      }));
+      for (const { c, r } of ran) messages.push({ role: 'tool', tool_call_id: c.id, content: r.out || '(no output)' });
+    }
+    return 'too many steps';
+  }
+
+  /** One more line of Qwen Code's chat file, in its own envelope. */
+  function qwenLine(entry) {
+    if (kind !== 'qwen-code' || !transcript) return;
+    fs.appendFileSync(transcript, JSON.stringify({ uuid: crypto.randomUUID(), parentUuid: null, sessionId: sid, timestamp: new Date().toISOString(), cwd, version: spec.version, ...entry }) + '\n');
   }
 
   hook('SessionStart', { source: opts.resume ? 'resume' : 'startup', model: opts.model, permission_mode: permissionMode });
@@ -526,6 +854,11 @@ export async function run() {
     if (dialog) {
       if (/[1y\r]/.test(data)) { const d = dialog; dialog = null; d(true); }
       else if (/[2n\x1b]/.test(data)) { const d = dialog; dialog = null; d(false); }
+      return;
+    }
+    // A lone Esc while the model answers: the call is cut (modelTurn).
+    if (data === '\x1b') {
+      if (modelCall) { log({ key: 'esc', at: Date.now() }); modelCall.abort(); }
       return;
     }
     while (data.length) {

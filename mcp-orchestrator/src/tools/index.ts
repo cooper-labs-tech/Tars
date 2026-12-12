@@ -5,4 +5,6 @@ export { registerChatTools } from "./chats.js";
 export { registerGuideTools } from "./guide.js";
 export { registerHeavySlotTools } from "./heavy.js";
 export { registerDiskTools } from "./disk.js";
+export { registerEndpointTools } from "./endpoints.js";
+export { registerVerdictTools } from "./verdicts.js";
 export { registerWorktreeTools } from "./worktrees.js";

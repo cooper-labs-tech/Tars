@@ -10,6 +10,7 @@ import { useElectronAgents, useElectronFS, useElectronSkills, isElectron } from 
 import type { ClaudeProject } from '@/lib/claude-code';
 import type { AgentStatus, AgentCharacter } from '@/types/electron';
 import NewChatModal from '@/components/NewChatModal';
+import { ProjectTraces } from '@/components/Traces/ProjectTraces';
 import ProjectSetup from '@/components/ProjectSetup';
 import { BrandSpinner, Button, DialogShell, ErrorState, LoadingState, MetaChip, PageHeader, Panel, PanelCaption, StatusSquare } from '@/components/ui';
 import { STATUS_COLORS, statusTone, statusWord } from '@/app/agents/constants';
@@ -320,6 +321,7 @@ export default function ProjectsPage() {
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max',
     role?: 'orchestrator' | 'worker',
     cliPath?: string,
+    endpoint?: { endpointId: string | null; traces: boolean },
   ) => {
     try {
       const resolvedModel = (provider !== 'local' && model && model !== 'default') ? model : undefined;
@@ -338,6 +340,8 @@ export default function ProjectsPage() {
         obsidianVaultPaths,
         role,
         cliPath,
+        endpointId: endpoint?.endpointId ?? undefined,
+        traces: endpoint?.traces,
       });
 
       if (prompt) {
@@ -660,6 +664,8 @@ export default function ProjectsPage() {
                   </Panel>
                 </div>
 
+                {/* Whether its sessions may be recorded as traces */}
+                {hasElectron && <ProjectTraces projectPath={selectedProject.path} agents={projectAgents} />}
                 {/* What it is offered for the team's workflow, and one level for its whole team. */}
                 {hasElectron && (
                   <Panel>

@@ -246,7 +246,9 @@ chats' limit is computed from), `DOROTHY_HEALTH_EVERY_MS` (how often the health 
 set against its CLI's record, 200 ms at least) and `DOROTHY_SLEEP_AFTER_MS` (the sleep's delay, 2 s at least;
 both in `e2e/status-from-events.spec.ts`). `DOROTHY_TELEGRAM_API_URL`, a stand-in of Telegram's Bot API that 2.0.4's
 bot read, is read by nothing since the bot went in 2.0.5: `e2e/telegram-through-hermes.spec.ts` still sets it, to show
-that nothing asks the stand-in anything. And one read by any development run,
+that nothing asks the stand-in anything. `DOROTHY_E2E_GH`, an absolute path to a stand-in of gh (never read by a
+packaged Tars), answers the load window's question whether a repository is public (`e2e/load-window-approval.spec.ts`).
+And one read by any development run,
 never by a packaged Tars (`app.isPackaged`): `DOROTHY_ERROR_REPORTS_DSN`, where error reports go, a
 stand-in of Sentry that records the envelopes (`e2e/health-reports.spec.ts`,
 `e2e/error-reports-coverage.spec.ts`).
@@ -1382,6 +1384,133 @@ stat -f '%Sp %N' ~/.tars-private/api-token      # expect -rw-------
 | An agent stuck in its last status, and its Logs say `[Tars] Refused a session (...): its CLI (pid N) is not this terminal's` | Tars takes a session only from the CLI it launched in the agent's terminal: the terminal's own process, or, when the terminal runs a shell the CLI was typed into, that shell's child (`core/terminal-cli.ts`). A `claude -p` run from inside the agent is refused, as meant. So is a CLI further down: a `cliPath` wrapper script that does not `exec` the CLI, or a shell rc that starts tmux (its shells are children of the tmux server) | `exec` the CLI in the wrapper; no tmux in the agent's shell rc. On Linux the parent is read from `/proc/<pid>/stat`, so `ps` is not needed |
 
 ---
+
+## Inference endpoints and traces
+
+What it is: SPECS.md § 2, "Inference endpoints and native traces". What it guards: SECURITY.md § 12.
+
+**Ports and files.**
+
+| What | Where |
+|---|---|
+| The endpoint proxy | `http://127.0.0.1:<API_PORT + 2>/v1` (31417), loopback only |
+| Endpoints | `inferenceEndpoints` in `~/.tars/app-settings.json` |
+| Their keys | `endpointKeys` in `~/.tars-private/settings-secrets.json` |
+| The key drop folder | `~/.tars/endpoint-keys/` (0700) |
+| The traces | `~/.tars/traces/traces.db` (SQLite, WAL) |
+| The reader token | `~/.tars-private/traces-reader-token` (0600) |
+
+**Add an endpoint.**
+1. In Settings: a name, a base URL up to the routes (`https://host.example.com/v1`) and the key, then Refresh models.
+2. Then, in an agent's panel: codex, pi, qwen-code or opencode, the endpoint and one of its models.
+
+The agent's next terminal runs on it. A change of endpoint, model or traces ends the current terminal, so that the new
+one carries the new session.
+
+**From an agent.** `endpoint_list`, `endpoint_add`, `endpoint_update`, `endpoint_set_key`, `endpoint_refresh_models`,
+`endpoint_check`.
+- A key goes through the drop folder: write it, one line, into `~/.tars/endpoint-keys/<name>.key`, then call
+  `endpoint_set_key` with `key_file: "<name>.key"`. The file is deleted once the key is taken.
+- An endpoint an agent adds, re-points or gives new extra headers shows Approve in Settings: nothing reaches it before
+  the owner approves. Saving the endpoint's other fields does not approve it; Approve does, for what the notice shows.
+
+**When the endpoint pauses.** The proxy holds a request on 503, 429 or a refused connection, and a GET on a 502 too
+(a 502 to a POST passes at once: it may have run on the engine), as `Retry-After` says (60 s at most per wait), up to the endpoint's hold ceiling (120 s by default, 0 to 3600). The agent shows
+"waiting on <endpoint>". Past the ceiling, the last error reaches the harness as it came. For hours-long gaps, stop
+the agents rather than raising the ceiling.
+
+**Traces.**
+- Off by default. Turn a project on in the back-office, then an agent in its panel. Both are needed.
+- Only for a pair on the list in Settings. The list ships empty; add pairs, or import a JSON file of
+  `{ harness, models }`.
+- Closed models (Claude, GPT, o-series, Gemini) are left out by default. The switch is in Settings, with the warning
+  about their terms.
+- An endpoint has no trace setting of its own: your approval of its address turns its traces on (the owner's ruling
+  of 01/12), and the project's and the agent's switches still choose the sessions recorded. Once, at the first start
+  with this rule, a Tars sharing while an approved endpoint still held an older "traces off" turns sharing off, as the
+  switch does, and records it in `~/.tars-private/traces-endpoint-no-asked.json`: turn sharing on again when you
+  mean it. Remove that file to have it asked once more. An old "traces off" no longer stops the recording on this
+  Mac: the switch decides only what leaves.
+- Your approval of each endpoint is kept in `~/.tars-private/endpoint-approvals.json`, and the settings file alone
+  approves nothing: an endpoint shown "waiting for your approval" after a start was approved only in
+  `~/.tars/app-settings.json` (by an older test build, or by an edit of that file). Look at its address and headers
+  in Settings, Inference endpoints, and approve it again if they are yours. Removing that file makes every endpoint
+  wait for your approval again; the log says which ones at the start (`[endpoints] approved in the settings file,
+  held by no approval of the owner's`).
+- Session headers (`X-Session-Id`, `X-Agent-Id`) follow the one share switch: they go while sharing is on, to every
+  approved endpoint, and never otherwise. An endpoint has no header switch of its own.
+- The install id (`X-Install-Id`) goes with them, while this install is registered with the back-office: for an
+  endpoint that keeps its own copy of what it serves, so that "delete everything" at the back-office can reach that
+  copy. To check what an endpoint is told: the share switch, and the upload state, which says whether the install is
+  registered and its id sent. After a deletion nothing is
+  sent until sharing is turned on again and a pass registers a new install, whose new id then goes.
+- The cap and the retention are swept every hour and after any write that crosses the cap: the oldest ended sessions
+  go first, and open sessions are never deleted by retention. Past the cap with only open sessions left, request
+  metadata is still written and bodies are not (`bodiesDropped`).
+- Export: the back-office writes JSONL in the reader's trace format tables (`traces`, `turns`, `requests`,
+  `request_messages`, `messages`), each message once.
+- Each session keeps what started it and its task's queue times, the commit it started from, the ledger's tasks it
+  ran, the tasks taken out of its agent's queue before they started, and the requests its harness gave up while held
+  (status 499). Once it has ended, the end of its branch's pull request comes from `gh pr list --state closed`, every
+  5 minutes while a session waits for one, for 14 days at most and never for the default branch: with gh missing or
+  signed out, none comes, and nothing else is affected.
+
+**Upload to a back-office.**
+- Set its address in the back-office page (any server that speaks the trace back-office's HTTP API v1), and turn the
+  share switch on. There is one switch (the owner's decision of 01/12): no notice, no preview; the outside project
+  reads what the back-office holds through its API. Off (`traces:stopSharing`) stops every upload at once and deletes
+  nothing; "Delete everything sent" is the deletion.
+- Opted-in sessions then go every 5 minutes, and 30 s after a change: scrubbed, keyed, resumable.
+- The install is in `~/.tars-private/traces-install.json`.
+- "Delete everything sent" calls the back-office's `DELETE /v1/installs/me`, then forgets the install.
+- A session sent and then deleted here, by you or by retention, is deleted there too at the next pass
+  (`DELETE /v1/sessions/<id>`), with sharing off as well; one the size cap removes stays there. A refused delete waits
+  as the uploads do and is tried again, a restart included.
+- "May be used to train models" follows the share switch: on with it, off with it, and nothing else sets it. It is
+  kept in `~/.tars-private/traces-training.json` (`training`, and `owed` while the back-office has not taken a
+  change). Each change goes as `PUT /v1/installs/me/consent` within seconds, sharing on or off, so turning sharing off
+  withdraws it for the sessions already sent; one refused stays owed and is sent at the next pass, after a restart
+  too. Each session carries the value it ran under in `consent.training`: true only for a session on
+  `~/.tars-private/traces-training-allowed.json`, the list of those opened while sharing was on and never turned off
+  since. An unreadable list is set aside (`.unreadable-<time>`, kept for you to read) and a new one
+  started: the sessions before it read false, and the window says so.
+
+**The external reader.** Rotate its token in the back-office (shown once), then read on loopback:
+
+```bash
+curl -s -H "Authorization: Bearer $(cat ~/.tars-private/traces-reader-token)" \
+  "http://127.0.0.1:31415/api/traces/sessions?limit=50&project=/path/to/project-a"   # then &cursor=<nextCursor>
+curl -s -H "Authorization: Bearer $(cat ~/.tars-private/traces-reader-token)" \
+  http://127.0.0.1:31415/api/traces/sessions/<traceId>
+curl -s -H "Authorization: Bearer $(cat ~/.tars-private/traces-reader-token)" \
+  "http://127.0.0.1:31415/api/traces/deletions?limit=100"   # then &cursor=<nextCursor>
+```
+
+- `/api/traces/deletions` returns the sessions deleted since the cursor, oldest first: `sessionId`, `reason` (`user`,
+  `retention` or `cap`) and `at`, with `nextCursor` (kept even on an empty page) and `more`. A reader that keeps
+  copies reads it and deletes them. Tombstones are kept 365 days.
+
+- `/api/traces/sessions` returns the sessions new or grown since the cursor, in the order they changed. Its filters
+  are `project`, `harness`, `model`, `endpoint`, `agent`, `from` and `to` (ms).
+- A session's document has its trace, turns, requests (with `upstream_request_id`, the endpoint's `X-Request-Id`),
+  request_messages and messages. Each turn has `workspace`: `start_head`, `end_head`, `start_tree`, `end_tree`,
+  `files`, `lines_added`, `lines_removed`, `changed_lines`, `survived_lines`, `reverted` and `survival_basis`
+  (`session_end`, then `merged` or `deleted` once its branch is), null when unknown. A session whose survival is
+  measured again on the default branch comes back in `/api/traces/sessions` from the cursor. A session's outcome
+  holds `gates` once a gate records a verdict on a head its turns made: an agent that gates calls `record_verdict`
+  (gate `qa` or `audit`, pr, head, verdict, and the test counts), and Tars adds CI's from `gh pr checks` when the pull
+  request has checks. A verdict on the recorder's own work is refused (403).
+- No other credential opens these routes.
+
+**Measure a harness again** after an update, against a stand-in endpoint on loopback:
+
+```bash
+node e2e/stand-in-openai-endpoint.mjs --port 0 --key dummy --log /tmp/standin.jsonl
+```
+
+Then run the harness one-shot at the printed URL, as its adapter in `services/endpoint-harness.ts` configures it.
+Record the version measured in `HARNESS_SUPPORT` (`handlers/traces-handlers.ts`). A harness that fails its tool call
+there is marked `failed`, and agents are not set on it.
 
 ## The heavy-run slot
 
